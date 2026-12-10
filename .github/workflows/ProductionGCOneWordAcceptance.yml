@@ -37,7 +37,7 @@ jobs:
         run: |
           julia --project=. --color=yes -e '
             using Pkg
-            Pkg.add(url="https://github.com/oameye/GraphCombinations.jl", rev="131d7353eb968cce8ef008004282284a32918a3e")
+            Pkg.add(name="GraphCombinations", version="0.5.0")
             Pkg.add("BenchmarkTools")
           '
       - name: Extract loop corpus definitions
@@ -84,7 +84,7 @@ jobs:
         run: |
           julia --project=. --color=yes -e '
             using Pkg
-            Pkg.add(url="https://github.com/oameye/GraphCombinations.jl", rev="131d7353eb968cce8ef008004282284a32918a3e")
+            Pkg.add(name="GraphCombinations", version="0.5.0")
           '
       - uses: julia-actions/julia-buildpkg@v1
       - uses: julia-actions/julia-runtest@v1
@@ -110,7 +110,7 @@ jobs:
         run: |
           julia --project=. --color=yes -e '
             using Pkg
-            Pkg.add(url="https://github.com/oameye/GraphCombinations.jl", rev="131d7353eb968cce8ef008004282284a32918a3e")
+            Pkg.add(name="GraphCombinations", version="0.5.0")
           '
       - uses: julia-actions/julia-buildpkg@v1
       - name: Set up pinned test environment
@@ -118,7 +118,7 @@ jobs:
           julia --project=test -e '
             using Pkg
             Pkg.develop(PackageSpec(path=pwd()))
-            Pkg.add(PackageSpec(url="https://github.com/oameye/GraphCombinations.jl", rev="131d7353eb968cce8ef008004282284a32918a3e"))
+            Pkg.add(PackageSpec(name="GraphCombinations", version="0.5.0"))
             Pkg.instantiate()
           '
       - name: Run JET analysis
@@ -140,7 +140,7 @@ jobs:
         run: |
           julia --project=. --color=yes -e '
             using Pkg
-            Pkg.add(url="https://github.com/oameye/GraphCombinations.jl", rev="131d7353eb968cce8ef008004282284a32918a3e")
+            Pkg.add(name="GraphCombinations", version="0.5.0")
           '
       - uses: julia-actions/julia-buildpkg@v1
       - name: Set up pinned docs environment
@@ -148,7 +148,7 @@ jobs:
           julia --project=docs -e '
             using Pkg
             Pkg.develop(PackageSpec(path=pwd()))
-            Pkg.add(PackageSpec(url="https://github.com/oameye/GraphCombinations.jl", rev="131d7353eb968cce8ef008004282284a32918a3e"))
+            Pkg.add(PackageSpec(name="GraphCombinations", version="0.5.0"))
             Pkg.instantiate()
           '
       - name: Build documentation
