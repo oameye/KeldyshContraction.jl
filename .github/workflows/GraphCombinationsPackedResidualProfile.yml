@@ -58,7 +58,7 @@ jobs:
       - name: Instantiate baseline environment
         run: julia --project=. -e 'using Pkg; Pkg.instantiate()'
       - name: Pin exact GraphCombinations packed candidate
-        run: julia --project=. -e 'using Pkg; Pkg.add(url="https://github.com/oameye/GraphCombinations.jl", rev="f8ff5edf0f7b1cec29a4046d19b1d48e597c2859")'
+        run: julia --project=. -e 'using Pkg; Pkg.add(name="GraphCombinations", version="0.5.0")'
       - name: Add benchmark harness
         run: julia --project=. -e 'using Pkg; Pkg.add("BenchmarkTools")'
       - name: Extract corpus definitions without running corpus
