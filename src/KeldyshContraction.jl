@@ -17,6 +17,7 @@ using Combinatorics: Combinatorics
 using SmallCollections: SmallCollections, FixedVector
 using GraphCombinations:
     GraphCombinations,
+    AbstractMultiplicities,
     AbstractTransport,
     AnyConnectivity,
     CanonicalizationWorkspace,
@@ -25,7 +26,6 @@ using GraphCombinations:
     ColoredPortState,
     GraphBuilder,
     MatchingSigns,
-    Multiplicities,
     PortMatching,
     PortRelabeling,
     canonical_permutation,
