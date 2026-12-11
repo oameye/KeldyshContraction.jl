@@ -345,10 +345,16 @@ function _gc_wick_contraction_with_stats(
     _set_reg_to_zero=false,
     simplify=false,
     causal_pruning=true,
+    onepi_pruning=false,
 ) where {S<:Statistics,E,E2}
-    problem, lookup, transport = _gc_build_wick_problem(
+    problem, lookup, wick_transport = _gc_build_wick_problem(
         args_nc, Val(E); regularise, _set_reg_to_zero, causal_pruning
     )
+    transport = if onepi_pruning
+        _GCOnePITransport(wick_transport, _gc_onepi_policy(lookup, Val(E)))
+    else
+        wick_transport
+    end
     completions, stats = generation_statistics(problem, AnyConnectivity, transport)
 
     canonical_weights = Dict{FixedVector{E,Contraction{S}},BigInt}()
@@ -361,6 +367,7 @@ function _gc_wick_contraction_with_stats(
         else
             passes_wick_filters(contractions) || continue
         end
+        onepi_pruning && !is_irreducible(contractions) && continue
 
         final_contractions, simplification_sign = if simplify
             advanced_to_retarded(contractions, 1)
