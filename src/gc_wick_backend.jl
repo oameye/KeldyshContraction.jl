@@ -100,10 +100,13 @@ end
 """
 Fermionic Wick transport: the matching signs of the ordered field string.
 """
-struct _GCFermionTransport <: AbstractTransport{BigInt}
+struct _GCFermionTransport{R} <: AbstractTransport{BigInt}
     signs::MatchingSigns
-    rule::_GCCausalRule
+    rule::R
 end
+
+_gc_with_rule(::PrunedMultiplicities, rule) = PrunedMultiplicities(rule)
+_gc_with_rule(t::_GCFermionTransport, rule) = _GCFermionTransport(t.signs, rule)
 
 function GraphCombinations.keep(
     t::_GCFermionTransport, state::ColoredPortState, added::ColoredPortEdge
@@ -351,7 +354,7 @@ function _gc_wick_contraction_with_stats(
         args_nc, Val(E); regularise, _set_reg_to_zero, causal_pruning
     )
     transport = if onepi_pruning
-        _GCOnePITransport(wick_transport, _gc_onepi_policy(lookup, Val(E)))
+        _gc_with_rule(wick_transport, _GCOnePIRule(wick_transport.rule, lookup, Val(E)))
     else
         wick_transport
     end

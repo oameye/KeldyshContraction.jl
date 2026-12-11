@@ -33,7 +33,9 @@ using GraphCombinations:
     generation_statistics,
     group_order,
     port_edges,
-    push_vertex!
+    push_vertex!,
+    source_port_counts,
+    target_port_counts
 using DispatchDoctor: @stable
 
 const ComplexRationals = Complex{Rational{Int64}}
