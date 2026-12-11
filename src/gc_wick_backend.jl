@@ -86,30 +86,51 @@ const _GC_ADVANCED = Int8(1)
 const _GC_RETARDED = Int8(2)
 
 """
-Causal pruning on top of a GraphCombinations weight transport.
+Causal pruning rule of the GraphCombinations Wick backend.
 
-`weights` carries the weight: `Multiplicities` for bosons and `MatchingSigns` for fermions.
 `causal` classifies each port cell `[source_vertex, source_color, target_vertex, target_color]` as
-retarded, advanced, or noncausal. With `prune` set, `keep` rejects a child as soon as its added
+retarded, advanced, or noncausal. With `prune` set, the rule rejects a child as soon as its added
 edge closes a causal cycle, which is extension-monotone.
 """
-struct _GCCausalTransport{T<:AbstractTransport{BigInt}} <: AbstractTransport{BigInt}
-    weights::T
+struct _GCCausalRule
     causal::Array{Int8,4}
     prune::Bool
 end
 
+"""
+Bosonic Wick transport: multiplicity weights, so GraphCombinations keeps its compact traversal.
+"""
+struct _GCBosonTransport <: AbstractMultiplicities
+    rule::_GCCausalRule
+end
+
+"""
+Fermionic Wick transport: the matching signs of the ordered field string.
+"""
+struct _GCFermionTransport <: AbstractTransport{BigInt}
+    signs::MatchingSigns
+    rule::_GCCausalRule
+end
+
+const _GCWickTransport = Union{_GCBosonTransport,_GCFermionTransport}
+
+function GraphCombinations.keep(
+    t::_GCWickTransport, state::ColoredPortState, added::ColoredPortEdge
+)::Bool
+    return t.rule(state, added)
+end
+
 function GraphCombinations.initial_weight(
-    t::_GCCausalTransport,
+    t::_GCFermionTransport,
     raw::ColoredPortState,
     canonical::ColoredPortState,
     witness::PortRelabeling,
 )::BigInt
-    return GraphCombinations.initial_weight(t.weights, raw, canonical, witness)
+    return GraphCombinations.initial_weight(t.signs, raw, canonical, witness)
 end
 
 function GraphCombinations.transport_weight(
-    t::_GCCausalTransport,
+    t::_GCFermionTransport,
     parent_weight::BigInt,
     target_multiplicity::Int,
     added_edge::ColoredPortEdge,
@@ -118,7 +139,7 @@ function GraphCombinations.transport_weight(
     witness::PortRelabeling,
 )::BigInt
     return GraphCombinations.transport_weight(
-        t.weights,
+        t.signs,
         parent_weight,
         target_multiplicity,
         added_edge,
@@ -143,7 +164,7 @@ end
 @inline _gc_port_vertex_bit(vertex::Int) = one(UInt128) << (vertex - 1)
 
 function _gc_has_causal_path(
-    t::_GCCausalTransport, edges, source::Int, target::Int, edge_count::Int
+    t::_GCCausalRule, edges, source::Int, target::Int, edge_count::Int
 )::Bool
     reachable = _gc_port_vertex_bit(source)
     target_bit = _gc_port_vertex_bit(target)
@@ -167,9 +188,7 @@ function _gc_has_causal_path(
     return false
 end
 
-function GraphCombinations.keep(
-    t::_GCCausalTransport, state::ColoredPortState, added::ColoredPortEdge
-)::Bool
+function (t::_GCCausalRule)(state::ColoredPortState, added::ColoredPortEdge)::Bool
     t.prune || return true
 
     kind = t.causal[_gc_cell(added)...]
@@ -284,24 +303,26 @@ function _gc_build_wick_problem(
     end
 
     problem = PortMatching(source_ports, target_ports, colors, allowed, loops)
-    weights = _gc_weight_transport(
-        S, source_vertex, source_color, target_vertex, target_color
+    rule = _GCCausalRule(causal, causal_pruning)
+    transport = _gc_wick_transport(
+        S, rule, source_vertex, source_color, target_vertex, target_color
     )
-    transport = _GCCausalTransport(weights, causal, causal_pruning)
     return problem, lookup, transport
 end
 
-_gc_weight_transport(::Type{Boson}, _, _, _, _) = Multiplicities()
-function _gc_weight_transport(
+_gc_wick_transport(::Type{Boson}, rule::_GCCausalRule, _, _, _, _) = _GCBosonTransport(rule)
+function _gc_wick_transport(
     ::Type{Fermion},
+    rule::_GCCausalRule,
     source_vertex::Vector{Int},
     source_color::Vector{Int},
     target_vertex::Vector{Int},
     target_color::Vector{Int},
 )
-    return MatchingSigns(
+    signs = MatchingSigns(
         collect(zip(source_vertex, source_color)), collect(zip(target_vertex, target_color))
     )
+    return _GCFermionTransport(signs, rule)
 end
 
 function _gc_completion_contractions(
