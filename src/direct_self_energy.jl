@@ -145,9 +145,10 @@ function _direct_self_energy_from_keldysh(
         PropagatorType.Keldysh => D(),
     ))
 
-    # This deliberately mirrors `_self_energy(G)` for both statistics: all three self-energy components are classified
-    # from the physical contractions in the Keldysh two-point function. The separate retarded and
-    # advanced dressed-propagator components are not inputs to self-energy extraction.
+    # This deliberately mirrors `_self_energy(G)` for both statistics: all three self-energy
+    # components are classified from the physical contractions in the Keldysh two-point function.
+    # The separate retarded and advanced dressed-propagator components are not inputs to
+    # self-energy extraction.
     construct_self_energy!(self_energy, keldysh)
 
     _simplify_prefactors!(self_energy[PropagatorType.Keldysh])
