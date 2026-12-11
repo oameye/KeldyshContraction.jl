@@ -16,12 +16,13 @@ using SymbolicUtils: SymbolicUtils, @syms, arguments
 using Combinatorics: Combinatorics
 using SmallCollections: SmallCollections, FixedVector
 using GraphCombinations:
-    DirectedGCGraph,
-    DirectedCanonicalizationBuffer,
-    DirectedSimpleCanonicalizationWorkspace,
-    canonicalize_directed_simple!,
-    canonical_rank,
-    canonical_automorphism_order
+    CanonicalizationWorkspace,
+    ColoredDiGraph,
+    GraphBuilder,
+    canonical_permutation,
+    canonicalize!,
+    group_order,
+    push_vertex!
 using DispatchDoctor: @stable
 
 const ComplexRationals = Complex{Rational{Int64}}
