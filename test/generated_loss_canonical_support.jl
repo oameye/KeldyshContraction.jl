@@ -122,7 +122,7 @@ end
                record.forward_supports == record.reverse_supports
     end
 
-    @info "generated γ² canonical support" shifted_count=length(shifted) regular_count=length(
+    @info "generated γ² canonical support" shifted_count = length(shifted) regular_count = length(
         regular
-    ) pinch_count=length(pinch)
+    ) pinch_count = length(pinch)
 end
