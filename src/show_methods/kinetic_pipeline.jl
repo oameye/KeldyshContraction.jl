@@ -54,6 +54,7 @@ function _latex_display(writer, io::IO)
 end
 
 function _display_number(x::Number, latex::Bool)
+    x isa Complex && iszero(imag(x)) && return _display_number(real(x), latex)
     io = IOBuffer()
     if latex
         write_latex_number(io, x)
@@ -325,6 +326,7 @@ end
 
 function _term_string(coefficient::Number, factors::Vector{String}, latex::Bool)
     separator = latex ? "\\," : " "
+    iszero(coefficient) && return "0"
     nonempty_factors = [factor for factor in factors if !isempty(factor)]
     body = join(nonempty_factors, separator)
     isempty(body) && return _display_number(coefficient, latex)
@@ -333,7 +335,8 @@ function _term_string(coefficient::Number, factors::Vector{String}, latex::Bool)
     return _display_number(coefficient, latex) * separator * body
 end
 
-function _sum_string(terms::Vector{String}, latex::Bool)
+function _sum_string(all_terms::Vector{String}, latex::Bool)
+    terms = [term for term in all_terms if term != "0"]
     isempty(terms) && return "0"
     separator = latex ? "\\\\\n&{}" : "\n    "
     out = first(terms)
@@ -607,96 +610,6 @@ function Base.show(io::IO, ::MIME"text/latex", collision::SpectralDispersiveColl
             io,
             "\\begin{aligned}\nI_{\\mathrm{coll}}(k)={}&",
             _spectral_dispersive_string(collision, true),
-            "\n\\end{aligned}",
-        )
-        return nothing
-    end
-end
-function Base.show(io::IO, ::MIME"text/plain", result::ReducedFrequencyCollision)
-    _show_stage_plain(io, "Reduced causal-frequency collision", result)
-    write(
-        io,
-        "\n  I_reg(k) = ",
-        _physical_collision_string(reduced_regular_terms(result), false),
-    )
-    write(io, "\n  ", _blocked_summary(result, false))
-    return nothing
-end
-
-function Base.show(io::IO, ::MIME"text/latex", result::ReducedFrequencyCollision)
-    return _latex_display(io) do
-        write(
-            io,
-            "\\begin{aligned}\nI_{\\mathrm{reg}}(k)={}&",
-            _physical_collision_string(reduced_regular_terms(result), true),
-            "\\\\\n&",
-            _blocked_summary(result, true),
-            "\n\\end{aligned}",
-        )
-        return nothing
-    end
-end
-
-function Base.show(io::IO, ::MIME"text/plain", result::OccupationReducedExpression)
-    _show_stage_plain(io, "Occupation-reduced regular collision", result)
-    write(
-        io,
-        "\n  C_n^reg(k) = ",
-        _physical_collision_string(occupation_reduced_terms(result), false),
-    )
-    return nothing
-end
-
-function Base.show(io::IO, ::MIME"text/latex", result::OccupationReducedExpression)
-    return _latex_display(io) do
-        write(
-            io,
-            "\\begin{aligned}\nC_n^{\\mathrm{reg}}(k)={}&",
-            _physical_collision_string(occupation_reduced_terms(result), true),
-            "\n\\end{aligned}",
-        )
-        return nothing
-    end
-end
-
-function Base.show(io::IO, ::MIME"text/plain", result::LoopQuotientedExpression)
-    _show_stage_plain(io, "Loop-quotiented regular collision", result)
-    write(
-        io,
-        "\n  C_n^quot(k) = ",
-        _physical_collision_string(loop_quotient_terms(result), false),
-    )
-    return nothing
-end
-
-function Base.show(io::IO, ::MIME"text/latex", result::LoopQuotientedExpression)
-    return _latex_display(io) do
-        write(
-            io,
-            "\\begin{aligned}\nC_n^{\\mathrm{quot}}(k)={}&",
-            _physical_collision_string(loop_quotient_terms(result), true),
-            "\n\\end{aligned}",
-        )
-        return nothing
-    end
-end
-
-function Base.show(io::IO, ::MIME"text/plain", kernel::CollisionKernel)
-    _show_stage_plain(io, "Collision kernel", kernel)
-    write(
-        io,
-        "\n  C_n(k) = ",
-        _physical_collision_string(collision_kernel_terms(kernel), false),
-    )
-    return nothing
-end
-
-function Base.show(io::IO, ::MIME"text/latex", kernel::CollisionKernel)
-    return _latex_display(io) do
-        write(
-            io,
-            "\\begin{aligned}\nC_n(k)={}&",
-            _physical_collision_string(collision_kernel_terms(kernel), true),
             "\n\\end{aligned}",
         )
         return nothing

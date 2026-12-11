@@ -320,7 +320,9 @@ function _rank_one_display_candidate(
     coefficient, kinematic_text = _compact_kinematic_string(
         kinematic, distribution, support, basis, external, latex
     )
-    distribution_text = _compact_distribution_string(distribution, basis, external, latex)
+    distribution_coefficient, distribution_text = _compact_distribution_string(
+        distribution, basis, external, latex
+    )
     factors = String[
         _parameter_string(parameters(sector), latex),
         _measure_string(basis, external, latex),
@@ -328,7 +330,7 @@ function _rank_one_display_candidate(
         distribution_text == "1" ? "" : distribution_text,
         _frequency_support_string(support, basis, external, latex),
     ]
-    return _term_string(coefficient, factors, latex)
+    return _term_string(coefficient * distribution_coefficient, factors, latex)
 end
 
 function _compact_group_string(

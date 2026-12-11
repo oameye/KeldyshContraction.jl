@@ -36,6 +36,18 @@ function _expanded_polynomial_string(polynomial, basis, external, latex::Bool)
     return _wrap_sum(_inline_sum_string(rendered), length(rendered), latex)
 end
 
+# A single-term distribution factor hands its scalar to the caller, which merges it into the
+# leading coefficient of the whole term instead of printing it inside the product.
+function _expanded_polynomial_parts(
+    polynomial, basis, external, latex::Bool, ::Type{D}
+) where {D<:Number}
+    length(polynomial) == 1 ||
+        return (one(D), _expanded_polynomial_string(polynomial, basis, external, latex))
+    monomial, coefficient = first(polynomial)
+    return convert(D, coefficient),
+    _polynomial_monomial_string(monomial, basis, external, latex)
+end
+
 function _collect_polynomial_atoms(
     polynomial::OccupationPolynomial{C,S}
 ) where {C<:Number,S<:Statistics}
@@ -134,10 +146,11 @@ end
 function _physical_basis_occupation_string(
     polynomial::OccupationPolynomial{C,S}, basis, external, latex::Bool
 ) where {C<:Number,S<:Statistics}
+    D = promote_type(C, Rational{Int})
     expanded = _expanded_polynomial_string(polynomial, basis, external, latex)
     atoms = _collect_polynomial_atoms(polynomial)
     valid, coefficients = _multilinear_coefficients(polynomial, atoms)
-    valid || return expanded
+    valid || return _expanded_polynomial_parts(polynomial, basis, external, latex, D)
 
     n = length(atoms)
     sigma = Int(occupation_statistics_sign(S))
@@ -155,6 +168,8 @@ function _physical_basis_occupation_string(
     end
 
     rendered = String[]
+    scalars = D[]
+    bodies = String[]
     for state in 0:((1 << n) - 1)
         coefficient = coefficients[state + 1]
         iszero(coefficient) && continue
@@ -167,22 +182,27 @@ function _physical_basis_occupation_string(
             )
         end
         push!(rendered, _term_string(coefficient, factors, latex))
+        push!(scalars, coefficient)
+        push!(bodies, _term_string(one(D), factors, latex))
     end
     sort!(rendered; by=text -> (startswith(text, "-"), text))
     physical = _wrap_sum(_inline_sum_string(rendered), length(rendered), latex)
-    return _display_cost(physical) < _display_cost(expanded) ? physical : expanded
+    _display_cost(physical) < _display_cost(expanded) ||
+        return _expanded_polynomial_parts(polynomial, basis, external, latex, D)
+    length(rendered) == 1 && return convert(D, only(scalars)), only(bodies)
+    return one(D), physical
 end
 
 function _physical_basis_statistical_string(
     polynomial::StatisticalPolynomial{C,S}, basis, external, latex::Bool
 ) where {C<:Number,S<:Statistics}
+    D = promote_type(C, Rational{Int})
     expanded = _expanded_polynomial_string(polynomial, basis, external, latex)
     atoms = _collect_polynomial_atoms(polynomial)
     valid, raw = _multilinear_coefficients(polynomial, atoms)
-    valid || return expanded
+    valid || return _expanded_polynomial_parts(polynomial, basis, external, latex, D)
 
     n = length(atoms)
-    D = promote_type(C, Rational{Int})
     coefficients = D[convert(D, value) for value in raw]
     for variable in 0:(n - 1)
         bit = 1 << variable
@@ -198,6 +218,8 @@ function _physical_basis_statistical_string(
     end
 
     rendered = String[]
+    scalars = D[]
+    bodies = String[]
     for state in 0:((1 << n) - 1)
         coefficient = coefficients[state + 1]
         iszero(coefficient) && continue
@@ -207,10 +229,15 @@ function _physical_basis_statistical_string(
             push!(factors, _statistical_literal_string(atom, plus, basis, external, latex))
         end
         push!(rendered, _term_string(coefficient, factors, latex))
+        push!(scalars, coefficient)
+        push!(bodies, _term_string(one(D), factors, latex))
     end
     sort!(rendered; by=text -> (startswith(text, "-"), text))
     physical = _wrap_sum(_inline_sum_string(rendered), length(rendered), latex)
-    return _display_cost(physical) < _display_cost(expanded) ? physical : expanded
+    _display_cost(physical) < _display_cost(expanded) ||
+        return _expanded_polynomial_parts(polynomial, basis, external, latex, D)
+    length(rendered) == 1 && return convert(D, only(scalars)), only(bodies)
+    return one(D), physical
 end
 
 function _compact_distribution_string(
@@ -511,7 +538,10 @@ function _compact_kinematic_string(
     valid_counts, counts = _axis_counts(expanded)
     valid_counts || return one(ComplexRationals), fallback
     degree = sum(values(counts))
-    iszero(degree) && return one(ComplexRationals), ""
+    if iszero(degree)
+        isempty(expanded) && return zero(ComplexRationals), ""
+        return last(first(expanded)), ""
+    end
 
     momenta = _candidate_momenta(polynomial, distribution, support, basis)
     axes = sort!(collect(keys(counts)))
@@ -573,7 +603,9 @@ function _compact_group_string(group::Vector{Pair{K,P}}, latex::Bool) where {K,P
     coefficient, kinematic_text = _compact_kinematic_string(
         kinematic, distribution, support, basis, external, latex
     )
-    distribution_text = _compact_distribution_string(distribution, basis, external, latex)
+    distribution_coefficient, distribution_text = _compact_distribution_string(
+        distribution, basis, external, latex
+    )
     factors = String[
         _parameter_string(parameters(sector), latex),
         _measure_string(basis, external, latex),
@@ -581,7 +613,7 @@ function _compact_group_string(group::Vector{Pair{K,P}}, latex::Bool) where {K,P
         distribution_text == "1" ? "" : distribution_text,
         _frequency_support_string(support, basis, external, latex),
     ]
-    compact = _term_string(coefficient, factors, latex)
+    compact = _term_string(coefficient * distribution_coefficient, factors, latex)
     expanded = _physical_collision_string(group, latex)
     return _display_cost(compact) < _display_cost(expanded) ? compact : expanded
 end

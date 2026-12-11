@@ -127,6 +127,13 @@ end
     @test occursin(r"[AD]_\{[^}]+,[+-]\}", sd)
     @test !occursin("0^+", sd)
 
+    @test last(split(sprint(show, MIME"text/plain"(), stages.C), '\n')) ==
+        "  C_n(k) = -4 γ ∫_q n_collision_api_ϕ(q) n_collision_api_ϕ(k)"
+    @test sprint(show, MIME"text/latex"(), stages.C) ==
+        "\$\$\n\\begin{aligned}\nC_n(k)={}&-4\\,\\gamma\\,\\int_{q}\\," *
+          "n_{collision_api_ϕ}\\!\\left(q\\right)\\,n_{collision_api_ϕ}\\!\\left(k\\right)" *
+          "\n\\end{aligned}\n\$\$"
+
     @test occursin("Kadanoff-Baym", sprint(show, MIME"text/plain"(), stages.I))
     @test occursin("causal blockers: 0", sprint(show, MIME"text/plain"(), stages.R))
     @test occursin("C_n(k) =", sprint(show, MIME"text/plain"(), stages.C))
@@ -168,9 +175,11 @@ end
         gain_loss, fermion_basis, fermion_external, true
     )
 
-    @test ncodeunits(compact) < ncodeunits(expanded)
-    @test occursin("\\left(1-n_{", compact)
-    @test occursin(" - ", compact)
+    compact_scalar, compact_text = compact
+    @test compact_scalar == 1
+    @test ncodeunits(compact_text) < ncodeunits(expanded)
+    @test occursin("\\left(1-n_{", compact_text)
+    @test occursin(" - ", compact_text)
 
     boson_basis = KC.MomentumBasis(2)
     boson_external = boson_basis[1]
@@ -184,8 +193,10 @@ end
     physical = KC._physical_basis_occupation_string(
         stimulated, boson_basis, boson_external, true
     )
-    @test physical !== nothing
-    @test occursin("\\left(1+n_{", physical)
+    @test physical == (
+        1 // 1,
+        "n_{collision_api_ϕ}\\!\\left(q\\right)\\,\\left(1+n_{collision_api_ϕ}\\!\\left(k\\right)\\right)",
+    )
 end
 
 @testset "collision-stage displays render computed p-wave physics" begin
@@ -210,7 +221,6 @@ end
         @test occursin("γp", rendered)
         @test occursin("n_{", rendered)
         @test occursin("_{x}", rendered)
-        @test occursin("k", rendered)
         @test occursin("q", rendered)
     end
 
@@ -219,7 +229,29 @@ end
     @test !occursin("\\mathcal K", kernel)
 
     plain_kernel = sprint(show, MIME"text/plain"(), stages.C)
-    @test occursin("γp", plain_kernel)
-    @test occursin("n_", plain_kernel)
-    @test occursin("_x", plain_kernel)
+    @test last(split(plain_kernel, '\n')) ==
+        "  C_n(k) = -γp ∫_q (k - q)_x^2 n_collision_api_ψ(q) n_collision_api_ψ(k)"
+    @test kernel ==
+        "\$\$\n\\begin{aligned}\nC_n(k)={}&-γp\\,\\int_{q}\\," *
+          "\\left(k - q\\right)_{x}^2\\,n_{collision_api_ψ}\\!\\left(q\\right)\\," *
+          "n_{collision_api_ψ}\\!\\left(k\\right)\n\\end{aligned}\n\$\$"
+end
+
+@testset "degree-zero kinematic factors keep their constant" begin
+    basis = KC.MomentumBasis(2)
+    external = basis[1]
+    support = KC.FrequencySupport{Boson}(
+        KC.EnergyShell{Boson}[], KC.PrincipalValueSupport{Boson}[], Val(:canonical)
+    )
+    distribution = KC.OccupationPolynomial{KC.ComplexRationals,Boson}()
+    constant = KC.MomentumPolynomial(KC.MomentumMonomial(), KC.ComplexRationals(3))
+
+    @test KC._compact_kinematic_string(
+        constant, distribution, support, basis, external, false
+    ) == (KC.ComplexRationals(3), "")
+    @test KC._compact_kinematic_string(
+        constant - constant, distribution, support, basis, external, false
+    ) == (zero(KC.ComplexRationals), "")
+    @test KC._term_string(zero(KC.ComplexRationals), ["x"], false) == "0"
+    @test KC._sum_string(["0", "a", "0"], false) == "a"
 end
