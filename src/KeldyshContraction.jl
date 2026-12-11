@@ -16,13 +16,25 @@ using SymbolicUtils: SymbolicUtils, @syms, arguments
 using Combinatorics: Combinatorics
 using SmallCollections: SmallCollections, FixedVector
 using GraphCombinations:
+    GraphCombinations,
+    AbstractTransport,
+    AnyConnectivity,
     CanonicalizationWorkspace,
     ColoredDiGraph,
+    ColoredPortEdge,
+    ColoredPortState,
     GraphBuilder,
+    PortMatching,
+    PortRelabeling,
     canonical_permutation,
+    canonical_rank,
     canonicalize!,
+    generation_statistics,
     group_order,
-    push_vertex!
+    port_edges,
+    push_vertex!,
+    source_port_counts,
+    target_port_counts
 using DispatchDoctor: @stable
 
 const ComplexRationals = Complex{Rational{Int64}}
@@ -59,6 +71,7 @@ const ComplexRationals = Complex{Rational{Int64}}
 
     # Statistics extensions
     include("fermionic_keldysh.jl")
+    include("gc_wick_backend.jl")
     include("fermionic_propagator_dispatch.jl")
 
     include("propagator_algebra/fourier_transform.jl")
