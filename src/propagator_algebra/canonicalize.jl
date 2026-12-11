@@ -121,24 +121,19 @@ end
 @inline position_vertex(graph_positions::Vector{Position}, p::Position) =
     searchsortedfirst(graph_positions, p)
 
-# GraphCombinations storage for graphs with at most `capacity` vertices. Building it costs far
-# more than one canonicalization of a small graph, so each task keeps one and reuses it.
+# GraphCombinations search storage and a graph builder. The workspace grows with the largest graph
+# seen; each task keeps one pair and reuses it.
 struct CanonicalOrderScratch
-    capacity::Int
-    workspace::DirectedSimpleCanonicalizationWorkspace
-    buffer::DirectedCanonicalizationBuffer
+    workspace::CanonicalizationWorkspace
+    builder::GraphBuilder{ColoredDiGraph}
 end
 
-function canonical_order_scratch(n::Int)::CanonicalOrderScratch
+function canonical_order_scratch()::CanonicalOrderScratch
     storage = task_local_storage()
     scratch = get(storage, :keldysh_canonical_order, nothing)
-    if scratch isa CanonicalOrderScratch && scratch.capacity >= n
-        return scratch
-    end
+    scratch isa CanonicalOrderScratch && return scratch
     fresh = CanonicalOrderScratch(
-        n,
-        DirectedSimpleCanonicalizationWorkspace(n),
-        DirectedCanonicalizationBuffer(n; materialize_canonical=false),
+        CanonicalizationWorkspace(), GraphBuilder{ColoredDiGraph}()
     )
     storage[:keldysh_canonical_order] = fresh
     return fresh
@@ -152,15 +147,17 @@ A directed pair listed `k` times is an edge of multiplicity `k`, and loops are a
 lists the original vertices by canonical rank; vertices of different colors are never exchanged.
 """
 function canonical_order(colors::Vector{Int}, edges::Vector{Pair{Int,Int}})
-    n = length(colors)
-    scratch = canonical_order_scratch(n)
-    graph = DirectedGCGraph(edges, n)
-    canonicalize_directed_simple!(scratch.buffer, scratch.workspace, graph, colors)
-    order = Vector{Int}(undef, n)
-    for vertex in 1:n
-        order[canonical_rank(scratch.buffer, vertex)] = vertex
+    scratch = canonical_order_scratch()
+    builder = scratch.builder
+    empty!(builder)
+    for color in colors
+        push_vertex!(builder, color)
     end
-    return order, canonical_automorphism_order(scratch.buffer)
+    for edge in edges
+        push!(builder, edge)
+    end
+    result = canonicalize!(scratch.workspace, builder)
+    return collect(canonical_permutation(result)), group_order(Int, result)
 end
 
 # Build the direct position graph and report whether every directed position pair is unique.
