@@ -98,13 +98,6 @@ struct _GCCausalRule
 end
 
 """
-Bosonic Wick transport: multiplicity weights, so GraphCombinations keeps its compact traversal.
-"""
-struct _GCBosonTransport <: AbstractMultiplicities
-    rule::_GCCausalRule
-end
-
-"""
 Fermionic Wick transport: the matching signs of the ordered field string.
 """
 struct _GCFermionTransport <: AbstractTransport{BigInt}
@@ -112,12 +105,10 @@ struct _GCFermionTransport <: AbstractTransport{BigInt}
     rule::_GCCausalRule
 end
 
-const _GCWickTransport = Union{_GCBosonTransport,_GCFermionTransport}
-
 function GraphCombinations.keep(
-    t::_GCWickTransport, state::ColoredPortState, added::ColoredPortEdge
+    t::_GCFermionTransport, state::ColoredPortState, added::ColoredPortEdge
 )::Bool
-    return t.rule(state, added)
+    return GraphCombinations.keep(t.rule, state, added)
 end
 
 function GraphCombinations.initial_weight(
@@ -188,7 +179,9 @@ function _gc_has_causal_path(
     return false
 end
 
-function (t::_GCCausalRule)(state::ColoredPortState, added::ColoredPortEdge)::Bool
+function GraphCombinations.keep(
+    t::_GCCausalRule, state::ColoredPortState, added::ColoredPortEdge
+)::Bool
     t.prune || return true
 
     kind = t.causal[_gc_cell(added)...]
@@ -310,7 +303,10 @@ function _gc_build_wick_problem(
     return problem, lookup, transport
 end
 
-_gc_wick_transport(::Type{Boson}, rule::_GCCausalRule, _, _, _, _) = _GCBosonTransport(rule)
+# Bosons keep the compact traversal of GraphCombinations: multiplicity weights with a rule.
+function _gc_wick_transport(::Type{Boson}, rule::_GCCausalRule, _, _, _, _)
+    return PrunedMultiplicities(rule)
+end
 function _gc_wick_transport(
     ::Type{Fermion},
     rule::_GCCausalRule,
