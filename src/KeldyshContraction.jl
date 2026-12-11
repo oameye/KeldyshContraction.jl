@@ -24,17 +24,16 @@ using GraphCombinations:
     ColoredPortEdge,
     ColoredPortState,
     GraphBuilder,
+    MatchingSigns,
+    Multiplicities,
     PortMatching,
     PortRelabeling,
     canonical_permutation,
-    canonical_rank,
     canonicalize!,
     generation_statistics,
     group_order,
     port_edges,
-    push_vertex!,
-    source_port_counts,
-    target_port_counts
+    push_vertex!
 using DispatchDoctor: @stable
 
 const ComplexRationals = Complex{Rational{Int64}}
