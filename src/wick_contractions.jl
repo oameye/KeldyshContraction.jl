@@ -358,7 +358,7 @@ function _wick_contraction(
     for (canonical, weight) in canonical_weights
         iszero(weight) && continue
         contractions = Contraction{S}[contraction for contraction in canonical]
-        topology = legacy_topology(contractions, Val(E2))
+        topology = topology_signature(contractions, Val(E2))
         pairing = WickPairing(contractions, Int8(sign(weight)), Val(E))
         push!(wick_pairings, (pairing, topology, abs(weight)))
     end
