@@ -161,7 +161,8 @@ Gg2 = DressedPropagator(Lg, Val(2), Val(5); preserve_regularisation=true)
 Cg2 = collision_kernel(Gg2)
 Cg2
 
-# The result has the expected Bose-enhanced gain/loss structure,
+# The displayed kernel is an unsymmetrised representative. After symmetrising under
+# exchange of the two loop momenta it has the Bose-enhanced gain/loss structure,
 #
 # ```math
 # C_n^{(g^2)}(k)\propto
