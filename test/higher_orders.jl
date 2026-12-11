@@ -33,7 +33,7 @@ end
     @test length(keys(topologies(GF2.keldysh))) == 3
 
     GF3 = DressedPropagator(L_int, Val(3), Val(7))
-    @test length(keys(topologies(GF3.keldysh))) == 11
+    @test length(keys(topologies(GF3.keldysh))) == 8
     @test length(unique(sort.(keys(topologies(GF3.keldysh))))) == 8
 
     irreduciable_topology = []
@@ -50,9 +50,7 @@ end
     end
 
     GF4 = DressedPropagator(L_int, Val(4), Val(9))
-    # A topology key is a labeled bulk multiplicity vector, so one topology can appear under
-    # several labelings; this count depends on the canonical labeling (59 with Nauty).
-    @test length(keys(topologies(GF4.keldysh))) == 54
+    @test length(keys(topologies(GF4.keldysh))) == 29
     @test length(unique(sort.(keys(topologies(GF4.keldysh))))) == 17
 
     irreduciable_topology = []

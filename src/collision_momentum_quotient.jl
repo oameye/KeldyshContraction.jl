@@ -515,7 +515,9 @@ end
 function _loop_graph(builder::_LoopCanonicalGraphBuilder)
     colors = sort!(unique(copy(builder.colors)))
     labels = Int[searchsortedfirst(colors, color) for color in builder.colors]
-    return labels, Pair{Int,Int}[source => target for (source, target) in builder.edges]
+    # A repeated incidence carries no extra information for the gauge.
+    edges = unique!(Pair{Int,Int}[source => target for (source, target) in builder.edges])
+    return labels, edges
 end
 
 """
@@ -565,7 +567,7 @@ function _canonical_loop_transform(
         loop_incidences,
     )
 
-    permutation, _ = canonical_order!(_loop_graph(builder)...)
+    permutation, _ = canonical_order(_loop_graph(builder)...)
     rank = Vector{Int}(undef, length(permutation))
     for (canonical_rank, original_vertex) in enumerate(permutation)
         rank[original_vertex] = canonical_rank

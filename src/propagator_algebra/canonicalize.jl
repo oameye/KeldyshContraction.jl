@@ -148,14 +148,13 @@ end
 Return the canonical vertex order of a vertex-colored directed graph and the order of its
 automorphism group.
 
-A directed pair listed more than once counts once, and loops are allowed; `edges` is sorted and
-deduplicated in place. The order lists the original vertices by canonical rank; vertices of
-different colors are never exchanged.
+A directed pair listed `k` times is an edge of multiplicity `k`, and loops are allowed. The order
+lists the original vertices by canonical rank; vertices of different colors are never exchanged.
 """
-function canonical_order!(colors::Vector{Int}, edges::Vector{Pair{Int,Int}})
+function canonical_order(colors::Vector{Int}, edges::Vector{Pair{Int,Int}})
     n = length(colors)
     scratch = canonical_order_scratch(n)
-    graph = DirectedGCGraph(unique!(sort!(edges)), n)
+    graph = DirectedGCGraph(edges, n)
     canonicalize_directed_simple!(scratch.buffer, scratch.workspace, graph, colors)
     order = Vector{Int}(undef, n)
     for vertex in 1:n
@@ -247,14 +246,14 @@ physical coloring. Only genuinely ambiguous colored graphs require the subdivisi
 """
 function canonicalization_permutations(vs, graph_positions::Vector{Position})
     edges, simple = direct_position_graph(vs, graph_positions)
-    topology_permutation, automorphism_order = canonical_order!(
+    topology_permutation, automorphism_order = canonical_order(
         position_labels(graph_positions), edges
     )
 
     physical_permutation = if isone(automorphism_order) || (simple && uniform_coloring(vs))
         topology_permutation
     else
-        first(canonical_order!(colored_subdivision_graph(vs, graph_positions)...))
+        first(canonical_order(colored_subdivision_graph(vs, graph_positions)...))
     end
     return physical_permutation, topology_permutation, simple, automorphism_order
 end
@@ -327,66 +326,31 @@ function relabel_bulk_positions(e::Edge{S}, mapping::Dict{Position,Position}) wh
 end
 
 """
-Build the uncolored direct position graph exactly as the pre-static implementation did.
+Return the topology signature of a diagram: the multiplicities of the edges between distinct bulk
+vertices, with the bulk vertices labeled canonically.
 
-This helper is intentionally separate from physical canonicalization. Its sole purpose is to
-preserve the historical topology-label construction: external vertices are encoded by their
-legacy graph positions, bulk vertices are interchangeable, edge colors are ignored, and duplicate
-directed edges do not affect the vertex canonical permutation. Topology keys are labeled, so their
-number depends on the canonical labeling.
+External legs, equal-time bulk edges, edge directions and edge colors are ignored. Two diagrams
+therefore have the same signature exactly when these undirected bulk multigraphs are isomorphic.
 """
-function legacy_topology_graph(vs)
-    position_pairs = Tuple{Int8,Int8}[integer_positions(item) for item in vs]
-    flattened = collect(Iterators.flatten(position_pairs))
-    max_label = length(unique(flattened))
-    has_out = typemin(Int8) in flattened
-
-    graph_edges = map(position_pairs) do pair
-        vertices = if typemin(Int8) in pair
-            (1, last(pair) + Int(has_out))
-        elseif typemax(Int8) in pair
-            (first(pair) + Int(has_out), max_label)
-        else
-            pair .+ Int(has_out)
-        end
-        return Pair{Int,Int}(vertices...)
-    end
-    return graph_edges, max_label, has_out
-end
-
-function legacy_topology_permutation_dict(
-    permutation::AbstractVector{<:Integer}, max_label::Int, has_out::Bool
-)
-    if has_out
-        tracker = 0
-        in_index = findfirst(==(max_label), permutation)
-        out_index = findfirst(==(1), permutation)
-        mapping = Dict{Position,Position}()
-        for i in eachindex(permutation)
-            if i == out_index || i == in_index
-                tracker += 1
-            else
-                mapping[Bulk(permutation[i] - 1)] = Bulk(i - tracker)
-            end
-        end
-        return mapping
-    end
-
-    return Dict{Position,Position}(
-        Bulk(permutation[i]) => Bulk(i) for i in eachindex(permutation)
+function topology_signature(vs, ::Val{E2}) where {E2}
+    edges = filter(
+        is_not_equal_time_bulk_edge,
+        Tuple{Int8,Int8}[integer_positions(item) for item in vs],
     )
-end
-
-function legacy_topology(vs, ::Val{E2}) where {E2}
-    isempty(vs) && return bulk_multiplicity(Tuple{Int8,Int8}[], Val(E2))
-    graph_edges, max_label, has_out = legacy_topology_graph(vs)
-    num_vertices = maximum(edge -> max(first(edge), last(edge)), graph_edges)
-    permutation, _ = canonical_order!(ones(Int, num_vertices), graph_edges)
-    mapping = legacy_topology_permutation_dict(permutation, max_label, has_out)
-    topology_edges = Tuple{Int8,Int8}[
-        integer_positions(relabel_bulk_positions(item, mapping)) for item in vs
+    isempty(edges) && return bulk_multiplicity(edges, Val(E2))
+    bulk = sort!(collect(vertices(edges)))
+    vertex(position) = searchsortedfirst(bulk, position)
+    graph_edges = Pair{Int,Int}[]
+    sizehint!(graph_edges, 2 * length(edges))
+    for (a, b) in edges
+        push!(graph_edges, vertex(a) => vertex(b), vertex(b) => vertex(a))
+    end
+    order, _ = canonical_order(ones(Int, length(bulk)), graph_edges)
+    rank = invperm(order)
+    canonical_edges = Tuple{Int8,Int8}[
+        (Int8(rank[vertex(a)]), Int8(rank[vertex(b)])) for (a, b) in edges
     ]
-    return bulk_multiplicity(topology_edges, Val(E2))
+    return bulk_multiplicity(canonical_edges, Val(E2))
 end
 
 function _canonicalize_typed(vs::Vector{T}) where {T}
@@ -404,8 +368,7 @@ canonicalize(vs::Vector{Edge{S}}) where {S<:Statistics} = _canonicalize_typed(vs
 Canonicalize physical contractions and compute the established uncolored topology signature.
 
 The physical canonical form uses the new color-aware graph representation. Topology metadata is
-computed independently with the pre-static uncolored graph and relabeling convention, so physical
-field colors cannot fragment topology classes.
+computed independently of physical edge colors, so they cannot fragment topology classes.
 """
 function _canonicalize_with_topology_typed(vs::Vector{T}, ::Val{E2}) where {T,E2}
     isempty(vs) && return copy(vs), bulk_multiplicity(Tuple{Int8,Int8}[], Val(E2))
@@ -414,7 +377,7 @@ function _canonicalize_with_topology_typed(vs::Vector{T}, ::Val{E2}) where {T,E2
     physical_permutation, _, _, _ = canonicalization_permutations(vs, graph_positions)
     physical_map = make_permutation_dict(physical_permutation, graph_positions, vs)
     canonical_vs = T[relabel_bulk_positions(item, physical_map) for item in vs]
-    topology = legacy_topology(vs, Val(E2))
+    topology = topology_signature(vs, Val(E2))
     return canonical_vs, topology
 end
 

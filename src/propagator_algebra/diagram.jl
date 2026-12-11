@@ -249,13 +249,13 @@ Compute the uncolored canonical topology signature of a diagram.
 
 Physical diagram canonicalization deliberately includes field family, internal indices,
 Keldysh component, orientation, regularisation, and propagator type. `Diagram.topology` has a
-different contract: it reproduces the package's analytically validated pre-static uncolored
-topology labels independently of physical edge colors.
+different contract: it identifies the undirected bulk multigraph up to isomorphism, independently
+of physical edge colors (see `topology_signature`).
 """
 function canonical_topology(
     edges::FixedVector{E,Edge{S}}, ::Val{E2}
 ) where {S<:Statistics,E,E2}
-    return legacy_topology(edges, Val(E2))
+    return topology_signature(edges, Val(E2))
 end
 
 """
