@@ -11,45 +11,22 @@ struct _GCOnePIPruningPolicy
     total_edges::Int
 end
 
-# Adds the 1PI rule to the `keep` of a Wick transport; weights are those of the wrapped transport.
-struct _GCOnePITransport{T<:AbstractTransport{BigInt}} <: AbstractTransport{BigInt}
-    wick::T
+# The causal rule of a Wick transport followed by the 1PI rule.
+struct _GCOnePIRule
+    causal::_GCCausalRule
     policy::_GCOnePIPruningPolicy
 end
 
+function _GCOnePIRule(
+    causal::_GCCausalRule, lookup::Dict{NTuple{4,Int},Contraction{S}}, edges::Val{E}
+) where {S<:Statistics,E}
+    return _GCOnePIRule(causal, _gc_onepi_policy(lookup, edges))
+end
+
 function GraphCombinations.keep(
-    t::_GCOnePITransport, state::ColoredPortState, added::ColoredPortEdge
+    rule::_GCOnePIRule, state::ColoredPortState, added::ColoredPortEdge
 )::Bool
-    return GraphCombinations.keep(t.wick, state, added) && t.policy(state)
-end
-
-function GraphCombinations.initial_weight(
-    t::_GCOnePITransport,
-    raw::ColoredPortState,
-    canonical::ColoredPortState,
-    witness::PortRelabeling,
-)::BigInt
-    return GraphCombinations.initial_weight(t.wick, raw, canonical, witness)
-end
-
-function GraphCombinations.transport_weight(
-    t::_GCOnePITransport,
-    parent_weight::BigInt,
-    target_multiplicity::Int,
-    added_edge::ColoredPortEdge,
-    raw_child::ColoredPortState,
-    canonical_child::ColoredPortState,
-    witness::PortRelabeling,
-)::BigInt
-    return GraphCombinations.transport_weight(
-        t.wick,
-        parent_weight,
-        target_multiplicity,
-        added_edge,
-        raw_child,
-        canonical_child,
-        witness,
-    )
+    return GraphCombinations.keep(rule.causal, state, added) && rule.policy(state)
 end
 
 function _gc_onepi_policy(
