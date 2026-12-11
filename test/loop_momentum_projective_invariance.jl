@@ -89,3 +89,43 @@ end
 
     @test checked == factorial(4) * 2^4
 end
+
+function projective_odd_three_loop_fixture()
+    C = KC.ComplexRationals
+    basis = KC.MomentumBasis(4)
+    external = basis[1]
+    q, r, s = (KC.basis_momentum(basis, index) for index in 2:4)
+
+    support = KC.FrequencySupport(
+        KC.EnergyShell{Boson}[], KC.PrincipalValueSupport{Boson}[]
+    )
+    components = [KC.MomentumComponent(momentum, :x) for momentum in (q, r, s)]
+    kinematic = KC.MomentumPolynomial(KC.MomentumMonomial(components), one(C))
+    parameter = KC.ParameterMonomial(:g)^2
+    sector = KC.ReducedCollisionSector{Boson}(
+        parameter, basis, external, kinematic, support
+    )
+
+    n(momentum) = OccupationPolynomial(OccupationAtom(projective_loop_ϕ, momentum), one(C))
+    polynomial = n(q + s) * n(r - s)
+
+    return KC.OccupationReducedExpression{C,Boson,2,0,KC.HomogeneousWignerContext}(
+        Dict(sector => polynomial),
+        projective_loop_ϕ,
+        parameter,
+        KC.HomogeneousWignerContext(),
+    )
+end
+
+# q_x r_x s_x n(q + s) n(r - s) is odd under (q, r, s) -> (r, q, -s) and under no
+# single loop reflection.
+@testset "atoms odd under a combined exchange and reflection vanish" begin
+    expression = projective_odd_three_loop_fixture()
+    @test isempty(KC.loop_quotient_terms(KC.quotient_loop_momenta(expression)))
+
+    for permutation in Combinatorics.permutations(collect(1:3)), mask in 0:7
+        signs = Int[isodd(mask >> (slot - 1)) ? -1 : 1 for slot in 1:3]
+        transformed = signed_permutation_expression(expression, permutation, signs)
+        @test isempty(KC.loop_quotient_terms(KC.quotient_loop_momenta(transformed)))
+    end
+end

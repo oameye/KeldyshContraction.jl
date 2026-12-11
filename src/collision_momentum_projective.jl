@@ -289,7 +289,7 @@ function _projective_canonical_loop_transform(
         loop_incidences,
     )
 
-    permutation = NautyGraphs.canonical_permutation(_loop_graph(builder))
+    permutation, _ = canonical_order(_loop_graph(builder)...)
     rank = Vector{Int}(undef, length(permutation))
     for (canonical_rank, original_vertex) in enumerate(permutation)
         rank[original_vertex] = canonical_rank
@@ -322,11 +322,38 @@ function _canonical_loop_transform(
     return _projective_canonical_loop_transform(sector, monomial)
 end
 
-# Signed dummy-loop reflections are part of the quotient group. If one such
-# reflection leaves the occupation monomial and frequency support unchanged while
-# multiplying the derivative kinematics by c != 1, the complete atom satisfies
-# I = c I and therefore vanishes exactly. This does not assume n(q) = n(-q): atoms
-# containing the reflected occupation momentum fail the invariance test and survive.
+# Dummy loops on which the complete atom depends. A signed permutation acting on the
+# other loops alone leaves the atom unchanged, so it cannot carry a nontrivial factor.
+function _active_loop_slots(
+    sector::CollisionKernelSector{S}, monomial::OccupationMonomial{S}
+) where {S<:Statistics}
+    loop_indices = _loop_basis_indices(
+        momentum_basis(sector), external_wigner_momentum(sector)
+    )
+    support = frequency_support(sector)
+    kinematic_monomial, _ = only(kinematic_factor(sector))
+    return filter(eachindex(loop_indices)) do slot
+        index = loop_indices[slot]
+        return any(atom -> !iszero(atom.momentum[index]), monomial) ||
+               any(component -> !iszero(component.momentum[index]), kinematic_monomial) ||
+               any(support.shells) do shell
+                   return any(term -> !iszero(first(term).momentum[index]), shell.energy)
+               end ||
+               any(support.principal_values) do principal_value
+                   return any(
+                       term -> !iszero(first(term).momentum[index]), principal_value.energy
+                   )
+               end
+    end
+end
+
+# The quotient group is the group of signed dummy-loop permutations. If one of them
+# leaves the occupation monomial and frequency support unchanged while multiplying
+# the derivative kinematics by c != 1, the complete atom satisfies I = c I and
+# therefore vanishes exactly. Single reflections do not exhaust these symmetries: an
+# exchange of two loops combined with a reflection of a third can be the only odd
+# one. This does not assume n(q) = n(-q): atoms containing the reflected occupation
+# momentum fail the invariance test and survive.
 function _vanishes_under_loop_reflection(
     sector::CollisionKernelSector{S}, monomial::OccupationMonomial{S}
 ) where {S<:Statistics}
@@ -340,30 +367,28 @@ function _vanishes_under_loop_reflection(
     reference_monomial, reference_coefficient = only(kinematic)
     reference_coefficient == one(ComplexRationals) || return false
 
+    active = _active_loop_slots(sector, monomial)
+    nactive = length(active)
     permutation = collect(1:nloops)
     shifts = zeros(Int, nloops)
     signs = ones(Int, nloops)
-    for slot in 1:nloops
-        signs[slot] = -1
-        transform = loop_permutation_transform(basis, external, permutation, signs, shifts)
-        transformed_monomial = transform_loop_momenta(monomial, transform)
-        if transformed_monomial == monomial
-            transformed_support, support_factor = _transform_frequency_support(
-                frequency_support(sector), transform
-            )
-            if transformed_support == frequency_support(sector)
-                transformed_kinematic = transform_loop_momenta(kinematic, transform)
-                if length(transformed_kinematic) == 1
-                    reflected_monomial, kinematic_factor = only(transformed_kinematic)
-                    if reflected_monomial == reference_monomial
-                        factor =
-                            kinematic_factor * convert(ComplexRationals, support_factor)
-                        factor != one(ComplexRationals) && return true
-                    end
-                end
-            end
+    for image in Combinatorics.permutations(active), mask in 0:(2 ^ nactive - 1)
+        for position in 1:nactive
+            permutation[active[position]] = image[position]
+            signs[active[position]] = isodd(mask >> (position - 1)) ? -1 : 1
         end
-        signs[slot] = 1
+        transform = loop_permutation_transform(basis, external, permutation, signs, shifts)
+        transform_loop_momenta(monomial, transform) == monomial || continue
+        transformed_support, support_factor = _transform_frequency_support(
+            frequency_support(sector), transform
+        )
+        transformed_support == frequency_support(sector) || continue
+        transformed_kinematic = transform_loop_momenta(kinematic, transform)
+        length(transformed_kinematic) == 1 || continue
+        transformed_monomial, kinematic_sign = only(transformed_kinematic)
+        transformed_monomial == reference_monomial || continue
+        factor = kinematic_sign * convert(ComplexRationals, support_factor)
+        factor != one(ComplexRationals) && return true
     end
     return false
 end
