@@ -515,18 +515,14 @@ end
 function _loop_graph(builder::_LoopCanonicalGraphBuilder)
     colors = sort!(unique(copy(builder.colors)))
     labels = Int[searchsortedfirst(colors, color) for color in builder.colors]
-    graph = NautyGraphs.NautyDiGraph(length(labels); vertex_labels=labels)
-    for (source, target) in builder.edges
-        Graphs.add_edge!(graph, source, target)
-    end
-    return graph
+    return labels, Pair{Int,Int}[source => target for (source, target) in builder.edges]
 end
 
 """
 Return the deterministic signed-permutation gauge of one complete regular integrand atom.
 
 The graph contains the occupation monomial, derivative kinematics, and shell/PV support together.
-Each loop variable is represented by an unlabeled orientation pair, so Nauty canonicalization
+Each loop variable is represented by an unlabeled orientation pair, so graph canonicalization
 chooses loop order without enumerating the `2^L L!` signed-permutation group. The sign convention
 then makes the earliest canonical semantic occurrence of each loop coordinate positive.
 """
@@ -569,7 +565,7 @@ function _canonical_loop_transform(
         loop_incidences,
     )
 
-    permutation = NautyGraphs.canonical_permutation(_loop_graph(builder))
+    permutation, _ = canonical_order!(_loop_graph(builder)...)
     rank = Vector{Int}(undef, length(permutation))
     for (canonical_rank, original_vertex) in enumerate(permutation)
         rank[original_vertex] = canonical_rank

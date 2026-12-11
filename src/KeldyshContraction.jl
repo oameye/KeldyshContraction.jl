@@ -15,8 +15,13 @@ using TermInterface: TermInterface
 using SymbolicUtils: SymbolicUtils, @syms, arguments
 using Combinatorics: Combinatorics
 using SmallCollections: SmallCollections, FixedVector
-using NautyGraphs: NautyGraphs
-using Graphs: Graphs
+using GraphCombinations:
+    DirectedGCGraph,
+    DirectedCanonicalizationBuffer,
+    DirectedSimpleCanonicalizationWorkspace,
+    canonicalize_directed_simple!,
+    canonical_rank,
+    canonical_automorphism_order
 using DispatchDoctor: @stable
 
 const ComplexRationals = Complex{Rational{Int64}}
