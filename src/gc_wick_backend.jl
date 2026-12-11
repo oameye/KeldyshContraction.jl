@@ -412,7 +412,9 @@ function _gc_wick_contraction_with_stats(
 
     canonical_weights = Dict{FixedVector{E,Contraction{S}},BigInt}()
     for completion in completions
-        contractions = _gc_completion_contractions(completion.port_edges, lookup, Val(E))
+        contractions = _gc_completion_contractions(
+            completion.port_edges, lookup, Val(E)
+        )::Vector{Contraction{S}}
         if causal_pruning
             is_connected(contractions) || continue
         else
