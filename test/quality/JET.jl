@@ -141,38 +141,38 @@ end
     end
 
     @testset "JET fermionic public workload" begin
-        JET.@test_opt target_modules=(KeldyshContraction,) fermionic_jet_workload()
+        JET.@test_opt target_modules = (KeldyshContraction,) fermionic_jet_workload()
     end
 
     @testset "JET fermionic LagrangianSum workload" begin
-        JET.@test_opt target_modules=(KeldyshContraction,) fermionic_lagrangian_sum_jet_workload()
+        JET.@test_opt target_modules = (KeldyshContraction,) fermionic_lagrangian_sum_jet_workload()
     end
 
     @testset "JET derivative fermionic workload" begin
-        JET.@test_opt target_modules=(KeldyshContraction,) derivative_fermionic_jet_workload()
+        JET.@test_opt target_modules = (KeldyshContraction,) derivative_fermionic_jet_workload()
     end
 
     @testset "JET exact momentum-routing workload" begin
-        JET.@test_opt target_modules=(KeldyshContraction,) momentum_routing_jet_workload()
+        JET.@test_opt target_modules = (KeldyshContraction,) momentum_routing_jet_workload()
     end
 
     @testset "JET Fourier-diagram routing workload" begin
-        JET.@test_opt target_modules=(KeldyshContraction,) fourier_diagram_jet_workload()
+        JET.@test_opt target_modules = (KeldyshContraction,) fourier_diagram_jet_workload()
     end
 
     @testset "JET Fourier derivative-lowering workload" begin
-        JET.@test_opt target_modules=(KeldyshContraction,) fourier_derivative_jet_workload()
+        JET.@test_opt target_modules = (KeldyshContraction,) fourier_derivative_jet_workload()
     end
 
     @testset "JET p-wave Fourier self-energy workload" begin
-        JET.@test_opt target_modules=(KeldyshContraction,) fourier_pwave_jet_workload()
+        JET.@test_opt target_modules = (KeldyshContraction,) fourier_pwave_jet_workload()
     end
 
     @testset "JET p-wave Wigner order-zero workload" begin
-        JET.@test_opt target_modules=(KeldyshContraction,) wigner_pwave_jet_workload()
+        JET.@test_opt target_modules = (KeldyshContraction,) wigner_pwave_jet_workload()
     end
 
     @testset "JET p-wave spectral/statistical kinetic workload" begin
-        JET.@test_opt target_modules=(KeldyshContraction,) kinetic_pwave_jet_workload()
+        JET.@test_opt target_modules = (KeldyshContraction,) kinetic_pwave_jet_workload()
     end
 end

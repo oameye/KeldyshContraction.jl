@@ -121,27 +121,54 @@ end
 @inline position_vertex(graph_positions::Vector{Position}, p::Position) =
     searchsortedfirst(graph_positions, p)
 
-# Build the direct position graph and report whether every directed position pair
-# was unique. Detecting multiplicity while inserting edges avoids an O(E^2)
-# duplicate-edge pre-scan on the canonicalization hot path.
-function _make_simple_NautyDiGraph(vs, graph_positions::Vector{Position})
-    graph = NautyGraphs.NautyDiGraph(
-        length(graph_positions); vertex_labels=position_labels(graph_positions)
-    )
-    simple = true
-    for item in vs
-        out, in = positions(item)
-        source = position_vertex(graph_positions, out)
-        target = position_vertex(graph_positions, in)
-        simple &= !Graphs.has_edge(graph, source, target)
-        Graphs.add_edge!(graph, source, target)
-    end
-    return graph, simple
+# GraphCombinations search storage and a graph builder. The workspace grows with the largest graph
+# seen; each task keeps one pair and reuses it.
+struct CanonicalOrderScratch
+    workspace::CanonicalizationWorkspace
+    builder::GraphBuilder{ColoredDiGraph}
 end
 
-function make_simple_NautyDiGraph(vs, graph_positions::Vector{Position})
-    graph, _ = _make_simple_NautyDiGraph(vs, graph_positions)
-    return graph
+function canonical_order_scratch()::CanonicalOrderScratch
+    storage = task_local_storage()
+    scratch = get(storage, :keldysh_canonical_order, nothing)
+    scratch isa CanonicalOrderScratch && return scratch
+    fresh = CanonicalOrderScratch(
+        CanonicalizationWorkspace(), GraphBuilder{ColoredDiGraph}()
+    )
+    storage[:keldysh_canonical_order] = fresh
+    return fresh
+end
+
+"""
+Return the canonical vertex order of a vertex-colored directed graph and the order of its
+automorphism group.
+
+A directed pair listed `k` times is an edge of multiplicity `k`, and loops are allowed. The order
+lists the original vertices by canonical rank; vertices of different colors are never exchanged.
+"""
+function canonical_order(colors::Vector{Int}, edges::Vector{Pair{Int,Int}})
+    scratch = canonical_order_scratch()
+    builder = scratch.builder
+    empty!(builder)
+    for color in colors
+        push_vertex!(builder, color)
+    end
+    for edge in edges
+        push!(builder, edge)
+    end
+    result = canonicalize!(scratch.workspace, builder)
+    return collect(canonical_permutation(result)), group_order(Int, result)
+end
+
+# Build the direct position graph and report whether every directed position pair is unique.
+function direct_position_graph(vs, graph_positions::Vector{Position})
+    edges = Pair{Int,Int}[
+        position_vertex(graph_positions, first(positions(item))) =>
+            position_vertex(graph_positions, last(positions(item))) for item in vs
+    ]
+    count = length(edges)
+    unique!(sort!(edges))
+    return edges, length(edges) == count
 end
 
 function propagator_colors(vs)
@@ -156,7 +183,7 @@ function propagator_colors(vs)
     return colors
 end
 
-function make_colored_NautyDiGraph(vs, graph_positions::Vector{Position})
+function colored_subdivision_graph(vs, graph_positions::Vector{Position})
     colors = propagator_colors(vs)
     npositions = length(graph_positions)
     labels = Vector{Int}(undef, npositions + length(vs))
@@ -167,14 +194,15 @@ function make_colored_NautyDiGraph(vs, graph_positions::Vector{Position})
         labels[npositions + i] = 3 + color_index
     end
 
-    graph = NautyGraphs.NautyDiGraph(length(labels); vertex_labels=labels)
+    edges = Pair{Int,Int}[]
+    sizehint!(edges, 2 * length(vs))
     for (i, item) in enumerate(vs)
         out, in = positions(item)
         edge_vertex = npositions + i
-        Graphs.add_edge!(graph, position_vertex(graph_positions, out), edge_vertex)
-        Graphs.add_edge!(graph, edge_vertex, position_vertex(graph_positions, in))
+        push!(edges, position_vertex(graph_positions, out) => edge_vertex)
+        push!(edges, edge_vertex => position_vertex(graph_positions, in))
     end
-    return graph
+    return labels, edges
 end
 
 """
@@ -187,25 +215,26 @@ vertices so field family/index, propagator type, orientation, regularisation, an
 endpoint decoration remain part of the canonical form. `Out()` and `In()` always have fixed,
 distinct vertex colors.
 """
-function make_NautyDiGraph(vs::Vector{T}) where {T<:Union{Contraction,Edge}}
-    isempty(vs) && return NautyGraphs.NautyDiGraph(0), Position[]
+function canonicalization_graph(vs::Vector{T}) where {T<:Union{Contraction,Edge}}
+    isempty(vs) && return Int[], Pair{Int,Int}[], Position[]
 
     graph_positions = canonicalization_positions(vs)
-    simple_graph, simple = _make_simple_NautyDiGraph(vs, graph_positions)
-    graph = if simple && uniform_coloring(vs)
-        simple_graph
+    edges, simple = direct_position_graph(vs, graph_positions)
+    labels, edges = if simple && uniform_coloring(vs)
+        position_labels(graph_positions), edges
     else
-        make_colored_NautyDiGraph(vs, graph_positions)
+        colored_subdivision_graph(vs, graph_positions)
     end
-    return graph, graph_positions
+    return labels, edges, graph_positions
 end
-function make_NautyDiGraph(vs::Vector{Tuple{Field{S},Field{S}}}) where {S<:Statistics}
+function canonicalization_graph(vs::Vector{Tuple{Field{S},Field{S}}}) where {S<:Statistics}
     contractions = Contraction{S}[Contraction(v) for v in vs]
-    return make_NautyDiGraph(contractions)
+    return canonicalization_graph(contractions)
 end
 
 """
-Return physical and uncolored canonicalization metadata from one direct-graph Nauty call.
+Return physical and uncolored canonicalization metadata from one canonicalization of the direct
+graph.
 
 The direct position graph defines topology. Its canonical permutation is retained independently
 of physical edge colors. The same permutation is sufficient for physical canonicalization
@@ -213,16 +242,17 @@ when the direct graph has no nontrivial automorphism, or when a simple graph has
 physical coloring. Only genuinely ambiguous colored graphs require the subdivision fallback.
 """
 function canonicalization_permutations(vs, graph_positions::Vector{Position})
-    graph, simple = _make_simple_NautyDiGraph(vs, graph_positions)
-    topology_permutation, automorphisms = NautyGraphs.nauty(graph)
+    edges, simple = direct_position_graph(vs, graph_positions)
+    topology_permutation, automorphism_order = canonical_order(
+        position_labels(graph_positions), edges
+    )
 
-    physical_permutation = if isone(automorphisms.n) || (simple && uniform_coloring(vs))
+    physical_permutation = if isone(automorphism_order) || (simple && uniform_coloring(vs))
         topology_permutation
     else
-        colored_graph = make_colored_NautyDiGraph(vs, graph_positions)
-        NautyGraphs.canonical_permutation(colored_graph)
+        first(canonical_order(colored_subdivision_graph(vs, graph_positions)...))
     end
-    return physical_permutation, topology_permutation, simple, automorphisms
+    return physical_permutation, topology_permutation, simple, automorphism_order
 end
 
 function canonicalization_permutation(vs, graph_positions::Vector{Position})
@@ -255,7 +285,7 @@ function make_permutation_dict(
     end
 
     # Preserve the package's external-anchor convention: bulk vertices attached to Out()
-    # receive the first canonical labels, ordered by their Nauty canonical rank.
+    # receive the first canonical labels, ordered by their canonical rank.
     anchors = out_bulk_positions(vs)
     mapping = Dict{Position,Position}()
     bulk_index = 0
@@ -293,65 +323,31 @@ function relabel_bulk_positions(e::Edge{S}, mapping::Dict{Position,Position}) wh
 end
 
 """
-Build the uncolored direct position graph exactly as the pre-static implementation did.
+Return the topology signature of a diagram: the multiplicities of the edges between distinct bulk
+vertices, with the bulk vertices labeled canonically.
 
-This helper is intentionally separate from physical canonicalization. Its sole purpose is to
-preserve the historical topology-label contract used by the analytical `1 / 3 / 11 / 59`
-regressions: external vertices are encoded by their legacy graph positions, bulk vertices are
-interchangeable, edge colors are ignored, and duplicate directed edges do not affect the vertex
-canonical permutation.
+External legs, equal-time bulk edges, edge directions and edge colors are ignored. Two diagrams
+therefore have the same signature exactly when these undirected bulk multigraphs are isomorphic.
 """
-function legacy_topology_graph(vs)
-    position_pairs = Tuple{Int8,Int8}[integer_positions(item) for item in vs]
-    flattened = collect(Iterators.flatten(position_pairs))
-    max_label = length(unique(flattened))
-    has_out = typemin(Int8) in flattened
-
-    graph_edges = map(position_pairs) do pair
-        vertices = if typemin(Int8) in pair
-            (1, last(pair) + Int(has_out))
-        elseif typemax(Int8) in pair
-            (first(pair) + Int(has_out), max_label)
-        else
-            pair .+ Int(has_out)
-        end
-        return Graphs.Edge(vertices)
-    end
-    return NautyGraphs.NautyDiGraph(graph_edges), max_label, has_out
-end
-
-function legacy_topology_permutation_dict(
-    permutation::AbstractVector{<:Integer}, max_label::Int, has_out::Bool
-)
-    if has_out
-        tracker = 0
-        in_index = findfirst(==(max_label), permutation)
-        out_index = findfirst(==(1), permutation)
-        mapping = Dict{Position,Position}()
-        for i in eachindex(permutation)
-            if i == out_index || i == in_index
-                tracker += 1
-            else
-                mapping[Bulk(permutation[i] - 1)] = Bulk(i - tracker)
-            end
-        end
-        return mapping
-    end
-
-    return Dict{Position,Position}(
-        Bulk(permutation[i]) => Bulk(i) for i in eachindex(permutation)
+function topology_signature(vs, ::Val{E2}) where {E2}
+    edges = filter(
+        is_not_equal_time_bulk_edge,
+        Tuple{Int8,Int8}[integer_positions(item) for item in vs],
     )
-end
-
-function legacy_topology(vs, ::Val{E2}) where {E2}
-    isempty(vs) && return bulk_multiplicity(Tuple{Int8,Int8}[], Val(E2))
-    graph, max_label, has_out = legacy_topology_graph(vs)
-    permutation = NautyGraphs.canonical_permutation(graph)
-    mapping = legacy_topology_permutation_dict(permutation, max_label, has_out)
-    topology_edges = Tuple{Int8,Int8}[
-        integer_positions(relabel_bulk_positions(item, mapping)) for item in vs
+    isempty(edges) && return bulk_multiplicity(edges, Val(E2))
+    bulk = sort!(collect(vertices(edges)))
+    vertex(position) = searchsortedfirst(bulk, position)
+    graph_edges = Pair{Int,Int}[]
+    sizehint!(graph_edges, 2 * length(edges))
+    for (a, b) in edges
+        push!(graph_edges, vertex(a) => vertex(b), vertex(b) => vertex(a))
+    end
+    order, _ = canonical_order(ones(Int, length(bulk)), graph_edges)
+    rank = invperm(order)
+    canonical_edges = Tuple{Int8,Int8}[
+        (Int8(rank[vertex(a)]), Int8(rank[vertex(b)])) for (a, b) in edges
     ]
-    return bulk_multiplicity(topology_edges, Val(E2))
+    return bulk_multiplicity(canonical_edges, Val(E2))
 end
 
 function _canonicalize_typed(vs::Vector{T}) where {T}
@@ -369,8 +365,7 @@ canonicalize(vs::Vector{Edge{S}}) where {S<:Statistics} = _canonicalize_typed(vs
 Canonicalize physical contractions and compute the established uncolored topology signature.
 
 The physical canonical form uses the new color-aware graph representation. Topology metadata is
-computed independently with the pre-static uncolored graph and relabeling convention, so physical
-field colors cannot fragment topology classes and the historical topology labels remain exact.
+computed independently of physical edge colors, so they cannot fragment topology classes.
 """
 function _canonicalize_with_topology_typed(vs::Vector{T}, ::Val{E2}) where {T,E2}
     isempty(vs) && return copy(vs), bulk_multiplicity(Tuple{Int8,Int8}[], Val(E2))
@@ -379,7 +374,7 @@ function _canonicalize_with_topology_typed(vs::Vector{T}, ::Val{E2}) where {T,E2
     physical_permutation, _, _, _ = canonicalization_permutations(vs, graph_positions)
     physical_map = make_permutation_dict(physical_permutation, graph_positions, vs)
     canonical_vs = T[relabel_bulk_positions(item, physical_map) for item in vs]
-    topology = legacy_topology(vs, Val(E2))
+    topology = topology_signature(vs, Val(E2))
     return canonical_vs, topology
 end
 
