@@ -86,24 +86,46 @@ const _GC_ADVANCED = Int8(1)
 const _GC_RETARDED = Int8(2)
 
 """
-KC transport through the GraphCombinations port traversal.
+Causal pruning on top of a GraphCombinations weight transport.
 
-`admissible` is the pair-local Wick admissibility per port cell
-`[source_vertex, source_color, target_vertex, target_color]`. It can depend on whether source and
-target are the same vertex (equal-time regularisation), which the vertex-color admissibility of a
-`PortMatching` cannot express, so `keep` enforces it. `causal` classifies each admissible cell as
-retarded, advanced, or noncausal; with `prune` set, `keep` rejects a child as soon as its added edge
-closes a causal cycle, which is extension-monotone. Fermions carry the ordered source and target
-port cells for the determinant sign transport.
+`weights` carries the weight: `Multiplicities` for bosons and `MatchingSigns` for fermions.
+`causal` classifies each port cell `[source_vertex, source_color, target_vertex, target_color]` as
+retarded, advanced, or noncausal. With `prune` set, `keep` rejects a child as soon as its added
+edge closes a causal cycle, which is extension-monotone.
 """
-struct _GCWickTransport{S<:Statistics} <: AbstractTransport{BigInt}
-    admissible::BitArray{4}
+struct _GCCausalTransport{T<:AbstractTransport{BigInt}} <: AbstractTransport{BigInt}
+    weights::T
     causal::Array{Int8,4}
     prune::Bool
-    source_vertices::Vector{Int}
-    source_colors::Vector{Int}
-    target_vertices::Vector{Int}
-    target_colors::Vector{Int}
+end
+
+function GraphCombinations.initial_weight(
+    t::_GCCausalTransport,
+    raw::ColoredPortState,
+    canonical::ColoredPortState,
+    witness::PortRelabeling,
+)::BigInt
+    return GraphCombinations.initial_weight(t.weights, raw, canonical, witness)
+end
+
+function GraphCombinations.transport_weight(
+    t::_GCCausalTransport,
+    parent_weight::BigInt,
+    target_multiplicity::Int,
+    added_edge::ColoredPortEdge,
+    raw_child::ColoredPortState,
+    canonical_child::ColoredPortState,
+    witness::PortRelabeling,
+)::BigInt
+    return GraphCombinations.transport_weight(
+        t.weights,
+        parent_weight,
+        target_multiplicity,
+        added_edge,
+        raw_child,
+        canonical_child,
+        witness,
+    )
 end
 
 @inline _gc_cell(edge::ColoredPortEdge) =
@@ -121,7 +143,7 @@ end
 @inline _gc_port_vertex_bit(vertex::Int) = one(UInt128) << (vertex - 1)
 
 function _gc_has_causal_path(
-    t::_GCWickTransport, edges, source::Int, target::Int, edge_count::Int
+    t::_GCCausalTransport, edges, source::Int, target::Int, edge_count::Int
 )::Bool
     reachable = _gc_port_vertex_bit(source)
     target_bit = _gc_port_vertex_bit(target)
@@ -146,9 +168,8 @@ function _gc_has_causal_path(
 end
 
 function GraphCombinations.keep(
-    t::_GCWickTransport, state::ColoredPortState, added::ColoredPortEdge
+    t::_GCCausalTransport, state::ColoredPortState, added::ColoredPortEdge
 )::Bool
-    t.admissible[_gc_cell(added)...] || return false
     t.prune || return true
 
     kind = t.causal[_gc_cell(added)...]
@@ -168,125 +189,6 @@ function GraphCombinations.keep(
         return true
     end
     return !_gc_has_causal_path(t, edges, target, source, parent_edge_count)
-end
-
-function GraphCombinations.transport_weight(
-    ::_GCWickTransport{Boson},
-    parent_weight::BigInt,
-    target_multiplicity::Int,
-    ::ColoredPortEdge,
-    ::ColoredPortState,
-    ::ColoredPortState,
-    ::PortRelabeling,
-)::BigInt
-    return parent_weight * target_multiplicity
-end
-
-@inline function _gc_cell_isless(a::NTuple{2,Int}, b::NTuple{2,Int})
-    a[1] == b[1] || return a[1] < b[1]
-    return a[2] < b[2]
-end
-
-function _gc_order_sign(cells::Vector{NTuple{2,Int}})::Int
-    sign = 1
-    @inbounds for i in 1:(length(cells) - 1)
-        for j in (i + 1):length(cells)
-            _gc_cell_isless(cells[j], cells[i]) && (sign = -sign)
-        end
-    end
-    return sign
-end
-
-function _gc_mapped_order_sign(cells::Vector{NTuple{2,Int}}, witness::PortRelabeling)::Int
-    mapped = Vector{NTuple{2,Int}}(undef, length(cells))
-    @inbounds for i in eachindex(cells)
-        vertex, color = cells[i]
-        mapped[i] = (canonical_rank(witness, vertex), color)
-    end
-    return _gc_order_sign(mapped)
-end
-
-function _gc_expanded_cells(
-    counts::AbstractMatrix{<:Integer}, added_vertex::Int=0, added_color::Int=0
-)
-    cells = Vector{NTuple{2,Int}}()
-    sizehint!(cells, sum(counts) + Int(!iszero(added_vertex)))
-    @inbounds for vertex in axes(counts, 1)
-        for color in axes(counts, 2)
-            multiplicity = Int(counts[vertex, color])
-            if vertex == added_vertex && color == added_color
-                multiplicity += 1
-            end
-            for _ in 1:multiplicity
-                push!(cells, (vertex, color))
-            end
-        end
-    end
-    return cells
-end
-
-function GraphCombinations.initial_weight(
-    t::_GCWickTransport{Fermion},
-    ::ColoredPortState,
-    ::ColoredPortState,
-    witness::PortRelabeling,
-)::BigInt
-    source_cells = Vector{NTuple{2,Int}}(undef, length(t.source_vertices))
-    target_cells = Vector{NTuple{2,Int}}(undef, length(t.target_vertices))
-    @inbounds for i in eachindex(source_cells)
-        source_cells[i] = (
-            canonical_rank(witness, t.source_vertices[i]), t.source_colors[i]
-        )
-        target_cells[i] = (
-            canonical_rank(witness, t.target_vertices[i]), t.target_colors[i]
-        )
-    end
-    return big(_gc_order_sign(source_cells) * _gc_order_sign(target_cells))
-end
-
-# Selecting residual source and target ranks `r_s, r_t` contributes the cofactor sign
-# `(-1)^(r_s + r_t)`; the canonical relabeling contributes the parity of the remaining ordered
-# source and target slots. Equivalent target slots are summed with their own signs, so
-# cancellations happen before orbit accumulation.
-function GraphCombinations.transport_weight(
-    ::_GCWickTransport{Fermion},
-    parent_weight::BigInt,
-    target_multiplicity::Int,
-    added_edge::ColoredPortEdge,
-    raw_child::ColoredPortState,
-    ::ColoredPortState,
-    witness::PortRelabeling,
-)::BigInt
-    source_cell = (added_edge.source, added_edge.source_port_color)
-    target_cell = (added_edge.target, added_edge.target_port_color)
-
-    parent_sources = _gc_expanded_cells(
-        source_port_counts(raw_child), added_edge.source, added_edge.source_port_color
-    )
-    parent_targets = _gc_expanded_cells(
-        target_port_counts(raw_child), added_edge.target, added_edge.target_port_color
-    )
-
-    source_rank = findfirst(==(source_cell), parent_sources)
-    isnothing(source_rank) && error("Internal error: selected Wick source slot is missing.")
-    target_ranks = findall(==(target_cell), parent_targets)
-    length(target_ranks) == target_multiplicity || error(
-        "Internal error: GraphCombinations target multiplicity disagrees with the fermionic slot count.",
-    )
-
-    residual_sources = copy(parent_sources)
-    deleteat!(residual_sources, source_rank)
-    source_relabel_sign = _gc_mapped_order_sign(residual_sources, witness)
-
-    signed_minor = 0
-    for target_rank in target_ranks
-        residual_targets = copy(parent_targets)
-        deleteat!(residual_targets, target_rank)
-        target_relabel_sign = _gc_mapped_order_sign(residual_targets, witness)
-        cofactor_sign = isodd(source_rank + target_rank) ? -1 : 1
-        signed_minor += cofactor_sign * source_relabel_sign * target_relabel_sign
-    end
-    return parent_weight * signed_minor
 end
 
 @inline function _gc_causal_kind(contraction::Contraction)::Int8
@@ -361,23 +263,45 @@ function _gc_build_wick_problem(
         end
     end
 
+    # Admissibility depends on the fields and on whether the two ports share a vertex
+    # (equal-time regularisation), so it is a vertex-color table for two vertices and one for a
+    # single vertex.
     num_colors = maximum(colors; init=0)
     allowed = falses(num_colors, ns, num_colors, nt)
+    loops = falses(num_colors, ns, nt)
     for u in 1:nv, s in 1:ns, v in 1:nv, t in 1:nt
-        admissible[u, s, v, t] && (allowed[colors[u], s, colors[v], t] = true)
+        admissible[u, s, v, t] || continue
+        if u == v
+            loops[colors[u], s, t] = true
+        else
+            allowed[colors[u], s, colors[v], t] = true
+        end
+    end
+    for u in 1:nv, s in 1:ns, v in 1:nv, t in 1:nt
+        expected = u == v ? loops[colors[u], s, t] : allowed[colors[u], s, colors[v], t]
+        admissible[u, s, v, t] == expected ||
+            error("Internal error: Wick admissibility is not a function of vertex colors.")
     end
 
-    problem = PortMatching(source_ports, target_ports, colors, allowed)
-    transport = _GCWickTransport{S}(
-        admissible,
-        causal,
-        causal_pruning,
-        source_vertex,
-        source_color,
-        target_vertex,
-        target_color,
+    problem = PortMatching(source_ports, target_ports, colors, allowed, loops)
+    weights = _gc_weight_transport(
+        S, source_vertex, source_color, target_vertex, target_color
     )
+    transport = _GCCausalTransport(weights, causal, causal_pruning)
     return problem, lookup, transport
+end
+
+_gc_weight_transport(::Type{Boson}, _, _, _, _) = Multiplicities()
+function _gc_weight_transport(
+    ::Type{Fermion},
+    source_vertex::Vector{Int},
+    source_color::Vector{Int},
+    target_vertex::Vector{Int},
+    target_color::Vector{Int},
+)
+    return MatchingSigns(
+        collect(zip(source_vertex, source_color)), collect(zip(target_vertex, target_color))
+    )
 end
 
 function _gc_completion_contractions(
