@@ -95,10 +95,12 @@ function _certify_reachable_states!(
     sources::Matrix{Int},
     targets::Matrix{Int},
     checked::Base.RefValue{Int},
+    pruned_open::Base.RefValue{Int},
 )
     state = GraphComb1PI.ColoredPortState(edges, sources, targets)
     checked[] += 1
     if !policy(state)
+        iszero(sum(sources)) || (pruned_open[] += 1)
         @test !_has_irreducible_completion(
             policy, copy(edges), copy(sources), copy(targets)
         )
@@ -125,7 +127,9 @@ function _certify_reachable_states!(
             source_vertex, target_vertex, source_color, target_color
         )
         push!(edges, edge)
-        _certify_reachable_states!(policy, edges, next_sources, next_targets, checked)
+        _certify_reachable_states!(
+            policy, edges, next_sources, next_targets, checked, pruned_open
+        )
         pop!(edges)
     end
 end
@@ -142,42 +146,36 @@ function _signed_pairing_weights(pairings)
 end
 
 @testset "Continuation-safe 1PI pruning" begin
-    # KC's oracle drops isolated vertices after edge removal. A two-edge chain is therefore
-    # irreducible by the existing package semantics and must not be pruned.
-    @test !KC._has_unhealable_bulk_bridge([(1, 2), (2, 3)], Tuple{Int,Int}[])
-
-    # The middle edge of a three-edge chain separates two persistent edge-containing components.
-    @test KC._has_unhealable_bulk_bridge([(1, 2), (2, 3), (3, 4)], Tuple{Int,Int}[])
-
-    # A possible future edge can heal that cut, so current reducibility is not monotone.
-    @test !KC._has_unhealable_bulk_bridge([(1, 2), (2, 3), (3, 4)], [(1, 4)])
-
-    @test !KC._has_unhealable_bulk_bridge([(1, 2), (2, 3), (3, 1)], Tuple{Int,Int}[])
-    @test !KC._has_unhealable_bulk_bridge([(1, 2), (1, 2), (2, 3)], Tuple{Int,Int}[])
-
-    # Exhaust all 3x3 one-color bulk/nonbulk classifications. Every port pairing is allowed;
-    # a false bulk cell therefore models a nonbulk contraction that may consume residual ports but
+    # Exhaust all 4x4 one-color bulk/nonbulk classifications. Every port pairing is allowed; a
+    # false bulk cell therefore models a nonbulk contraction that may consume residual ports but
     # cannot heal a 1PI cut. This is stricter than treating false cells as simply forbidden.
-    # Keep this oracle eager at every layer; production depth gating is tested separately below.
+    # Four edges are the smallest problem in which the rule acts with one pairing left.
     checked = Ref(0)
-    source_ports = ones(Int, 3, 1)
-    target_ports = ones(Int, 3, 1)
-    for mask in 0:(2 ^ 9 - 1)
-        bulk_allowed = falses(3, 1, 3, 1)
+    pruned_open = Ref(0)
+    source_ports = ones(Int, 4, 1)
+    target_ports = ones(Int, 4, 1)
+    for mask in 0:(2 ^ 16 - 1)
+        bulk_allowed = falses(4, 1, 4, 1)
         bit = 0
-        for source in 1:3, target in 1:3
+        for source in 1:4, target in 1:4
             bulk_allowed[source, 1, target, 1] = !iszero(mask & (1 << bit))
             bit += 1
         end
-        policy = KC._GCOnePIPruningPolicy(bulk_allowed, 3, 3)
+        policy = KC._GCOnePIPruningPolicy(bulk_allowed, 4)
         _certify_reachable_states!(
-            policy, GraphComb1PI.ColoredPortEdge[], source_ports, target_ports, checked
+            policy,
+            GraphComb1PI.ColoredPortEdge[],
+            source_ports,
+            target_ports,
+            checked,
+            pruned_open,
         )
     end
-    @test checked[] > 5_000
+    @test checked[] > 1_000_000
+    @test pruned_open[] > 0
 
     # Repeated residual ports exercise parallel propagators and multiplicity-shaped states.
-    repeated_policy = KC._GCOnePIPruningPolicy(trues(2, 1, 2, 1), 3, 3)
+    repeated_policy = KC._GCOnePIPruningPolicy(trues(2, 1, 2, 1), 3)
     repeated_checked = Ref(0)
     _certify_reachable_states!(
         repeated_policy,
@@ -185,6 +183,7 @@ end
         reshape([2, 1], 2, 1),
         reshape([2, 1], 2, 1),
         repeated_checked,
+        Ref(0),
     )
     @test repeated_checked[] > 1
 

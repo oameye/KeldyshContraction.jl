@@ -6,79 +6,9 @@
 # disappears from the oracle graph. We may reject only when a realized edge has an unavoidable cut
 # separating at least two persistent edge-containing components under every continuation.
 
-@inline function _other_bridge_vertex(edge::Tuple{Int,Int}, vertex::Int)
-    if edge[1] == vertex
-        return edge[2]
-    elseif edge[2] == vertex
-        return edge[1]
-    end
-    return 0
-end
-
-function _bulk_reachable_vertices(
-    existing_edges::Vector{Tuple{Int,Int}},
-    possible_edges::Vector{Tuple{Int,Int}},
-    skipped_edge::Int,
-    source::Int,
-)::Set{Int}
-    visited = Set{Int}((source,))
-    queue = Int[source]
-    while !isempty(queue)
-        current = popfirst!(queue)
-
-        @inbounds for i in eachindex(existing_edges)
-            i == skipped_edge && continue
-            neighbor = _other_bridge_vertex(existing_edges[i], current)
-            iszero(neighbor) && continue
-            if neighbor ∉ visited
-                push!(visited, neighbor)
-                push!(queue, neighbor)
-            end
-        end
-
-        for edge in possible_edges
-            neighbor = _other_bridge_vertex(edge, current)
-            iszero(neighbor) && continue
-            if neighbor ∉ visited
-                push!(visited, neighbor)
-                push!(queue, neighbor)
-            end
-        end
-    end
-    return visited
-end
-
-function _has_unhealable_bulk_bridge(
-    existing_edges::Vector{Tuple{Int,Int}}, possible_edges::Vector{Tuple{Int,Int}}
-)::Bool
-    # After removing one edge, KC's oracle can only observe disconnectedness if at least two
-    # already-realized bulk edges remain. Future edges are optional in the optimistic support and
-    # therefore cannot be used to establish persistence of a component.
-    length(existing_edges) < 3 && return false
-
-    @inbounds for skipped in eachindex(existing_edges)
-        first_remaining = findfirst(i -> i != skipped, eachindex(existing_edges))
-        isnothing(first_remaining) && continue
-        source = existing_edges[first_remaining][1]
-        reachable = _bulk_reachable_vertices(
-            existing_edges, possible_edges, skipped, source
-        )
-
-        for i in eachindex(existing_edges)
-            (i == skipped || i == first_remaining) && continue
-            edge = existing_edges[i]
-            if edge[1] ∉ reachable
-                return true
-            end
-        end
-    end
-    return false
-end
-
 struct _GCOnePIPruningPolicy
     bulk_allowed::Array{Bool,4}
     total_edges::Int
-    max_residual_pairs::Int
 end
 
 # Adds the 1PI rule to the `keep` of a Wick transport; weights are those of the wrapped transport.
@@ -123,10 +53,9 @@ function GraphCombinations.transport_weight(
 end
 
 function _gc_onepi_policy(
-    lookup::Dict{NTuple{4,Int},Contraction{S}}, ::Val{E}; max_residual_pairs=1
+    lookup::Dict{NTuple{4,Int},Contraction{S}}, ::Val{E}
 ) where {S<:Statistics,E}
-    isempty(lookup) &&
-        return _GCOnePIPruningPolicy(falses(0, 0, 0, 0), E, max_residual_pairs)
+    isempty(lookup) && return _GCOnePIPruningPolicy(falses(0, 0, 0, 0), E)
 
     max_source_vertex = maximum(cell[1] for cell in keys(lookup))
     max_source_color = maximum(cell[2] for cell in keys(lookup))
@@ -138,7 +67,7 @@ function _gc_onepi_policy(
     for (cell, contraction) in lookup
         bulk_allowed[cell...] = is_bulk(contraction)
     end
-    return _GCOnePIPruningPolicy(bulk_allowed, E, max_residual_pairs)
+    return _GCOnePIPruningPolicy(bulk_allowed, E)
 end
 
 @inline function _gc_bulk_allowed(
@@ -236,53 +165,11 @@ function _gc_onepi_reachable_single_residual(
     return reachable
 end
 
-function _gc_onepi_reachable_generic(
-    policy::_GCOnePIPruningPolicy,
-    state::ColoredPortState,
-    skipped_bulk_edge::Int,
-    source::Int,
-)::UInt128
-    edges = port_edges(state)
-    sources = source_port_counts(state)
-    targets = target_port_counts(state)
-    reachable = _gc_port_vertex_bit(source)
-
-    previous = zero(UInt128)
-    while reachable != previous
-        previous = reachable
-
-        bulk_index = 0
-        for edge in edges
-            _gc_bulk_cell(policy, edge) || continue
-            bulk_index += 1
-            bulk_index == skipped_bulk_edge && continue
-            reachable = _gc_connect_onepi_vertices(reachable, edge.source, edge.target)
-        end
-
-        for source_vertex in axes(sources, 1)
-            for source_color in axes(sources, 2)
-                iszero(sources[source_vertex, source_color]) && continue
-                for target_vertex in axes(targets, 1)
-                    for target_color in axes(targets, 2)
-                        iszero(targets[target_vertex, target_color]) && continue
-                        _gc_bulk_allowed(
-                            policy, source_vertex, source_color, target_vertex, target_color
-                        ) || continue
-                        reachable = _gc_connect_onepi_vertices(
-                            reachable, source_vertex, target_vertex
-                        )
-                    end
-                end
-            end
-        end
-    end
-    return reachable
-end
-
 function (policy::_GCOnePIPruningPolicy)(state::ColoredPortState)::Bool
     edges = port_edges(state)
-    residual_pairs = policy.total_edges - length(edges)
-    residual_pairs > policy.max_residual_pairs && return true
+    # With more than one pairing left the remaining pairings can still heal almost every cut,
+    # so the proof is only attempted at the last step.
+    policy.total_edges - length(edges) > 1 && return true
 
     bulk_count = 0
     for edge in edges
@@ -290,11 +177,7 @@ function (policy::_GCOnePIPruningPolicy)(state::ColoredPortState)::Bool
     end
     bulk_count < 3 && return true
 
-    possible_source, possible_target = if residual_pairs <= 1
-        _gc_single_residual_bulk_edge(policy, state)
-    else
-        (0, 0)
-    end
+    possible_source, possible_target = _gc_single_residual_bulk_edge(policy, state)
 
     for skipped in 1:bulk_count
         bulk_index = 0
@@ -310,13 +193,9 @@ function (policy::_GCOnePIPruningPolicy)(state::ColoredPortState)::Bool
         end
 
         iszero(source) && continue
-        reachable = if residual_pairs <= 1
-            _gc_onepi_reachable_single_residual(
-                policy, state, skipped, source, possible_source, possible_target
-            )
-        else
-            _gc_onepi_reachable_generic(policy, state, skipped, source)
-        end
+        reachable = _gc_onepi_reachable_single_residual(
+            policy, state, skipped, source, possible_source, possible_target
+        )
         bulk_index = 0
         for edge in edges
             _gc_bulk_cell(policy, edge) || continue
