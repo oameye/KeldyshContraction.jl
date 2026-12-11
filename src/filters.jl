@@ -280,15 +280,21 @@ function connected_components(vertices, edges)
     return components
 end
 
-"""Check whether removing any one bulk contraction disconnects the graph."""
+"""
+Check whether removing any one bulk contraction disconnects the graph.
+
+The external contractions stay in the graph, so a vertex left with only an external leg still
+separates the two external points.
+"""
 function is_irreducible(vs::AbstractVector)
     if length(vs) < 2
         return true
     end
 
-    ps = [integer_positions(edge) for edge in vs if is_bulk(edge)]
+    ps = [integer_positions(edge) for edge in vs]
 
-    for i in 1:length(ps)
+    for i in eachindex(vs)
+        is_bulk(vs[i]) || continue
         test_contractions = ps[setdiff(begin:end, i)]
         if !is_connected(test_contractions)
             return false
