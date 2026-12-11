@@ -36,7 +36,7 @@ topologies
 Σ = SelfEnergy(G)
 ```
 
-If only the self-energy is required, construct it directly from the interaction,
+If only the self-energy is required, construct it directly from the interaction (bosonic or fermionic, single or a `LagrangianSum`),
 
 ```julia
 Σ = SelfEnergy(L, Val(2), Val(5))
