@@ -176,7 +176,7 @@ c, q = ϕ[Classical], ϕ[Quantum]
     end
 
     @testset "type_stability" begin
-        using KeldyshContraction: make_NautyDiGraph
+        using KeldyshContraction: canonicalization_graph
 
         vs1 = [
             (c(Out()), bar(q)(Bulk(1))),
@@ -187,7 +187,7 @@ c, q = ϕ[Classical], ϕ[Quantum]
             (c(Bulk(3)), bar(q)(Bulk(3))),
             (c(Bulk(1)), bar(q)(In())),
         ]
-        @inferred make_NautyDiGraph(vs1)
+        @inferred canonicalization_graph(vs1)
         @inferred canonicalize(vs1)
     end
 end
