@@ -113,26 +113,9 @@ function _external_spectral_projection_geometry_variation(
     residue = external_residue * dependent_residue
     δresidue = δexternal_residue * dependent_residue + external_residue * δdependent_residue
 
-    coefficients = convolution_coefficients(reduction)
-    pivot_lines = convolution_pivot_lines(reduction)
-    for index in eachindex(pivot_lines, coefficients)
-        line = pivot_lines[index]
-        coefficient = coefficients[index]
-        data = spectral_data(model, line)
-        δdata = spectral_data_variation(variation, line)
-        coefficientD = convert(D, coefficient)
-        abscoefficientD = convert(D, abs(coefficient))
-        mismatch += coefficientD * convert(D, spectral_energy(data))
-        δmismatch += coefficientD * convert(D, spectral_energy_variation(δdata))
-        width += abscoefficientD * convert(D, spectral_linewidth(data))
-        δwidth += abscoefficientD * convert(D, spectral_linewidth_variation(δdata))
-
-        factor = convert(D, spectral_residue(data))
-        δfactor = convert(D, spectral_residue_variation(δdata))
-        δresidue = δresidue * factor + residue * δfactor
-        residue *= factor
-    end
-    return mismatch, δmismatch, width, δwidth, residue, δresidue
+    return _accumulate_convolution_pivots_variation(
+        reduction, model, variation, mismatch, δmismatch, width, δwidth, residue, δresidue
+    )
 end
 
 """
@@ -151,10 +134,8 @@ function evaluate_external_spectral_projection_variation(
         reduction, model, variation
     )
     D = promote_type(C, V)
-    denominator = mismatch^2 + width^2 / convert(D, 4)
-    δdenominator = convert(D, 2) * mismatch * δmismatch + width * δwidth / convert(D, 2)
-    numerator = residue * width
-    δnumerator = δresidue * width + residue * δwidth
     jacobian = convert(D, convolution_jacobian(reduction))
-    return jacobian * (δnumerator * denominator - numerator * δdenominator) / denominator^2
+    return _lorentzian_convolution_variation_quotient(
+        jacobian, mismatch, δmismatch, width, δwidth, residue, δresidue
+    )
 end

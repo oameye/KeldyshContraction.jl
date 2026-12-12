@@ -145,27 +145,47 @@ function evaluate_spectral_weight_variation(
     return jacobian * derivative
 end
 
-function _convolution_residue_and_variation(
+function _accumulate_convolution_pivots_variation(
     reduction::LorentzianConvolutionReduction{S},
     model::LorentzianSpectralModel{C,S},
     variation::LorentzianSpectralModelVariation{V,S},
-) where {C<:Real,V<:Real,S<:Statistics}
-    D = promote_type(C, V)
-    dependent = convolution_dependent_line(reduction)
-    dependent_data = spectral_data(model, dependent)
-    dependent_variation = spectral_data_variation(variation, dependent)
-    residue = convert(D, spectral_residue(dependent_data))
-    δresidue = convert(D, spectral_residue_variation(dependent_variation))
-
-    for line in convolution_pivot_lines(reduction)
+    mismatch::D,
+    δmismatch::D,
+    width::D,
+    δwidth::D,
+    residue::D,
+    δresidue::D,
+) where {C<:Real,V<:Real,S<:Statistics,D<:Real}
+    coefficients = convolution_coefficients(reduction)
+    pivot_lines = convolution_pivot_lines(reduction)
+    for index in eachindex(pivot_lines, coefficients)
+        line = pivot_lines[index]
+        coefficient = coefficients[index]
         data = spectral_data(model, line)
         δdata = spectral_data_variation(variation, line)
+        coefficientD = convert(D, coefficient)
+        abscoefficientD = convert(D, abs(coefficient))
+        mismatch += coefficientD * convert(D, spectral_energy(data))
+        δmismatch += coefficientD * convert(D, spectral_energy_variation(δdata))
+        width += abscoefficientD * convert(D, spectral_linewidth(data))
+        δwidth += abscoefficientD * convert(D, spectral_linewidth_variation(δdata))
+
         factor = convert(D, spectral_residue(data))
         δfactor = convert(D, spectral_residue_variation(δdata))
         δresidue = δresidue * factor + residue * δfactor
         residue *= factor
     end
-    return residue, δresidue
+    return mismatch, δmismatch, width, δwidth, residue, δresidue
+end
+
+function _lorentzian_convolution_variation_quotient(
+    jacobian::D, mismatch::D, δmismatch::D, width::D, δwidth::D, residue::D, δresidue::D
+) where {D<:Real}
+    denominator = mismatch^2 + width^2 / convert(D, 4)
+    δdenominator = convert(D, 2) * mismatch * δmismatch + width * δwidth / convert(D, 2)
+    numerator = residue * width
+    δnumerator = δresidue * width + residue * δwidth
+    return jacobian * (δnumerator * denominator - numerator * δdenominator) / denominator^2
 end
 
 """
@@ -194,26 +214,14 @@ function evaluate_spectral_convolution_variation(
     δmismatch = -convert(D, spectral_energy_variation(dependent_variation))
     width = convert(D, spectral_linewidth(dependent_data))
     δwidth = convert(D, spectral_linewidth_variation(dependent_variation))
+    residue = convert(D, spectral_residue(dependent_data))
+    δresidue = convert(D, spectral_residue_variation(dependent_variation))
 
-    coefficients = convolution_coefficients(reduction)
-    pivot_lines = convolution_pivot_lines(reduction)
-    for index in eachindex(pivot_lines, coefficients)
-        line = pivot_lines[index]
-        coefficient = coefficients[index]
-        data = spectral_data(model, line)
-        δdata = spectral_data_variation(variation, line)
-        mismatch += convert(D, coefficient) * convert(D, spectral_energy(data))
-        δmismatch += convert(D, coefficient) * convert(D, spectral_energy_variation(δdata))
-        width += convert(D, abs(coefficient)) * convert(D, spectral_linewidth(data))
-        δwidth +=
-            convert(D, abs(coefficient)) * convert(D, spectral_linewidth_variation(δdata))
-    end
-
-    residue, δresidue = _convolution_residue_and_variation(reduction, model, variation)
-    denominator = mismatch^2 + width^2 / convert(D, 4)
-    δdenominator = convert(D, 2) * mismatch * δmismatch + width * δwidth / convert(D, 2)
-    numerator = residue * width
-    δnumerator = δresidue * width + residue * δwidth
+    mismatch, δmismatch, width, δwidth, residue, δresidue = _accumulate_convolution_pivots_variation(
+        reduction, model, variation, mismatch, δmismatch, width, δwidth, residue, δresidue
+    )
     jacobian = convert(D, convolution_jacobian(reduction))
-    return jacobian * (δnumerator * denominator - numerator * δdenominator) / denominator^2
+    return _lorentzian_convolution_variation_quotient(
+        jacobian, mismatch, δmismatch, width, δwidth, residue, δresidue
+    )
 end
