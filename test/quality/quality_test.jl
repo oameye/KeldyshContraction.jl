@@ -204,6 +204,12 @@ using ExplicitImports
     all_concrete(KeldyshContraction.BosonicDistributionTerm)
     all_concrete(KeldyshContraction.BosonicDistributions{ComplexF64})
     all_concrete(KeldyshContraction.CollisionIntegral{ComplexF64,1})
+    all_concrete(KeldyshContraction.ResummedPairResponseValue{ComplexF64})
+    all_concrete(KeldyshContraction.PhysicalPropagatorData{ComplexF64,Float64})
+    all_concrete(
+        KeldyshContraction.PhysicalPropagatorModel{ComplexF64,Float64,typeof(identity)}
+    )
+    all_concrete(KeldyshContraction.PairPolarizationModel{ComplexF64,typeof(identity)})
 end
 
 @testset "No DispatchDoctor exemptions" begin

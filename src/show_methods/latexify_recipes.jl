@@ -296,6 +296,10 @@ function write_latex(io::IO, diagram::Diagram)
 end
 
 function write_latex_diagram_term(io::IO, diagram::Diagram, coefficient)
+    if isempty(diagram)
+        write_latex_number(io, coefficient)
+        return nothing
+    end
     if !SymbolicUtils._isone(coefficient)
         write_latex_number(io, coefficient)
         isempty(diagram) || write(io, " ")
