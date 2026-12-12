@@ -189,6 +189,12 @@ using ExplicitImports
             Rational{Int64},Tuple{Symbol},Tuple{Symbol}
         },
     )
+    all_concrete(KeldyshContraction.CollectiveModePole{Float64})
+    all_concrete(
+        KeldyshContraction.FrequencyDependentProjectedOperator{
+            Tuple{Symbol},Tuple{Symbol},typeof(identity)
+        },
+    )
     all_concrete(
         KeldyshContraction.ExceptionalFrequencyClassification{KeldyshContraction.Boson,2,0}
     )

@@ -90,12 +90,21 @@ end
         :CollisionProjectionFunctional,
         :MomentumProjectionFunctional,
         :ProjectedCollisionMatrix,
+        :CollectiveModePole,
+        :FrequencyDependentProjectedOperator,
         :left_projection_basis,
         :right_perturbation_basis,
         :perturbation_amplitude,
         :project_collision_channel,
         :project_collision_integrand,
         :projected_collision_matrix,
+        :mode_frequency,
+        :mode_damping,
+        :complex_pole,
+        :pole_residual,
+        :is_stable_mode,
+        :collective_mode_poles,
+        :solve_collective_mode_pole,
     )
         @test !is_exported(name)
         VERSION >= v"1.11" && @test Base.ispublic(KC, name)

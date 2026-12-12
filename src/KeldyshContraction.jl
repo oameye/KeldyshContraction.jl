@@ -100,6 +100,7 @@ const ComplexRationals = Complex{Rational{Int64}}
     include("finite_width_projected_matrix.jl")
     include("collision_projected_matrix.jl")
     include("occupation_integrands.jl")
+    include("collective_mode_poles.jl")
 
     # Legacy private routing used only by the pre-Fourier collision reducer.
     include("propagator_algebra/legacy_momentum_routing.jl")
@@ -157,6 +158,8 @@ const ComplexRationals = Complex{Rational{Int64}}
     CollisionProjectionFunctional,
     MomentumProjectionFunctional,
     ProjectedCollisionMatrix,
+    CollectiveModePole,
+    FrequencyDependentProjectedOperator,
     SpectralSelfEnergySector,
     SpectralSelfEnergyKernel,
     BackgroundSpectralSelfEnergyKernel,
@@ -212,6 +215,13 @@ const ComplexRationals = Complex{Rational{Int64}}
     project_collision_channel,
     project_collision_integrand,
     projected_collision_matrix,
+    mode_frequency,
+    mode_damping,
+    complex_pole,
+    pole_residual,
+    is_stable_mode,
+    collective_mode_poles,
+    solve_collective_mode_pole,
     spectral_self_energy_terms,
     background_spectral_self_energy_terms,
     spectral_self_energy_blocked_terms,
