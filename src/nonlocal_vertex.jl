@@ -93,7 +93,13 @@ struct VertexFactor
     arguments::Vector{LinearMomentum}
 end
 
-"""Return the exact routed `LinearMomentum` arguments of a `VertexFactor`."""
+"""
+    vertex_arguments(vf::VertexFactor)
+    vertex_arguments(c::NonLocalFourierContribution{C,1})
+
+Return the exact routed `LinearMomentum` arguments of a `VertexFactor` (or of the sole
+vertex factor in a first-order `NonLocalFourierContribution`).
+"""
 vertex_arguments(vf::VertexFactor) = vf.arguments
 
 Base.length(vf::VertexFactor) = length(vf.arguments)
@@ -370,50 +376,76 @@ end
 ############################################################
 
 """
-    NonLocalFourierContribution{C<:Number}
+    NonLocalFourierContribution{C<:Number,O}
 
 Numeric coefficient, exact derivative `MomentumPolynomial`, and exact routed
-[`VertexFactor`](@ref) attached to one canonical Fourier graph.
+`NTuple{O,VertexFactor}` (canonically sorted across the `O` bulk vertices) attached to one
+canonical Fourier graph at perturbation order `O`.
 """
-struct NonLocalFourierContribution{C<:Number}
+struct NonLocalFourierContribution{C<:Number,O}
     coefficient::C
     kinematic::MomentumPolynomial{ComplexRationals}
-    vertex_factor::VertexFactor
+    vertex_factors::NTuple{O,VertexFactor}
+end
+
+function NonLocalFourierContribution(
+    coefficient::C,
+    kinematic::MomentumPolynomial{ComplexRationals},
+    vf::VertexFactor,
+) where {C<:Number}
+    return NonLocalFourierContribution{C,1}(coefficient, kinematic, (vf,))
+end
+
+function Base.getproperty(c::NonLocalFourierContribution{C,1}, s::Symbol) where {C}
+    if s === :vertex_factor
+        return getfield(c, :vertex_factors)[1]
+    end
+    return getfield(c, s)
 end
 
 kinematic_factor(c::NonLocalFourierContribution) = c.kinematic
 
+"""
+    vertex_factors(c::NonLocalFourierContribution)
+
+Return the canonically ordered `NTuple{O,VertexFactor}` carried by a
+[`NonLocalFourierContribution`](@ref) at perturbation order `O`.
+"""
+vertex_factors(c::NonLocalFourierContribution) = c.vertex_factors
+
+vertex_arguments(c::NonLocalFourierContribution{C,1}) where {C} = c.vertex_factors[1].arguments
+
 function Base.isequal(
-    a::NonLocalFourierContribution{C}, b::NonLocalFourierContribution{C}
-) where {C<:Number}
+    a::NonLocalFourierContribution{C,O}, b::NonLocalFourierContribution{C,O}
+) where {C<:Number,O}
     return isequal(a.coefficient, b.coefficient) &&
            isequal(a.kinematic, b.kinematic) &&
-           isequal(a.vertex_factor, b.vertex_factor)
+           isequal(a.vertex_factors, b.vertex_factors)
 end
 Base.:(==)(a::NonLocalFourierContribution, b::NonLocalFourierContribution) = isequal(a, b)
 function Base.hash(c::NonLocalFourierContribution, h::UInt)
     return hash(
         NonLocalFourierContribution,
-        hash(c.vertex_factor, hash(c.kinematic, hash(c.coefficient, h))),
+        hash(c.vertex_factors, hash(c.kinematic, hash(c.coefficient, h))),
     )
 end
 
 """Collection of exact momentum-space diagrams with non-local vertex factors."""
-struct NonLocalFourierDiagrams{C<:Number,S<:Statistics,E1,E2}
-    diagrams::Dict{FourierDiagram{S,E1,E2,Nothing},Vector{NonLocalFourierContribution{C}}}
+struct NonLocalFourierDiagrams{C<:Number,S<:Statistics,O,E1,E2}
+    diagrams::Dict{FourierDiagram{S,E1,E2,Nothing},Vector{NonLocalFourierContribution{C,O}}}
 end
 
-function NonLocalFourierDiagrams{C,S,E1,E2}() where {C<:Number,S<:Statistics,E1,E2}
+function NonLocalFourierDiagrams{C,S,O,E1,E2}() where {C<:Number,S<:Statistics,O,E1,E2}
     K = FourierDiagram{S,E1,E2,Nothing}
-    return NonLocalFourierDiagrams{C,S,E1,E2}(
-        Dict{K,Vector{NonLocalFourierContribution{C}}}()
+    return NonLocalFourierDiagrams{C,S,O,E1,E2}(
+        Dict{K,Vector{NonLocalFourierContribution{C,O}}}()
     )
 end
 
 function SmallCollections.default(
-    ::Type{NonLocalFourierDiagrams{C,S,E1,E2}}
-) where {C,S,E1,E2}
-    return NonLocalFourierDiagrams{C,S,E1,E2}()
+    ::Type{NonLocalFourierDiagrams{C,S,O,E1,E2}}
+) where {C,S,O,E1,E2}
+    return NonLocalFourierDiagrams{C,S,O,E1,E2}()
 end
 
 Base.length(c::NonLocalFourierDiagrams) = length(c.diagrams)
@@ -421,54 +453,54 @@ Base.isempty(c::NonLocalFourierDiagrams) = isempty(c.diagrams)
 Base.iszero(c::NonLocalFourierDiagrams) = isempty(c.diagrams)
 Base.iterate(c::NonLocalFourierDiagrams) = iterate(c.diagrams)
 Base.iterate(c::NonLocalFourierDiagrams, state) = iterate(c.diagrams, state)
-function Base.eltype(::Type{NonLocalFourierDiagrams{C,S,E1,E2}}) where {C,S,E1,E2}
-    return Pair{FourierDiagram{S,E1,E2,Nothing},Vector{NonLocalFourierContribution{C}}}
+function Base.eltype(::Type{NonLocalFourierDiagrams{C,S,O,E1,E2}}) where {C,S,O,E1,E2}
+    return Pair{FourierDiagram{S,E1,E2,Nothing},Vector{NonLocalFourierContribution{C,O}}}
 end
 function Base.isequal(
-    a::NonLocalFourierDiagrams{C,S,E1,E2}, b::NonLocalFourierDiagrams{C,S,E1,E2}
-) where {C,S,E1,E2}
+    a::NonLocalFourierDiagrams{C,S,O,E1,E2}, b::NonLocalFourierDiagrams{C,S,O,E1,E2}
+) where {C,S,O,E1,E2}
     return isequal(a.diagrams, b.diagrams)
 end
 Base.:(==)(a::NonLocalFourierDiagrams, b::NonLocalFourierDiagrams) = isequal(a, b)
 Base.hash(c::NonLocalFourierDiagrams, h::UInt) = hash(c.diagrams, h)
 
 function _push_nonlocal_fourier!(
-    collection::NonLocalFourierDiagrams{C,S,E1,E2},
+    collection::NonLocalFourierDiagrams{C,S,O,E1,E2},
     graph::FourierDiagram{S,E1,E2,Nothing},
     coefficient::D,
     kinematic::MomentumPolynomial{ComplexRationals},
-    vertex_factor::VertexFactor,
-) where {C<:Number,D<:Number,S<:Statistics,E1,E2}
+    vfs::NTuple{O,VertexFactor},
+) where {C<:Number,D<:Number,S<:Statistics,O,E1,E2}
     value = _simplify(convert(C, coefficient))
     iszero(value) && return collection
 
     contributions = get!(collection.diagrams, graph) do
-        return NonLocalFourierContribution{C}[]
+        return NonLocalFourierContribution{C,O}[]
     end
     for i in eachindex(contributions)
         existing = contributions[i]
         isequal(existing.kinematic, kinematic) || continue
-        isequal(existing.vertex_factor, vertex_factor) || continue
+        isequal(existing.vertex_factors, vfs) || continue
         combined = _simplify(existing.coefficient + value)
         if iszero(combined)
             deleteat!(contributions, i)
             isempty(contributions) && delete!(collection.diagrams, graph)
         else
-            contributions[i] = NonLocalFourierContribution{C}(
-                combined, kinematic, vertex_factor
+            contributions[i] = NonLocalFourierContribution{C,O}(
+                combined, kinematic, vfs
             )
         end
         return collection
     end
-    push!(contributions, NonLocalFourierContribution{C}(value, kinematic, vertex_factor))
+    push!(contributions, NonLocalFourierContribution{C,O}(value, kinematic, vfs))
     return collection
 end
 
 """Exact Fourier-space dressed propagator with a non-local vertex kernel."""
 struct NonLocalFourierDressedPropagator{C<:Number,S<:Statistics,O,E1,E2,F,A}
-    keldysh::NonLocalFourierDiagrams{C,S,E1,E2}
-    retarded::NonLocalFourierDiagrams{C,S,E1,E2}
-    advanced::NonLocalFourierDiagrams{C,S,E1,E2}
+    keldysh::NonLocalFourierDiagrams{C,S,O,E1,E2}
+    retarded::NonLocalFourierDiagrams{C,S,O,E1,E2}
+    advanced::NonLocalFourierDiagrams{C,S,O,E1,E2}
     kernel::VertexKernel{F,A}
     parameter::ParameterMonomial
     target::FieldFamily{S}
@@ -501,9 +533,9 @@ end
 
 """Exact Fourier-space self-energy with a non-local vertex kernel."""
 struct NonLocalFourierSelfEnergy{C<:Number,S<:Statistics,O,E1,E2,F,A}
-    keldysh::NonLocalFourierDiagrams{C,S,E1,E2}
-    retarded::NonLocalFourierDiagrams{C,S,E1,E2}
-    advanced::NonLocalFourierDiagrams{C,S,E1,E2}
+    keldysh::NonLocalFourierDiagrams{C,S,O,E1,E2}
+    retarded::NonLocalFourierDiagrams{C,S,O,E1,E2}
+    advanced::NonLocalFourierDiagrams{C,S,O,E1,E2}
     kernel::VertexKernel{F,A}
     parameter::ParameterMonomial
     target::FieldFamily{S}
@@ -605,14 +637,26 @@ function _build_vertex_factor(
     end
 end
 
+function _vertex_factor_isless(a::VertexFactor, b::VertexFactor)::Bool
+    a.kernel_name === b.kernel_name || return isless(a.kernel_name, b.kernel_name)
+    na, nb = length(a.arguments), length(b.arguments)
+    na == nb || return na < nb
+    @inbounds for i in 1:na
+        aa, ab = a.arguments[i], b.arguments[i]
+        isequal(aa, ab) || return _linear_momentum_isless(aa, ab)
+    end
+    return false
+end
+
 function _route_nonlocal_pairing(
     contractions_vec::Vector{Contraction{S}},
     slots_vec::Vector{Tuple{Int,Int}},
-    legs::Vector{Field{S}},
+    vertex_legs::Vector{Vector{Field{S}}},
     kernel::VertexKernel{F,A},
+    ::Val{O},
     ::Val{E},
     ::Val{E2},
-) where {S<:Statistics,F,A,E,E2}
+) where {S<:Statistics,F,A,O,E,E2}
     decorated = Vector{Edge{S}}(undef, E)
     stripped = Vector{Edge{S}}(undef, E)
     slots = copy(slots_vec)
@@ -648,21 +692,34 @@ function _route_nonlocal_pairing(
     )
     lowered = lower_fourier_derivatives(decorated_routed)
 
-    nlegs = length(legs)
-    leg_momenta = Vector{LinearMomentum}(undef, nlegs)
+    nlegs = length(vertex_legs[1])
+    leg_momenta = [Vector{LinearMomentum}(undef, nlegs) for _ in 1:O]
     @inbounds for i in 1:E
         u_idx, b_idx = slots[i]
         p = routed.edge_momenta[i]
         if u_idx > 2
-            leg_momenta[u_idx - 2] = p
+            offset = u_idx - 3
+            v = offset ÷ nlegs + 1
+            s = offset % nlegs + 1
+            leg_momenta[v][s] = p
         end
         if b_idx > 2
-            leg_momenta[b_idx - 2] = p
+            offset = b_idx - 3
+            v = offset ÷ nlegs + 1
+            s = offset % nlegs + 1
+            leg_momenta[v][s] = p
         end
     end
 
-    vf = _build_vertex_factor(kernel, legs, leg_momenta)
-    return routed, kinematic_factor(lowered), vf
+    vfs = Vector{VertexFactor}(undef, O)
+    @inbounds for v in 1:O
+        vfs[v] = _build_vertex_factor(kernel, vertex_legs[v], leg_momenta[v])
+    end
+    if O > 1
+        sort!(vfs; lt=_vertex_factor_isless)
+    end
+    vf_tuple = ntuple(v -> vfs[v], Val(O))
+    return routed, kinematic_factor(lowered), vf_tuple
 end
 
 function _nonlocal_should_regularise(L::NonLocalVertex)
@@ -672,27 +729,108 @@ function _nonlocal_should_regularise(L::NonLocalVertex)
     return false
 end
 
+function _recurse_nonlocal_matching!(
+    out::NonLocalFourierDiagrams{CD,S,O,E,E2},
+    k::Int,
+    u_indices::Vector{Int},
+    b_indices::Vector{Int},
+    candidates::Vector{Vector{Tuple{Int,Contraction{S}}}},
+    chosen_contractions::Vector{Contraction{S}},
+    chosen_slots::Vector{Tuple{Int,Int}},
+    paired_indices::Vector{Int},
+    used::Vector{Bool},
+    seq::Vector{Field{S}},
+    vertex_legs::Vector{Vector{Field{S}}},
+    kernel::VertexKernel{F,A},
+    term_prefactor::CD,
+    ::Val{O},
+    ::Val{E},
+    ::Val{E2},
+)::Nothing where {CD<:Number,S<:Statistics,F,A,O,E,E2}
+    if k > E
+        passes_wick_filters(chosen_contractions) || return nothing
+        sign = _sequence_pairing_sign(S, seq, paired_indices)
+        graph, kinematic, vfs = _route_nonlocal_pairing(
+            chosen_contractions, chosen_slots, vertex_legs, kernel, Val(O), Val(E), Val(E2)
+        )
+        coeff = term_prefactor * sign
+        _push_nonlocal_fourier!(out, graph, coeff, kinematic, vfs)
+        return nothing
+    end
+    u_idx = u_indices[k]
+    @inbounds for (l, contraction) in candidates[k]
+        used[l] && continue
+        used[l] = true
+        b_idx = b_indices[l]
+        chosen_contractions[k] = contraction
+        chosen_slots[k] = (u_idx, b_idx)
+        paired_indices[2k - 1] = u_idx
+        paired_indices[2k] = b_idx
+        _recurse_nonlocal_matching!(
+            out,
+            k + 1,
+            u_indices,
+            b_indices,
+            candidates,
+            chosen_contractions,
+            chosen_slots,
+            paired_indices,
+            used,
+            seq,
+            vertex_legs,
+            kernel,
+            term_prefactor,
+            Val(O),
+            Val(E),
+            Val(E2),
+        )
+        used[l] = false
+    end
+    return nothing
+end
+
 function _contract_nonlocal_component!(
-    out::NonLocalFourierDiagrams{CD,S,E,E2},
+    out::NonLocalFourierDiagrams{CD,S,O,E,E2},
     ext_out::Field{S},
     ext_in::Field{S},
+    ext_coeff::Number,
     L::NonLocalVertex{C,S,F,A},
+    ::Val{O},
     ::Val{E},
     ::Val{E2};
     regularise::Bool,
     _set_reg_to_zero::Bool,
-) where {CD<:Number,C<:Number,S<:Statistics,E,E2,F,A}
-    prefactor_wick = wick_prefactor(CD, Val(1))
-    imag_factor = convert(CD, im^E)
+) where {CD<:Number,C<:Number,S<:Statistics,O,E,E2,F,A}
+    base_prefactor =
+        wick_prefactor(CD, Val(O)) * convert(CD, im^E) * convert(CD, ext_coeff)
+    nterms = length(L.terms)
+    nlegs = length(first(L.terms).legs)
 
-    for term in L.terms
-        nlegs = length(term.legs)
-        seq = Vector{Field{S}}(undef, nlegs + 2)
-        seq[1] = ext_out
-        seq[2] = ext_in
-        @inbounds for i in 1:nlegs
-            seq[i + 2] = term.legs[i]
+    seq = Vector{Field{S}}(undef, O * nlegs + 2)
+    seq[1] = ext_out
+    seq[2] = ext_in
+    vertex_legs = Vector{Vector{Field{S}}}(undef, O)
+    chosen_contractions = Vector{Contraction{S}}(undef, E)
+    chosen_slots = Vector{Tuple{Int,Int}}(undef, E)
+    paired_indices = Vector{Int}(undef, 2E)
+    used = fill(false, E)
+
+    for exponents in Combinatorics.multiexponents(nterms, O)
+        idxs = indices_from_counts(exponents)
+        mult = Combinatorics.multinomial(exponents...)
+        term_coeff = convert(CD, mult)
+        @inbounds for v in 1:O
+            term = L.terms[idxs[v]]
+            term_coeff *= convert(CD, term.coefficient)
+            vertex_legs[v] = term.legs
+            bulk_pos = Bulk(v)
+            base_idx = 2 + (v - 1) * nlegs
+            for s in 1:nlegs
+                seq[base_idx + s] = term.legs[s](bulk_pos)
+            end
         end
+        iszero(term_coeff) && continue
+        term_prefactor = base_prefactor * term_coeff
 
         u_indices = Int[]
         b_indices = Int[]
@@ -730,38 +868,25 @@ function _contract_nonlocal_component!(
             candidates[k] = cand
         end
 
-        chosen_contractions = Vector{Contraction{S}}(undef, E)
-        chosen_slots = Vector{Tuple{Int,Int}}(undef, E)
-        paired_indices = Vector{Int}(undef, 2E)
-        used = fill(false, E)
-
-        function recurse(k::Int)
-            if k > E
-                passes_wick_filters(chosen_contractions) || return nothing
-                sign = _sequence_pairing_sign(S, seq, paired_indices)
-                graph, kinematic, vf = _route_nonlocal_pairing(
-                    chosen_contractions, chosen_slots, term.legs, L.kernel, Val(E), Val(E2)
-                )
-                coeff = prefactor_wick * imag_factor * convert(CD, term.coefficient) * sign
-                _push_nonlocal_fourier!(out, graph, coeff, kinematic, vf)
-                return nothing
-            end
-            u_idx = u_indices[k]
-            for (l, contraction) in candidates[k]
-                used[l] && continue
-                used[l] = true
-                b_idx = b_indices[l]
-                chosen_contractions[k] = contraction
-                chosen_slots[k] = (u_idx, b_idx)
-                paired_indices[2k - 1] = u_idx
-                paired_indices[2k] = b_idx
-                recurse(k + 1)
-                used[l] = false
-            end
-            return nothing
-        end
-
-        recurse(1)
+        fill!(used, false)
+        _recurse_nonlocal_matching!(
+            out,
+            1,
+            u_indices,
+            b_indices,
+            candidates,
+            chosen_contractions,
+            chosen_slots,
+            paired_indices,
+            used,
+            seq,
+            vertex_legs,
+            L.kernel,
+            term_prefactor,
+            Val(O),
+            Val(E),
+            Val(E2),
+        )
     end
     return out
 end
@@ -781,26 +906,32 @@ function _external_endpoints(ext_mul::QMul{C,S}) where {C<:Number,S<:Statistics}
 end
 
 """
+    fourier_dressed_propagator(L::NonLocalVertex, ::Val{O}, ::Val{E}; target=nothing, preserve_regularisation=false)
     fourier_dressed_propagator(L::NonLocalVertex, ::Val{E}; target=nothing, preserve_regularisation=false)
     fourier_dressed_propagator(L::NonLocalVertex; target=nothing, preserve_regularisation=false)
 
-Compute the first-order (1-loop) Fourier-space dressed propagator for a [`NonLocalVertex`](@ref),
-retaining exact routed momentum arguments in each diagram's [`VertexFactor`](@ref) alongside
-derivative kinematics. Pass `SelfEnergy(GF)` to amputate external legs.
+Compute the order-`O` Fourier-space dressed propagator for a [`NonLocalVertex`](@ref),
+retaining exact routed momentum arguments in each diagram's canonically ordered
+`NTuple{O,VertexFactor}` alongside derivative kinematics. Pass `SelfEnergy(GF)` to
+amputate external legs and retain only 1PI contributions.
 
-Equal-time `advanced_to_retarded` simplification is intentionally not applied, matching
-`DressedPropagator(...; simplify=false)`, because general frequency-dependent bilocal
-kernels have distinct interaction times `t_x != t_y`.
+The two-argument and one-argument forms default to first order (`Val(1)`). Equal-time
+`advanced_to_retarded` simplification is intentionally not applied, matching
+`DressedPropagator(...; simplify=false)`, while causal loop filtering treats each bulk vertex
+as an instantaneous spatial interaction `V(x - y) δ(t_x - t_y)`.
 """
 function fourier_dressed_propagator(
     L::NonLocalVertex{C,S,F,A},
+    ::Val{O},
     ::Val{E};
     target=nothing,
     preserve_regularisation::Bool=false,
-) where {C<:Number,S<:Statistics,F,A,E}
-    number_of_propagators(L) + 1 == E || throw(
+) where {C<:Number,S<:Statistics,F,A,O,E}
+    O isa Int && O >= 1 || throw(ArgumentError("perturbation order must be a positive Int"))
+    expected_E = number_of_propagators(L) * O + 1
+    expected_E == E || throw(
         ArgumentError(
-            "Val($E) does not match expected propagator count $(number_of_propagators(L) + 1)"
+            "Val($E) does not match expected propagator count $expected_E for order $O"
         ),
     )
     f1, f2 = _nonlocal_propagator_fields(L, target)
@@ -808,54 +939,57 @@ function fourier_dressed_propagator(
     keldysh_ext, retarded_ext, advanced_ext = propagator_external_products(S, f1, f2)
 
     CD = diagram_coefficient_type(C)
-    E2 = max_edges(1)
+    E2 = max_edges(O)
     regularise = _nonlocal_should_regularise(L)
     _set_reg_to_zero = !preserve_regularisation
 
-    keldysh = NonLocalFourierDiagrams{CD,S,E,E2}()
-    retarded = NonLocalFourierDiagrams{CD,S,E,E2}()
-    advanced = NonLocalFourierDiagrams{CD,S,E,E2}()
+    keldysh = NonLocalFourierDiagrams{CD,S,O,E,E2}()
+    retarded = NonLocalFourierDiagrams{CD,S,O,E,E2}()
+    advanced = NonLocalFourierDiagrams{CD,S,O,E,E2}()
 
     for (dest, ext_mul) in (
         (keldysh, keldysh_ext), (retarded, retarded_ext), (advanced, advanced_ext)
     )
         ext_out, ext_in, ext_coeff = _external_endpoints(ext_mul)
         _contract_nonlocal_component!(
-            dest, ext_out, ext_in, L, Val(E), Val(E2); regularise, _set_reg_to_zero
+            dest,
+            ext_out,
+            ext_in,
+            ext_coeff,
+            L,
+            Val(O),
+            Val(E),
+            Val(E2);
+            regularise,
+            _set_reg_to_zero,
         )
-        if !isone(ext_coeff)
-            for (g, contribs) in dest
-                for i in eachindex(contribs)
-                    c = contribs[i]
-                    contribs[i] = NonLocalFourierContribution{CD}(
-                        _simplify(convert(CD, ext_coeff) * c.coefficient),
-                        c.kinematic,
-                        c.vertex_factor,
-                    )
-                end
-            end
-        end
     end
 
-    return NonLocalFourierDressedPropagator{CD,S,1,E,E2,F,A}(
-        keldysh, retarded, advanced, L.kernel, L.parameter, selected_target
+    return NonLocalFourierDressedPropagator{CD,S,O,E,E2,F,A}(
+        keldysh, retarded, advanced, L.kernel, L.parameter^O, selected_target
     )
+end
+
+function fourier_dressed_propagator(
+    L::NonLocalVertex, ::Val{E}; target=nothing, preserve_regularisation::Bool=false
+) where {E}
+    return fourier_dressed_propagator(L, Val(1), Val(E); target, preserve_regularisation)
 end
 
 function fourier_dressed_propagator(
     L::NonLocalVertex; target=nothing, preserve_regularisation::Bool=false
 )
     return fourier_dressed_propagator(
-        L, Val(number_of_propagators(L) + 1); target, preserve_regularisation
+        L, Val(1), Val(number_of_propagators(L) + 1); target, preserve_regularisation
     )
 end
 
 function _construct_nonlocal_fourier_self_energy!(
     self_energy::SmallCollections.SmallDict,
-    diagrams::NonLocalFourierDiagrams{C,S,E,E2},
+    diagrams::NonLocalFourierDiagrams{C,S,O,E,E2},
     ::Val{SE},
     ::Val{ST},
-) where {C<:Number,S<:Statistics,E,E2,SE,ST}
+) where {C<:Number,S<:Statistics,O,E,E2,SE,ST}
     for (graph, contributions) in diagrams
         coordinate_edges = contractions(graph.coordinate)
         is_irreducible(coordinate_edges) || continue
@@ -877,7 +1011,7 @@ function _construct_nonlocal_fourier_self_energy!(
                 amputated,
                 contribution.coefficient,
                 contribution.kinematic,
-                contribution.vertex_factor,
+                contribution.vertex_factors,
             )
         end
     end
@@ -889,7 +1023,7 @@ function SelfEnergy(
 ) where {C<:Number,S<:Statistics,O,E1,E2,F,A}
     SE = E1 - 2
     ST = max_edges(O)
-    D = NonLocalFourierDiagrams{C,S,SE,ST}
+    D = NonLocalFourierDiagrams{C,S,O,SE,ST}
     self_energy = SmallCollections.SmallDict{3,PropagatorType.T,D}((
         PropagatorType.Advanced => D(),
         PropagatorType.Retarded => D(),
@@ -907,15 +1041,15 @@ function SelfEnergy(
 end
 
 function _nonlocal_fourier_zero(
-    ::Type{NonLocalFourierDiagrams{C,S,E1,E2}}
-) where {C,S,E1,E2}
-    return NonLocalFourierDiagrams{C,S,E1,E2}()
+    ::Type{NonLocalFourierDiagrams{C,S,O,E1,E2}}
+) where {C,S,O,E1,E2}
+    return NonLocalFourierDiagrams{C,S,O,E1,E2}()
 end
 
 function matrix(
     G::NonLocalFourierDressedPropagator{C,Boson,O,E1,E2}
 ) where {C<:Number,O,E1,E2}
-    D = NonLocalFourierDiagrams{C,Boson,E1,E2}
+    D = NonLocalFourierDiagrams{C,Boson,O,E1,E2}
     result = Matrix{D}(undef, 2, 2)
     result[1, 1] = G.keldysh
     result[1, 2] = G.retarded
@@ -927,7 +1061,7 @@ end
 function matrix(
     G::NonLocalFourierDressedPropagator{C,Fermion,O,E1,E2}
 ) where {C<:Number,O,E1,E2}
-    D = NonLocalFourierDiagrams{C,Fermion,E1,E2}
+    D = NonLocalFourierDiagrams{C,Fermion,O,E1,E2}
     result = Matrix{D}(undef, 2, 2)
     result[1, 1] = G.retarded
     result[1, 2] = G.keldysh
@@ -939,7 +1073,7 @@ end
 function matrix(
     G::NonLocalFourierDressedPropagator{C,Mixed,O,E1,E2}
 ) where {C<:Number,O,E1,E2}
-    D = NonLocalFourierDiagrams{C,Mixed,E1,E2}
+    D = NonLocalFourierDiagrams{C,Mixed,O,E1,E2}
     result = Matrix{D}(undef, 2, 2)
     if is_bosonic(G.target)
         result[1, 1] = G.keldysh
@@ -956,7 +1090,7 @@ function matrix(
 end
 
 function matrix(Σ::NonLocalFourierSelfEnergy{C,Boson,O,E1,E2}) where {C<:Number,O,E1,E2}
-    D = NonLocalFourierDiagrams{C,Boson,E1,E2}
+    D = NonLocalFourierDiagrams{C,Boson,O,E1,E2}
     result = Matrix{D}(undef, 2, 2)
     result[1, 1] = _nonlocal_fourier_zero(D)
     result[1, 2] = Σ.advanced
@@ -966,7 +1100,7 @@ function matrix(Σ::NonLocalFourierSelfEnergy{C,Boson,O,E1,E2}) where {C<:Number
 end
 
 function matrix(Σ::NonLocalFourierSelfEnergy{C,Fermion,O,E1,E2}) where {C<:Number,O,E1,E2}
-    D = NonLocalFourierDiagrams{C,Fermion,E1,E2}
+    D = NonLocalFourierDiagrams{C,Fermion,O,E1,E2}
     result = Matrix{D}(undef, 2, 2)
     result[1, 1] = Σ.retarded
     result[1, 2] = Σ.keldysh
@@ -976,7 +1110,7 @@ function matrix(Σ::NonLocalFourierSelfEnergy{C,Fermion,O,E1,E2}) where {C<:Numb
 end
 
 function matrix(Σ::NonLocalFourierSelfEnergy{C,Mixed,O,E1,E2}) where {C<:Number,O,E1,E2}
-    D = NonLocalFourierDiagrams{C,Mixed,E1,E2}
+    D = NonLocalFourierDiagrams{C,Mixed,O,E1,E2}
     result = Matrix{D}(undef, 2, 2)
     if is_bosonic(Σ.target)
         result[1, 1] = _nonlocal_fourier_zero(D)
@@ -1035,11 +1169,24 @@ function evaluate_vertex_factor(
     return kernel.evaluator(evaluated...)
 end
 
+@inline function _evaluate_vertex_factors(
+    kernel::VertexKernel, vfs::NTuple{1,VertexFactor}, basis_momenta
+)
+    return evaluate_vertex_factor(kernel, vfs[1], basis_momenta)
+end
+
+@inline function _evaluate_vertex_factors(
+    kernel::VertexKernel, vfs::NTuple{O,VertexFactor}, basis_momenta
+) where {O}
+    vals = map(vf -> evaluate_vertex_factor(kernel, vf, basis_momenta), vfs)
+    return prod(vals)
+end
+
 """
     evaluate_nonlocal_contribution(kernel::VertexKernel, contribution::NonLocalFourierContribution, basis_momenta; vertex_momenta=basis_momenta)
 
 Evaluate the full scalar weight of one [`NonLocalFourierContribution`](@ref):
-`contribution.coefficient * evaluate_kinematic_factor(contribution.kinematic, basis_momenta) * evaluate_vertex_factor(kernel, contribution.vertex_factor, vertex_momenta)`.
+`contribution.coefficient * evaluate_kinematic_factor(contribution.kinematic, basis_momenta) * prod(evaluate_vertex_factor(kernel, vf, vertex_momenta) for vf in vertex_factors(contribution))`.
 
 When `contribution.kinematic` is the constant identity (no derivatives), `basis_momenta`
 may be scalar, tuple, vector, or named-tuple momenta matching `vertex_momenta`.
@@ -1051,6 +1198,6 @@ function evaluate_nonlocal_contribution(
     vertex_momenta=basis_momenta,
 )
     k_val = evaluate_kinematic_factor(contribution.kinematic, basis_momenta)
-    v_val = evaluate_vertex_factor(kernel, contribution.vertex_factor, vertex_momenta)
+    v_val = _evaluate_vertex_factors(kernel, contribution.vertex_factors, vertex_momenta)
     return contribution.coefficient * k_val * v_val
 end
