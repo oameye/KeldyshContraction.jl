@@ -156,6 +156,10 @@ function Base.show(io::IO, ds::Diagrams)
 end
 function show_key(io::IO, terms::AbstractDict{K,C}, key::K) where {K,C}
     prefactor = terms[key]
+    if isempty(key) && SymbolicUtils._isone(prefactor)
+        write(io, "1")
+        return nothing
+    end
     print_number(io, prefactor)
     if !isempty(key)
         !SymbolicUtils._isone(prefactor) ? show(io, *) : write(io, "")

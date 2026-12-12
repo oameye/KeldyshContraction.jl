@@ -32,9 +32,13 @@ function construct_self_energy!(
             continue
         end
 
-        bulk_propagators = FixedVector{E - 2,Edge{S}}(
-            edge for edge in _contractions if is_bulk(edge)
-        )
+        # SmallCollections cannot build a zero-length FixedVector from a generator; a quadratic
+        # vertex at first order leaves no bulk propagator.
+        bulk_propagators = if E == 2
+            FixedVector{0,Edge{S}}(Edge{S}[])
+        else
+            FixedVector{E - 2,Edge{S}}(edge for edge in _contractions if is_bulk(edge))
+        end
         push!(
             self_energy[self_energy_type(S, dict)],
             Diagram(bulk_propagators, Val(E2)),
