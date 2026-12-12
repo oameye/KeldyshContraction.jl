@@ -122,6 +122,18 @@ using ExplicitImports
             KeldyshContraction.HomogeneousWignerContext,
         },
     )
+    all_concrete(KeldyshContraction.CollisionProjectionBasis{Tuple{Symbol},Tuple{Symbol}})
+    all_concrete(
+        KeldyshContraction.CollisionPerturbationClosure{Rational{Int64},typeof(identity)}
+    )
+    all_concrete(
+        KeldyshContraction.CollisionProjectionFunctional{Rational{Int64},typeof(identity)}
+    )
+    all_concrete(
+        KeldyshContraction.ProjectedCollisionMatrix{
+            Rational{Int64},Tuple{Symbol},Tuple{Symbol}
+        },
+    )
     all_concrete(
         KeldyshContraction.ExceptionalFrequencyClassification{KeldyshContraction.Boson,2,0}
     )

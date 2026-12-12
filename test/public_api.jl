@@ -76,6 +76,15 @@ end
         :energy_moment_projection,
         :moment_weight,
         :linearize_collision_moment,
+        :CollisionProjectionBasis,
+        :CollisionPerturbationClosure,
+        :CollisionProjectionFunctional,
+        :ProjectedCollisionMatrix,
+        :left_projection_basis,
+        :right_perturbation_basis,
+        :perturbation_amplitude,
+        :project_collision_channel,
+        :projected_collision_matrix,
     )
         @test !is_exported(name)
         VERSION >= v"1.11" && @test Base.ispublic(KC, name)
