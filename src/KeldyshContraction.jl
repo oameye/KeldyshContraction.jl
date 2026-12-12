@@ -80,6 +80,7 @@ const ComplexRationals = Complex{Rational{Int64}}
     include("fermionic_propagator_dispatch.jl")
     include("twopi_self_energy.jl")
     include("mixed_statistics.jl")
+    include("condensate.jl")
 
     include("propagator_algebra/fourier_transform.jl")
     include("twopi_fourier_self_energy.jl")
@@ -354,7 +355,24 @@ const ComplexRationals = Complex{Rational{Int64}}
     twopi_fourier_self_energy,
     twopi_composite_fourier_self_energy,
     response_aware_wigner_transform,
-    response_polarization
+    response_polarization,
+    BackgroundField,
+    BackgroundPolynomial,
+    ShiftedInteractionLagrangian,
+    TadpoleKind,
+    TadpoleTerm,
+    OnePointEOM,
+    TwoPIOnePointEOM,
+    shift_field,
+    classical_lagrangian,
+    fluctuation_sector,
+    differentiate_background,
+    set_quantum_background_zero,
+    substitute_background,
+    one_point_eom,
+    tree_level_eom,
+    tadpole_terms,
+    twopi_eom_terms
 
     # Small workflow surface intended for ordinary unqualified use.
     export @qfields,
