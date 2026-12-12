@@ -33,6 +33,9 @@ import KeldyshContraction as KC
     @test occursin("P", KC.latex_string(prod_expr))
     @test occursin("^1", KC.typst_string(prod_expr))
     @test occursin("^P", KC.typst_string(prod_expr))
+
+    # Individual field families must be Boson or Fermion; Mixed is produced by promotion.
+    @test_throws ArgumentError FieldFamily{Mixed}(:x)
 end
 
 @testset "Yukawa Bose-Fermi InteractionLagrangian: DressedPropagator, SelfEnergy & 2PI" begin
@@ -66,6 +69,23 @@ end
     # Bosonic target has Keldysh matrix [[K, R], [A, 0]] and [[0, A], [R, K]].
     @test isempty(KC.matrix(G_φ)[2, 2])
     @test isempty(KC.matrix(Σ_φ)[1, 1])
+
+    # Direct SelfEnergy(L, ...) and Fourier SelfEnergy(fourier_transform(G)) paths.
+    Σ_ψ_direct = SelfEnergy(L_bf, Val(1), Val(3); target=mbf_ψ)
+    Σ_φ_direct = SelfEnergy(L_bf, Val(1), Val(3); target=mbf_φ)
+    @test KC.retarded_component(Σ_ψ_direct) == KC.retarded_component(Σ_ψ)
+    @test KC.advanced_component(Σ_ψ_direct) == KC.advanced_component(Σ_ψ)
+    @test KC.retarded_component(Σ_φ_direct) == KC.retarded_component(Σ_φ)
+    @test KC.advanced_component(Σ_φ_direct) == KC.advanced_component(Σ_φ)
+
+    GF_ψ = fourier_transform(G_ψ)
+    ΣF_ψ = SelfEnergy(GF_ψ)
+    @test size(KC.matrix(GF_ψ)) == (2, 2) && isempty(KC.matrix(GF_ψ)[2, 1])
+    @test size(KC.matrix(ΣF_ψ)) == (2, 2) && isempty(KC.matrix(ΣF_ψ)[2, 1])
+    GF_φ = fourier_transform(G_φ)
+    ΣF_φ = SelfEnergy(GF_φ)
+    @test size(KC.matrix(GF_φ)) == (2, 2) && isempty(KC.matrix(GF_φ)[2, 2])
+    @test size(KC.matrix(ΣF_φ)) == (2, 2) && isempty(KC.matrix(ΣF_φ)[1, 1])
 
     # Missing target on Mixed interaction throws clearly.
     @test_throws ArgumentError DressedPropagator(L_bf, Val(1), Val(3))
@@ -122,4 +142,49 @@ end
     @test !isempty(KC.keldysh_component(Σ_χ))
     @test !isempty(KC.retarded_component(Σ_χ))
     @test !isempty(KC.advanced_component(Σ_χ))
+
+    # Certify second-order particle-particle vs particle-hole Grassmann signs:
+    # 1. Pairing (particle-particle) bubble has two parallel fermion lines (no closed loop),
+    #    so the retarded pair polarization matches the identical bosonic pairing bubble (+1).
+    @qfields mbf_b_up::Boson mbf_b_dn::Boson
+    buc, buq = mbf_b_up[Classical], mbf_b_up[Quantum]
+    bdc, bdq = mbf_b_dn[Classical], mbf_b_dn[Quantum]
+    b_fwd = (1 // 2) * (buc * bdq + buq * bdc) * bar(χc) +
+            (1 // 2) * (buc * bdc + buq * bdq) * bar(χq)
+    L_hs_boson = ChargedInteractionLagrangian(
+        -im * (b_fwd + bar(b_fwd)), mbf_b_up => 1, mbf_b_dn => 1, mbf_χ => 2; parameter=:h
+    )
+    Γ2_boson = TwoPIEffectiveAction(L_hs_boson, Val(2), Val(3))
+    Σ_χ_boson = SelfEnergy(Γ2_boson, mbf_χ)
+    fermion_R_sum = sum(values(KC.retarded_component(Σ_χ).diagrams))
+    boson_R_sum = sum(values(KC.retarded_component(Σ_χ_boson).diagrams))
+    @test fermion_R_sum == -1 // 2 * im
+    @test fermion_R_sum == boson_R_sum
+
+    # 2. Particle-hole (density) bubble has a closed fermion loop, contributing an extra -1
+    #    relative to the identical bosonic particle-hole bubble.
+    ph_fermion = ChargedInteractionLagrangian(
+        -im * (
+            (1 // 2) * (bar(ψu1) * ψu2 + bar(ψu2) * ψu1) * (χq + bar(χq)) +
+            (1 // 2) * (bar(ψu1) * ψu1 + bar(ψu2) * ψu2) * (χc + bar(χc))
+        ),
+        mbf_ψ_up => 1,
+        mbf_χ => 0;
+        parameter=:h,
+    )
+    ph_boson = ChargedInteractionLagrangian(
+        -im * (
+            (1 // 2) * (bar(buc) * buq + bar(buq) * buc) * (χc + bar(χc)) +
+            (1 // 2) * (bar(buc) * buc + bar(buq) * buq) * (χq + bar(χq))
+        ),
+        mbf_b_up => 1,
+        mbf_χ => 0;
+        parameter=:h,
+    )
+    Σ_ph_f = SelfEnergy(TwoPIEffectiveAction(ph_fermion, Val(2), Val(3)), mbf_χ)
+    Σ_ph_b = SelfEnergy(TwoPIEffectiveAction(ph_boson, Val(2), Val(3)), mbf_χ)
+    ph_f_sum = sum(values(KC.retarded_component(Σ_ph_f).diagrams))
+    ph_b_sum = sum(values(KC.retarded_component(Σ_ph_b).diagrams))
+    @test !iszero(ph_f_sum)
+    @test ph_f_sum == -ph_b_sum
 end

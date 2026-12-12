@@ -16,6 +16,7 @@ c, q = ϕ[Classical], ϕ[Quantum]
 KeldyshContraction.@qfields
 Boson
 Fermion
+Mixed
 FieldFamily
 Field
 field_family
