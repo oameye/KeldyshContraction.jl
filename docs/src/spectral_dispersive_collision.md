@@ -38,5 +38,4 @@ Equal-time regularisation metadata also remains present at this stage. It must s
 
 ```@docs
 KeldyshContraction.SpectralDispersiveCollision
-spectral_dispersive_collision
 ```
