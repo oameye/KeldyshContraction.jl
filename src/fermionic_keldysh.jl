@@ -1,6 +1,8 @@
 """Fermionic field statistics."""
 struct Fermion <: Statistics end
 
+default_field_statistics(::Type{Fermion}) = FieldStatistics.Fermionic
+
 """First fermionic Larkin-Ovchinnikov component."""
 const One = KeldyshIndex.First
 

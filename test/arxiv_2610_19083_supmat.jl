@@ -1,7 +1,7 @@
 using KeldyshContraction, LinearAlgebra, Test
 import KeldyshContraction as KC
 
-@qfields sm_ψ_up::Boson sm_ψ_dn::Boson sm_χ::Boson
+@qfields sm_ψ_up::Fermion sm_ψ_dn::Fermion sm_χ::Boson
 
 # Generalized Gauss-Laguerre quadrature for ∫_0^∞ x^α exp(-x) f(x) dx (exact for deg <= 2n-1).
 function _sm_gauss_laguerre(n::Int, α::Float64)
@@ -76,19 +76,21 @@ function _sm_avg_rel(g)
 end
 
 @testset "arXiv:2610.19083 SupMat Sec. 1: 2PI HS derivation, algebraic T-matrix & optical theorem" begin
-    # 1. Two-component bosonic + HS bosonic pairing interaction (Eqs. S6-S9 + remark in Sec. 1.5:
-    #    identical structure and nondegenerate Boltzmann equation as spin-1/2 fermions).
-    ψuc, ψuq = sm_ψ_up[Classical], sm_ψ_up[Quantum]
-    ψdc, ψdq = sm_ψ_dn[Classical], sm_ψ_dn[Quantum]
+    # 1. Spin-1/2 fermionic + bosonic HS pairing interaction (Eqs. S6-S9, mixed Fermion-Boson).
+    ψu1, ψu2 = sm_ψ_up[One], sm_ψ_up[Two]
+    ψd1, ψd2 = sm_ψ_dn[One], sm_ψ_dn[Two]
     χc, χq = sm_χ[Classical], sm_χ[Quantum]
-    # U(1)-conserving charged cubic pairing vertex: ψ_↑ ψ_↓ bar(χ) + h.c.
+    # U(1)-conserving charged cubic pairing vertex: ψ_↑ ψ_↓ bar(χ) + bar(ψ)_↓ bar(ψ)_↑ χ
     forward =
-        (1 // 2) * ψuc * ψdc * bar(χq) +
-        (1 // 2) * (ψuc * ψdq + ψuq * ψdc) * bar(χc) +
-        (1 // 2) * ψuq * ψdq * bar(χq)
+        (1 // 2) * (ψu1 * ψd2 + ψu2 * ψd1) * bar(χc) +
+        (1 // 2) * (ψu1 * ψd1 + ψu2 * ψd2) * bar(χq)
+    backward =
+        (1 // 2) * (bar(ψd1) * bar(ψu2) + bar(ψd2) * bar(ψu1)) * χc +
+        (1 // 2) * (bar(ψd1) * bar(ψu1) + bar(ψd2) * bar(ψu2)) * χq
     L_hs = ChargedInteractionLagrangian(
-        -im * (forward + bar(forward)), sm_ψ_up => 1, sm_ψ_dn => 1, sm_χ => 2; parameter=:h
+        -im * (forward + backward), sm_ψ_up => 1, sm_ψ_dn => 1, sm_χ => 2; parameter=:h
     )
+    @test KC.statistics(L_hs) === Mixed
     Γ2 = TwoPIEffectiveAction(L_hs, Val(2), Val(3))
     @test !isempty(KC.twopi_terms(Γ2))
     Σ_ψu = SelfEnergy(Γ2, sm_ψ_up)

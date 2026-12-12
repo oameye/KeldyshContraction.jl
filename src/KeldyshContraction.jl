@@ -79,6 +79,7 @@ const ComplexRationals = Complex{Rational{Int64}}
     include("direct_self_energy.jl")
     include("fermionic_propagator_dispatch.jl")
     include("twopi_self_energy.jl")
+    include("mixed_statistics.jl")
 
     include("propagator_algebra/fourier_transform.jl")
     include("twopi_fourier_self_energy.jl")
@@ -356,6 +357,7 @@ const ComplexRationals = Complex{Rational{Int64}}
         field_family,
         Boson,
         Fermion,
+        Mixed,
         bar,
         partial,
         derivatives,

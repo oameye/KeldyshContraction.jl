@@ -37,9 +37,15 @@ function _canonical_charge_assignment(
             ArgumentError("field charges must be supplied as family => integer pairs")
         )
         family, charge = assignment
-        family isa FieldFamily{S} || throw(
-            ArgumentError("charge assignment statistics do not match the interaction")
-        )
+        family = if S === Mixed && family isa FieldFamily
+            promote_family(Mixed, family)
+        elseif family isa FieldFamily{S}
+            family
+        else
+            throw(
+                ArgumentError("charge assignment statistics do not match the interaction")
+            )
+        end
         charge isa Integer || throw(ArgumentError("field charges must be integers"))
         family in seen && throw(
             ArgumentError("duplicate charge assignment for field family $(name(family))"),

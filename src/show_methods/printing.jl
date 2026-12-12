@@ -1,5 +1,9 @@
 field_symbol(f::Field) = name(f)
 field_symbol(f::Field{Boson}) = Symbol(string(name(f), is_classical(f) ? "ᶜ" : "ᴾ"))
+function field_symbol(f::Field{Mixed})
+    return is_bosonic(f) ? Symbol(string(name(f), keldysh_index(f) === Classical ? "ᶜ" : "ᴾ")) :
+           name(f)
+end
 
 function write_derivatives(io::IO, field::Field)
     for axis in derivative_multiindex(field)
