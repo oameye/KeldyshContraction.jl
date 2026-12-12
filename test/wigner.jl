@@ -368,6 +368,76 @@ end
     @test (@allocated KC.kadanoff_baym_gradient_lhs(G0_inv, Σ_mf, J_rp, Σ_K, G_re_zero)) == 0
 
     lhs_full = @inferred KC.kadanoff_baym_gradient_lhs(G0_inv, Σ_mf, J_rp, Σ_K, G_re)
-    @test lhs_full ≈ drift_mf + KC.moyal_poisson_bracket(Σ_K, G_re) atol = 1e-14
+    @test lhs_full ≈ drift_mf - KC.moyal_poisson_bracket(Σ_K, G_re) atol = 1e-14
     @test (@allocated KC.kadanoff_baym_gradient_lhs(G0_inv, Σ_mf, J_rp, Σ_K, G_re)) == 0
+
+    # 5. Off-shell inhomogeneous equilibrium cancellation (non-trivial sign check for the
+    #    Botermans-Malfliet backflow term):
+    #    For constant distribution F with M = G_0^{-1} - Re Σ^R, Γ > 0,
+    #    Re G^R = M / (M^2 + Γ^2/4), A = Γ / (M^2 + Γ^2/4), G^K = -i F A, Σ^K = -i F Γ,
+    #    we have {M, A}_PB = {Γ, Re G^R}_PB identically, so the full gradient LHS vanishes
+    #    even though both individual brackets are non-zero.
+    M_val = 1.5 - 0.5 * (r2 + p2) - 0.5 * c_mf * r2
+    M_dX = (-(1.0 + c_mf) * r[1], -(1.0 + c_mf) * r[2])
+    M_dp = (-p[1], -p[2])
+    Γ_val = 0.6 + 0.25 * r[1] - 0.15 * p[2]
+    Γ_dX = (0.25, 0.0)
+    Γ_dp = (0.0, -0.15)
+    D_val = M_val^2 + 0.25 * Γ_val^2
+    # ∂(M / D) = ((Γ^2/4 - M^2) ∂M - (M Γ / 2) ∂Γ) / D^2
+    # ∂(Γ / D) = (-2 M Γ ∂M + (M^2 - Γ^2/4) ∂Γ) / D^2
+    c_re_M = (0.25 * Γ_val^2 - M_val^2) / D_val^2
+    c_re_Γ = (-0.5 * M_val * Γ_val) / D_val^2
+    c_A_M = (-2.0 * M_val * Γ_val) / D_val^2
+    c_A_Γ = (M_val^2 - 0.25 * Γ_val^2) / D_val^2
+    G_re_eq = KC.WignerPhaseSpaceJet(
+        M_val / D_val,
+        (c_re_M * M_dX[1] + c_re_Γ * Γ_dX[1], c_re_M * M_dX[2] + c_re_Γ * Γ_dX[2]),
+        (c_re_M * M_dp[1] + c_re_Γ * Γ_dp[1], c_re_M * M_dp[2] + c_re_Γ * Γ_dp[2]),
+    )
+    F_const = 2.3
+    G_K_eq = KC.WignerPhaseSpaceJet(
+        -im * F_const * (Γ_val / D_val),
+        (
+            -im * F_const * (c_A_M * M_dX[1] + c_A_Γ * Γ_dX[1]),
+            -im * F_const * (c_A_M * M_dX[2] + c_A_Γ * Γ_dX[2]),
+        ),
+        (
+            -im * F_const * (c_A_M * M_dp[1] + c_A_Γ * Γ_dp[1]),
+            -im * F_const * (c_A_M * M_dp[2] + c_A_Γ * Γ_dp[2]),
+        ),
+    )
+    Σ_K_eq = KC.WignerPhaseSpaceJet(
+        -im * F_const * Γ_val,
+        (-im * F_const * Γ_dX[1], -im * F_const * Γ_dX[2]),
+        (-im * F_const * Γ_dp[1], -im * F_const * Γ_dp[2]),
+    )
+    pb_drift_eq = KC.moyal_poisson_bracket(G0_inv, G_K_eq) - KC.moyal_poisson_bracket(Σ_mf, G_K_eq)
+    pb_backflow_eq = KC.moyal_poisson_bracket(Σ_K_eq, G_re_eq)
+    @test abs(pb_drift_eq) > 1e-2
+    @test abs(pb_backflow_eq) > 1e-2
+    lhs_eq = @inferred KC.kadanoff_baym_gradient_lhs(G0_inv, Σ_mf, G_K_eq, Σ_K_eq, G_re_eq)
+    @test lhs_eq ≈ 0.0 + 0.0im atol = 1e-14
+
+    # 6. Additional dimensions (1D scalar, 3D tuple, AbstractVector with 0 allocations),
+    #    mixed numeric types, and DimensionMismatch guards.
+    H_1d = KC.WignerPhaseSpaceJet(1, 2, 3)
+    Σ_1d = KC.WignerPhaseSpaceJet(0.5, 0.25, 0.0)
+    F_1d = KC.WignerPhaseSpaceJet(1.0 + 0.5im, 4.0, -1.0)
+    @test @inferred(KC.vlasov_drift_term(H_1d, Σ_1d, F_1d)) ≈ 4.0 * 3.0 - (-1.0) * 2.25 atol = 1e-14
+    @test (@allocated KC.vlasov_drift_term(H_1d, Σ_1d, F_1d)) == 0
+
+    H_3d = KC.WignerPhaseSpaceJet(0.0, (1.0, 2.0, 3.0), (4.0, 5.0, 6.0))
+    F_3d = KC.WignerPhaseSpaceJet(0.0, (0.5, -1.0, 2.0), (1.0, 0.5, -0.5))
+    @test @inferred(KC.vlasov_drift_term(H_3d, F_3d)) ≈
+        (0.5 * 4.0 - 1.0 * 5.0 + 2.0 * 6.0) - (1.0 * 1.0 + 0.5 * 2.0 - 0.5 * 3.0) atol = 1e-14
+
+    H_vec = KC.WignerPhaseSpaceJet(0.5 * (r2 + p2), [r[1], r[2]], [p[1], p[2]])
+    Σ_vec = KC.WignerPhaseSpaceJet(0.5 * c_mf * r2, [c_mf * r[1], c_mf * r[2]], [0.0, 0.0])
+    F_vec = KC.WignerPhaseSpaceJet(r[1] * p[1] + r[2] * p[2], [p[1], p[2]], [r[1], r[2]])
+    @test @inferred(KC.vlasov_drift_term(H_vec, Σ_vec, F_vec)) ≈ drift_mf atol = 1e-14
+    @test (@allocated KC.vlasov_drift_term(H_vec, Σ_vec, F_vec)) == 0
+
+    @test_throws DimensionMismatch KC.vlasov_drift_term(H_3d, F_eq)
+    @test_throws DimensionMismatch KC.kadanoff_baym_gradient_lhs(H_3d, Σ_mf, J_rp, Σ_K, G_re)
 end
