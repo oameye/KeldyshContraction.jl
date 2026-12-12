@@ -57,3 +57,14 @@ KeldyshContraction.Regularisation
 ```
 
 See [Equal-time regularisation](../theory/regularisation.md) for the physical meaning of these shifts.
+
+## LaTeX and Typst rendering
+
+Symbolic fields, expressions, interaction Lagrangians, edges, and diagrams can be rendered directly to LaTeX or Typst math without AST intermediaries:
+
+```@docs
+KeldyshContraction.write_latex
+KeldyshContraction.write_typst
+KeldyshContraction.latex_string
+KeldyshContraction.typst_string
+```

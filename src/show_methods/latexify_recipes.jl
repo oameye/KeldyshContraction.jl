@@ -115,6 +115,11 @@ function write_latex_field(io::IO, field::Field{Fermion}, ::Val{:expression})
     return nothing
 end
 
+"""
+    write_latex(io::IO, x) -> Nothing
+
+Write a LaTeX math representation of `x` directly to `io` without enclosing `\$` delimiters.
+"""
 function write_latex(io::IO, field::Field{Boson})
     write_latex_field(io, field, Val(:standalone))
     return nothing

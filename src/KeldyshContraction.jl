@@ -109,6 +109,7 @@ const ComplexRationals = Complex{Rational{Int64}}
     # show methods
     include("show_methods/latexify_recipes.jl")
     include("show_methods/printing.jl")
+    include("show_methods/typst_rendering.jl")
     include("show_methods/kinetic_pipeline.jl")
     include("show_methods/physical_pipeline.jl")
     include("show_methods/physical_compaction.jl")
@@ -222,6 +223,10 @@ const ComplexRationals = Complex{Rational{Int64}}
     is_stable_mode,
     collective_mode_poles,
     solve_collective_mode_pole,
+    write_latex,
+    write_typst,
+    latex_string,
+    typst_string,
     spectral_self_energy_terms,
     background_spectral_self_energy_terms,
     spectral_self_energy_blocked_terms,
