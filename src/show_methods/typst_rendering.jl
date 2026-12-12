@@ -77,8 +77,13 @@ Write a Typst math representation of `x` directly to `io` without enclosing `\$`
 function write_typst(io::IO, field::Field{Boson})::Nothing
     write_typst_derivatives(io, field)
     component = is_classical(field) ? "c" : "P"
+    has_reg = Int(regularisation(field)) != 0
     if is_barred(field)
         write(io, "overline(")
+        write_typst_symbol(io, name(field))
+        write(io, "^", component, ")")
+    elseif has_reg
+        write(io, "(")
         write_typst_symbol(io, name(field))
         write(io, "^", component, ")")
     else
@@ -92,8 +97,13 @@ end
 function write_typst(io::IO, field::Field{Fermion})::Nothing
     write_typst_derivatives(io, field)
     component = is_one(field) ? "1" : "2"
+    has_reg = Int(regularisation(field)) != 0
     if is_barred(field)
         write(io, "overline(")
+        write_typst_symbol(io, name(field))
+        write(io, "^", component, ")")
+    elseif has_reg
+        write(io, "(")
         write_typst_symbol(io, name(field))
         write(io, "^", component, ")")
     else
@@ -178,10 +188,17 @@ function write_typst(io::IO, term::QMul)::Nothing
     return nothing
 end
 
+_typst_negative_coeff(x::LatexOrderedReal) = x < 0
+function _typst_negative_coeff(x::Complex{T}) where {T<:LatexOrderedReal}
+    re, im_part = real(x), imag(x)
+    return (iszero(im_part) && re < 0) || (iszero(re) && im_part < 0)
+end
+_typst_negative_coeff(::Number) = false
+
 function write_typst(io::IO, sum::QAdd)::Nothing
     for (i, term) in enumerate(sum.arguments)
         coefficient = term.arg_c
-        if _latex_negative_real(coefficient)
+        if _typst_negative_coeff(coefficient)
             write(io, isone(i) ? "- " : " - ")
             write_typst_qmul(io, -coefficient, term.args_nc)
         else
@@ -228,6 +245,10 @@ function write_typst(io::IO, momenta::Momenta)::Nothing
         elseif prefactor < 0
             write(io, "-")
         end
+        ap = abs(prefactor)
+        if !isone(ap)
+            write(io, string(ap), " ")
+        end
         write_typst(io, momentum)
     end
     return nothing
@@ -266,18 +287,26 @@ function write_typst(io::IO, diagram::Diagram)::Nothing
 end
 
 function write_typst_diagram_term(io::IO, diagram::Diagram, coefficient)::Nothing
+    if isempty(diagram)
+        write_typst_number(io, coefficient)
+        return nothing
+    end
     if !SymbolicUtils._isone(coefficient)
         write_typst_number(io, coefficient)
-        isempty(diagram) || write(io, " ")
+        write(io, " ")
     end
     write_typst(io, diagram)
     return nothing
 end
 
 function write_typst(io::IO, diagrams::Diagrams)::Nothing
+    if isempty(diagrams.diagrams)
+        write(io, "0")
+        return nothing
+    end
     entries = collect(diagrams.diagrams)
     for (i, (diagram, coefficient)) in enumerate(entries)
-        if _latex_negative_real(coefficient)
+        if _typst_negative_coeff(coefficient)
             write(io, isone(i) ? "- " : " - ")
             write_typst_diagram_term(io, diagram, -coefficient)
         else
