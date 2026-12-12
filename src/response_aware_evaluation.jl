@@ -86,18 +86,14 @@ strong-dissipation (quantum Zeno) regime where `|D^K| ~ 1/γ`.
 function evaluate_full_pair_response(
     g::Real, γ::Real, ΩK::Number, ΩR::Number, ΩA::Number
 )
-    C = complex(promote_type(typeof(g), typeof(γ), typeof(ΩK), typeof(ΩR), typeof(ΩA)))
-    λ = convert(C, complex(g, -γ))
-    λbar = convert(C, complex(g, γ))
-    ΩK_c = convert(C, ΩK)
-    ΩR_c = convert(C, ΩR)
-    ΩA_c = convert(C, ΩA)
-    Q_R = one(C) + im * λ * ΩR_c
-    Q_A = one(C) + im * λbar * ΩA_c
+    λ = complex(g, -γ)
+    λbar = complex(g, γ)
+    Q_R = one(λ) + im * λ * ΩR
+    Q_A = one(λbar) + im * λbar * ΩA
     retarded = -im * λ / Q_R
     advanced = -im * λbar / Q_A
-    keldysh = (convert(C, -2 * γ) - convert(C, abs2(λ)) * ΩK_c) / (Q_R * Q_A)
-    return ResummedPairResponseValue{C}(keldysh, retarded, advanced)
+    keldysh = (-2 * γ - abs2(λ) * ΩK) / (Q_R * Q_A)
+    return ResummedPairResponseValue(keldysh, retarded, advanced)
 end
 
 function evaluate_full_pair_response(g::Real, γ::Real, Ω::ResummedPairResponseValue)
