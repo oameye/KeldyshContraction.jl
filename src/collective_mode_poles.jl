@@ -23,7 +23,7 @@ mode_damping(pole::CollectiveModePole) = pole.damping
 """Return the complex pole `Ω = ω - iΓ`."""
 complex_pole(pole::CollectiveModePole) = complex(pole.frequency, -pole.damping)
 
-"""Return the residual of the pole condition `det[-iΩ G - M(Ω)] = 0`."""
+"""Return the pole residual `σ_min(-iΩ G - M(Ω))` (smallest singular value)."""
 pole_residual(pole::CollectiveModePole) = pole.residual
 
 """Return `true` when the collective mode is non-growing (`Γ ≥ 0`)."""
@@ -123,10 +123,12 @@ function collective_mode_poles(projected::ProjectedCollisionMatrix)
 end
 
 function _closest_branch_residual(
-    op::FrequencyDependentProjectedOperator, G_c::Matrix{ComplexF64}, Ω::ComplexF64
+    op::FrequencyDependentProjectedOperator,
+    G_lu::LinearAlgebra.LU{ComplexF64,Matrix{ComplexF64},Vector{Int}},
+    Ω::ComplexF64,
 )::ComplexF64
     M_c = _evaluate_projected_operator(op, Ω)
-    evals = LinearAlgebra.eigvals(G_c \ M_c)
+    evals = LinearAlgebra.eigvals(G_lu \ M_c)
     target = -im * Ω
     best = convert(ComplexF64, evals[1])
     best_dist = abs(target - best)
@@ -159,15 +161,19 @@ function solve_collective_mode_pole(
     tol::Real=1e-12,
     maxiter::Int=64,
 )::CollectiveModePole{Float64}
+    tol > 0 || throw(ArgumentError("tolerance tol must be positive"))
+    maxiter >= 0 || throw(ArgumentError("maxiter must be non-negative"))
     n = length(left_projection_basis(operator))
+    n > 0 || throw(ArgumentError("projected operator must be non-empty"))
     n == length(right_perturbation_basis(operator)) ||
         throw(DimensionMismatch("frequency-dependent operator must be square"))
     G_c = Matrix{ComplexF64}(G)
     size(G_c) == (n, n) ||
         throw(DimensionMismatch("Gram matrix size must match projected operator"))
+    G_lu = LinearAlgebra.lu(G_c)
 
     Ω_prev = convert(ComplexF64, Ω0)
-    f_prev = _closest_branch_residual(operator, G_c, Ω_prev)
+    f_prev = _closest_branch_residual(operator, G_lu, Ω_prev)
     if abs(f_prev) <= tol
         M_c = _evaluate_projected_operator(operator, Ω_prev)
         res = minimum(LinearAlgebra.svdvals(-im * Ω_prev * G_c - M_c))
@@ -176,27 +182,42 @@ function solve_collective_mode_pole(
 
     step = max(1e-6, 1e-6 * abs(Ω_prev))
     Ω_curr = Ω_prev + complex(step, -0.5 * step)
-    f_curr = _closest_branch_residual(operator, G_c, Ω_curr)
+    f_curr = _closest_branch_residual(operator, G_lu, Ω_curr)
 
+    stalled = false
     for _ in 1:maxiter
+        isfinite(f_curr) || error(
+            "collective-mode pole solver diverged to a non-finite residual at Ω = $Ω_curr",
+        )
         if abs(f_curr) <= tol
             M_c = _evaluate_projected_operator(operator, Ω_curr)
             res = minimum(LinearAlgebra.svdvals(-im * Ω_curr * G_c - M_c))
             return CollectiveModePole(Ω_curr, res)
         end
         denom = f_curr - f_prev
-        iszero(denom) && break
+        if iszero(denom)
+            stalled = true
+            break
+        end
         Ω_next = Ω_curr - f_curr * (Ω_curr - Ω_prev) / denom
+        isfinite(Ω_next) || error(
+            "collective-mode pole solver diverged to a non-finite frequency from Ω = $Ω_curr",
+        )
         Ω_prev, f_prev = Ω_curr, f_curr
         Ω_curr = Ω_next
-        f_curr = _closest_branch_residual(operator, G_c, Ω_curr)
+        f_curr = _closest_branch_residual(operator, G_lu, Ω_curr)
     end
 
+    if !isfinite(f_curr) || abs(f_curr) > tol
+        if stalled
+            error("collective-mode pole solver stalled (|f| = $(abs(f_curr)))")
+        end
+        error(
+            "collective-mode pole solver did not converge within $maxiter iterations (|f| = $(abs(f_curr)))",
+        )
+    end
     M_c = _evaluate_projected_operator(operator, Ω_curr)
     res = minimum(LinearAlgebra.svdvals(-im * Ω_curr * G_c - M_c))
-    abs(f_curr) <= tol || error(
-        "collective-mode pole solver did not converge within $maxiter iterations (|f| = $(abs(f_curr)))",
-    )
     return CollectiveModePole(Ω_curr, res)
 end
 
