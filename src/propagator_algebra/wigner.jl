@@ -206,6 +206,14 @@ function _wigner_transform(::FourierDiagrams, gradient_order::Val{G}) where {G}
     return _unsupported_wigner_gradient(gradient_order)
 end
 
+@noinline function _unsupported_inhomogeneous_gradient(::Val{G}) where {G}
+    return throw(
+        ArgumentError(
+            "InhomogeneousWignerContext requires gradient_order=Val(1), got Val($G)"
+        ),
+    )
+end
+
 function wigner_transform(diagram::FourierDiagram; gradient_order::Val=Val(0))
     return _wigner_transform(diagram, gradient_order)
 end
@@ -213,7 +221,7 @@ end
 function wigner_transform(
     diagram::FourierDiagram, context::InhomogeneousWignerContext; gradient_order::Val=Val(1)
 )
-    gradient_order === Val(1) || _unsupported_wigner_gradient(gradient_order)
+    gradient_order === Val(1) || _unsupported_inhomogeneous_gradient(gradient_order)
     return _wigner_diagram_with_context(diagram, Val(1), context)
 end
 
@@ -226,11 +234,11 @@ function wigner_transform(
     context::InhomogeneousWignerContext;
     gradient_order::Val=Val(1),
 )
-    gradient_order === Val(1) || _unsupported_wigner_gradient(gradient_order)
+    gradient_order === Val(1) || _unsupported_inhomogeneous_gradient(gradient_order)
     return _wigner_diagrams_with_context(diagrams, Val(1), context)
 end
 
-"""Homogeneous Wigner-space dressed propagator at statically visible gradient order `G`."""
+"""Wigner-space dressed propagator at statically visible gradient order `G`."""
 struct WignerDressedPropagator{C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext}
     keldysh::WignerDiagrams{C,S,E1,E2,G,Ctx}
     retarded::WignerDiagrams{C,S,E1,E2,G,Ctx}
@@ -296,7 +304,7 @@ function wigner_transform(
     context::InhomogeneousWignerContext;
     gradient_order::Val=Val(1),
 )
-    gradient_order === Val(1) || _unsupported_wigner_gradient(gradient_order)
+    gradient_order === Val(1) || _unsupported_inhomogeneous_gradient(gradient_order)
     return _wigner_dressed_propagator_with_context(G, Val(1), context)
 end
 
@@ -310,7 +318,7 @@ function wigner_transform(
     return wigner_transform(fourier_transform(G), context; gradient_order=gradient_order)
 end
 
-"""Homogeneous Wigner-space self-energy at statically visible gradient order `G`."""
+"""Wigner-space self-energy at statically visible gradient order `G`."""
 struct WignerSelfEnergy{C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext}
     keldysh::WignerDiagrams{C,S,E1,E2,G,Ctx}
     retarded::WignerDiagrams{C,S,E1,E2,G,Ctx}
@@ -373,7 +381,7 @@ end
 function wigner_transform(
     Σ::FourierSelfEnergy, context::InhomogeneousWignerContext; gradient_order::Val=Val(1)
 )
-    gradient_order === Val(1) || _unsupported_wigner_gradient(gradient_order)
+    gradient_order === Val(1) || _unsupported_inhomogeneous_gradient(gradient_order)
     return _wigner_self_energy_with_context(Σ, Val(1), context)
 end
 
@@ -383,6 +391,12 @@ function wigner_transform(::SelfEnergy; gradient_order::Val=Val(0))
             "cannot safely Wigner-transform an amputated coordinate SelfEnergy; transform the DressedPropagator first, construct SelfEnergy(fourier_transform(G)), then call wigner_transform",
         ),
     )
+end
+
+function wigner_transform(
+    Σ::SelfEnergy, ::InhomogeneousWignerContext; gradient_order::Val=Val(1)
+)
+    return wigner_transform(Σ; gradient_order=gradient_order)
 end
 
 function _empty_wigner_diagrams(
@@ -451,25 +465,62 @@ struct WignerPhaseSpaceJet{V<:Number,G}
     dp::G
 end
 
-function WignerPhaseSpaceJet(value::V, dX::G1, dp::G2) where {V<:Number,G1,G2}
+function WignerPhaseSpaceJet(
+    value::V, dX::G1, dp::G2
+) where {V<:Number,G1<:Number,G2<:Number}
     G = promote_type(G1, G2)
     return WignerPhaseSpaceJet{V,G}(value, convert(G, dX), convert(G, dp))
 end
 
+function WignerPhaseSpaceJet(
+    value::V, dX::Tuple{Vararg{Number}}, dp::Tuple{Vararg{Number}}
+) where {V<:Number}
+    length(dX) == length(dp) || throw(
+        DimensionMismatch(
+            "phase-space gradient tuple lengths must match: $(length(dX)) != $(length(dp))",
+        ),
+    )
+    isempty(dX) && throw(ArgumentError("phase-space gradient tuple must be non-empty"))
+    T = promote_type(map(typeof, dX)..., map(typeof, dp)...)
+    return WignerPhaseSpaceJet{V,NTuple{length(dX),T}}(
+        value, map(x -> convert(T, x), dX), map(x -> convert(T, x), dp)
+    )
+end
+
+function WignerPhaseSpaceJet(
+    value::V, dX::AbstractVector{T1}, dp::AbstractVector{T2}
+) where {V<:Number,T1<:Number,T2<:Number}
+    length(dX) == length(dp) || throw(
+        DimensionMismatch(
+            "phase-space gradient lengths must match: $(length(dX)) != $(length(dp))"
+        ),
+    )
+    isempty(dX) && throw(ArgumentError("phase-space gradient vector must be non-empty"))
+    T = promote_type(T1, T2)
+    return WignerPhaseSpaceJet{V,Vector{T}}(value, Vector{T}(dX), Vector{T}(dp))
+end
+
 @inline _wigner_dot(a::Number, b::Number) = a * b
-@inline function _wigner_dot(a::NTuple{N,Any}, b::NTuple{N,Any}) where {N}
+@inline function _wigner_dot(a::NTuple{N,Number}, b::NTuple{N,Number}) where {N}
     N > 0 || throw(ArgumentError("phase-space gradient tuple must be non-empty"))
-    acc = a[1] * b[1]
+    acc = +(a[1] * b[1])
     for i in 2:N
         acc = acc + a[i] * b[i]
     end
     return acc
 end
+@inline function _wigner_dot(a::Tuple, b::Tuple)
+    throw(
+        DimensionMismatch(
+            "phase-space gradient tuple lengths must match: $(length(a)) != $(length(b))"
+        ),
+    )
+end
 @inline function _wigner_dot(a::AbstractVector, b::AbstractVector)
     length(a) == length(b) ||
         throw(DimensionMismatch("phase-space gradient lengths must match"))
     isempty(a) && throw(ArgumentError("phase-space gradient vector must be non-empty"))
-    acc = a[firstindex(a)] * b[firstindex(b)]
+    acc = +(a[firstindex(a)] * b[firstindex(b)])
     for k in 1:(length(a) - 1)
         acc = acc + a[firstindex(a) + k] * b[firstindex(b) + k]
     end
@@ -486,18 +537,11 @@ function moyal_poisson_bracket(A::WignerPhaseSpaceJet, B::WignerPhaseSpaceJet)
     return _wigner_dot(A.dX, B.dp) - _wigner_dot(A.dp, B.dX)
 end
 
-"""
-    moyal_star_product(A::WignerPhaseSpaceJet, B::WignerPhaseSpaceJet; gradient_order=Val(1))
-
-Evaluate the Wigner Moyal star product `A ⋆ B` through the requested gradient order:
-- `Val(0)`: `A * B`
-- `Val(1)`: `A * B + (i / 2) * (∂_X A ⋅ ∂_p B - ∂_p A ⋅ ∂_X B)`
-"""
 function _moyal_star_product(A::WignerPhaseSpaceJet, B::WignerPhaseSpaceJet, ::Val{0})
     return A.value * B.value
 end
 function _moyal_star_product(A::WignerPhaseSpaceJet, B::WignerPhaseSpaceJet, ::Val{1})
-    return A.value * B.value + (im / 2) * moyal_poisson_bracket(A, B)
+    return A.value * B.value + (im // 2) * moyal_poisson_bracket(A, B)
 end
 function _moyal_star_product(
     ::WignerPhaseSpaceJet, ::WignerPhaseSpaceJet, gradient_order::Val{G}
@@ -505,6 +549,13 @@ function _moyal_star_product(
     return _unsupported_wigner_gradient(gradient_order)
 end
 
+"""
+    moyal_star_product(A::WignerPhaseSpaceJet, B::WignerPhaseSpaceJet; gradient_order=Val(1))
+
+Evaluate the Wigner Moyal star product `A ⋆ B` through the requested gradient order:
+- `Val(0)`: `A * B`
+- `Val(1)`: `A * B + (i / 2) * (∂_X A ⋅ ∂_p B - ∂_p A ⋅ ∂_X B)`
+"""
 function moyal_star_product(
     A::WignerPhaseSpaceJet, B::WignerPhaseSpaceJet; gradient_order::Val=Val(1)
 )

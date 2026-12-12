@@ -283,4 +283,45 @@ end
     B_hom = KC.WignerPhaseSpaceJet(-1.3, (0.0, 0.0), (-1.1, 0.3))
     @test KC.moyal_star_product(A_hom, B_hom; gradient_order=Val(1)) ≈
         A_hom.value * B_hom.value atol = 1e-14
+
+    # 1D scalar jets, AbstractVector jets, complex jets (bilinear without conj), and
+    # Float32 / Rational precision preservation.
+    A1 = @inferred KC.WignerPhaseSpaceJet(2.0f0, 1.5f0, -0.5f0)
+    B1 = @inferred KC.WignerPhaseSpaceJet(3.0f0, -0.25f0, 2.0f0)
+    @test @inferred(KC.moyal_poisson_bracket(A1, B1)) isa Float32
+    @test @inferred(KC.moyal_star_product(A1, B1; gradient_order=Val(1))) isa ComplexF32
+    @test KC.moyal_poisson_bracket(A1, B1) ≈ 1.5f0 * 2.0f0 - (-0.5f0) * (-0.25f0)
+
+    Ar = KC.WignerPhaseSpaceJet(1 // 2, 1 // 3, 2 // 5)
+    Br = KC.WignerPhaseSpaceJet(3 // 4, 5 // 7, 1 // 2)
+    @test @inferred(KC.moyal_star_product(Ar, Br; gradient_order=Val(1))) isa
+        Complex{Rational{Int}}
+
+    Ac = KC.WignerPhaseSpaceJet(
+        1.0 + 2.0im, (1.0 + im, 0.0 + 2.0im), (2.0 - im, 1.0 + 0.0im)
+    )
+    Bc = KC.WignerPhaseSpaceJet(0.5 - im, (0.0 + im, 1.0 - im), (1.0 + im, -1.0 + 2.0im))
+    @test KC.moyal_poisson_bracket(Ac, Bc) ≈
+        ((1.0 + im) * (1.0 + im) + (2.0im) * (-1.0 + 2.0im)) -
+          ((2.0 - im) * (im) + (1.0) * (1.0 - im)) atol = 1e-14
+
+    Av = @inferred KC.WignerPhaseSpaceJet(2.5, [1.2, -0.7], [0.4, 1.5])
+    Bv = @inferred KC.WignerPhaseSpaceJet(-1.3, [0.6, 0.9], [-1.1, 0.3])
+    @test KC.moyal_poisson_bracket(Av, Bv) ≈ pb_AB atol = 1e-14
+    @test KC.moyal_star_product(Av, Bv; gradient_order=Val(1)) ≈ star1_AB atol = 1e-14
+
+    # Mixed-type tuple construction promotes elementwise to concrete NTuple{N,T}.
+    Amix = @inferred KC.WignerPhaseSpaceJet(1.0, (1, 2), (3.0, 4.0))
+    @test Amix isa KC.WignerPhaseSpaceJet{Float64,NTuple{2,Float64}}
+
+    # Validation guards: mismatched lengths, empty gradients, coordinate SelfEnergy + context.
+    @test_throws DimensionMismatch KC.WignerPhaseSpaceJet(1.0, (1.0,), (3.0, 4.0))
+    @test_throws DimensionMismatch KC.WignerPhaseSpaceJet(1.0, [1.0, 2.0], [3.0])
+    @test_throws ArgumentError KC.WignerPhaseSpaceJet(1.0, (), ())
+    @test_throws ArgumentError KC.WignerPhaseSpaceJet(1.0, Float64[], Float64[])
+    @test_throws DimensionMismatch KC.moyal_poisson_bracket(
+        KC.WignerPhaseSpaceJet(1.0, (1.0,), (2.0,)), A
+    )
+    @test_throws ArgumentError wigner_transform(SelfEnergy(G), ctxR)
+    @test wigner_context(KC.matrix(ΣW1)[2, 1]) == KC.InhomogeneousWignerContext(:X)
 end
