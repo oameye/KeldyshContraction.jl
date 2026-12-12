@@ -16,13 +16,26 @@ using SymbolicUtils: SymbolicUtils, @syms, arguments
 using Combinatorics: Combinatorics
 using SmallCollections: SmallCollections, FixedVector
 using GraphCombinations:
+    GraphCombinations,
+    AbstractTransport,
+    AnyConnectivity,
     CanonicalizationWorkspace,
     ColoredDiGraph,
+    ColoredPortEdge,
+    ColoredPortState,
     GraphBuilder,
+    MatchingSigns,
+    PortMatching,
+    PortRelabeling,
+    PrunedMultiplicities,
     canonical_permutation,
     canonicalize!,
+    generation_statistics,
     group_order,
-    push_vertex!
+    port_edges,
+    push_vertex!,
+    source_port_counts,
+    target_port_counts
 using DispatchDoctor: @stable
 
 const ComplexRationals = Complex{Rational{Int64}}
@@ -40,6 +53,7 @@ const ComplexRationals = Complex{Rational{Int64}}
     include("keldysh_algebra/hashing.jl")
     include("parameters.jl")
     include("InteractionLagrangian.jl")
+    include("charged_interaction_lagrangian.jl")
 
     # Propagators
     include("propagator_algebra/propagator.jl")
@@ -55,16 +69,26 @@ const ComplexRationals = Complex{Rational{Int64}}
 
     include("wick_contractions.jl")
     include("filters.jl")
+    include("twopi_effective_action.jl")
     include("self_energy.jl")
 
     # Statistics extensions
     include("fermionic_keldysh.jl")
+    include("gc_wick_backend.jl")
+    include("gc_self_energy_pruning.jl")
+    include("direct_self_energy.jl")
     include("fermionic_propagator_dispatch.jl")
+    include("twopi_self_energy.jl")
 
     include("propagator_algebra/fourier_transform.jl")
+    include("twopi_fourier_self_energy.jl")
+    include("composite_response.jl")
     include("skeleton_self_energy.jl")
     include("propagator_algebra/wigner.jl")
     include("propagator_algebra/spectral_statistical.jl")
+    include("response_aware_kinetics.jl")
+    include("response_aware_collision.jl")
+    include("response_aware_evaluation.jl")
     include("off_shell_collision.jl")
     include("spectral_dispersive_collision.jl")
     include("frequency_support.jl")
@@ -179,6 +203,7 @@ const ComplexRationals = Complex{Rational{Int64}}
     FiniteWidthCollisionLinearization,
     ExternalSpectralCollisionLinearization,
     field_families,
+    field_charge,
     target_family,
     parameters,
     matrix,
@@ -307,7 +332,22 @@ const ComplexRationals = Complex{Rational{Int64}}
     moment_weight,
     linearize_collision_moment,
     spectral_self_energy_kernel,
-    skeleton_self_energy
+    skeleton_self_energy,
+    twopi_terms,
+    twopi_self_energy,
+    twopi_self_energy_terms,
+    physical_self_energy,
+    ResummedPairResponseValue,
+    PhysicalPropagatorData,
+    PhysicalPropagatorModel,
+    PairPolarizationIntegrand,
+    PairPolarizationModel,
+    ResummedResponseExpressionIntegrand,
+    ResummedResponseCollisionIntegrand,
+    evaluate_resummed_pair_response,
+    pair_polarization_integrand,
+    resummed_response_collision_integrand,
+    twopi_fourier_self_energy
 
     # Small workflow surface intended for ordinary unqualified use.
     export @qfields,
@@ -326,7 +366,9 @@ const ComplexRationals = Complex{Rational{Int64}}
         Two,
         DressedPropagator,
         SelfEnergy,
+        TwoPIEffectiveAction,
         InteractionLagrangian,
+        ChargedInteractionLagrangian,
         convert_coefficients,
         rationalize_coefficients,
         @syms,

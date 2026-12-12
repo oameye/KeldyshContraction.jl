@@ -10,6 +10,7 @@ pages = [
         "Fields and algebra" => "manual/fields.md",
         "Actions and interactions" => "manual/actions.md",
         "Propagators and self-energy" => "manual/propagators.md",
+        "2PI effective action" => "manual/twopi.md",
         "Fourier and Wigner representations" => "manual/transforms.md",
         "Kinetic reduction" => "manual/kinetics.md",
         "Finite-width spectral response" => "manual/finite_width_variation.md",
@@ -20,6 +21,7 @@ pages = [
     "Examples" => [
         "Bosonic scattering and two-body loss" => "examples/bosonic_transport.md",
         "Fermionic p-wave scattering and loss" => "examples/fermionic_transport.md",
+        "Cubic ϕ³-type three-wave theory" => "examples/phi3_theory.md",
     ],
     "References" => "literature.md",
 ]
