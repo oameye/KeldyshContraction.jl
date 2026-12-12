@@ -99,10 +99,27 @@ index(f::Field) = index(position(f))
 """Return an owned canonical list of coordinate-derivative axes on a field."""
 derivatives(f::Field) = derivative_axes(derivative_multiindex(f))
 
-"""Return a new field with one additional coordinate derivative `axis`."""
+"""
+    partial(f::Field, axis::Symbol[, n::Integer=1])
+    partial(expr, axis::Symbol[, n::Integer=1])
+
+Return a field or field expression differentiated along coordinate `axis` (`:t`, `:x`, `:y`,
+or `:z`). On `QMul` and `QAdd` expressions, `partial` applies the Leibniz product rule and
+linearity while preserving Grassmann ordering.
+"""
 function partial(f::Field, axis::Symbol)
     derivative = append_derivative(derivative_multiindex(f), axis)
     return reconstruct(f; derivative)
+end
+
+function partial(f::Field, axis::Symbol, n::Integer)
+    n < 0 && throw(ArgumentError("derivative order must be non-negative, got $n"))
+    derivative_axis_slot(axis)
+    out = f
+    for _ in 1:n
+        out = partial(out, axis)
+    end
+    return out
 end
 
 is_unbarred(f::Field) = orientation(f) === Orientation.Unbarred

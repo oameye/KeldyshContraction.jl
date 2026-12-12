@@ -157,3 +157,54 @@ function Base.:*(a::QAdd{C1,S}, b::QAdd{C2,S}) where {C1,C2,S<:Statistics}
     end
     return normalized_add(args)
 end
+
+########################
+# Coordinate derivatives
+########################
+
+function partial(q::QMul{C,S}, axis::Symbol) where {C<:Number,S<:Statistics}
+    derivative_axis_slot(axis)
+    if iszero(q) || isempty(q.args_nc)
+        return zero(QAdd{C,S})
+    end
+    n = length(q.args_nc)
+    terms_out = QMul{C,S}[]
+    sizehint!(terms_out, n)
+    for i in 1:n
+        fields_i = copy(q.args_nc)
+        fields_i[i] = partial(fields_i[i], axis)
+        push!(terms_out, canonical_qmul(q.arg_c, fields_i))
+    end
+    return normalized_add(terms_out)
+end
+
+function partial(q::QAdd{C,S}, axis::Symbol) where {C<:Number,S<:Statistics}
+    derivative_axis_slot(axis)
+    terms_out = QMul{C,S}[]
+    for term in q.arguments
+        derived = partial(term, axis)
+        iszero(derived) && continue
+        append!(terms_out, derived.arguments)
+    end
+    return normalized_add(terms_out)
+end
+
+function partial(q::QMul{C,S}, axis::Symbol, n::Integer) where {C<:Number,S<:Statistics}
+    n < 0 && throw(ArgumentError("derivative order must be non-negative, got $n"))
+    derivative_axis_slot(axis)
+    out = QAdd(QMul{C,S}[q])
+    for _ in 1:n
+        out = partial(out, axis)
+    end
+    return out
+end
+
+function partial(q::QAdd{C,S}, axis::Symbol, n::Integer) where {C<:Number,S<:Statistics}
+    n < 0 && throw(ArgumentError("derivative order must be non-negative, got $n"))
+    derivative_axis_slot(axis)
+    out = q
+    for _ in 1:n
+        out = partial(out, axis)
+    end
+    return out
+end

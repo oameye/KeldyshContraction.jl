@@ -115,8 +115,14 @@ end
 
 @inline _scale_momentum(c::MomentumCoefficient, p) = c * p
 @inline _scale_momentum(c::MomentumCoefficient, p::Tuple) = map(x -> c * x, p)
+@inline function _scale_momentum(c::MomentumCoefficient, p::NamedTuple{K}) where {K}
+    return NamedTuple{K}(map(x -> c * x, values(p)))
+end
 @inline _add_momentum(a, b) = a + b
 @inline _add_momentum(a::Tuple, b::Tuple) = map(+, a, b)
+@inline function _add_momentum(a::NamedTuple{K}, b::NamedTuple{K}) where {K}
+    return NamedTuple{K}(map(+, values(a), values(b)))
+end
 
 """
     evaluate_linear_momentum(momentum::LinearMomentum, basis_momenta)
