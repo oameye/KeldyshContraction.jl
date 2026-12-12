@@ -288,10 +288,16 @@ function _projective_canonical_loop_transform(
         if isempty(incidences)
             # A loop seen only by derivative kinematics: orient it by its own pair.
             loop_signs[old_slot] =
-                rank[positive_vertices[old_slot]] < rank[negative_vertices[old_slot]] ? 1 : -1
+                if rank[positive_vertices[old_slot]] < rank[negative_vertices[old_slot]]
+                    1
+                else
+                    -1
+                end
         else
             # Otherwise make its earliest canonical occupation or support occurrence positive.
-            canonical_first = first(sort!(copy(incidences); by=record -> rank[first(record)]))
+            canonical_first = first(
+                sort!(copy(incidences); by=record -> rank[first(record)])
+            )
             loop_signs[old_slot] = last(canonical_first) > 0 ? 1 : -1
         end
     end
