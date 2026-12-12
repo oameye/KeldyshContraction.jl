@@ -14,23 +14,6 @@ function c6_hs_interaction()
     )
 end
 
-function c6_microscopic_interaction()
-    c = c6_ψ[Classical]
-    q = c6_ψ[Quantum]
-    plus = KC.Regularisation.Plus
-    minus = KC.Regularisation.Minus
-    elastic = -(1 // 2) * ((c^2 + q^2) * bar(c) * bar(q) + c * q * (bar(c)^2 + bar(q)^2))
-    loss =
-        (1 // 2) *
-        im *
-        (
-            bar(c) * bar(q) * (c(minus)^2 + q(minus)^2) -
-            c(plus) * q(plus) * (bar(c)^2 + bar(q)^2) +
-            2 * bar(c) * bar(q) * (c(plus) * q(plus) + c(minus) * q(minus))
-        )
-    return InteractionLagrangian(elastic, :g) + InteractionLagrangian(loss, :γ)
-end
-
 # Lorentzian single-particle propagator with thermal distribution F(ω) = coth(β ω / 2).
 function c6_lorentzian_propagator(p, ω; Γ=0.4, β=0.7)
     ε = (p[1]^2 + p[2]^2) / 2.0 + 0.5
@@ -71,6 +54,14 @@ end
     @test KC.keldysh_component(Dreg_coh) ≈
         F_pair * (KC.retarded_component(Dreg_coh) - KC.advanced_component(Dreg_coh)) rtol =
         1e-13
+
+    # Mixed-precision convert works for both data wrappers.
+    Dreg32 = KC.ResummedPairResponseValue(ComplexF32(ΩK), ComplexF32(ΩR), ComplexF32(ΩA))
+    @test convert(KC.ResummedPairResponseValue{ComplexF64}, Dreg32) isa
+        KC.ResummedPairResponseValue{ComplexF64}
+    prop32 = KC.PhysicalPropagatorData(ComplexF32(1.0), ComplexF32(1.0), 1.0f0, 2.0f0)
+    @test convert(KC.PhysicalPropagatorData{ComplexF64,Float64}, prop32) isa
+        KC.PhysicalPropagatorData{ComplexF64,Float64}
 end
 
 @testset "resummed C5 collision integrand and weak-coupling limit (#416)" begin
@@ -141,7 +132,8 @@ end
     @test isfinite(weak_dist_scaled)
     @test !isapprox(off_val, weak_off_scaled; rtol=1e-2)
 
-    # Check exact O(ε²) convergence as ε -> 0 (O(ε) subleading residual halves with ε/2).
+    # Check exact O(ε²) convergence as ε -> 0 AND exact sign/value against the expanded
+    # weak-coupling off-shell collision expression (pinning down sign and normalization).
     ε2 = ε / 2.0
     resummed_weak2 = KC.resummed_response_collision_integrand(
         response_collision, ε2 * g0, ε2 * γ0, prop_model, pol_model
@@ -151,4 +143,40 @@ end
         KC.collision_distribution_coefficient(resummed_weak2)(outer_p, outer_ω) / ε2^2
     @test weak_off_scaled ≈ weak_off_scaled2 rtol = 1e-3
     @test weak_dist_scaled ≈ weak_dist_scaled2 rtol = 1e-3
+
+    # Exact O(ε²) weak-coupling limit (pinning down sign and normalization directly against
+    # the leading O(g², gγ, γ²) regular pair-response formulas).
+    λ0 = complex(g0, -γ0)
+    λ0_bar = conj(λ0)
+    function eval_weak_exact(expr)
+        total = zero(ComplexF64)
+        for (term, coeff) in expr
+            phys = one(ComplexF64)
+            for line in KC.kinetic_lines(term)
+                phys *= KC._evaluate_kinetic_line_value(line, prop_model, outer_p, outer_ω)
+            end
+            rm = KC.response_momentum(term)
+            P = KC._evaluate_response_linear_coord(rm, outer_p)
+            Ω_pair = KC._evaluate_response_linear_coord(rm, outer_ω)
+            Ω = pol_integrand((P, q1_fixed), (Ω_pair, ω1_fixed))
+            ΩK = KC.keldysh_component(Ω)
+            ΩR = KC.retarded_component(Ω)
+            ΩA = KC.advanced_component(Ω)
+            kind = KC.response_component(term)
+            dreg_weak = if kind === KC.PropagatorType.Retarded
+                -λ0^2 * ΩR
+            elseif kind === KC.PropagatorType.Advanced
+                -λ0_bar^2 * ΩA
+            else
+                -abs2(λ0) * ΩK + 2 * im * γ0 * (λ0 * ΩR + λ0_bar * ΩA)
+            end
+            total += -ComplexF64(coeff) * phys * dreg_weak
+        end
+        return total
+    end
+    @test weak_off_scaled ≈ eval_weak_exact(KC.collision_offset(response_collision)) rtol =
+        1e-3
+    @test weak_dist_scaled ≈
+        eval_weak_exact(KC.collision_distribution_coefficient(response_collision)) rtol =
+        1e-3
 end
