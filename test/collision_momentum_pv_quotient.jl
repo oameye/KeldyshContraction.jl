@@ -51,3 +51,48 @@ import KeldyshContraction as KC
         keys(collision_kernel_terms(kernel)),
     )
 end
+
+@testset "loop quotient merges a principal value and its negated spelling" begin
+    C = KC.ComplexRationals
+    basis = KC.MomentumBasis(3)
+    external = basis[1]
+    q = KC.basis_momentum(basis, 2)
+    r = KC.basis_momentum(basis, 3)
+    parameter = KC.ParameterMonomial(:g)
+
+    energy(momentum) = KC.EnergyForm(KC.DispersionAtom(quotient_pv_ϕ, momentum))
+    pv, pv_factor = KC.principal_value_support(energy(q - r) - energy(q) - energy(r))
+    support = KC.FrequencySupport(KC.EnergyShell{Boson}[], [pv])
+    kinematic = KC.MomentumPolynomial(KC.MomentumMonomial(), one(C))
+    sector = KC.ReducedCollisionSector{Boson}(
+        parameter, basis, external, kinematic, support
+    )
+    nq = pv_factor * OccupationPolynomial(OccupationAtom(quotient_pv_ϕ, q), one(C))
+
+    # q -> -q re-normalizes the stored PV form to the negated spelling.
+    flip = loop_permutation_transform(basis, external, [1, 2], [-1, 1], [0, 0])
+    flipped_support, support_factor = KC._transform_frequency_support(support, flip)
+    @test support_factor == -1
+    flipped_sector = KC.ReducedCollisionSector{Boson}(
+        parameter, basis, external, transform_loop_momenta(kinematic, flip), flipped_support
+    )
+    flipped_polynomial = support_factor * transform_loop_momenta(nq, flip)
+
+    expression(terms) =
+        KC.OccupationReducedExpression{C,Boson,1,0,KC.HomogeneousWignerContext}(
+            terms, quotient_pv_ϕ, parameter, KC.HomogeneousWignerContext()
+        )
+    kernel = collision_kernel_terms(collision_kernel(expression(Dict(sector => nq))))
+    flipped_kernel = collision_kernel_terms(
+        collision_kernel(expression(Dict(flipped_sector => flipped_polynomial)))
+    )
+    @test flipped_kernel == kernel
+
+    both = collision_kernel_terms(
+        collision_kernel(
+            expression(Dict(sector => nq, flipped_sector => flipped_polynomial))
+        ),
+    )
+    @test length(both) == 1
+    @test only(values(both)) == 2 * only(values(kernel))
+end

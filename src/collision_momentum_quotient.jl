@@ -468,48 +468,74 @@ function _add_loop_semantics!(
 
     support = frequency_support(sector)
     for shell in support.shells
-        support_vertex = _add_loop_vertex!(builder, _loop_graph_color(30))
-        _add_loop_edge!(builder, root, support_vertex)
-        for (atom, coefficient) in shell.energy
-            momentum = atom.momentum
-            energy_vertex = _add_loop_vertex!(
-                builder,
-                _loop_family_color(32, atom.family, coefficient, momentum[external_index]),
-            )
-            _add_loop_edge!(builder, support_vertex, energy_vertex)
-            _add_loop_momentum_incidence!(
-                builder,
-                energy_vertex,
-                momentum,
-                loop_indices,
-                positive_vertices,
-                negative_vertices,
-                loop_incidences,
-            )
-        end
+        _add_loop_support!(
+            builder,
+            root,
+            30,
+            shell.energy,
+            external_index,
+            loop_indices,
+            positive_vertices,
+            negative_vertices,
+            loop_incidences,
+        )
     end
     for principal_value in support.principal_values
-        support_vertex = _add_loop_vertex!(builder, _loop_graph_color(31))
-        _add_loop_edge!(builder, root, support_vertex)
-        for (atom, coefficient) in principal_value.energy
-            momentum = atom.momentum
-            energy_vertex = _add_loop_vertex!(
-                builder,
-                _loop_family_color(32, atom.family, coefficient, momentum[external_index]),
-            )
-            _add_loop_edge!(builder, support_vertex, energy_vertex)
-            _add_loop_momentum_incidence!(
-                builder,
-                energy_vertex,
-                momentum,
-                loop_indices,
-                positive_vertices,
-                negative_vertices,
-                loop_incidences,
-            )
-        end
+        _add_loop_support!(
+            builder,
+            root,
+            31,
+            principal_value.energy,
+            external_index,
+            loop_indices,
+            positive_vertices,
+            negative_vertices,
+            loop_incidences,
+        )
     end
     return builder
+end
+
+# A shell or PV support is stored up to the sign of its energy form, with that sign kept in the
+# coefficient. Each energy term therefore hangs off one of two interchangeable orientation
+# vertices by the sign of its coefficient, so a form and its negation give isomorphic graphs.
+function _add_loop_support!(
+    builder::_LoopCanonicalGraphBuilder,
+    root::Int,
+    kind::Integer,
+    energy,
+    external_index::Int,
+    loop_indices::Vector{Int},
+    positive_vertices::Vector{Int},
+    negative_vertices::Vector{Int},
+    loop_incidences::Vector{Vector{Tuple{Int,MomentumCoefficient}}},
+)
+    support_vertex = _add_loop_vertex!(builder, _loop_graph_color(kind))
+    _add_loop_edge!(builder, root, support_vertex)
+    orientations = (
+        _add_loop_vertex!(builder, _loop_graph_color(33)),
+        _add_loop_vertex!(builder, _loop_graph_color(33)),
+    )
+    _add_loop_edge!(builder, support_vertex, orientations[1])
+    _add_loop_edge!(builder, support_vertex, orientations[2])
+    for (atom, coefficient) in energy
+        momentum = atom.momentum
+        energy_vertex = _add_loop_vertex!(
+            builder,
+            _loop_family_color(32, atom.family, abs(coefficient), momentum[external_index]),
+        )
+        _add_loop_edge!(builder, orientations[coefficient > 0 ? 1 : 2], energy_vertex)
+        _add_loop_momentum_incidence!(
+            builder,
+            energy_vertex,
+            momentum,
+            loop_indices,
+            positive_vertices,
+            negative_vertices,
+            loop_incidences,
+        )
+    end
+    return nothing
 end
 
 function _loop_graph(builder::_LoopCanonicalGraphBuilder)
