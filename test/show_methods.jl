@@ -210,6 +210,8 @@ end
     # Boson and fermion field rendering preserves bar, Keldysh/LO labels, derivatives, regularisation.
     @test @inferred(typst_string(ϕᶜ)) == "phi^c"
     @test @inferred(typst_string(bar(ϕᶜ))) == "overline(phi^c)"
+    @test @inferred(typst_string(ϕᶜ(Plus))) == "(phi^c)^+"
+    @test @inferred(typst_string(ψ₁(Minus))) == "(psi^1)^-"
     @test @inferred(typst_string(bar(ϕᴾ(Plus)))) == "overline(phi^P)^+"
     @test @inferred(typst_string(bar(ϕᶜ(Minus)))) == "overline(phi^c)^-"
     @test @inferred(typst_string(ψ₁)) == "psi^1"
@@ -223,11 +225,10 @@ end
     @test repr(MIME"text/typst"(), ϕᶜ) == "\$phi^c\$"
     @test repr(MIME"text/typst"(), bar(ψ₁)) == "\$overline(psi^1)\$"
 
-    # Expressions: rational, complex, negative terms, sums.
+    # Expressions: rational, complex, negative terms, sums (no "+ -i").
     expr = (1 // 2) * ϕᶜ * bar(ϕᶜ) - im * ϕᴾ * bar(ϕᴾ)
     @test @inferred(typst_string(expr)) ==
-          "frac(1, 2) phi^c overline(phi^c) + -i phi^P overline(phi^P)" ||
-        contains(typst_string(expr), "frac(1, 2)")
+        "frac(1, 2) phi^c overline(phi^c) - i phi^P overline(phi^P)"
     @test contains(@inferred(latex_string(expr)), "\\frac{1}{2}")
 
     diff_expr = ϕᶜ * bar(ϕᶜ) - ϕᴾ * bar(ϕᴾ)
@@ -254,6 +255,8 @@ end
     ms = Momenta([1, 1, -1], [Momentum(1), Momentum(2), Momentum(0)])
     e_mom = Edge(Edge(ϕᴾ(Bulk(2)), bar(ϕᶜ)), ms)
     @test @inferred(typst_string(e_mom)) == "G^A(q_1 + q_2 - k)"
+    ms_scaled = Momenta([2, -3], [Momentum(1), Momentum(0)])
+    @test @inferred(typst_string(ms_scaled)) == "2 q_1 - 3 k"
 
     e_bulk = Edge(ϕᶜ, bar(ϕᶜ))
     diag = Diagram([e_bulk, e_bulk], Val(2), Val(0))
