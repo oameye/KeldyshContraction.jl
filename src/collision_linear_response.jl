@@ -160,26 +160,6 @@ moment_test_function(projection::CollisionMomentProjection) = projection.moment
 """Return the nonlinear or linearized collision object carried by the projection."""
 projected_collision(projection::CollisionMomentProjection) = projection.collision
 
-"""
-Attach an explicit moment/test-function descriptor to a nonlinear or linearized collision
-kernel.
-"""
-function project_collision_moment(
-    kernel::K, moment::M
-) where {K<:Union{CollisionKernel,LinearizedCollisionKernel},M}
-    return CollisionMomentProjection{M,K}(moment, kernel)
-end
-
-"""Construct the formal particle-number collision moment `Ṅ = ∫ C`."""
-function number_moment_projection(kernel::Union{CollisionKernel,LinearizedCollisionKernel})
-    return project_collision_moment(kernel, NumberMoment())
-end
-
-"""Construct the formal energy collision moment `Ė = ∫ ε_k C`."""
-function energy_moment_projection(kernel::Union{CollisionKernel,LinearizedCollisionKernel})
-    return project_collision_moment(kernel, EnergyMoment())
-end
-
 """Exact test-function weight for the particle-number moment."""
 function moment_weight(::NumberMoment, ::CollisionKernelSector, ::FieldFamily)
     return one(EnergyCoefficient)
