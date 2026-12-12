@@ -20,6 +20,33 @@ The 2PI route uses the same ordering. `twopi_fourier_self_energy` cuts the targe
 ```@docs
 fourier_transform
 KeldyshContraction.twopi_fourier_self_energy
+KeldyshContraction.evaluate_kinematic_factor
+```
+
+## Non-local and momentum-dependent vertices
+
+For non-local interactions such as `V(x - y) ψ̄(x) ψ(x) ψ̄(y) ψ(y)` or general `n`-leg
+momentum-dependent kernels `V(p_1, ..., p_n)`, construct a [`KeldyshContraction.VertexKernel`](@ref)
+(or [`KeldyshContraction.transfer_kernel`](@ref)) and attach it to ordered field legs with
+[`KeldyshContraction.nonlocal_vertex`](@ref) or [`KeldyshContraction.NonLocalVertex`](@ref).
+[`KeldyshContraction.fourier_dressed_propagator`](@ref) tracks the exact routed momentum entering
+each vertex slot so Hartree (`V(0)`) and Fock (`V(k - q)`) contractions remain distinct after
+amputation with `SelfEnergy`. Equal-time `advanced_to_retarded` simplification is not applied
+(matching `DressedPropagator(...; simplify=false)`), as required for general frequency-dependent
+bilocal kernels with `t_x != t_y`.
+
+```@docs
+KeldyshContraction.VertexKernel
+KeldyshContraction.VertexFactor
+KeldyshContraction.NonLocalVertex
+KeldyshContraction.NonLocalFourierContribution
+KeldyshContraction.transfer_kernel
+KeldyshContraction.nonlocal_vertex
+KeldyshContraction.vertex_kernel
+KeldyshContraction.vertex_arguments
+KeldyshContraction.fourier_dressed_propagator
+KeldyshContraction.evaluate_vertex_factor
+KeldyshContraction.evaluate_nonlocal_contribution
 ```
 
 `wigner_transform` then separates centre and relative coordinates. The gradient order is explicit: `Val(0)` produces a homogeneous Wigner representation (used by the kinetic compiler) and `Val(1)` produces an inhomogeneous Wigner representation with [`KeldyshContraction.InhomogeneousWignerContext`](@ref), alongside first-gradient Moyal star-product helpers.

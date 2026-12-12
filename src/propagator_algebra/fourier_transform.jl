@@ -4,6 +4,8 @@ struct FourierContribution{C<:Number}
     kinematic::MomentumPolynomial{ComplexRationals}
 end
 
+kinematic_factor(c::FourierContribution) = c.kinematic
+
 function Base.isequal(
     a::FourierContribution{C}, b::FourierContribution{C}
 ) where {C<:Number}
