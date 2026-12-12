@@ -108,3 +108,16 @@ end
     )
     @test isempty(KC.background_spectral_self_energy_terms(zero_evaluated))
 end
+
+@testset "collision_kernel rejects unnormalized occupation expressions" begin
+    Σ = generated_first_order_loss_self_energy()
+    reduced = reduce_frequency_collision(KC._spectral_self_energy_frequency_problem(Σ))
+    unnormalized = KC._occupation_reduced_expression(
+        reduced, KC.occupation_substitute; collision_normalized=false
+    )
+    quotient = KC.quotient_loop_momenta(unnormalized)
+    @test !unnormalized.collision_normalized
+    @test !quotient.collision_normalized
+    @test_throws ArgumentError collision_kernel(unnormalized)
+    @test_throws ArgumentError collision_kernel(quotient)
+end
