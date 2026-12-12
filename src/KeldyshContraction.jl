@@ -94,6 +94,7 @@ const ComplexRationals = Complex{Rational{Int64}}
     include("collision_background_response.jl")
     include("spectral_self_energy_background.jl")
     include("finite_width_collision_response.jl")
+    include("collision_projection_core.jl")
     include("collision_projected_matrix.jl")
 
     # Legacy private routing used only by the pre-Fourier collision reducer.
