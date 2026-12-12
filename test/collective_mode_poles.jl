@@ -80,3 +80,53 @@ end
     @test !KC.is_stable_mode(pole_unstable)
     @test KC.mode_damping(pole_unstable) < 0.0
 end
+
+@testset "collective-mode pole overloads and error guards" begin
+    # Identity-Gram overloads for raw matrix, ProjectedCollisionMatrix, and nonlinear solver.
+    M_id = [-0.25 1.5; -1.5 -0.25]
+    poles_id = @inferred KC.collective_mode_poles(M_id)
+    @test length(poles_id) == 2
+    @test KC.mode_frequency(poles_id[2]) ≈ 1.5 atol = 1e-12
+    @test KC.mode_damping(poles_id[2]) ≈ 0.25 atol = 1e-12
+
+    basis2 = KC.CollisionProjectionBasis((:a, :b), (:a, :b))
+    proj_id = KC.ProjectedCollisionMatrix((:a, :b), (:a, :b), M_id)
+    @test KC.collective_mode_poles(proj_id) == poles_id
+
+    op_id = KC.FrequencyDependentProjectedOperator(basis2) do _
+        M_id
+    end
+    pole_id = @inferred KC.solve_collective_mode_pole(op_id, 1.4 - 0.2im)
+    @test KC.complex_pole(pole_id) ≈ KC.complex_pole(poles_id[2]) atol = 1e-12
+
+    # Exact initial guess hits early-return path.
+    pole_exact = KC.solve_collective_mode_pole(op_id, KC.complex_pole(poles_id[2]))
+    @test KC.pole_residual(pole_exact) < 1e-12
+
+    # Validation and error guards.
+    @test_throws DimensionMismatch KC.collective_mode_poles(ones(2, 3))
+    @test_throws DimensionMismatch KC.collective_mode_poles(M_id, ones(3, 3))
+    @test_throws ArgumentError KC.solve_collective_mode_pole(op_id, 1.0; tol=0.0)
+    @test_throws ArgumentError KC.solve_collective_mode_pole(op_id, 1.0; maxiter=-1)
+    @test_throws ErrorException KC.solve_collective_mode_pole(op_id, 0.0; maxiter=0)
+    @test_throws KC.LinearAlgebra.SingularException KC.solve_collective_mode_pole(
+        op_id, zeros(2, 2), 1.0
+    )
+
+    empty_basis = KC.CollisionProjectionBasis((), ())
+    op_empty = KC.FrequencyDependentProjectedOperator(empty_basis) do _
+        zeros(0, 0)
+    end
+    @test_throws ArgumentError KC.solve_collective_mode_pole(op_empty, 1.0)
+
+    rect_basis = KC.CollisionProjectionBasis((:a,), (:a, :b))
+    op_rect = KC.FrequencyDependentProjectedOperator(rect_basis) do _
+        zeros(1, 2)
+    end
+    @test_throws DimensionMismatch KC.solve_collective_mode_pole(op_rect, 1.0)
+
+    op_bad_size = KC.FrequencyDependentProjectedOperator(basis2) do _
+        zeros(3, 3)
+    end
+    @test_throws DimensionMismatch op_bad_size(1.0)
+end
