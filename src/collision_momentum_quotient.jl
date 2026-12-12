@@ -600,6 +600,16 @@ struct LoopQuotientedExpression{C<:Number,S<:Statistics,O,G,Ctx<:AbstractWignerC
     target::FieldFamily{S}
     parameter::ParameterMonomial
     context::Ctx
+    collision_normalized::Bool
+end
+
+function LoopQuotientedExpression{C,S,O,G,Ctx}(
+    terms::Dict{CollisionKernelSector{S},OccupationPolynomial{C,S}},
+    target::FieldFamily{S},
+    parameter::ParameterMonomial,
+    context::Ctx,
+) where {C<:Number,S<:Statistics,O,G,Ctx<:AbstractWignerContext}
+    return LoopQuotientedExpression{C,S,O,G,Ctx}(terms, target, parameter, context, true)
 end
 
 order(::LoopQuotientedExpression{C,S,O}) where {C,S,O} = O
@@ -712,7 +722,11 @@ function quotient_loop_momenta(
     end
 
     return LoopQuotientedExpression{D,S,O,G,Ctx}(
-        out, target_family(expression), parameters(expression), wigner_context(expression)
+        out,
+        target_family(expression),
+        parameters(expression),
+        wigner_context(expression),
+        expression.collision_normalized,
     )
 end
 
@@ -720,6 +734,11 @@ end
 function collision_kernel(
     expression::LoopQuotientedExpression{C,S,O,G,Ctx}
 ) where {C<:Number,S<:Statistics,O,G,Ctx<:AbstractWignerContext}
+    expression.collision_normalized || throw(
+        ArgumentError(
+            "cannot construct a CollisionKernel from an unnormalized occupation expression",
+        ),
+    )
     return CollisionKernel{C,S,O,G,Ctx}(
         expression.terms,
         target_family(expression),
