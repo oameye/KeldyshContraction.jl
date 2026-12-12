@@ -21,7 +21,10 @@ function Base.hash(h::Union{KeldyshIndex.T,Orientation.T,Regularisation.T}, i::U
 end
 
 function Base.hash(f::FieldFamily{S}, h::UInt) where {S<:Statistics}
-    return hash(FieldFamily{S}, hash(name(f), hash(field_indices(f), h)))
+    return hash(
+        FieldFamily{S},
+        hash(name(f), hash(field_indices(f), hash(Int(field_statistics(f)), h))),
+    )
 end
 
 function Base.hash(f::Field{S}, h::UInt) where {S<:Statistics}

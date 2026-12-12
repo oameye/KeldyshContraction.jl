@@ -230,6 +230,7 @@ end
         KeldyshContraction.KeldyshIndex,
         KeldyshContraction.Orientation,
         KeldyshContraction.IndexKind,
+        KeldyshContraction.FieldStatistics,
     )
 
     @test check_no_implicit_imports(KeldyshContraction; allow_unanalyzable) == nothing

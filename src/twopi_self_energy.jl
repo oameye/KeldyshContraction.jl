@@ -109,6 +109,11 @@ function _twopi_derivative_factor(::Type{Fermion}, ::Type{C}) where {C<:Number}
         ),
     )
 end
+function _twopi_derivative_factor(
+    ::Type{S}, ::FieldFamily{S}, ::Type{C}
+) where {S<:Statistics,C<:Number}
+    return _twopi_derivative_factor(S, C)
+end
 
 """
     twopi_self_energy(Γ₂, target)
@@ -138,7 +143,7 @@ function twopi_self_energy(
     target in field_families(Γ) ||
         throw(ArgumentError("target field family is absent from the 2PI effective action"))
 
-    derivative_factor = _twopi_derivative_factor(S, C)
+    derivative_factor = _twopi_derivative_factor(S, target, C)
     diagrams = Dict{TwoPISelfEnergyDiagram{S,E - 1,E2},C}()
     for (vacuum, coefficient) in Γ
         contractions = twopi_contractions(vacuum)

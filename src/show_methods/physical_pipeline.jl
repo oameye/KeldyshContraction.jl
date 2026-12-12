@@ -4,7 +4,7 @@
 # extensions. The physical statistics supported by the package render the represented expression
 # itself at every stage of the derivation.
 
-const _PhysicalDisplayStatistics = Union{Boson,Fermion}
+const _PhysicalDisplayStatistics = Union{Boson,Fermion,Mixed}
 
 function _render_with(writer, value)
     io = IOBuffer()
