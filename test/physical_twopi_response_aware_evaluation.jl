@@ -46,6 +46,16 @@ end
     D = D0 + Dreg_mat
     @test D ≈ D0 + D0 * Ω * D rtol = 1e-13
 
+    # Full pair response D = D_0 + D_reg avoids catastrophic cancellation and is 0-alloc.
+    Dfull = @inferred KC.evaluate_full_pair_response(g, γ, ΩK, ΩR, ΩA)
+    @test Dfull isa KC.ResummedPairResponseValue{ComplexF64}
+    @test (@allocated KC.evaluate_full_pair_response(g, γ, ΩK, ΩR, ΩA)) == 0
+    @test KC.keldysh_component(Dfull) ≈ D[1, 1] rtol = 1e-13
+    @test KC.retarded_component(Dfull) ≈ D[1, 2] rtol = 1e-13
+    @test KC.advanced_component(Dfull) ≈ D[2, 1] rtol = 1e-13
+    @test KC.evaluate_full_pair_response(g, γ, KC.ResummedPairResponseValue(ΩK, ΩR, ΩA)) ==
+        Dfull
+
     # Coherent limit (γ = 0): if Ω satisfies FDT Ω_K = F_pair * (Ω_R - Ω_A), then
     # D_reg^K = F_pair * (D_reg^R - D_reg^A) holds non-perturbatively.
     F_pair = 2.3

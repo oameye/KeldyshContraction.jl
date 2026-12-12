@@ -346,9 +346,13 @@ const ComplexRationals = Complex{Rational{Int64}}
     ResummedResponseExpressionIntegrand,
     ResummedResponseCollisionIntegrand,
     evaluate_resummed_pair_response,
+    evaluate_full_pair_response,
     pair_polarization_integrand,
     resummed_response_collision_integrand,
-    twopi_fourier_self_energy
+    twopi_fourier_self_energy,
+    twopi_composite_fourier_self_energy,
+    response_aware_wigner_transform,
+    response_polarization
 
     # Small workflow surface intended for ordinary unqualified use.
     export @qfields,

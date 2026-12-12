@@ -176,8 +176,12 @@ collision expression, the regular pair response `D_reg = D - D_0` can be evaluat
 without expanding the Dyson denominators `1 / Q_R` or `1 / Q_A`:
 
 ```@docs
+KeldyshContraction.twopi_composite_fourier_self_energy
+KeldyshContraction.response_aware_wigner_transform
+KeldyshContraction.response_polarization
 KeldyshContraction.ResummedPairResponseValue
 KeldyshContraction.evaluate_resummed_pair_response
+KeldyshContraction.evaluate_full_pair_response
 KeldyshContraction.PhysicalPropagatorData
 KeldyshContraction.PhysicalPropagatorModel
 KeldyshContraction.PairPolarizationIntegrand
