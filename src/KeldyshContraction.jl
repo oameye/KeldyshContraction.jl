@@ -68,6 +68,7 @@ const ComplexRationals = Complex{Rational{Int64}}
 
     include("wick_contractions.jl")
     include("filters.jl")
+    include("twopi_effective_action.jl")
     include("self_energy.jl")
 
     # Statistics extensions
@@ -323,7 +324,8 @@ const ComplexRationals = Complex{Rational{Int64}}
     moment_weight,
     linearize_collision_moment,
     spectral_self_energy_kernel,
-    skeleton_self_energy
+    skeleton_self_energy,
+    twopi_terms
 
     # Small workflow surface intended for ordinary unqualified use.
     export @qfields,
@@ -342,6 +344,7 @@ const ComplexRationals = Complex{Rational{Int64}}
         Two,
         DressedPropagator,
         SelfEnergy,
+        TwoPIEffectiveAction,
         InteractionLagrangian,
         convert_coefficients,
         rationalize_coefficients,
