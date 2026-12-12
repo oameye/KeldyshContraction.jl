@@ -168,3 +168,22 @@ SelfEnergy(TwoPIEffectiveAction(...))
 ```
 
 diagram by diagram, with exact multiplicities and Keldysh components.
+
+## Non-perturbative resummed pair-response evaluation
+
+After lowering a composite Hubbard--Stratonovich self-energy to a response-aware off-shell
+collision expression, the regular pair response `D_reg = D - D_0` can be evaluated directly
+without expanding the Dyson denominators `1 / Q_R` or `1 / Q_A`:
+
+```@docs
+KeldyshContraction.ResummedPairResponseValue
+KeldyshContraction.evaluate_resummed_pair_response
+KeldyshContraction.PhysicalPropagatorData
+KeldyshContraction.PhysicalPropagatorModel
+KeldyshContraction.PairPolarizationIntegrand
+KeldyshContraction.pair_polarization_integrand
+KeldyshContraction.PairPolarizationModel
+KeldyshContraction.ResummedResponseExpressionIntegrand
+KeldyshContraction.ResummedResponseCollisionIntegrand
+KeldyshContraction.resummed_response_collision_integrand
+```
