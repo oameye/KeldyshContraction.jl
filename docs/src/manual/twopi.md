@@ -246,3 +246,26 @@ KeldyshContraction.bethe_salpeter_component
 KeldyshContraction.physical_bethe_salpeter_kernel
 KeldyshContraction.target_families
 ```
+
+## Nambu--Gor'kov anomalous propagators
+
+Passing `anomalous=true` to `TwoPIEffectiveAction` generalizes formal 2PI vacuum contraction to
+include anomalous pairings `⟨ψ ψ⟩` (`F`) and `⟨bar(ψ) bar(ψ)⟩` (`F̄`) alongside normal
+`⟨ψ bar(ψ)⟩` (`G`) propagators for bosonic, fermionic, and mixed theories (including shifted
+condensate interactions `ShiftedInteractionLagrangian`).
+
+Functional differentiation with respect to each block of the 2×2 Nambu--Gor'kov propagator
+matrix is available either per channel via `twopi_self_energy(Γ2, target; channel=..., physical=...)`
+(`:normal`, `:anomalous`, `:anomalous_bar`, `:normal_transpose`) or as a complete 2×2 block via
+`nambu_twopi_self_energy(Γ2, target; physical=...)`:
+
+```julia
+Γ2 = TwoPIEffectiveAction(L, Val(1), Val(2); anomalous=true)
+Σ_nambu = KeldyshContraction.nambu_twopi_self_energy(Γ2, ψ; physical=true)
+Σ11, Σ12, Σ21, Σ22 = Σ_nambu.normal, Σ_nambu.anomalous, Σ_nambu.anomalous_bar, Σ_nambu.normal_transpose
+```
+
+```@docs
+KeldyshContraction.NambuTwoPISelfEnergy
+KeldyshContraction.nambu_twopi_self_energy
+```

@@ -408,7 +408,7 @@ end
 function _production_wick_pairings(
     args_nc::Vector{Field{S}}, ::Val{E}, ::Val{E2}; kwargs...
 ) where {S<:Statistics,E,E2}
-    if _use_gc_wick(Val(E))
+    if _use_gc_wick(Val(E)) && !any(is_self_conjugate, args_nc)
         pairings, _ = _gc_wick_contraction_with_stats(args_nc, Val(E), Val(E2); kwargs...)
         return pairings
     end

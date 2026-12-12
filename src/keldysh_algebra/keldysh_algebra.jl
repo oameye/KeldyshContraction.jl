@@ -7,14 +7,44 @@ struct FieldFamily{S<:Statistics}
     name::Symbol
     indices::FieldIndices
     stats::FieldStatistics.T
+    self_conjugate::Bool
 end
 
 default_field_statistics(::Type{Boson}) = FieldStatistics.Bosonic
 
-function FieldFamily{S}(name::Symbol, indices::FieldIndices) where {S<:Statistics}
-    return FieldFamily{S}(name, indices, default_field_statistics(S))
+function FieldFamily{S}(
+    name::Symbol, indices::FieldIndices, stats::FieldStatistics.T
+) where {S<:Statistics}
+    return FieldFamily{S}(name, indices, stats, false)
 end
-FieldFamily{S}(name::Symbol) where {S<:Statistics} = FieldFamily{S}(name, FieldIndices())
+function FieldFamily{S}(
+    name::Symbol, indices::FieldIndices; self_conjugate::Bool=false
+) where {S<:Statistics}
+    return FieldFamily{S}(name, indices, default_field_statistics(S), self_conjugate)
+end
+function FieldFamily{S}(name::Symbol; self_conjugate::Bool=false) where {S<:Statistics}
+    return FieldFamily{S}(name, FieldIndices(), default_field_statistics(S), self_conjugate)
+end
+function FieldFamily(
+    name::Symbol,
+    ::Type{S};
+    indices::FieldIndices=FieldIndices(),
+    self_conjugate::Bool=false,
+) where {S<:Statistics}
+    return FieldFamily{S}(name, indices, default_field_statistics(S), self_conjugate)
+end
+
+"""
+    real_field(name::Symbol, ::Type{S}=Boson; indices=FieldIndices())
+
+Construct a self-conjugate [`FieldFamily`](@ref) with `bar(φ) == φ` (real scalar or phonon
+for `Boson`, Majorana fermion for `Fermion`).
+"""
+function real_field(
+    name::Symbol, ::Type{S}=Boson; indices::FieldIndices=FieldIndices()
+) where {S<:Statistics}
+    return FieldFamily{S}(name, indices, default_field_statistics(S), true)
+end
 
 name(f::FieldFamily) = f.name
 statistics(::FieldFamily{S}) where {S<:Statistics} = S
@@ -22,18 +52,23 @@ field_indices(f::FieldFamily) = f.indices
 field_statistics(f::FieldFamily) = f.stats
 is_bosonic(f::FieldFamily) = field_statistics(f) === FieldStatistics.Bosonic
 is_fermionic(f::FieldFamily) = field_statistics(f) === FieldStatistics.Fermionic
+"""Return whether a field family or field is self-conjugate (`bar(φ) == φ`)."""
+is_self_conjugate(f::FieldFamily) = f.self_conjugate
 
 function Base.isequal(a::FieldFamily{S}, b::FieldFamily{S}) where {S<:Statistics}
     return isequal(name(a), name(b)) &&
            isequal(field_indices(a), field_indices(b)) &&
-           field_statistics(a) === field_statistics(b)
+           field_statistics(a) === field_statistics(b) &&
+           is_self_conjugate(a) == is_self_conjugate(b)
 end
 Base.:(==)(a::FieldFamily{S}, b::FieldFamily{S}) where {S<:Statistics} = isequal(a, b)
 function Base.isless(a::FieldFamily{S}, b::FieldFamily{S}) where {S<:Statistics}
     name(a) == name(b) || return isless(name(a), name(b))
     isequal(field_indices(a), field_indices(b)) ||
         return isless(field_indices(a), field_indices(b))
-    return Int(field_statistics(a)) < Int(field_statistics(b))
+    field_statistics(a) === field_statistics(b) ||
+        return Int(field_statistics(a)) < Int(field_statistics(b))
+    return is_self_conjugate(a) < is_self_conjugate(b)
 end
 
 #########################
@@ -59,7 +94,8 @@ function Field(
     pos::Position=Bulk(),
     derivative::DerivativeMultiIndex=DerivativeMultiIndex(),
 ) where {S<:Statistics}
-    return Field{S}(family, orientation, keldysh, pos, reg, derivative)
+    canon_orientation = is_self_conjugate(family) ? Orientation.Unbarred : orientation
+    return Field{S}(family, canon_orientation, keldysh, pos, reg, derivative)
 end
 
 Base.getindex(family::FieldFamily, keldysh::KeldyshIndex.T) = Field(family, keldysh)
@@ -89,6 +125,7 @@ statistics(::Field{S}) where {S<:Statistics} = S
 field_statistics(f::Field) = field_statistics(field_family(f))
 is_bosonic(f::Field) = is_bosonic(field_family(f))
 is_fermionic(f::Field) = is_fermionic(field_family(f))
+is_self_conjugate(f::Field) = is_self_conjugate(field_family(f))
 orientation(f::Field) = f.orientation
 keldysh_index(f::Field) = f.keldysh
 regularisation(f::Field) = f.regularisation
@@ -146,8 +183,9 @@ end
 
 contour_integers(v::Vector{Field{S}}) where {S} = Int[Int(keldysh_index(x)) for x in v]
 
-"""Toggle the path-integral orientation of a field."""
+"""Toggle the path-integral orientation of a field. Self-conjugate fields are invariant."""
 function bar(f::Field)
+    is_self_conjugate(f) && return f
     o = is_unbarred(f) ? Orientation.Barred : Orientation.Unbarred
     return reconstruct(f; orientation=o)
 end
@@ -176,7 +214,9 @@ function Base.isless(a::Field{S}, b::Field{S}) where {S}
     isequal(ia, ib) || return isless(ia, ib)
     da, db = derivative_multiindex(a), derivative_multiindex(b)
     isequal(da, db) || return isless(da, db)
-    return Int(field_statistics(a)) < Int(field_statistics(b))
+    field_statistics(a) === field_statistics(b) ||
+        return Int(field_statistics(a)) < Int(field_statistics(b))
+    return is_self_conjugate(a) < is_self_conjugate(b)
 end
 
 """Exchange sign for statistics `S`."""
