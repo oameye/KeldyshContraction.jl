@@ -104,7 +104,7 @@ end
 
 Return the physical external spectral-line identity of a resolved Lorentzian convolution: the
 target family at the external basis momentum of the reduced term. It is the line whose energy
-enters [`convolution_energy_mismatch`](@ref) as the projected external frequency and the line
+enters the convolution energy mismatch as the projected external frequency and the line
 integrated by [`evaluate_external_spectral_projection`](@ref).
 """
 function convolution_external_line(reduction::LorentzianConvolutionReduction)

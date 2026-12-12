@@ -119,6 +119,7 @@ const ComplexRationals = Complex{Rational{Int64}}
     # Qualified public API is deliberately small: semantic inspection and the stable physical
     # boundaries of the kinetic compiler. Lower-level representation machinery remains private.
     @public Regularisation,
+    LinearMomentum,
     OffShellCollisionExpression,
     SpectralLineIdentity,
     LorentzianSpectralData,
@@ -239,7 +240,6 @@ const ComplexRationals = Complex{Rational{Int64}}
     convolution_dependent_line,
     convolution_coefficients,
     convolution_external_coefficient,
-    convolution_energy_mismatch,
     convolution_external_line,
     convolution_effective_linewidth,
     external_spectral_projection_mismatch,
@@ -274,8 +274,6 @@ const ComplexRationals = Complex{Rational{Int64}}
     lorentzian_spectral_value,
     lorentzian_integrated_power,
     lorentzian_integrated_power_variation,
-    lorentzian_spectral_reduction,
-    lorentzian_convolution_reduction,
     evaluate_spectral_weight,
     evaluate_spectral_convolution,
     evaluate_spectral_weight_variation,
