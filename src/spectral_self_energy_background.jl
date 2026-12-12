@@ -9,7 +9,8 @@ turn a linewidth integrand into a scalar `Γ`.
     The occupation background replaces each occupation atom by one scalar before the routed
     momentum integral. The stored scalar is the coefficient of that integral only for a
     momentum-independent background; otherwise it is the integrand evaluated at one fixed
-    phase-space point. See [#447](https://github.com/oameye/KeldyshContraction.jl/issues/447).
+    phase-space point. For a momentum-dependent distribution integrated over loop momenta,
+    use [`MomentumOccupationBackground`](@ref).
 """
 struct BackgroundSpectralSelfEnergyKernel{
     V<:Number,C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext

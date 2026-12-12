@@ -104,3 +104,28 @@ function basis_momentum(basis::MomentumBasis, i::Int)::LinearMomentum
     coefficients[i] = 1 // 1
     return LinearMomentum(coefficients)
 end
+
+@inline _scale_momentum(c::MomentumCoefficient, p) = c * p
+@inline _scale_momentum(c::MomentumCoefficient, p::Tuple) = map(x -> c * x, p)
+@inline _add_momentum(a, b) = a + b
+@inline _add_momentum(a::Tuple, b::Tuple) = map(+, a, b)
+
+"""
+    evaluate_linear_momentum(momentum::LinearMomentum, basis_momenta)
+
+Evaluate a routed `LinearMomentum` at numeric `basis_momenta`, returning
+`Σ_i momentum[i] * basis_momenta[i]`.
+
+`basis_momenta` must have the same length as `momentum`. Its elements may be scalars,
+vectors, or tuples of numbers (such as 2D or 3D momentum tuples).
+"""
+function evaluate_linear_momentum(momentum::LinearMomentum, basis_momenta)
+    n = length(momentum)
+    length(basis_momenta) == n || throw(DimensionMismatch("momentum basis sizes differ"))
+    n > 0 || throw(ArgumentError("cannot evaluate an empty linear momentum"))
+    acc = _scale_momentum(momentum[1], basis_momenta[1])
+    for i in 2:n
+        acc = _add_momentum(acc, _scale_momentum(momentum[i], basis_momenta[i]))
+    end
+    return acc
+end
