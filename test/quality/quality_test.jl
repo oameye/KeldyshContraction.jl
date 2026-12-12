@@ -190,6 +190,8 @@ using ExplicitImports
         },
     )
     all_concrete(KeldyshContraction.CollectiveModePole{Float64})
+    all_concrete(KeldyshContraction.InhomogeneousWignerContext)
+    all_concrete(KeldyshContraction.WignerPhaseSpaceJet{Float64,Tuple{Float64,Float64}})
     all_concrete(
         KeldyshContraction.FrequencyDependentProjectedOperator{
             Tuple{Symbol},Tuple{Symbol},typeof(identity)

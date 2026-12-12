@@ -109,6 +109,10 @@ end
         :write_typst,
         :latex_string,
         :typst_string,
+        :InhomogeneousWignerContext,
+        :WignerPhaseSpaceJet,
+        :moyal_poisson_bracket,
+        :moyal_star_product,
     )
         @test !is_exported(name)
         VERSION >= v"1.11" && @test Base.ispublic(KC, name)

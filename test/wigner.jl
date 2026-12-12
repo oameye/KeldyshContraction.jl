@@ -79,7 +79,7 @@ end
     @test isequal(ΣW, ΣW_again)
     @test hash(ΣW) == hash(ΣW_again)
 
-    @test_throws ArgumentError wigner_transform(Σk; gradient_order=Val(1))
+    @test_throws ArgumentError wigner_transform(Σk; gradient_order=Val(2))
     @test_throws ArgumentError wigner_transform(@inferred(SelfEnergy(G)))
 end
 
@@ -211,4 +211,76 @@ end
     @test external_wigner_momentum(wigner) == KC.momentum_basis(fourier)[1]
     @test gradient_order(wigner) == Val(0)
     @test wigner_recursively_concrete(typeof(wigner))
+end
+
+@testset "first-gradient inhomogeneous Wigner representation and Moyal bracket" begin
+    ψ₁ = wigner_pwave_ψ[One]
+    ψ₂ = wigner_pwave_ψ[Two]
+    ∂xψ₂ = partial(ψ₂, :x)
+    L = InteractionLagrangian(ψ₁ * ∂xψ₂ * bar(ψ₁) * bar(∂xψ₂), :γ)
+    G = DressedPropagator(L, Val(1), Val(3); simplify=false)
+    Gk = fourier_transform(G)
+    Σk = SelfEnergy(Gk)
+
+    ΣW1 = @inferred wigner_transform(Σk; gradient_order=Val(1))
+    @test ΣW1 isa WignerSelfEnergy
+    @test gradient_order(ΣW1) == Val(1)
+    @test wigner_context(ΣW1) == KC.InhomogeneousWignerContext(:X)
+    @test wigner_context(ΣW1).center_coordinate === :X
+    @test wigner_recursively_concrete(typeof(ΣW1))
+    @test KC.matrix(ΣW1)[1, 1] == ΣW1.retarded
+    @test KC.matrix(ΣW1)[1, 2] == ΣW1.keldysh
+    @test KC.matrix(ΣW1)[2, 2] == ΣW1.advanced
+
+    ctxR = KC.InhomogeneousWignerContext(:R)
+    ΣW1_R = @inferred wigner_transform(Σk, ctxR)
+    @test wigner_context(ΣW1_R) == ctxR
+    @test gradient_order(ΣW1_R) == Val(1)
+    @test_throws ArgumentError wigner_transform(Σk, ctxR; gradient_order=Val(0))
+
+    GW1 = @inferred wigner_transform(Gk; gradient_order=Val(1))
+    @test GW1 == @inferred wigner_transform(G; gradient_order=Val(1))
+    @test gradient_order(GW1) == Val(1)
+    @test wigner_context(GW1) == KC.InhomogeneousWignerContext(:X)
+    @test wigner_recursively_concrete(typeof(GW1))
+
+    # Downstream homogeneous kinetic lowering still rejects Val(1) honestly.
+    @test_throws ArgumentError kinetic_expression(ΣW1)
+
+    # First-gradient Moyal star product and Poisson bracket on 1D and 2D phase-space jets.
+    A = KC.WignerPhaseSpaceJet(2.5, (1.2, -0.7), (0.4, 1.5))
+    B = KC.WignerPhaseSpaceJet(-1.3, (0.6, 0.9), (-1.1, 0.3))
+    C = KC.WignerPhaseSpaceJet(0.8, (-0.5, 0.2), (0.7, -0.4))
+
+    pb_AB = @inferred KC.moyal_poisson_bracket(A, B)
+    pb_BA = @inferred KC.moyal_poisson_bracket(B, A)
+    @test pb_AB ≈ (1.2 * (-1.1) + (-0.7) * 0.3) - (0.4 * 0.6 + 1.5 * 0.9) atol = 1e-14
+    @test pb_AB ≈ -pb_BA atol = 1e-14
+    @test (@allocated KC.moyal_poisson_bracket(A, B)) == 0
+
+    star0 = @inferred KC.moyal_star_product(A, B; gradient_order=Val(0))
+    star1_AB = @inferred KC.moyal_star_product(A, B; gradient_order=Val(1))
+    star1_BA = @inferred KC.moyal_star_product(B, A; gradient_order=Val(1))
+    @test star0 ≈ A.value * B.value atol = 1e-14
+    @test star1_AB ≈ A.value * B.value + (im / 2) * pb_AB atol = 1e-14
+    @test (star1_AB + star1_BA) ≈ 2 * A.value * B.value atol = 1e-14
+    @test (star1_AB - star1_BA) ≈ im * pb_AB atol = 1e-14
+    @test (@allocated KC.moyal_star_product(A, B; gradient_order=Val(1))) == 0
+    @test_throws ArgumentError KC.moyal_star_product(A, B; gradient_order=Val(2))
+
+    # Leibniz rule: {A * B, C}_PB = A * {B, C}_PB + {A, C}_PB * B.
+    AB = KC.WignerPhaseSpaceJet(
+        A.value * B.value,
+        (A.dX[1] * B.value + A.value * B.dX[1], A.dX[2] * B.value + A.value * B.dX[2]),
+        (A.dp[1] * B.value + A.value * B.dp[1], A.dp[2] * B.value + A.value * B.dp[2]),
+    )
+    @test KC.moyal_poisson_bracket(AB, C) ≈
+        A.value * KC.moyal_poisson_bracket(B, C) +
+          KC.moyal_poisson_bracket(A, C) * B.value atol = 1e-14
+
+    # Homogeneous limit (∂_X = 0): first-gradient star product reduces to ordinary product.
+    A_hom = KC.WignerPhaseSpaceJet(2.5, (0.0, 0.0), (0.4, 1.5))
+    B_hom = KC.WignerPhaseSpaceJet(-1.3, (0.0, 0.0), (-1.1, 0.3))
+    @test KC.moyal_star_product(A_hom, B_hom; gradient_order=Val(1)) ≈
+        A_hom.value * B_hom.value atol = 1e-14
 end
