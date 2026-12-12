@@ -1,6 +1,6 @@
 """
 Return the outgoing and incoming external propagator types and the self-energy component type
-for a bosonic self-energy component.
+for a physical self-energy component.
 """
 function _twopi_fourier_external_types(component::UInt8)
     if component == 0x01
@@ -11,7 +11,7 @@ function _twopi_fourier_external_types(component::UInt8)
         return PropagatorType.Retarded, PropagatorType.Advanced, PropagatorType.Keldysh
     end
     return throw(
-        ArgumentError("structural cl-cl self-energy has no physical external legs")
+        ArgumentError("structural zero self-energy component has no physical external legs")
     )
 end
 

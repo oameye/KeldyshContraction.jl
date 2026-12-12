@@ -22,6 +22,8 @@ function TwoBodyLossHSResponse(
 ) where {C<:Number,S<:Statistics,O,E1,E2}
     isequal(target_family(polarization), family) ||
         throw(ArgumentError("HS response family must equal the polarization target family"))
+    is_bosonic(family) ||
+        throw(ArgumentError("HS response family must be bosonic"))
     coherent_parameter == loss_parameter &&
         throw(ArgumentError("coherent and loss parameters must be distinct"))
     return TwoBodyLossHSResponse{C,S,O,E1,E2}(
