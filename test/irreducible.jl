@@ -97,6 +97,10 @@ using KeldyshContraction: is_connected, is_irreducible
         for (order, edges) in ((2, 3), (3, 4))
             Σ = SelfEnergy(DressedPropagator(L, Val(order), Val(edges)))
             @test isempty(Σ.keldysh) && isempty(Σ.retarded) && isempty(Σ.advanced)
+            Σ_direct = SelfEnergy(L, Val(order), Val(edges))
+            @test isempty(Σ_direct.keldysh) &&
+                isempty(Σ_direct.retarded) &&
+                isempty(Σ_direct.advanced)
         end
     end
 
