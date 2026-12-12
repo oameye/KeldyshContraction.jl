@@ -37,7 +37,15 @@ Base.hash(x::MomentumBasis, h::UInt) = hash(MomentumBasis, hash(x.variables, h))
 
 const MomentumCoefficient = Rational{Int}
 
-"""Exact linear combination of variables in a `MomentumBasis`."""
+"""
+    LinearMomentum(coefficients)
+
+Exact rational linear combination of the canonical basis momenta of a routed kinetic sector.
+
+Returned by [`spectral_line_momentum`](@ref) and evaluated on numeric basis momenta with
+[`evaluate_linear_momentum`](@ref). Supports `length`, integer indexing `m[i]`, `iszero`,
+`zero`, addition/subtraction, and scalar multiplication by integers or rationals.
+"""
 struct LinearMomentum
     coefficients::Vector{MomentumCoefficient}
 end
