@@ -88,9 +88,32 @@ KeldyshContraction.IndexedDiagrams
 KeldyshContraction.IndexedSelfEnergy
 KeldyshContraction.IndexedDressedPropagator
 KeldyshContraction.IndexedTwoPIEffectiveAction
+KeldyshContraction.IndexedNonLocalFourierContribution
+KeldyshContraction.IndexedNonLocalFourierDiagrams
+KeldyshContraction.IndexedNonLocalFourierDressedPropagator
+KeldyshContraction.IndexedNonLocalFourierSelfEnergy
 KeldyshContraction.indexed_terms
 KeldyshContraction.contract_internal_indices
 KeldyshContraction.large_n_factor
 KeldyshContraction.large_n_order
 KeldyshContraction.filter_large_n
 ```
+
+## Non-local Hartree-Fock and mixed flavored/flavorless models
+
+`contract_internal_indices` also composes directly with 1-loop bilocal `transfer_kernel`
+propagators and self-energies (`NonLocalFourierDressedPropagator` and
+`NonLocalFourierSelfEnergy`). For a bilocal density-density interaction
+`V(x - y) (ψ†_a(x) ψ_a(x)) (ψ†_b(y) ψ_b(y))` under `SUNModel` (or bosonic `ONModel`), the
+Hartree contribution (`V(0)`) receives the closed-loop factor `N δ_{ab}` while the Fock
+exchange contribution (`V(k - q)`) receives `δ_{ab}` (with the bosonic `+1` or fermionic
+`-1` sign already carried by the diagrammatic contraction). Evaluating with
+`evaluate_nonlocal_contribution` yields `N V(0) + V(k - q)` for bosons and
+`N V(0) - V(k - q)` for fermions (for example `2 V(0) - V(k - q)` for spin-1/2 electrons).
+Fermionic bilocal vertices require `SUNModel` or `PauliSpinModel(:exchange)`.
+
+In mixed multi-species models such as Yukawa or Holstein-Frohlich couplings
+`(g / √N) χ bar(ψ_a) ψ_a`, pass `flavored=[ψ]` and `coupling_power=-1//2` to `SUNModel` or
+`ONModel`. Flavorless bosonic mediator lines carry no flavor index (`1`), while flavored
+fermion lines carry `δ_{ab}`, giving `O(N^0)` leading-order RPA boson polarization bubbles
+and `O(N^-1)` next-to-leading-order Migdal fermion self-energies.
