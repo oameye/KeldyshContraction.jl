@@ -10,14 +10,19 @@
 fourier_transform
 ```
 
-`wigner_transform` then separates centre and relative coordinates. The gradient order is explicit; the current kinetic compiler uses `Val(0)`.
+`wigner_transform` then separates centre and relative coordinates. The gradient order is explicit: `Val(0)` produces a homogeneous Wigner representation (used by the kinetic compiler) and `Val(1)` produces an inhomogeneous Wigner representation with [`KeldyshContraction.InhomogeneousWignerContext`](@ref), alongside first-gradient Moyal star-product helpers.
 
 ```julia
-ΣW = wigner_transform(ΣF; gradient_order=Val(0))
+ΣW0 = wigner_transform(ΣF; gradient_order=Val(0))
+ΣW1 = wigner_transform(ΣF; gradient_order=Val(1))
 ```
 
 ```@docs
 wigner_transform
+KeldyshContraction.InhomogeneousWignerContext
+KeldyshContraction.WignerPhaseSpaceJet
+KeldyshContraction.moyal_poisson_bracket
+KeldyshContraction.moyal_star_product
 ```
 
 Both transformations preserve the semantic retarded, advanced, and Keldysh components and the physical target-field provenance. Finite equal-time regularisation is also preserved until the kinetic reduction resolves it.

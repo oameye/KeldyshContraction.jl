@@ -22,6 +22,25 @@ function Base.hash(context::HomogeneousWignerContext, h::UInt)
 end
 
 """
+Center-coordinate context for inhomogeneous Wigner representations (`gradient_order = Val(1)`).
+
+Records the symbolic center-coordinate label `center_coordinate::Symbol` (default `:X`).
+"""
+struct InhomogeneousWignerContext <: AbstractWignerContext
+    center_coordinate::Symbol
+end
+
+InhomogeneousWignerContext() = InhomogeneousWignerContext(:X)
+
+function Base.isequal(a::InhomogeneousWignerContext, b::InhomogeneousWignerContext)
+    return isequal(a.center_coordinate, b.center_coordinate)
+end
+Base.:(==)(a::InhomogeneousWignerContext, b::InhomogeneousWignerContext) = isequal(a, b)
+function Base.hash(context::InhomogeneousWignerContext, h::UInt)
+    return hash(InhomogeneousWignerContext, hash(context.center_coordinate, h))
+end
+
+"""
 One Wigner-space diagram.
 
 At gradient order zero the exact Fourier graph is preserved byte-for-byte. The Wigner layer
@@ -117,30 +136,30 @@ end
 
 gradient_order(::WignerDiagrams{C,S,E1,E2,G}) where {C,S,E1,E2,G} = Val(G)
 
+@inline function _wigner_diagram_with_context(
+    diagram::FourierDiagram{S,E1,E2,K}, ::Val{G}, context::Ctx
+)::WignerDiagram{S,E1,E2,G,K,Ctx} where {S<:Statistics,E1,E2,G,K,Ctx<:AbstractWignerContext}
+    external_momentum_count(diagram) == 1 ||
+        throw(ArgumentError("Wigner representation requires exactly one external momentum"))
+    basis = momentum_basis(diagram)
+    isempty(basis.variables) && error("Wigner input has no external momentum basis")
+    return WignerDiagram{S,E1,E2,G,K,Ctx}(diagram, basis[1], context)
+end
+
 @inline function _homogeneous_wigner_diagram(
     diagram::FourierDiagram{S,E1,E2,K}
 )::WignerDiagram{S,E1,E2,0,K,HomogeneousWignerContext} where {S<:Statistics,E1,E2,K}
-    external_momentum_count(diagram) == 1 || throw(
-        ArgumentError(
-            "homogeneous Wigner representation requires exactly one external momentum"
-        ),
-    )
-    basis = momentum_basis(diagram)
-    isempty(basis.variables) && error("Wigner input has no external momentum basis")
-    return WignerDiagram{S,E1,E2,0,K,HomogeneousWignerContext}(
-        diagram, basis[1], HomogeneousWignerContext()
-    )
+    return _wigner_diagram_with_context(diagram, Val(0), HomogeneousWignerContext())
 end
 
-function _homogeneous_wigner_diagrams(
-    diagrams::FourierDiagrams{C,S,E1,E2}
+function _wigner_diagrams_with_context(
+    diagrams::FourierDiagrams{C,S,E1,E2}, ::Val{G}, context::Ctx
 )::WignerDiagrams{
-    C,S,E1,E2,0,HomogeneousWignerContext
-} where {C<:Number,S<:Statistics,E1,E2}
-    context = HomogeneousWignerContext()
-    out = WignerDiagrams{C,S,E1,E2,0,HomogeneousWignerContext}(context)
+    C,S,E1,E2,G,Ctx
+} where {C<:Number,S<:Statistics,E1,E2,G,Ctx<:AbstractWignerContext}
+    out = WignerDiagrams{C,S,E1,E2,G,Ctx}(context)
     for (graph, contributions) in diagrams
-        wigner_graph = _homogeneous_wigner_diagram(graph)
+        wigner_graph = _wigner_diagram_with_context(graph, Val(G), context)
         values = Vector{WignerContribution{C}}(undef, length(contributions))
         @inbounds for i in eachindex(contributions)
             contribution = contributions[i]
@@ -153,15 +172,26 @@ function _homogeneous_wigner_diagrams(
     return out
 end
 
+function _homogeneous_wigner_diagrams(
+    diagrams::FourierDiagrams{C,S,E1,E2}
+)::WignerDiagrams{
+    C,S,E1,E2,0,HomogeneousWignerContext
+} where {C<:Number,S<:Statistics,E1,E2}
+    return _wigner_diagrams_with_context(diagrams, Val(0), HomogeneousWignerContext())
+end
+
 @noinline function _unsupported_wigner_gradient(::Val{G}) where {G}
     return throw(
         ArgumentError(
-            "unsupported Wigner gradient order $G; the initial implementation supports only Val(0)",
+            "unsupported Wigner gradient order $G; supported orders are Val(0) and Val(1)"
         ),
     )
 end
 
 _wigner_transform(diagram::FourierDiagram, ::Val{0}) = _homogeneous_wigner_diagram(diagram)
+function _wigner_transform(diagram::FourierDiagram, ::Val{1})
+    return _wigner_diagram_with_context(diagram, Val(1), InhomogeneousWignerContext())
+end
 function _wigner_transform(::FourierDiagram, gradient_order::Val{G}) where {G}
     return _unsupported_wigner_gradient(gradient_order)
 end
@@ -169,19 +199,46 @@ end
 function _wigner_transform(diagrams::FourierDiagrams, ::Val{0})
     return _homogeneous_wigner_diagrams(diagrams)
 end
+function _wigner_transform(diagrams::FourierDiagrams, ::Val{1})
+    return _wigner_diagrams_with_context(diagrams, Val(1), InhomogeneousWignerContext())
+end
 function _wigner_transform(::FourierDiagrams, gradient_order::Val{G}) where {G}
     return _unsupported_wigner_gradient(gradient_order)
+end
+
+@noinline function _unsupported_inhomogeneous_gradient(::Val{G}) where {G}
+    return throw(
+        ArgumentError(
+            "InhomogeneousWignerContext requires gradient_order=Val(1), got Val($G)"
+        ),
+    )
 end
 
 function wigner_transform(diagram::FourierDiagram; gradient_order::Val=Val(0))
     return _wigner_transform(diagram, gradient_order)
 end
 
+function wigner_transform(
+    diagram::FourierDiagram, context::InhomogeneousWignerContext; gradient_order::Val=Val(1)
+)
+    gradient_order === Val(1) || _unsupported_inhomogeneous_gradient(gradient_order)
+    return _wigner_diagram_with_context(diagram, Val(1), context)
+end
+
 function wigner_transform(diagrams::FourierDiagrams; gradient_order::Val=Val(0))
     return _wigner_transform(diagrams, gradient_order)
 end
 
-"""Homogeneous Wigner-space dressed propagator at statically visible gradient order `G`."""
+function wigner_transform(
+    diagrams::FourierDiagrams,
+    context::InhomogeneousWignerContext;
+    gradient_order::Val=Val(1),
+)
+    gradient_order === Val(1) || _unsupported_inhomogeneous_gradient(gradient_order)
+    return _wigner_diagrams_with_context(diagrams, Val(1), context)
+end
+
+"""Wigner-space dressed propagator at statically visible gradient order `G`."""
 struct WignerDressedPropagator{C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext}
     keldysh::WignerDiagrams{C,S,E1,E2,G,Ctx}
     retarded::WignerDiagrams{C,S,E1,E2,G,Ctx}
@@ -213,20 +270,26 @@ function Base.hash(G::WignerDressedPropagator, h::UInt)
     return hash((G.keldysh, G.retarded, G.advanced, G.parameter, G.target, G.context), h)
 end
 
-function _wigner_transform(
-    G::FourierDressedPropagator{C,S,O,E1,E2}, ::Val{0}
+function _wigner_dressed_propagator_with_context(
+    G::FourierDressedPropagator{C,S,O,E1,E2}, ::Val{Ord}, context::Ctx
 )::WignerDressedPropagator{
-    C,S,O,E1,E2,0,HomogeneousWignerContext
-} where {C<:Number,S<:Statistics,O,E1,E2}
-    context = HomogeneousWignerContext()
-    return WignerDressedPropagator{C,S,O,E1,E2,0,HomogeneousWignerContext}(
-        _homogeneous_wigner_diagrams(G.keldysh),
-        _homogeneous_wigner_diagrams(G.retarded),
-        _homogeneous_wigner_diagrams(G.advanced),
+    C,S,O,E1,E2,Ord,Ctx
+} where {C<:Number,S<:Statistics,O,E1,E2,Ord,Ctx<:AbstractWignerContext}
+    return WignerDressedPropagator{C,S,O,E1,E2,Ord,Ctx}(
+        _wigner_diagrams_with_context(G.keldysh, Val(Ord), context),
+        _wigner_diagrams_with_context(G.retarded, Val(Ord), context),
+        _wigner_diagrams_with_context(G.advanced, Val(Ord), context),
         G.parameter,
         G.target,
         context,
     )
+end
+
+function _wigner_transform(G::FourierDressedPropagator, ::Val{0})
+    return _wigner_dressed_propagator_with_context(G, Val(0), HomogeneousWignerContext())
+end
+function _wigner_transform(G::FourierDressedPropagator, ::Val{1})
+    return _wigner_dressed_propagator_with_context(G, Val(1), InhomogeneousWignerContext())
 end
 function _wigner_transform(::FourierDressedPropagator, gradient_order::Val{G}) where {G}
     return _unsupported_wigner_gradient(gradient_order)
@@ -236,11 +299,26 @@ function wigner_transform(G::FourierDressedPropagator; gradient_order::Val=Val(0
     return _wigner_transform(G, gradient_order)
 end
 
+function wigner_transform(
+    G::FourierDressedPropagator,
+    context::InhomogeneousWignerContext;
+    gradient_order::Val=Val(1),
+)
+    gradient_order === Val(1) || _unsupported_inhomogeneous_gradient(gradient_order)
+    return _wigner_dressed_propagator_with_context(G, Val(1), context)
+end
+
 function wigner_transform(G::DressedPropagator; gradient_order::Val=Val(0))
     return wigner_transform(fourier_transform(G); gradient_order=gradient_order)
 end
 
-"""Homogeneous Wigner-space self-energy at statically visible gradient order `G`."""
+function wigner_transform(
+    G::DressedPropagator, context::InhomogeneousWignerContext; gradient_order::Val=Val(1)
+)
+    return wigner_transform(fourier_transform(G), context; gradient_order=gradient_order)
+end
+
+"""Wigner-space self-energy at statically visible gradient order `G`."""
 struct WignerSelfEnergy{C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext}
     keldysh::WignerDiagrams{C,S,E1,E2,G,Ctx}
     retarded::WignerDiagrams{C,S,E1,E2,G,Ctx}
@@ -271,20 +349,26 @@ function Base.hash(Σ::WignerSelfEnergy, h::UInt)
     return hash((Σ.keldysh, Σ.retarded, Σ.advanced, Σ.parameter, Σ.target, Σ.context), h)
 end
 
-function _wigner_transform(
-    Σ::FourierSelfEnergy{C,S,O,E1,E2}, ::Val{0}
+function _wigner_self_energy_with_context(
+    Σ::FourierSelfEnergy{C,S,O,E1,E2}, ::Val{Ord}, context::Ctx
 )::WignerSelfEnergy{
-    C,S,O,E1,E2,0,HomogeneousWignerContext
-} where {C<:Number,S<:Statistics,O,E1,E2}
-    context = HomogeneousWignerContext()
-    return WignerSelfEnergy{C,S,O,E1,E2,0,HomogeneousWignerContext}(
-        _homogeneous_wigner_diagrams(Σ.keldysh),
-        _homogeneous_wigner_diagrams(Σ.retarded),
-        _homogeneous_wigner_diagrams(Σ.advanced),
+    C,S,O,E1,E2,Ord,Ctx
+} where {C<:Number,S<:Statistics,O,E1,E2,Ord,Ctx<:AbstractWignerContext}
+    return WignerSelfEnergy{C,S,O,E1,E2,Ord,Ctx}(
+        _wigner_diagrams_with_context(Σ.keldysh, Val(Ord), context),
+        _wigner_diagrams_with_context(Σ.retarded, Val(Ord), context),
+        _wigner_diagrams_with_context(Σ.advanced, Val(Ord), context),
         Σ.parameter,
         Σ.target,
         context,
     )
+end
+
+function _wigner_transform(Σ::FourierSelfEnergy, ::Val{0})
+    return _wigner_self_energy_with_context(Σ, Val(0), HomogeneousWignerContext())
+end
+function _wigner_transform(Σ::FourierSelfEnergy, ::Val{1})
+    return _wigner_self_energy_with_context(Σ, Val(1), InhomogeneousWignerContext())
 end
 function _wigner_transform(::FourierSelfEnergy, gradient_order::Val{G}) where {G}
     return _unsupported_wigner_gradient(gradient_order)
@@ -292,6 +376,13 @@ end
 
 function wigner_transform(Σ::FourierSelfEnergy; gradient_order::Val=Val(0))
     return _wigner_transform(Σ, gradient_order)
+end
+
+function wigner_transform(
+    Σ::FourierSelfEnergy, context::InhomogeneousWignerContext; gradient_order::Val=Val(1)
+)
+    gradient_order === Val(1) || _unsupported_inhomogeneous_gradient(gradient_order)
+    return _wigner_self_energy_with_context(Σ, Val(1), context)
 end
 
 function wigner_transform(::SelfEnergy; gradient_order::Val=Val(0))
@@ -302,42 +393,48 @@ function wigner_transform(::SelfEnergy; gradient_order::Val=Val(0))
     )
 end
 
+function wigner_transform(
+    Σ::SelfEnergy, ::InhomogeneousWignerContext; gradient_order::Val=Val(1)
+)
+    return wigner_transform(Σ; gradient_order=gradient_order)
+end
+
 function _empty_wigner_diagrams(
-    ::Type{WignerDiagrams{C,S,E1,E2,0,HomogeneousWignerContext}}
-) where {C<:Number,S<:Statistics,E1,E2}
-    return WignerDiagrams{C,S,E1,E2,0,HomogeneousWignerContext}(HomogeneousWignerContext())
+    ::Type{WignerDiagrams{C,S,E1,E2,G,Ctx}}, context::Ctx
+) where {C<:Number,S<:Statistics,E1,E2,G,Ctx<:AbstractWignerContext}
+    return WignerDiagrams{C,S,E1,E2,G,Ctx}(context)
 end
 
 function matrix(
-    G::WignerDressedPropagator{C,Boson,O,E1,E2,0,HomogeneousWignerContext}
-) where {C<:Number,O,E1,E2}
-    D = WignerDiagrams{C,Boson,E1,E2,0,HomogeneousWignerContext}
+    G::WignerDressedPropagator{C,Boson,O,E1,E2,Ord,Ctx}
+) where {C<:Number,O,E1,E2,Ord,Ctx<:AbstractWignerContext}
+    D = WignerDiagrams{C,Boson,E1,E2,Ord,Ctx}
     result = Matrix{D}(undef, 2, 2)
     result[1, 1] = G.keldysh
     result[1, 2] = G.retarded
     result[2, 1] = G.advanced
-    result[2, 2] = _empty_wigner_diagrams(D)
+    result[2, 2] = _empty_wigner_diagrams(D, G.context)
     return result
 end
 
 function matrix(
-    G::WignerDressedPropagator{C,Fermion,O,E1,E2,0,HomogeneousWignerContext}
-) where {C<:Number,O,E1,E2}
-    D = WignerDiagrams{C,Fermion,E1,E2,0,HomogeneousWignerContext}
+    G::WignerDressedPropagator{C,Fermion,O,E1,E2,Ord,Ctx}
+) where {C<:Number,O,E1,E2,Ord,Ctx<:AbstractWignerContext}
+    D = WignerDiagrams{C,Fermion,E1,E2,Ord,Ctx}
     result = Matrix{D}(undef, 2, 2)
     result[1, 1] = G.retarded
     result[1, 2] = G.keldysh
-    result[2, 1] = _empty_wigner_diagrams(D)
+    result[2, 1] = _empty_wigner_diagrams(D, G.context)
     result[2, 2] = G.advanced
     return result
 end
 
 function matrix(
-    Σ::WignerSelfEnergy{C,Boson,O,E1,E2,0,HomogeneousWignerContext}
-) where {C<:Number,O,E1,E2}
-    D = WignerDiagrams{C,Boson,E1,E2,0,HomogeneousWignerContext}
+    Σ::WignerSelfEnergy{C,Boson,O,E1,E2,Ord,Ctx}
+) where {C<:Number,O,E1,E2,Ord,Ctx<:AbstractWignerContext}
+    D = WignerDiagrams{C,Boson,E1,E2,Ord,Ctx}
     result = Matrix{D}(undef, 2, 2)
-    result[1, 1] = _empty_wigner_diagrams(D)
+    result[1, 1] = _empty_wigner_diagrams(D, Σ.context)
     result[1, 2] = Σ.advanced
     result[2, 1] = Σ.retarded
     result[2, 2] = Σ.keldysh
@@ -345,13 +442,122 @@ function matrix(
 end
 
 function matrix(
-    Σ::WignerSelfEnergy{C,Fermion,O,E1,E2,0,HomogeneousWignerContext}
-) where {C<:Number,O,E1,E2}
-    D = WignerDiagrams{C,Fermion,E1,E2,0,HomogeneousWignerContext}
+    Σ::WignerSelfEnergy{C,Fermion,O,E1,E2,Ord,Ctx}
+) where {C<:Number,O,E1,E2,Ord,Ctx<:AbstractWignerContext}
+    D = WignerDiagrams{C,Fermion,E1,E2,Ord,Ctx}
     result = Matrix{D}(undef, 2, 2)
     result[1, 1] = Σ.retarded
     result[1, 2] = Σ.keldysh
-    result[2, 1] = _empty_wigner_diagrams(D)
+    result[2, 1] = _empty_wigner_diagrams(D, Σ.context)
     result[2, 2] = Σ.advanced
     return result
+end
+
+"""
+First-order Wigner phase-space jet `(value, dX, dp)` of a function `A(X, p)` at one center
+coordinate `X` and relative momentum `p`.
+
+`dX` and `dp` may be scalars (1D) or tuples/vectors of matching phase-space dimension.
+"""
+struct WignerPhaseSpaceJet{V<:Number,G}
+    value::V
+    dX::G
+    dp::G
+end
+
+function WignerPhaseSpaceJet(
+    value::V, dX::G1, dp::G2
+) where {V<:Number,G1<:Number,G2<:Number}
+    G = promote_type(G1, G2)
+    return WignerPhaseSpaceJet{V,G}(value, convert(G, dX), convert(G, dp))
+end
+
+function WignerPhaseSpaceJet(
+    value::V, dX::Tuple{Vararg{Number}}, dp::Tuple{Vararg{Number}}
+) where {V<:Number}
+    length(dX) == length(dp) || throw(
+        DimensionMismatch(
+            "phase-space gradient tuple lengths must match: $(length(dX)) != $(length(dp))",
+        ),
+    )
+    isempty(dX) && throw(ArgumentError("phase-space gradient tuple must be non-empty"))
+    T = promote_type(map(typeof, dX)..., map(typeof, dp)...)
+    return WignerPhaseSpaceJet{V,NTuple{length(dX),T}}(
+        value, map(x -> convert(T, x), dX), map(x -> convert(T, x), dp)
+    )
+end
+
+function WignerPhaseSpaceJet(
+    value::V, dX::AbstractVector{T1}, dp::AbstractVector{T2}
+) where {V<:Number,T1<:Number,T2<:Number}
+    length(dX) == length(dp) || throw(
+        DimensionMismatch(
+            "phase-space gradient lengths must match: $(length(dX)) != $(length(dp))"
+        ),
+    )
+    isempty(dX) && throw(ArgumentError("phase-space gradient vector must be non-empty"))
+    T = promote_type(T1, T2)
+    return WignerPhaseSpaceJet{V,Vector{T}}(value, Vector{T}(dX), Vector{T}(dp))
+end
+
+@inline _wigner_dot(a::Number, b::Number) = a * b
+@inline function _wigner_dot(a::NTuple{N,Number}, b::NTuple{N,Number}) where {N}
+    N > 0 || throw(ArgumentError("phase-space gradient tuple must be non-empty"))
+    acc = +(a[1] * b[1])
+    for i in 2:N
+        acc = acc + a[i] * b[i]
+    end
+    return acc
+end
+@inline function _wigner_dot(a::Tuple, b::Tuple)
+    throw(
+        DimensionMismatch(
+            "phase-space gradient tuple lengths must match: $(length(a)) != $(length(b))"
+        ),
+    )
+end
+@inline function _wigner_dot(a::AbstractVector, b::AbstractVector)
+    length(a) == length(b) ||
+        throw(DimensionMismatch("phase-space gradient lengths must match"))
+    isempty(a) && throw(ArgumentError("phase-space gradient vector must be non-empty"))
+    acc = +(a[firstindex(a)] * b[firstindex(b)])
+    for k in 1:(length(a) - 1)
+        acc = acc + a[firstindex(a) + k] * b[firstindex(b) + k]
+    end
+    return acc
+end
+
+"""
+    moyal_poisson_bracket(A::WignerPhaseSpaceJet, B::WignerPhaseSpaceJet)
+
+Evaluate the canonical Wigner Poisson bracket
+`{A, B}_PB = ∂_X A ⋅ ∂_p B - ∂_p A ⋅ ∂_X B`.
+"""
+function moyal_poisson_bracket(A::WignerPhaseSpaceJet, B::WignerPhaseSpaceJet)
+    return _wigner_dot(A.dX, B.dp) - _wigner_dot(A.dp, B.dX)
+end
+
+function _moyal_star_product(A::WignerPhaseSpaceJet, B::WignerPhaseSpaceJet, ::Val{0})
+    return A.value * B.value
+end
+function _moyal_star_product(A::WignerPhaseSpaceJet, B::WignerPhaseSpaceJet, ::Val{1})
+    return A.value * B.value + (im // 2) * moyal_poisson_bracket(A, B)
+end
+function _moyal_star_product(
+    ::WignerPhaseSpaceJet, ::WignerPhaseSpaceJet, gradient_order::Val{G}
+) where {G}
+    return _unsupported_wigner_gradient(gradient_order)
+end
+
+"""
+    moyal_star_product(A::WignerPhaseSpaceJet, B::WignerPhaseSpaceJet; gradient_order=Val(1))
+
+Evaluate the Wigner Moyal star product `A ⋆ B` through the requested gradient order:
+- `Val(0)`: `A * B`
+- `Val(1)`: `A * B + (i / 2) * (∂_X A ⋅ ∂_p B - ∂_p A ⋅ ∂_X B)`
+"""
+function moyal_star_product(
+    A::WignerPhaseSpaceJet, B::WignerPhaseSpaceJet; gradient_order::Val=Val(1)
+)
+    return _moyal_star_product(A, B, gradient_order)
 end

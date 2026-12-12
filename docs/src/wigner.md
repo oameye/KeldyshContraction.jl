@@ -48,11 +48,12 @@ The public approximation parameter is explicit:
 
 ```julia
 wigner_transform(x; gradient_order=Val(0))
+wigner_transform(x; gradient_order=Val(1))
 ```
 
-Only `Val(0)` is currently supported. Any nonzero gradient order fails explicitly rather than silently returning the homogeneous result.
+Orders `Val(0)` (homogeneous) and `Val(1)` (inhomogeneous, with `InhomogeneousWignerContext`) are supported. Higher gradient orders fail explicitly rather than silently truncating.
 
-The IR is designed so future nonzero orders can represent the Moyal/star-product expansion
+At first gradient order, the Moyal/star-product expansion
 
 ```math
 A \star B
@@ -62,7 +63,7 @@ A \star B
 \partial_X A\,\partial_p B
 - \partial_p A\,\partial_X B
 \right)
-+ \cdots.
++ \cdots
 ```
 
-No nonzero-gradient term is implemented in this layer. Likewise, spectral/statistical reduction and kinetic/collision approximations remain separate downstream stages.
+is exposed via `WignerPhaseSpaceJet`, `moyal_poisson_bracket`, and `moyal_star_product`. Spectral/statistical reduction and kinetic/collision approximations remain separate downstream stages and currently require `gradient_order = Val(0)`.
