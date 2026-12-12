@@ -210,6 +210,26 @@ using ExplicitImports
         KeldyshContraction.PhysicalPropagatorModel{ComplexF64,Float64,typeof(identity)}
     )
     all_concrete(KeldyshContraction.PairPolarizationModel{ComplexF64,typeof(identity)})
+    all_concrete(KeldyshContraction.BackgroundField)
+    all_concrete(KeldyshContraction.BackgroundMonomial)
+    all_concrete(KeldyshContraction.BackgroundPolynomial{KeldyshContraction.ComplexRationals})
+    all_concrete(
+        KeldyshContraction.ShiftedInteractionLagrangian{
+            KeldyshContraction.BackgroundPolynomial{KeldyshContraction.ComplexRationals},
+            KeldyshContraction.Boson,
+        },
+    )
+    all_concrete(KeldyshContraction.TadpoleTerm{KeldyshContraction.Boson})
+    all_concrete(
+        KeldyshContraction.OnePointEOM{
+            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson
+        },
+    )
+    all_concrete(
+        KeldyshContraction.TwoPIOnePointEOM{
+            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson,2,3,1
+        },
+    )
 end
 
 @testset "No DispatchDoctor exemptions" begin
@@ -231,6 +251,7 @@ end
         KeldyshContraction.Orientation,
         KeldyshContraction.IndexKind,
         KeldyshContraction.FieldStatistics,
+        KeldyshContraction.TadpoleKind,
     )
 
     @test check_no_implicit_imports(KeldyshContraction; allow_unanalyzable) == nothing
