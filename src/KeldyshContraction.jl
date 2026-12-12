@@ -53,6 +53,7 @@ const ComplexRationals = Complex{Rational{Int64}}
     include("keldysh_algebra/hashing.jl")
     include("parameters.jl")
     include("InteractionLagrangian.jl")
+    include("charged_interaction_lagrangian.jl")
 
     # Propagators
     include("propagator_algebra/propagator.jl")
@@ -197,6 +198,7 @@ const ComplexRationals = Complex{Rational{Int64}}
     FiniteWidthCollisionLinearization,
     ExternalSpectralCollisionLinearization,
     field_families,
+    field_charge,
     target_family,
     parameters,
     matrix,
@@ -350,6 +352,7 @@ const ComplexRationals = Complex{Rational{Int64}}
         SelfEnergy,
         TwoPIEffectiveAction,
         InteractionLagrangian,
+        ChargedInteractionLagrangian,
         convert_coefficients,
         rationalize_coefficients,
         @syms,
