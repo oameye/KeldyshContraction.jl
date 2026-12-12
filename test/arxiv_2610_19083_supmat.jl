@@ -1,4 +1,4 @@
-using KeldyshContraction, Test
+using KeldyshContraction, LinearAlgebra, Test
 import KeldyshContraction as KC
 
 @qfields sm_ψ_up::Boson sm_ψ_dn::Boson sm_χ::Boson
@@ -7,7 +7,7 @@ import KeldyshContraction as KC
 function _sm_gauss_laguerre(n::Int, α::Float64)
     d = [2.0 * k - 1.0 + α for k in 1:n]
     e = [sqrt(k * (k + α)) for k in 1:(n - 1)]
-    F = KC.LinearAlgebra.eigen(KC.LinearAlgebra.SymTridiagonal(d, e))
+    F = eigen(SymTridiagonal(d, e))
     # Norm ∫_0^∞ x^α exp(-x) dx = Γ(α + 1): compute via recursion from Γ(1/2)=√π or Γ(1)=1.
     norm = if α == 0.0
         1.0
@@ -29,7 +29,7 @@ end
 # Gauss-Legendre quadrature on [-1, 1] (exact for deg <= 2n-1).
 function _sm_gauss_legendre(n::Int)
     e = [k / sqrt(4.0 * k^2 - 1.0) for k in 1:(n - 1)]
-    F = KC.LinearAlgebra.eigen(KC.LinearAlgebra.SymTridiagonal(zeros(n), e))
+    F = eigen(SymTridiagonal(zeros(n), e))
     weights = 2.0 .* (F.vectors[1, :] .^ 2)
     return Tuple(F.values), Tuple(weights)
 end
@@ -50,7 +50,7 @@ end
 # Gauss-Hermite quadrature for ∫_{-∞}^{∞} exp(-t^2) f(t) dt (exact for deg <= 2n-1).
 function _sm_gauss_hermite(n::Int)
     e = [sqrt(k / 2.0) for k in 1:(n - 1)]
-    F = KC.LinearAlgebra.eigen(KC.LinearAlgebra.SymTridiagonal(zeros(n), e))
+    F = eigen(SymTridiagonal(zeros(n), e))
     weights = sqrt(pi) .* (F.vectors[1, :] .^ 2)
     return Tuple(F.values), Tuple(weights)
 end
@@ -76,7 +76,7 @@ function _sm_avg_rel(g)
 end
 
 @testset "arXiv:2610.19083 SupMat Sec. 1: 2PI HS derivation, algebraic T-matrix & optical theorem" begin
-    # 1. Two-component bosonic + HS bosonic pairing interaction (Eq. S10-S12 + remark p. S6:
+    # 1. Two-component bosonic + HS bosonic pairing interaction (Eqs. S6-S9 + remark in Sec. 1.5:
     #    identical structure and nondegenerate Boltzmann equation as spin-1/2 fermions).
     ψuc, ψuq = sm_ψ_up[Classical], sm_ψ_up[Quantum]
     ψdc, ψdq = sm_ψ_dn[Classical], sm_ψ_dn[Quantum]
@@ -93,13 +93,19 @@ end
     @test !isempty(KC.twopi_terms(Γ2))
     Σ_ψu = SelfEnergy(Γ2, sm_ψ_up)
     Σ_χ = SelfEnergy(Γ2, sm_χ)
-    @test !isempty(KC.keldysh_component(Σ_ψu)) || !isempty(KC.retarded_component(Σ_ψu))
-    @test !isempty(KC.keldysh_component(Σ_χ)) || !isempty(KC.retarded_component(Σ_χ))
+    @test !isempty(KC.keldysh_component(Σ_ψu))
+    @test !isempty(KC.retarded_component(Σ_ψu))
+    @test !isempty(KC.advanced_component(Σ_ψu))
+    @test !isempty(KC.keldysh_component(Σ_χ))
+    @test !isempty(KC.retarded_component(Σ_χ))
+    @test !isempty(KC.advanced_component(Σ_χ))
 
-    # 2. Algebraic HS Dyson solution (Eqs. S26-S28) matches KC's evaluate_resummed_pair_response.
+    # 2. Algebraic HS Dyson solution (Eqs. S45-S47) matches KC's evaluate_resummed_pair_response.
     #    Map SupMat convention u = g + iγ₂ (with T^R = u / (1 + u Σ^R), D^R = T^R - u)
-    #    to KC convention λ = g - iγ₂, Q_R = 1 + iλ Ω_R with Ω_R = i (Σ^R)^*, Ω_A = i (Σ^A)^*,
-    #    and verify D_reg^R = -λ² Ω_R / Q_R = i (T^R_KC - λ) and the exact F-component Eq. (S26).
+    #    to KC convention λ = g - iγ₂ = ū, Q_R = 1 + iλ Ω_R with
+    #      Ω_R = -i (Σ^R)^* = -i Σ^A,  Ω_A = -conj(Ω_R) = -i Σ^R,  Ω_K = -2 Σ^F,
+    #    which yields Q_R = (1 + u Σ^R)^*, Q_A = 1 + u Σ^R = conj(Q_R), and exact component
+    #    identities D_reg^R = -i D^A_supmat, D_reg^A = -i D^R_supmat, D_reg^K = -2 D^F_supmat.
     g = 0.8
     γ2 = 1.3
     u = complex(g, γ2)
@@ -110,11 +116,11 @@ end
 
     TR = u / (1.0 + u * ΣR)
     TA = conj(TR)
-    # Eq. (S26): D^R = T^R - u, D^A = T^A - ū, D^F = -T^R Σ^F T^A - γ₂ (1 - |T^R|²/|u|²)
+    # Eqs. (S45)-(S46): D^R = T^R - u, D^A = T^A - ū, D^F = -T^R Σ^F T^A - γ₂ (1 - |T^R|²/|u|²)
     DR_supmat = TR - u
     DA_supmat = TA - ubar
     DF_supmat = -TR * ΣF * TA - γ2 * (1.0 - abs2(TR) / abs2(u))
-    # Verify exact tadpole cancellation identity Eq. (S28):
+    # Verify exact tadpole cancellation identity Eq. (S47):
     # D^F - (i/2) D^ρ = -T^R (Σ^F - (i/2) Σ^ρ) T^A - 2 γ₂ (1 - |T^R|²/|u|²)
     Σρ = ΣR - ΣA
     Dρ = DR_supmat - DA_supmat
@@ -122,18 +128,16 @@ end
     @test DF_supmat - 0.5im * Dρ ≈
         -TR * (ΣF - 0.5im * Σρ) * TA - 2.0 * γ2 * (1.0 - abs2(TR) / abs2(u)) rtol = 1e-13
 
-    # Verify KC's evaluate_resummed_pair_response satisfies the exact same algebraic Dyson equation.
-    ΩR_kc = im * conj(ΣR)
-    ΩA_kc = conj(ΩR_kc)
+    # Verify KC's evaluate_resummed_pair_response matches all three SupMat components directly.
+    ΩR_kc = -im * conj(ΣR)
+    ΩA_kc = -conj(ΩR_kc)
     ΩK_kc = -2.0 * ΣF
     Dreg_kc = KC.evaluate_resummed_pair_response(g, γ2, ΩK_kc, ΩR_kc, ΩA_kc)
-    λ_kc = complex(g, -γ2)
-    @test KC.retarded_component(Dreg_kc) ≈ -λ_kc^2 * ΩR_kc / (1.0 + im * λ_kc * ΩR_kc) rtol =
-        1e-13
-    @test KC.advanced_component(Dreg_kc) ≈
-        -conj(λ_kc)^2 * ΩA_kc / (1.0 + im * conj(λ_kc) * ΩA_kc) rtol = 1e-13
+    @test KC.retarded_component(Dreg_kc) ≈ -im * DA_supmat rtol = 1e-13
+    @test KC.advanced_component(Dreg_kc) ≈ -im * DR_supmat rtol = 1e-13
+    @test KC.keldysh_component(Dreg_kc) ≈ -2.0 * DF_supmat rtol = 1e-13
 
-    # 3. 3D vacuum T-matrix & optical theorem (Eqs. S37-S38):
+    # 3. 3D vacuum T-matrix & optical theorem (main text Eqs. (3)-(4) / SupMat Eq. S61):
     #    T(k) = 4π / (a^{-1} + i k), a^{-1} = Re(a^{-1}) + i/a'' (Im a^{-1} > 0 in SupMat),
     #    σ_el/σ_in = k a'' (for Re a^{-1} = 0).
     a_inv_re = 0.0
@@ -142,8 +146,13 @@ end
     for k in (0.2, 1.0, 3.7)
         Tk = 4.0 * pi / (a_inv + im * k)
         @test imag(Tk) ≈ -(k + imag(a_inv)) / (4.0 * pi) * abs2(Tk) rtol = 1e-13
-        # Optical theorem split: σ_el ∝ k |T|², σ_in ∝ (Im a^{-1}) |T|² = (1/a'') |T|²
-        @test (k * abs2(Tk)) / (imag(a_inv) * abs2(Tk)) ≈ k * a_pp rtol = 1e-13
+        # Non-tautological optical theorem split: σ_tot = -Im(T)/k, σ_el = |T|²/(4π),
+        # σ_in = σ_tot - σ_el => σ_el / σ_in = k a''.
+        σ_tot = -imag(Tk) / k
+        σ_el = abs2(Tk) / (4.0 * pi)
+        σ_in = σ_tot - σ_el
+        @test σ_in > 0.0
+        @test σ_el / σ_in ≈ k * a_pp rtol = 1e-13
     end
 end
 
@@ -151,9 +160,9 @@ end
     # Units T = 1, λ_T = √(2π).
     λT = sqrt(2.0 * pi)
 
-    # Eq. (S47): Λ_z and Λ_T for arbitrary complex scattering length a^{-1} = Re(a^{-1}) - i Im(a^{-1})
-    # Note SupMat uses Im(a^{-1}) > 0 (i.e. a = a' + i a'' => a^{-1} = (a' - i a'')/|a|^2,
-    # and in SupMat notation Im a^{-1} = a'' / |a|^2 > 0, |T(k)|^2 = 16π^2 / ((Re a^{-1})^2 + (k + Im a^{-1})^2)).
+    # Eq. (S74): Λ_z and Λ_T for arbitrary complex scattering length a = a' - i a''
+    # (so a^{-1} = (a' + i a'')/|a|^2 with Im(a^{-1}) = +a''/|a|^2 > 0 in SupMat notation,
+    # and |T(k)|^2 = 16π^2 / ((Re a^{-1})^2 + (k + Im a^{-1})^2)).
     function lambda_z_T(a_re::Float64, a_im::Float64)
         inv_re = a_re / (a_re^2 + a_im^2)
         inv_im = a_im / (a_re^2 + a_im^2) # positive Im(a^{-1}) in SupMat convention
@@ -166,16 +175,16 @@ end
         return Λz, ΛT
     end
 
-    # Weak-loss limit (|a| ≪ λ_T): check heating exponent α = Λ_T / (Λ_z - (3/2) Λ_T) vs Eq. (S50).
-    a_im_weak = 1e-3 * λT
+    # Weak-loss limit (|a| ≪ λ_T): check heating exponent α = Λ_T / (Λ_z - (3/2) Λ_T) vs Eq. (S77).
+    a_im_weak = 1e-4 * λT
     a_re_weak = 0.0
     Λz_w, ΛT_w = lambda_z_T(a_re_weak, a_im_weak)
     α_num = ΛT_w / (Λz_w - 1.5 * ΛT_w)
     r_w = a_im_weak / λT
     α_exact = (2.0 * sqrt(2.0) / 3.0) * r_w + pi * r_w^2 + (16.0 / 3.0 - 4.0 * pi) * r_w^2
-    @test α_num ≈ α_exact rtol = 1e-3
+    @test α_num ≈ α_exact rtol = 1e-5
 
-    # Strong-loss / unitary limit (a'' ≫ λ_T, a' = 0): Eq. (S51)-(S52) d ln T / d ln n = -1/3.
+    # Strong-loss / unitary limit (a'' ≫ λ_T, a' = 0): Eqs. (S78)-(S79) d ln T / d ln n = -1/3.
     a_im_strong = 1e4 * λT
     Λz_s, ΛT_s = lambda_z_T(0.0, a_im_strong)
     @test ΛT_s / (Λz_s - 1.5 * ΛT_s) ≈ 1.0 / 3.0 rtol = 1e-3
@@ -184,7 +193,7 @@ end
     inv_im_s = 1.0 / a_im_strong
     @test ((2.0 * pi)^1.5 / 2.0) * (Λz_s - 1.5 * ΛT_s) ≈ 8.0 * pi * inv_im_s rtol = 1e-3
 
-    # Sonine-polynomial Galerkin projection Eq. (S58) at unitarity (a''/λ_T -> ∞):
+    # Sonine-polynomial Galerkin projection Eq. (S84) at unitarity (a''/λ_T -> ∞):
     # Elastic operator L_mn = ∫_p f_p L_m(ε_p) L[L_n]_p (units z = T = 1, |T(k)|^2 = 16π^2/k^2).
     # In COM/relative variables K = (p+q)/2, k = (p-q)/2, x = K², y = k², μ = cos θ, μ' = cos θ':
     #   ∫ d³p d³q / (2π)⁶ = (1 / (2π)⁶) * 4π ∫_0^∞ K² dK * 2π ∫_0^∞ k² dk ∫_{-1}^1 dμ
@@ -205,7 +214,7 @@ end
     #     Setting A^η_11 = 1 / τ_u = 16√2 / (15π) gives:
     #       C_el * (2π)^{3/2} * 4√π / 15 = 16√2 / (15π)
     #       C_el * 2√2 π² * 4 / 15 = 16√2 / (15π)  =>  C_el = 2 / π³!
-    #   - Loss RHS (Eq. S58): R_m = -∫_p f_p L_m(ε_p) ν_p
+    #   - Loss RHS (Eq. S84): R_m = -∫_p f_p L_m(ε_p) ν_p
     #     with ν_p = (Im a^{-1} / 2π) ∫_q (16π² / k²) f_q = (8π Im a^{-1}) ∫_q (1/k²) f_q.
     #     In (x, y, μ): ∫ d³p d³q / (2π)⁶ * (1/k²) e^{-(x+y)} = (1/(2π)⁶) * 4π * 4π * (1/2)∫√x e^{-x}dx * (1/2)∫ y^{-1/2} e^{-y}dy
     #     Wait: d³K = 4π K² dK = 2π √x dx, d³k = 4π k² dk = 2π √y dy, and (1/k²) d³k = 2π y^{-1/2} dy!
@@ -221,7 +230,7 @@ end
     #     - Elastic integral: L_mn = (2 / π³) * ∫_0^∞ √x e^{-x} dx ∫_0^∞ e^{-y} dy ∫(dμ/2) ∫(dμ'/2)
     #                                * (1/2) [Δ L_m] [Δ L_n]!
     #     - Ratio (Im a^{-1}) / 1 = (1 / a'') = (λ_T / a'') / √(2π), so solving L * β = -R / (Im a^{-1}) * √(2π)
-    #       gives the EXACT asymptotic coefficients β_n of b_n = β_n (λ_T / a'') in Eq. (S59)!!
+    #       gives the EXACT asymptotic coefficients β_n of b_n = β_n (λ_T / a'') in Eq. (S85).
 
     # Build the 5x5 Sonine Galerkin system (n, m = 2..6) as a ProjectedCollisionMatrix!
     n_modes = 5 # n = 2, 3, 4, 5, 6
@@ -299,14 +308,14 @@ end
     L_proj = KC.ProjectedCollisionMatrix(sonine_labels, sonine_labels, L_mat)
     # b_n = -(L^{-1} R) * Im(a^{-1}) = -(L^{-1} R) / (√(2π)) * (λ_T / a'')
     β = -(KC.matrix(L_proj) \ R_vec) / λT
-    # Eq. (S59): β_2 = -0.509, β_3 = -0.075, β_4 = -0.020
+    # Eq. (S85): β_2 = -0.509, β_3 = -0.075, β_4 = -0.020
     @test β[1] ≈ -0.509 atol = 2e-3
     @test β[2] ≈ -0.075 atol = 2e-3
     @test β[3] ≈ -0.020 atol = 2e-3
 end
 
 @testset "arXiv:2610.19083 SupMat Sec. 2.2-2.3: Shear viscosity, thermal conductivity & two-mode ratios" begin
-    # 1. Loss-dominated limit (a'' ≪ λ_T): exact Eq. (S78) constants R_η, R_κ, C_η, C_κ.
+    # 1. Loss-dominated limit (a'' ≪ λ_T): exact Eqs. (S107)-(S108) constants R_η, R_κ, C_η, C_κ.
     #    R_c = (⟨U_p² k⟩ + ⟨U_p U_l k⟩) / (⟨U_p²⟩ ⟨k⟩), with p = K + k, l = K - k,
     #    x = K², y = k², ⟨g⟩ = (4/π) ∫_0^∞ √x e^{-x} dx ∫_0^∞ √y e^{-y} dy ∫(dμ/2) g.
     #    Analytical azimuthal averages for 3D vectors K, k at angle θ (μ = cos θ):
@@ -382,7 +391,7 @@ end
     Rκ_part = num_κ_part / (den_κ * avg_k)
     Rκ = Rκ_self + Rκ_part
 
-    # Exact rational constants of SupMat Sec. 2.3.2 (Eq. S78):
+    # Exact rational constants of SupMat Sec. 2.3.2 (Eqs. S107-S108):
     @test Rη_self ≈ 79 // 60 rtol = 1e-12
     @test Rη_part ≈ -1 // 60 rtol = 1e-12
     @test Rη ≈ 13 // 10 rtol = 1e-12
@@ -396,7 +405,7 @@ end
     @test Cκ_weak ≈ 137.0 * sqrt(2.0) / 120.0 rtol = 1e-12
 
     # 2. Strong-dissipation / unitary limit (a'' ≫ λ_T): 1-mode and 2-mode elastic collision
-    #    matrices A^η_{ij} and A^κ_{ij} (Eqs. S70, S79, and Sec. 2.3.4).
+    #    matrices A^η_{ij} and A^κ_{ij} (Eqs. S99, S105, S109, and Sec. 2.3.4).
     #    Exact SO(3)-averaged products for 2-mode shear and heat bases:
     #    - Shear basis: U^η_1 = p_x p_y, U^η_2 = p_x p_y (ε̄_p - 7/2)
     #      Note: ⟨(p_x p_y)² (ε̄_p - 7/2)⟩ = 0 (since ⟨p^4⟩ = 15, ⟨p^6/2⟩ = 105/2 = 7/2 * 15).

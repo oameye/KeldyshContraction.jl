@@ -1,4 +1,4 @@
-using KeldyshContraction, Test
+using KeldyshContraction, LinearAlgebra, Test
 import KeldyshContraction as KC
 
 @qfields phase_d_ψ::Boson phase_d_χ::Boson
@@ -32,7 +32,7 @@ end
 
 function _phase_d_gauss_hermite(n::Int)
     β = [sqrt(k / 2.0) for k in 1:(n - 1)]
-    F = KC.LinearAlgebra.eigen(KC.LinearAlgebra.SymTridiagonal(zeros(n), β))
+    F = eigen(SymTridiagonal(zeros(n), β))
     weights = sqrt(pi) .* (F.vectors[1, :] .^ 2)
     return Tuple(F.values), Tuple(weights)
 end
@@ -40,7 +40,7 @@ end
 function _phase_d_gauss_laguerre(n::Int)
     α = [2.0 * k - 1.0 for k in 1:n]
     β = [Float64(k) for k in 1:(n - 1)]
-    F = KC.LinearAlgebra.eigen(KC.LinearAlgebra.SymTridiagonal(α, β))
+    F = eigen(SymTridiagonal(α, β))
     weights = F.vectors[1, :] .^ 2
     return Tuple(F.values), Tuple(weights)
 end
@@ -83,10 +83,9 @@ end
     )
     @test KC.target_family(response_collision) === phase_d_ψ
 
-    # 2. Generate the strict-QP bare-series O(γ) and O(γ²) collision kernels (stack #450)
-    #    and project them onto the 2D trapped harmonic breathing-mode basis {r², r⋅p, p²}.
+    # 2. Generate the strict-QP bare-series O(γ) collision kernel (stack #450)
+    #    and project it onto the 2D trapped harmonic breathing-mode basis {r², r⋅p, p²}.
     K1_kernel = _phase_d_collision_kernel(Val(1), Val(3))
-    K2_kernel = _phase_d_collision_kernel(Val(2), Val(5))
 
     A = 0.6
     M0 = A / (2.0 * pi)
@@ -167,17 +166,51 @@ end
     @test KC.mode_damping(trunc_pole(1.5 * γ_c)) < 0.0
 
     # 4. Non-perturbative pair-resummed 2PI collision operator via KC's exact
-    #    evaluate_resummed_pair_response (g = 0, γ > 0, Ω^R = i Σ^R = c_Λ):
+    #    resummed_response_collision_integrand & evaluate_resummed_pair_response
+    #    (g = 0, γ > 0, Ω^R = c_Λ, Ω^A = -conj(Ω^R) = -c_Λ so Q_A = conj(Q_R) = 1 + γ c_Λ):
     #    With λ = -iγ and Q_R = 1 + iλ Ω_R = 1 + γ c_Λ, the exact KC regular response gives
-    #    D_reg^R = -λ² Ω_R / Q_R = γ² c_Λ / (1 + γ c_Λ), and the effective in-medium loss
-    #    rate after exact tadpole cancellation (1 - |T^R|^2/|u|^2) is
+    #    D_reg^R = -λ² Ω_R / Q_R = γ² c_Λ / (1 + γ c_Λ), D_reg^A = -conj(D_reg^R), and the
+    #    effective in-medium loss rate after exact tadpole cancellation is
     #      γ_eff(γ) = γ / |Q_R|^2 = γ / (1 + γ c_Λ)^2.
+    prop_model = KC.PhysicalPropagatorModel(ComplexF64, Float64) do _, p, ω
+        ε = (p[1]^2 + p[2]^2) / 2.0 + 0.5
+        Γ0 = 0.4
+        GR = 1.0 / (ω - ε + im * Γ0 / 2.0)
+        A_sp = Γ0 / ((ω - ε)^2 + (Γ0 / 2.0)^2)
+        F_occ = 1.0 + 2.0 * A * exp(-ε)
+        KC.PhysicalPropagatorData(GR, conj(GR), A_sp, F_occ)
+    end
+    pol_model = KC.PairPolarizationModel(ComplexF64) do _, _
+        KC.ResummedPairResponseValue(0.0im, complex(c_Λ, 0.0), complex(-c_Λ, 0.0))
+    end
+    # Verify the generated 2PI HS resummed regular collision integrand itself is finite and
+    # non-zero across both the peak (γ = 1/c_Λ) and strong-dissipation (20 γ_c) regimes.
+    pt_p = ((0.5, 0.2), (-0.3, 0.4))
+    pt_ω = (0.7, 0.6)
+    res_peak_int = KC.resummed_response_collision_integrand(
+        response_collision, 0.0, 1.0 / c_Λ, prop_model, pol_model
+    )
+    res_zeno_int = KC.resummed_response_collision_integrand(
+        response_collision, 0.0, 20.0 * γ_c, prop_model, pol_model
+    )
+    off_peak = KC.collision_offset(res_peak_int)(pt_p, pt_ω)
+    dist_peak = KC.collision_distribution_coefficient(res_peak_int)(pt_p, pt_ω)
+    off_zeno = KC.collision_offset(res_zeno_int)(pt_p, pt_ω)
+    dist_zeno = KC.collision_distribution_coefficient(res_zeno_int)(pt_p, pt_ω)
+    @test isfinite(off_peak) && !iszero(off_peak) && isfinite(dist_peak) && !iszero(dist_peak)
+    @test isfinite(off_zeno) && !iszero(off_zeno) && isfinite(dist_zeno) && !iszero(dist_zeno)
+
     basis_b = KC.CollisionProjectionBasis((:r2, :rp, :p2), (:r2, :rp, :p2))
     function resummed_breathing_pole(γ::Float64)
-        # Verify KC's evaluate_resummed_pair_response gives the exact resummed denominator Q_R.
+        # Verify KC's evaluate_resummed_pair_response gives the exact resummed denominator
+        # with all three components finite (including at γ = 1/c_Λ).
         ΩR = complex(c_Λ, 0.0)
-        ΩA = conj(ΩR)
+        ΩA = -conj(ΩR)
         Dreg = KC.evaluate_resummed_pair_response(0.0, γ, 0.0im, ΩR, ΩA)
+        @test isfinite(KC.keldysh_component(Dreg))
+        @test isfinite(KC.retarded_component(Dreg))
+        @test isfinite(KC.advanced_component(Dreg))
+        @test KC.advanced_component(Dreg) ≈ -conj(KC.retarded_component(Dreg)) rtol = 1e-13
         # D_reg^R = γ² Ω_R / (1 + γ Ω_R) => 1 / Q_R = D_reg^R / (γ² Ω_R) = 1 / (1 + γ c_Λ)
         inv_QR = KC.retarded_component(Dreg) / (γ^2 * ΩR)
         γ_eff = γ * abs2(inv_QR)

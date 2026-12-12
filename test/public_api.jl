@@ -13,6 +13,8 @@ end
     # Ordinary workflow names are imported by `using KeldyshContraction`.
     for name in (
         :InteractionLagrangian,
+        :ChargedInteractionLagrangian,
+        :TwoPIEffectiveAction,
         :DressedPropagator,
         :SelfEnergy,
         :fourier_transform,
@@ -47,6 +49,7 @@ end
         :LinearizedCollisionIntegrandKernel,
         :SpectralSelfEnergyIntegrandKernel,
         :field_families,
+        :field_charge,
         :target_family,
         :parameters,
         :matrix,
