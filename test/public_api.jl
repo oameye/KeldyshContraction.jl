@@ -155,6 +155,21 @@ end
         :tree_level_eom,
         :tadpole_terms,
         :twopi_eom_terms,
+        :ContourBranch,
+        :MatsubaraKeldyshBlock,
+        :lesser_component,
+        :greater_component,
+        :matsubara_component,
+        :right_mixing_component,
+        :left_mixing_component,
+        :langreth_product,
+        :langreth_convolution,
+        :asymptotic_keldysh_block,
+        :kms_statistics_sign,
+        :check_kms_boundary,
+        :to_tikz,
+        :to_dot,
+        :to_svg,
     )
         @test !is_exported(name)
         VERSION >= v"1.11" && @test Base.ispublic(KC, name)
