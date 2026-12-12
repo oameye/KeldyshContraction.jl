@@ -29,11 +29,14 @@ For non-local interactions such as `V(x - y) ψ̄(x) ψ(x) ψ̄(y) ψ(y)` or gen
 momentum-dependent kernels `V(p_1, ..., p_n)`, construct a [`KeldyshContraction.VertexKernel`](@ref)
 (or [`KeldyshContraction.transfer_kernel`](@ref)) and attach it to ordered field legs with
 [`KeldyshContraction.nonlocal_vertex`](@ref) or [`KeldyshContraction.NonLocalVertex`](@ref).
-[`KeldyshContraction.fourier_dressed_propagator`](@ref) tracks the exact routed momentum entering
-each vertex slot so Hartree (`V(0)`) and Fock (`V(k - q)`) contractions remain distinct after
-amputation with `SelfEnergy`. Equal-time `advanced_to_retarded` simplification is not applied
-(matching `DressedPropagator(...; simplify=false)`), as required for general frequency-dependent
-bilocal kernels with `t_x != t_y`.
+[`KeldyshContraction.fourier_dressed_propagator`](@ref) supports arbitrary perturbation order
+`Val(O)` and tracks the exact routed momentum entering each vertex slot at every bulk vertex
+(returned via [`KeldyshContraction.vertex_factors`](@ref)), so Hartree (`V(0)`) and Fock
+(`V(k - q)`) contractions at one loop and direct RPA bubble (`V(q)^2`) versus exchange sunset
+(`V(q_1) V(q_2)`) diagrams at two loops remain distinct after amputation with `SelfEnergy`.
+Equal-time `advanced_to_retarded` simplification is not applied (matching
+`DressedPropagator(...; simplify=false)`), while causal loop filtering treats each bulk vertex
+as an instantaneous spatial interaction `V(x - y) δ(t_x - t_y)`.
 
 ```@docs
 KeldyshContraction.VertexKernel
@@ -43,6 +46,7 @@ KeldyshContraction.NonLocalFourierContribution
 KeldyshContraction.transfer_kernel
 KeldyshContraction.nonlocal_vertex
 KeldyshContraction.vertex_kernel
+KeldyshContraction.vertex_factors
 KeldyshContraction.vertex_arguments
 KeldyshContraction.fourier_dressed_propagator
 KeldyshContraction.evaluate_vertex_factor

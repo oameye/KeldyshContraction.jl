@@ -441,6 +441,7 @@ const ComplexRationals = Complex{Rational{Int64}}
     transfer_kernel,
     nonlocal_vertex,
     vertex_kernel,
+    vertex_factors,
     vertex_arguments,
     fourier_dressed_propagator,
     evaluate_kinematic_factor,
