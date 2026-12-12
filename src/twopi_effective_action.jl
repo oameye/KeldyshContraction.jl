@@ -112,7 +112,7 @@ const TwoPIInteractionLagrangian{C,S} = Union{
     InteractionLagrangian{C,S},ChargedInteractionLagrangian{C,S}
 }
 
-function _twopi_uniform_field_count(L::TwoPIInteractionLagrangian)
+function _twopi_uniform_field_count(L::Lagrangian)
     counts = unique(length(term.args_nc) for term in terms(L.lagrangian))
     length(counts) == 1 || throw(
         ArgumentError(
@@ -122,23 +122,8 @@ function _twopi_uniform_field_count(L::TwoPIInteractionLagrangian)
     return only(counts)
 end
 
-"""
-    TwoPIEffectiveAction(L, ::Val{order}, ::Val{edges})
-
-Generate the connected 2PI vacuum contribution ``Γ₂`` at fixed interaction order directly from
-an ordinary or charged interaction `L`. `edges` is the number of full propagator lines in each
-vacuum diagram, so for a uniform `N`-field interaction it must satisfy `2edges == order*N`.
-
-The generator uses formal full-propagator Wick matching. In particular, it does not impose
-`G_qq = 0`, causal vacuum-loop cancellation, equal-time retarded/advanced simplification, or any
-other physical-propagator reduction before the effective action is differentiated.
-
-For charged interactions, barred and unbarred fields are collected from each selected product of
-vertices by their actual orientation. Vertex combinations that cannot form a complete vacuum Wick
-matching therefore contribute no diagram rather than being reinterpreted by field order.
-"""
-function TwoPIEffectiveAction(
-    L::TwoPIInteractionLagrangian{C,S}, ::Val{O}, ::Val{E}
+function _build_twopi_effective_action(
+    L::Lagrangian, ::Type{C}, ::Type{S}, ::Val{O}, ::Val{E}
 ) where {C<:Number,S<:Statistics,O,E}
     O > 0 || throw(ArgumentError("2PI interaction order must be positive"))
     field_count = _twopi_uniform_field_count(L)
@@ -173,4 +158,25 @@ function TwoPIEffectiveAction(
     end
 
     return TwoPIEffectiveAction{D,S,O,E,E2}(diagrams, parameters(L)^O, field_families(L))
+end
+
+"""
+    TwoPIEffectiveAction(L, ::Val{order}, ::Val{edges})
+
+Generate the connected 2PI vacuum contribution ``Γ₂`` at fixed interaction order directly from
+an ordinary, charged, or shifted interaction `L`. `edges` is the number of full propagator lines
+in each vacuum diagram, so for a uniform `N`-field interaction it must satisfy `2edges == order*N`.
+
+The generator uses formal full-propagator Wick matching. In particular, it does not impose
+`G_qq = 0`, causal vacuum-loop cancellation, equal-time retarded/advanced simplification, or any
+other physical-propagator reduction before the effective action is differentiated.
+
+For charged and shifted interactions, barred and unbarred fields are collected from each selected
+product of vertices by their actual orientation. Vertex combinations that cannot form a complete
+vacuum Wick matching therefore contribute no diagram rather than being reinterpreted by field order.
+"""
+function TwoPIEffectiveAction(
+    L::TwoPIInteractionLagrangian{C,S}, ::Val{O}, ::Val{E}
+) where {C<:Number,S<:Statistics,O,E}
+    return _build_twopi_effective_action(L, C, S, Val(O), Val(E))
 end
