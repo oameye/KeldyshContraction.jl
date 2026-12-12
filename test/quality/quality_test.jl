@@ -365,6 +365,38 @@ using ExplicitImports
             Val{:transfer},
         },
     )
+    all_concrete(
+        KeldyshContraction.IndexedNonLocalFourierContribution{
+            KeldyshContraction.ComplexRationals
+        },
+    )
+    all_concrete(
+        KeldyshContraction.IndexedNonLocalFourierDiagrams{
+            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson,3,0
+        },
+    )
+    all_concrete(
+        KeldyshContraction.IndexedNonLocalFourierDressedPropagator{
+            KeldyshContraction.ComplexRationals,
+            KeldyshContraction.Boson,
+            1,
+            3,
+            0,
+            typeof(identity),
+            Val{:transfer},
+        },
+    )
+    all_concrete(
+        KeldyshContraction.IndexedNonLocalFourierSelfEnergy{
+            KeldyshContraction.ComplexRationals,
+            KeldyshContraction.Boson,
+            1,
+            1,
+            0,
+            typeof(identity),
+            Val{:transfer},
+        },
+    )
 end
 
 @testset "No DispatchDoctor exemptions" begin
