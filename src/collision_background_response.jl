@@ -9,8 +9,8 @@ as `OccupationBackground(f, V)`; the evaluator-first order keeps the API compati
     Each symbolic `OccupationAtom` is replaced by one scalar. The momentum dependence of the
     background is therefore lost before any phase-space integration. The evaluation is exact
     for a momentum-independent background `n̄`, or as a pointwise evaluation of the integrand
-    at one fixed phase-space point. It is not a phase-space average over a momentum-dependent
-    distribution; see [#447](https://github.com/oameye/KeldyshContraction.jl/issues/447).
+    at one fixed phase-space point. For a momentum-dependent distribution integrated over
+    loop momenta, use [`MomentumOccupationBackground`](@ref).
 """
 struct OccupationBackground{V<:Number,F}
     evaluator::F

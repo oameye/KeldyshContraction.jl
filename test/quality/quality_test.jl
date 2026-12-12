@@ -108,6 +108,23 @@ using ExplicitImports
         },
     )
     all_concrete(KeldyshContraction.OccupationBackground{Rational{Int64},typeof(identity)})
+    all_concrete(KeldyshContraction.MomentumOccupationBackground{Float64,typeof(identity)})
+    all_concrete(
+        KeldyshContraction.OccupationPolynomialIntegrand{
+            KeldyshContraction.ComplexRationals,
+            KeldyshContraction.Boson,
+            Float64,
+            typeof(identity),
+        },
+    )
+    all_concrete(
+        KeldyshContraction.OccupationLinearizationIntegrand{
+            KeldyshContraction.ComplexRationals,
+            KeldyshContraction.Boson,
+            Float64,
+            typeof(identity),
+        },
+    )
     all_concrete(
         KeldyshContraction.BackgroundOccupationLinearization{
             Rational{Int64},KeldyshContraction.Boson
@@ -122,13 +139,50 @@ using ExplicitImports
             KeldyshContraction.HomogeneousWignerContext,
         },
     )
+    all_concrete(
+        KeldyshContraction.LinearizedCollisionIntegrandKernel{
+            Float64,
+            KeldyshContraction.ComplexRationals,
+            KeldyshContraction.Boson,
+            typeof(identity),
+            1,
+            0,
+            KeldyshContraction.HomogeneousWignerContext,
+        },
+    )
+    all_concrete(
+        KeldyshContraction.SpectralSelfEnergyIntegrandKernel{
+            Float64,
+            KeldyshContraction.ComplexRationals,
+            KeldyshContraction.Boson,
+            typeof(identity),
+            1,
+            3,
+            1,
+            0,
+            KeldyshContraction.HomogeneousWignerContext,
+        },
+    )
     all_concrete(KeldyshContraction.CollisionProjectionBasis{Tuple{Symbol},Tuple{Symbol}})
     all_concrete(
         KeldyshContraction.CollisionPerturbationClosure{Rational{Int64},typeof(identity)}
     )
+    all_concrete(KeldyshContraction.MomentumPerturbationClosure{Float64,typeof(identity)})
+    all_concrete(
+        KeldyshContraction.ClosedCollisionResponseIntegrand{
+            KeldyshContraction.ComplexRationals,
+            KeldyshContraction.Boson,
+            Float64,
+            typeof(identity),
+            Symbol,
+            Float64,
+            typeof(identity),
+        },
+    )
     all_concrete(
         KeldyshContraction.CollisionProjectionFunctional{Rational{Int64},typeof(identity)}
     )
+    all_concrete(KeldyshContraction.MomentumProjectionFunctional{Float64,typeof(identity)})
     all_concrete(
         KeldyshContraction.ProjectedCollisionMatrix{
             Rational{Int64},Tuple{Symbol},Tuple{Symbol}
