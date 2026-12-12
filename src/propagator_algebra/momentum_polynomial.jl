@@ -250,3 +250,71 @@ function lower_fourier_derivatives(
         polynomial,
     )
 end
+
+@inline function _momentum_axis_value(p::NamedTuple, axis::Symbol)
+    return getfield(p, axis)
+end
+@inline function _momentum_axis_value(p::Tuple, axis::Symbol)
+    return p[derivative_axis_slot(axis)]
+end
+@inline function _momentum_axis_value(p::AbstractVector, axis::Symbol)
+    return p[derivative_axis_slot(axis)]
+end
+@inline function _momentum_axis_value(::T, axis::Symbol)::T where {T<:Number}
+    throw(
+        ArgumentError(
+            "scalar basis momentum cannot resolve coordinate axis :$axis; pass NamedTuple or 4-tuple (t, x, y, z)",
+        ),
+    )
+end
+
+@inline function _momentum_scalar_eltype(::Type{NamedTuple{K,V}}) where {K,V<:Tuple}
+    return eltype(V)
+end
+@inline function _momentum_scalar_eltype(::Type{T}) where {T<:Tuple}
+    return eltype(T)
+end
+@inline function _momentum_scalar_eltype(::Type{A}) where {A<:AbstractVector}
+    return eltype(A)
+end
+@inline function _momentum_scalar_eltype(::Type{T}) where {T<:Number}
+    return T
+end
+
+function _evaluate_momentum_component(component::MomentumComponent, basis_momenta)
+    m = component.momentum
+    axis = component.axis
+    n = length(m)
+    length(basis_momenta) == n || throw(DimensionMismatch("momentum basis sizes differ"))
+    n > 0 || throw(ArgumentError("cannot evaluate an empty linear momentum"))
+    acc = m[1] * _momentum_axis_value(basis_momenta[1], axis)
+    for i in 2:n
+        acc += m[i] * _momentum_axis_value(basis_momenta[i], axis)
+    end
+    return acc
+end
+
+"""
+    evaluate_kinematic_factor(polynomial::MomentumPolynomial, basis_momenta)
+
+Evaluate an exact derivative `MomentumPolynomial` at numeric `basis_momenta`.
+
+Each element of `basis_momenta` represents one basis 4-momentum, either as a homogeneous
+`NamedTuple` with keys from `(:t, :x, :y, :z)` (for example `(t=ω, x=kx)`) or as a
+4-component `Tuple`/`AbstractVector` ordered as `(t, x, y, z)`.
+"""
+function evaluate_kinematic_factor(
+    polynomial::MomentumPolynomial{C}, basis_momenta
+) where {C<:Number}
+    T = _momentum_scalar_eltype(eltype(basis_momenta))
+    R = promote_type(C, T)
+    total = zero(R)
+    for (monomial, coefficient) in polynomial
+        term = convert(R, coefficient)
+        for component in monomial
+            term *= _evaluate_momentum_component(component, basis_momenta)
+        end
+        total += term
+    end
+    return total
+end

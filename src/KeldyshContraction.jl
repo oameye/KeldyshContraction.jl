@@ -83,6 +83,7 @@ const ComplexRationals = Complex{Rational{Int64}}
     include("condensate.jl")
 
     include("propagator_algebra/fourier_transform.jl")
+    include("nonlocal_vertex.jl")
     include("twopi_fourier_self_energy.jl")
     include("composite_response.jl")
     include("skeleton_self_energy.jl")
@@ -419,7 +420,19 @@ const ComplexRationals = Complex{Rational{Int64}}
     leading_large_n,
     large_n_factor,
     large_n_order,
-    filter_large_n
+    filter_large_n,
+    VertexKernel,
+    VertexFactor,
+    NonLocalVertex,
+    NonLocalFourierContribution,
+    transfer_kernel,
+    nonlocal_vertex,
+    vertex_kernel,
+    vertex_arguments,
+    fourier_dressed_propagator,
+    evaluate_kinematic_factor,
+    evaluate_vertex_factor,
+    evaluate_nonlocal_contribution
 
     # Small workflow surface intended for ordinary unqualified use.
     export @qfields,
