@@ -31,6 +31,14 @@ function ResummedPairResponseValue(keldysh::A, retarded::B, advanced::D) where {
     )
 end
 
+function Base.convert(
+    ::Type{ResummedPairResponseValue{C}}, value::ResummedPairResponseValue
+) where {C<:Complex}
+    return ResummedPairResponseValue{C}(
+        convert(C, value.keldysh), convert(C, value.retarded), convert(C, value.advanced)
+    )
+end
+
 keldysh_component(value::ResummedPairResponseValue) = value.keldysh
 retarded_component(value::ResummedPairResponseValue) = value.retarded
 advanced_component(value::ResummedPairResponseValue) = value.advanced
@@ -86,6 +94,17 @@ function PhysicalPropagatorData(
     )
 end
 
+function Base.convert(
+    ::Type{PhysicalPropagatorData{C,R}}, data::PhysicalPropagatorData
+) where {C<:Complex,R<:Real}
+    return PhysicalPropagatorData{C,R}(
+        convert(C, data.retarded),
+        convert(C, data.advanced),
+        convert(R, data.spectral),
+        convert(R, data.distribution),
+    )
+end
+
 retarded_component(data::PhysicalPropagatorData) = data.retarded
 advanced_component(data::PhysicalPropagatorData) = data.advanced
 
@@ -108,7 +127,12 @@ end
 function _evaluate_physical_propagator(
     model::PhysicalPropagatorModel{C,R}, family::FieldFamily, p, ω
 )::PhysicalPropagatorData{C,R} where {C<:Complex,R<:Real}
-    return convert(PhysicalPropagatorData{C,R}, model.evaluator(family, p, ω))
+    raw = model.evaluator(family, p, ω)
+    return if raw isa PhysicalPropagatorData{C,R}
+        raw
+    else
+        convert(PhysicalPropagatorData{C,R}, raw)
+    end
 end
 
 function _evaluate_kinetic_line_value(
@@ -189,10 +213,30 @@ end
 Construct a callable integrand over numeric `(basis_momenta, basis_frequencies)` for the
 nested pure-ψ pair polarization `(Ω_K, Ω_R, Ω_A)`.
 """
+function _is_unit_kinematic_factor(kf::MomentumPolynomial)
+    length(kf) == 1 || return false
+    monomial, coeff = kf.terms[1]
+    return isempty(monomial.factors) && isone(coeff)
+end
+
+function _assert_unit_kinematic_factors(expression)
+    for (term, _) in expression
+        _is_unit_kinematic_factor(kinematic_factor(term)) || throw(
+            ArgumentError(
+                "resummed pair-response evaluation requires unit kinematic factors"
+            ),
+        )
+    end
+    return nothing
+end
+
 function pair_polarization_integrand(
     polarization::ResponseAwareKineticPolarization,
     propagator_model::PhysicalPropagatorModel,
 )
+    _assert_unit_kinematic_factors(keldysh_component(polarization))
+    _assert_unit_kinematic_factors(retarded_component(polarization))
+    _assert_unit_kinematic_factors(advanced_component(polarization))
     return PairPolarizationIntegrand(polarization, propagator_model)
 end
 
@@ -213,7 +257,12 @@ end
 function _evaluate_pair_polarization(
     model::PairPolarizationModel{C}, P, Ω_pair
 )::ResummedPairResponseValue{C} where {C<:Complex}
-    return convert(ResummedPairResponseValue{C}, model.evaluator(P, Ω_pair))
+    raw = model.evaluator(P, Ω_pair)
+    return if raw isa ResummedPairResponseValue{C}
+        raw
+    else
+        convert(ResummedPairResponseValue{C}, raw)
+    end
 end
 
 @inline function _select_response_component(
@@ -237,12 +286,16 @@ struct ResummedResponseExpressionIntegrand{E,G<:Real,C<:Complex,R<:Real,FP,CP<:C
     polarization_model::PairPolarizationModel{CP,FQ}
 end
 
+@inline _response_expression_coeff_type(
+    ::Type{<:ResponseAwareKineticExpression{Coeff}}
+) where {Coeff} = Coeff
+
 function _evaluate_resummed_expression(
     integrand::ResummedResponseExpressionIntegrand{E,G,C,R,FP,CP,FQ},
     basis_momenta,
     basis_frequencies,
 ) where {E,G<:Real,C<:Complex,R<:Real,FP,CP<:Complex,FQ}
-    D = complex(promote_type(G, C, CP))
+    D = complex(promote_type(_response_expression_coeff_type(E), G, C, CP))
     total = zero(D)
     for (term, coefficient) in integrand.expression
         phys_val = one(D)
@@ -301,6 +354,8 @@ function resummed_response_collision_integrand(
     propagator_model::PhysicalPropagatorModel{C,R,FP},
     polarization_model::PairPolarizationModel{CP,FQ},
 ) where {C<:Complex,R<:Real,FP,CP<:Complex,FQ}
+    _assert_unit_kinematic_factors(collision_offset(collision))
+    _assert_unit_kinematic_factors(collision_distribution_coefficient(collision))
     G = promote_type(typeof(g), typeof(γ))
     gG = convert(G, g)
     γG = convert(G, γ)
