@@ -207,12 +207,6 @@ function (integrand::PairPolarizationIntegrand)(basis_momenta, basis_frequencies
     )
 end
 
-"""
-    pair_polarization_integrand(polarization, propagator_model)
-
-Construct a callable integrand over numeric `(basis_momenta, basis_frequencies)` for the
-nested pure-ψ pair polarization `(Ω_K, Ω_R, Ω_A)`.
-"""
 function _is_unit_kinematic_factor(kf::MomentumPolynomial)
     length(kf) == 1 || return false
     monomial, coeff = kf.terms[1]
@@ -230,6 +224,12 @@ function _assert_unit_kinematic_factors(expression)
     return nothing
 end
 
+"""
+    pair_polarization_integrand(polarization, propagator_model)
+
+Construct a callable integrand over numeric `(basis_momenta, basis_frequencies)` for the
+nested pure-ψ pair polarization `(Ω_K, Ω_R, Ω_A)`.
+"""
 function pair_polarization_integrand(
     polarization::ResponseAwareKineticPolarization,
     propagator_model::PhysicalPropagatorModel,
