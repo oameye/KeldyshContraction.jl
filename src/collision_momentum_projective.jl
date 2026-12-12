@@ -206,46 +206,30 @@ function _add_projective_loop_semantics!(
 
     support = frequency_support(sector)
     for shell in support.shells
-        support_vertex = _add_loop_vertex!(builder, _loop_graph_color(30))
-        _add_loop_edge!(builder, root, support_vertex)
-        for (atom, coefficient) in shell.energy
-            momentum = atom.momentum
-            energy_vertex = _add_loop_vertex!(
-                builder,
-                _loop_family_color(32, atom.family, coefficient, momentum[external_index]),
-            )
-            _add_loop_edge!(builder, support_vertex, energy_vertex)
-            _add_loop_momentum_incidence!(
-                builder,
-                energy_vertex,
-                momentum,
-                loop_indices,
-                positive_vertices,
-                negative_vertices,
-                loop_incidences,
-            )
-        end
+        _add_loop_support!(
+            builder,
+            root,
+            30,
+            shell.energy,
+            external_index,
+            loop_indices,
+            positive_vertices,
+            negative_vertices,
+            loop_incidences,
+        )
     end
     for principal_value in support.principal_values
-        support_vertex = _add_loop_vertex!(builder, _loop_graph_color(31))
-        _add_loop_edge!(builder, root, support_vertex)
-        for (atom, coefficient) in principal_value.energy
-            momentum = atom.momentum
-            energy_vertex = _add_loop_vertex!(
-                builder,
-                _loop_family_color(32, atom.family, coefficient, momentum[external_index]),
-            )
-            _add_loop_edge!(builder, support_vertex, energy_vertex)
-            _add_loop_momentum_incidence!(
-                builder,
-                energy_vertex,
-                momentum,
-                loop_indices,
-                positive_vertices,
-                negative_vertices,
-                loop_incidences,
-            )
-        end
+        _add_loop_support!(
+            builder,
+            root,
+            31,
+            principal_value.energy,
+            external_index,
+            loop_indices,
+            positive_vertices,
+            negative_vertices,
+            loop_incidences,
+        )
     end
     return builder
 end
