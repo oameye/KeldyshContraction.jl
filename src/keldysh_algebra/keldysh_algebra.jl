@@ -6,21 +6,34 @@
 struct FieldFamily{S<:Statistics}
     name::Symbol
     indices::FieldIndices
+    stats::FieldStatistics.T
 end
 
+default_field_statistics(::Type{Boson}) = FieldStatistics.Bosonic
+
+function FieldFamily{S}(name::Symbol, indices::FieldIndices) where {S<:Statistics}
+    return FieldFamily{S}(name, indices, default_field_statistics(S))
+end
 FieldFamily{S}(name::Symbol) where {S<:Statistics} = FieldFamily{S}(name, FieldIndices())
 
 name(f::FieldFamily) = f.name
 statistics(::FieldFamily{S}) where {S<:Statistics} = S
 field_indices(f::FieldFamily) = f.indices
+field_statistics(f::FieldFamily) = f.stats
+is_bosonic(f::FieldFamily) = field_statistics(f) === FieldStatistics.Bosonic
+is_fermionic(f::FieldFamily) = field_statistics(f) === FieldStatistics.Fermionic
 
 function Base.isequal(a::FieldFamily{S}, b::FieldFamily{S}) where {S<:Statistics}
-    return isequal(name(a), name(b)) && isequal(field_indices(a), field_indices(b))
+    return isequal(name(a), name(b)) &&
+           isequal(field_indices(a), field_indices(b)) &&
+           field_statistics(a) === field_statistics(b)
 end
 Base.:(==)(a::FieldFamily{S}, b::FieldFamily{S}) where {S<:Statistics} = isequal(a, b)
 function Base.isless(a::FieldFamily{S}, b::FieldFamily{S}) where {S<:Statistics}
     name(a) == name(b) || return isless(name(a), name(b))
-    return isless(field_indices(a), field_indices(b))
+    isequal(field_indices(a), field_indices(b)) ||
+        return isless(field_indices(a), field_indices(b))
+    return Int(field_statistics(a)) < Int(field_statistics(b))
 end
 
 #########################
@@ -73,6 +86,9 @@ function reconstruct(
 end
 
 statistics(::Field{S}) where {S<:Statistics} = S
+field_statistics(f::Field) = field_statistics(field_family(f))
+is_bosonic(f::Field) = is_bosonic(field_family(f))
+is_fermionic(f::Field) = is_fermionic(field_family(f))
 orientation(f::Field) = f.orientation
 keldysh_index(f::Field) = f.keldysh
 regularisation(f::Field) = f.regularisation
@@ -141,7 +157,9 @@ function Base.isless(a::Field{S}, b::Field{S}) where {S}
     ra == rb || return ra < rb
     ia, ib = field_indices(a), field_indices(b)
     isequal(ia, ib) || return isless(ia, ib)
-    return isless(derivative_multiindex(a), derivative_multiindex(b))
+    da, db = derivative_multiindex(a), derivative_multiindex(b)
+    isequal(da, db) || return isless(da, db)
+    return Int(field_statistics(a)) < Int(field_statistics(b))
 end
 
 """Exchange sign for statistics `S`."""

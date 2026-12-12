@@ -23,6 +23,15 @@ abstract type Statistics end
 """Bosonic field statistics."""
 struct Boson <: Statistics end
 
+# Internal per-family statistics tag used to preserve Boson/Fermion identity inside `Mixed`.
+@enumx FieldStatistics::UInt8 begin
+    Bosonic = 0
+    Fermionic = 1
+end
+
+"""Mixed bosonic and fermionic field statistics."""
+struct Mixed <: Statistics end
+
 # Internal orientation tag for barred/unbarred path-integral fields.
 @enumx Orientation::UInt8 begin
     Unbarred = 0

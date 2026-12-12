@@ -15,6 +15,7 @@ end
         :InteractionLagrangian,
         :ChargedInteractionLagrangian,
         :TwoPIEffectiveAction,
+        :Mixed,
         :DressedPropagator,
         :SelfEnergy,
         :fourier_transform,

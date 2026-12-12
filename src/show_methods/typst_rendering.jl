@@ -114,6 +114,14 @@ function write_typst(io::IO, field::Field{Fermion})::Nothing
     return nothing
 end
 
+function write_typst(io::IO, field::Field{Mixed})::Nothing
+    return if is_bosonic(field)
+        write_typst(io, _as_boson_field(field))
+    else
+        write_typst(io, _as_fermion_field(field))
+    end
+end
+
 function write_typst_number(io::IO, x::Rational)::Nothing
     if denominator(x) == 1
         show(io, numerator(x))

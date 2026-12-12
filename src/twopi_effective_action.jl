@@ -81,7 +81,7 @@ function _twopi_formal_pairings(
     matching_weights = Dict{NTuple{E,UInt8},Int}()
     foreach_wick_matching(candidates, Val(E)) do contractions, permutation
         key = wick_matching_key(contractions, candidates, Val(E))
-        weight = Int(pairing_sign(S, permutation))
+        weight = Int(pairing_sign(S, destroys, permutation))
         matching_weights[key] = get(matching_weights, key, 0) + weight
         return nothing
     end

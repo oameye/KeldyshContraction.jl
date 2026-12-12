@@ -125,7 +125,20 @@ function write_latex(io::IO, field::Field{Boson})
     return nothing
 end
 
+function write_latex_field(io::IO, field::Field{Mixed}, mode::Val)
+    return if is_bosonic(field)
+        write_latex_field(io, _as_boson_field(field), mode)
+    else
+        write_latex_field(io, _as_fermion_field(field), mode)
+    end
+end
+
 function write_latex(io::IO, field::Field{Fermion})
+    write_latex_field(io, field, Val(:standalone))
+    return nothing
+end
+
+function write_latex(io::IO, field::Field{Mixed})
     write_latex_field(io, field, Val(:standalone))
     return nothing
 end
