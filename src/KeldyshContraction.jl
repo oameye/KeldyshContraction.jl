@@ -93,6 +93,7 @@ const ComplexRationals = Complex{Rational{Int64}}
     include("collision_linear_response.jl")
     include("collision_background_response.jl")
     include("spectral_self_energy_background.jl")
+    include("finite_width_collision_response.jl")
     include("collision_projected_matrix.jl")
 
     # Legacy private routing used only by the pre-Fourier collision reducer.
@@ -156,6 +157,8 @@ const ComplexRationals = Complex{Rational{Int64}}
     FiniteWidthEvaluatedExpression,
     FiniteWidthEvaluatedCollision,
     FiniteWidthOccupationCollision,
+    OccupationSpectralResponse,
+    FiniteWidthCollisionLinearization,
     field_families,
     target_family,
     parameters,
@@ -242,6 +245,11 @@ const ComplexRationals = Complex{Rational{Int64}}
     finite_width_unsupported_offset_terms,
     finite_width_unsupported_distribution_terms,
     finite_width_occupation_collision,
+    spectral_occupation_response_terms,
+    finite_width_linearized_terms,
+    finite_width_occupation_response_terms,
+    finite_width_spectral_response_terms,
+    linearize_finite_width_collision,
     lorentzian_spectral_data_from_retarded_self_energy,
     lorentzian_spectral_value,
     lorentzian_integrated_power,
