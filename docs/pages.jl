@@ -15,6 +15,7 @@ pages = [
         "Finite-width spectral response" => "manual/finite_width_variation.md",
         "Moment and linear-response projection" => "manual/collision_projection.md",
         "Finite-width collision reduction" => "manual/finite_width_collision.md",
+        "Finite-width response projection" => "manual/finite_width_projection.md",
     ],
     "Examples" => [
         "Bosonic scattering and two-body loss" => "examples/bosonic_transport.md",
