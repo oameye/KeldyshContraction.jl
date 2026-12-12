@@ -1,0 +1,96 @@
+# Symbolic internal indices
+
+Keldysh 1PI and 2PI diagrams often carry internal flavor, color, or spin indices (such as
+`O(N)` scalar fields, `U(N)`/`SU(N)` vector fields, or spin-1/2 Pauli couplings) where
+propagators are diagonal in internal space. Instead of enumerating `N` separate `FieldFamily`
+objects, `KeldyshContraction` provides symbolic index primitives and diagrammatic index
+contraction that evaluate exact factors in symbolic or concrete `N`.
+
+## Index primitives and contraction
+
+Internal indices belong to a named symmetry space (`:flavor`, `:spin`, or `:pauli`).
+Products of `KroneckerDelta`, `LeviCivita`, and `PauliMatrix` factors form an `IndexTensor`
+with exact `FlavorPolynomial` coefficients in the symbolic dimension `N`.
+
+```julia
+import KeldyshContraction as KC
+
+a, b, c = KC.InternalIndex(:a), KC.InternalIndex(:b), KC.InternalIndex(:c)
+KC.contract_indices(KC.KroneckerDelta(a, b) * KC.KroneckerDelta(b, c), [b])
+KC.contract_indices(KC.IndexTensor(KC.KroneckerDelta(a, a)), [a])
+```
+
+```@docs
+KeldyshContraction.InternalIndex
+KeldyshContraction.FlavorPolynomial
+KeldyshContraction.flavor_dimension
+KeldyshContraction.flavor_coefficient
+KeldyshContraction.leading_large_n
+KeldyshContraction.evaluate_flavor
+KeldyshContraction.KroneckerDelta
+KeldyshContraction.LeviCivita
+KeldyshContraction.PauliMatrix
+KeldyshContraction.IndexTensor
+KeldyshContraction.FlavorTrace
+KeldyshContraction.contract_indices
+```
+
+## Pauli traces and Fierz identities
+
+Spin-1/2 Pauli traces and Fierz completeness relations are evaluated symbolically on `:spin`
+and `:pauli` index spaces:
+
+```julia
+KC.pauli_trace(:i, :j)
+KC.pauli_trace(:i, :j, :k)
+KC.fierz_pauli(:α, :β, :γ, :δ)
+KC.sun_fierz(:i, :j, :k, :l)
+```
+
+```@docs
+KeldyshContraction.pauli_trace
+KeldyshContraction.fierz_pauli
+KeldyshContraction.sun_fierz
+```
+
+## Diagrammatic index contraction and large-N expansion
+
+Attach an internal symmetry model (`ONModel`, `SUNModel`, or `PauliSpinModel`) to any
+`DressedPropagator`, `SelfEnergy`, or `TwoPIEffectiveAction` using
+`contract_internal_indices`. `ONModel` uses the normalized totally symmetric quartic tensor
+(dividing by `3` so `N = 1` reduces to `1`), whereas `SUNModel` uses the unnormalized
+`direct + sgn * exchange` convention (`N + 1` for bosons and `N - 1` for fermions at
+1-loop). With `coupling_power = -1` (for the standard `1/N` coupling normalization),
+`large_n_order` and `filter_large_n` extract leading-order (LO) and next-to-leading-order
+(NLO) contributions directly from 1PI and 2PI diagrams.
+
+```julia
+using KeldyshContraction
+import KeldyshContraction as KC
+
+@qfields ϕ::Boson
+c, q = ϕ[Classical], ϕ[Quantum]
+L = InteractionLagrangian(
+    -((1 // 2) * (c^2 + q^2) * bar(c) * bar(q) + (1 // 2) * c * q * (bar(c)^2 + bar(q)^2)),
+    :λ,
+)
+Σ1 = SelfEnergy(DressedPropagator(L, Val(1), Val(3)))
+iΣ1 = KC.contract_internal_indices(Σ1, KC.ONModel(:N; coupling_power=-1))
+lo_Σ1 = KC.filter_large_n(iΣ1; max_subleading=0)
+```
+
+```@docs
+KeldyshContraction.ONModel
+KeldyshContraction.SUNModel
+KeldyshContraction.PauliSpinModel
+KeldyshContraction.IndexedDiagramTerm
+KeldyshContraction.IndexedDiagrams
+KeldyshContraction.IndexedSelfEnergy
+KeldyshContraction.IndexedDressedPropagator
+KeldyshContraction.IndexedTwoPIEffectiveAction
+KeldyshContraction.indexed_terms
+KeldyshContraction.contract_internal_indices
+KeldyshContraction.large_n_factor
+KeldyshContraction.large_n_order
+KeldyshContraction.filter_large_n
+```

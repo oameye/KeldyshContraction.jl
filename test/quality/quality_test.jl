@@ -235,6 +235,53 @@ using ExplicitImports
     all_concrete(KeldyshContraction._DiagramVertex)
     all_concrete(KeldyshContraction._DiagramEdge)
     all_concrete(KeldyshContraction._DiagramGraph)
+    all_concrete(KeldyshContraction.InternalIndex)
+    all_concrete(KeldyshContraction.FlavorPolynomial)
+    all_concrete(KeldyshContraction.KroneckerDelta)
+    all_concrete(KeldyshContraction.LeviCivita)
+    all_concrete(KeldyshContraction.PauliMatrix)
+    all_concrete(KeldyshContraction.IndexMonomial)
+    all_concrete(KeldyshContraction.IndexTensor)
+    all_concrete(KeldyshContraction.FlavorTrace)
+    all_concrete(KeldyshContraction.ONModel)
+    all_concrete(KeldyshContraction.SUNModel)
+    all_concrete(KeldyshContraction.PauliSpinModel)
+    all_concrete(
+        KeldyshContraction.IndexedDiagramTerm{
+            KeldyshContraction.Diagram{KeldyshContraction.Boson,1,0},
+            KeldyshContraction.ComplexRationals,
+        },
+    )
+    all_concrete(
+        KeldyshContraction.IndexedDiagrams{
+            KeldyshContraction.Diagram{KeldyshContraction.Boson,1,0},
+            KeldyshContraction.ComplexRationals,
+        },
+    )
+    all_concrete(
+        KeldyshContraction.IndexedSelfEnergy{
+            KeldyshContraction.Diagram{KeldyshContraction.Boson,1,0},
+            KeldyshContraction.ComplexRationals,
+            KeldyshContraction.Boson,
+            1,
+        },
+    )
+    all_concrete(
+        KeldyshContraction.IndexedDressedPropagator{
+            KeldyshContraction.Diagram{KeldyshContraction.Boson,3,0},
+            KeldyshContraction.ComplexRationals,
+            KeldyshContraction.Boson,
+            1,
+        },
+    )
+    all_concrete(
+        KeldyshContraction.IndexedTwoPIEffectiveAction{
+            KeldyshContraction.TwoPIDiagram{KeldyshContraction.Boson,2,0},
+            KeldyshContraction.ComplexRationals,
+            KeldyshContraction.Boson,
+            1,
+        },
+    )
 end
 
 @testset "No DispatchDoctor exemptions" begin

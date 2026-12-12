@@ -127,6 +127,8 @@ const ComplexRationals = Complex{Rational{Int64}}
     include("collision_projected_matrix.jl")
     include("occupation_integrands.jl")
     include("collective_mode_poles.jl")
+    include("internal_indices.jl")
+    include("diagram_internal_indices.jl")
 
     # Legacy private routing used only by the pre-Fourier collision reducer.
     include("propagator_algebra/legacy_momentum_routing.jl")
@@ -389,7 +391,35 @@ const ComplexRationals = Complex{Rational{Int64}}
     check_kms_boundary,
     to_tikz,
     to_dot,
-    to_svg
+    to_svg,
+    InternalIndex,
+    FlavorPolynomial,
+    KroneckerDelta,
+    LeviCivita,
+    PauliMatrix,
+    IndexTensor,
+    FlavorTrace,
+    ONModel,
+    SUNModel,
+    PauliSpinModel,
+    IndexedDiagramTerm,
+    IndexedDiagrams,
+    IndexedSelfEnergy,
+    IndexedDressedPropagator,
+    IndexedTwoPIEffectiveAction,
+    indexed_terms,
+    contract_indices,
+    contract_internal_indices,
+    pauli_trace,
+    fierz_pauli,
+    sun_fierz,
+    evaluate_flavor,
+    flavor_dimension,
+    flavor_coefficient,
+    leading_large_n,
+    large_n_factor,
+    large_n_order,
+    filter_large_n
 
     # Small workflow surface intended for ordinary unqualified use.
     export @qfields,
