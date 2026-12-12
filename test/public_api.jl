@@ -117,6 +117,8 @@ end
         :WignerPhaseSpaceJet,
         :moyal_poisson_bracket,
         :moyal_star_product,
+        :vlasov_drift_term,
+        :kadanoff_baym_gradient_lhs,
         :twopi_terms,
         :twopi_self_energy,
         :twopi_self_energy_terms,

@@ -561,3 +561,60 @@ function moyal_star_product(
 )
     return _moyal_star_product(A, B, gradient_order)
 end
+
+"""
+    vlasov_drift_term(H_eff::WignerPhaseSpaceJet, F::WignerPhaseSpaceJet)
+    vlasov_drift_term(H0::WignerPhaseSpaceJet, Σ_re::WignerPhaseSpaceJet, F::WignerPhaseSpaceJet)
+
+Evaluate the inhomogeneous quasiparticle Vlasov / streaming drift term on the left-hand side of
+the kinetic equation:
+
+```math
+v_{\\mathrm{eff}} \\cdot \\nabla_X F + F_{\\mathrm{eff}} \\cdot \\nabla_p F
+= \\partial_p H_{\\mathrm{eff}} \\cdot \\partial_X F - \\partial_X H_{\\mathrm{eff}} \\cdot \\partial_p F
+= \\{F, H_{\\mathrm{eff}}\\}_{PB},
+```
+
+where `H_eff = H0 + Σ_re` combines the bare dispersion/trap Hamiltonian `H0` with the real
+mean-field self-energy `Re Σ^R`.
+"""
+function vlasov_drift_term(H_eff::WignerPhaseSpaceJet, F::WignerPhaseSpaceJet)
+    return moyal_poisson_bracket(F, H_eff)
+end
+
+function vlasov_drift_term(
+    H0::WignerPhaseSpaceJet, Σ_re::WignerPhaseSpaceJet, F::WignerPhaseSpaceJet
+)
+    return moyal_poisson_bracket(F, H0) + moyal_poisson_bracket(F, Σ_re)
+end
+
+"""
+    kadanoff_baym_gradient_lhs(G0_inv, Σ_re, G_K, Σ_K, G_re)
+
+Evaluate the first-order Wigner gradient left-hand side of the Kadanoff-Baym kinetic equation
+from phase-space jets `(G0_inv, Re Σ^R, G^K, Σ^K, Re G^R)`:
+
+```math
+\\{G_0^{-1} - \\mathrm{Re}\\,\\Sigma^R, G^K\\}_{PB} - \\{\\Sigma^K, \\mathrm{Re}\\,G^R\\}_{PB}.
+```
+
+The first bracket is the inhomogeneous Vlasov/streaming drift with self-energy renormalization;
+the second bracket is the off-shell Botermans-Malfliet backflow term (equivalently
+`+ {Re G^R, Σ^K}_{PB}`), which cancels against the first bracket in an inhomogeneous off-shell
+equilibrium state with constant distribution `F`. In the quasiparticle limit (`G_re = 0`,
+`G0_inv = ω - H0`), this reduces identically to `vlasov_drift_term(H0, Σ_re, G_K)`.
+
+Phase-space derivatives in each `WignerPhaseSpaceJet` are assumed to be canonically paired
+(`(r, p)` for spatial coordinates, and `(t, -ω)` if time-frequency is included so that
+`{ω - H0, F}_{PB} = ∂_t F + {F, H0}_{PB}`).
+"""
+function kadanoff_baym_gradient_lhs(
+    G0_inv::WignerPhaseSpaceJet,
+    Σ_re::WignerPhaseSpaceJet,
+    G_K::WignerPhaseSpaceJet,
+    Σ_K::WignerPhaseSpaceJet,
+    G_re::WignerPhaseSpaceJet,
+)
+    return moyal_poisson_bracket(G0_inv, G_K) - moyal_poisson_bracket(Σ_re, G_K) -
+           moyal_poisson_bracket(Σ_K, G_re)
+end
