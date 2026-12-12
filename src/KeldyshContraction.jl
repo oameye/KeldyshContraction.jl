@@ -140,6 +140,8 @@ const ComplexRationals = Complex{Rational{Int64}}
     include("show_methods/physical_pipeline.jl")
     include("show_methods/physical_compaction.jl")
     include("show_methods/kernel_display_gauge.jl")
+    include("matsubara_contour.jl")
+    include("diagram_export.jl")
 
     # Stable public inspection helpers defined after the full representation stack exists.
     include("public_api_accessors.jl")
@@ -372,7 +374,22 @@ const ComplexRationals = Complex{Rational{Int64}}
     one_point_eom,
     tree_level_eom,
     tadpole_terms,
-    twopi_eom_terms
+    twopi_eom_terms,
+    ContourBranch,
+    MatsubaraKeldyshBlock,
+    lesser_component,
+    greater_component,
+    matsubara_component,
+    right_mixing_component,
+    left_mixing_component,
+    langreth_product,
+    langreth_convolution,
+    asymptotic_keldysh_block,
+    kms_statistics_sign,
+    check_kms_boundary,
+    to_tikz,
+    to_dot,
+    to_svg
 
     # Small workflow surface intended for ordinary unqualified use.
     export @qfields,

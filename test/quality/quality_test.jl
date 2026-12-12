@@ -230,6 +230,11 @@ using ExplicitImports
             KeldyshContraction.ComplexRationals,KeldyshContraction.Boson,2,3,1
         },
     )
+    all_concrete(KeldyshContraction.MatsubaraKeldyshBlock{KeldyshContraction.Boson,ComplexF64})
+    all_concrete(KeldyshContraction.MatsubaraKeldyshBlock{KeldyshContraction.Fermion,Matrix{ComplexF64}})
+    all_concrete(KeldyshContraction._DiagramVertex)
+    all_concrete(KeldyshContraction._DiagramEdge)
+    all_concrete(KeldyshContraction._DiagramGraph)
 end
 
 @testset "No DispatchDoctor exemptions" begin
@@ -252,6 +257,7 @@ end
         KeldyshContraction.IndexKind,
         KeldyshContraction.FieldStatistics,
         KeldyshContraction.TadpoleKind,
+        KeldyshContraction.ContourBranch,
     )
 
     @test check_no_implicit_imports(KeldyshContraction; allow_unanalyzable) == nothing
