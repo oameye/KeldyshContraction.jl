@@ -562,36 +562,6 @@ function moyal_star_product(
     return _moyal_star_product(A, B, gradient_order)
 end
 
-@inline _wigner_grad_add(a::Number, b::Number) = a + b
-@inline _wigner_grad_add(a::NTuple{N,Number}, b::NTuple{N,Number}) where {N} = map(+, a, b)
-@inline function _wigner_grad_add(a::Tuple, b::Tuple)
-    throw(
-        DimensionMismatch(
-            "phase-space gradient tuple lengths must match: $(length(a)) != $(length(b))"
-        ),
-    )
-end
-@inline function _wigner_grad_add(a::AbstractVector, b::AbstractVector)
-    length(a) == length(b) ||
-        throw(DimensionMismatch("phase-space gradient lengths must match"))
-    return a .+ b
-end
-
-@inline _wigner_grad_sub(a::Number, b::Number) = a - b
-@inline _wigner_grad_sub(a::NTuple{N,Number}, b::NTuple{N,Number}) where {N} = map(-, a, b)
-@inline function _wigner_grad_sub(a::Tuple, b::Tuple)
-    throw(
-        DimensionMismatch(
-            "phase-space gradient tuple lengths must match: $(length(a)) != $(length(b))"
-        ),
-    )
-end
-@inline function _wigner_grad_sub(a::AbstractVector, b::AbstractVector)
-    length(a) == length(b) ||
-        throw(DimensionMismatch("phase-space gradient lengths must match"))
-    return a .- b
-end
-
 """
     vlasov_drift_term(H_eff::WignerPhaseSpaceJet, F::WignerPhaseSpaceJet)
     vlasov_drift_term(H0::WignerPhaseSpaceJet, Σ_re::WignerPhaseSpaceJet, F::WignerPhaseSpaceJet)
@@ -615,28 +585,28 @@ end
 function vlasov_drift_term(
     H0::WignerPhaseSpaceJet, Σ_re::WignerPhaseSpaceJet, F::WignerPhaseSpaceJet
 )
-    H_eff = WignerPhaseSpaceJet(
-        H0.value + Σ_re.value,
-        _wigner_grad_add(H0.dX, Σ_re.dX),
-        _wigner_grad_add(H0.dp, Σ_re.dp),
-    )
-    return moyal_poisson_bracket(F, H_eff)
+    return moyal_poisson_bracket(F, H0) + moyal_poisson_bracket(F, Σ_re)
 end
 
 """
     kadanoff_baym_gradient_lhs(G0_inv, Σ_re, G_K, Σ_K, G_re)
 
-Evaluate the first-order Wigner gradient left-hand side of the Kadanoff--Baym kinetic equation
+Evaluate the first-order Wigner gradient left-hand side of the Kadanoff-Baym kinetic equation
 from phase-space jets `(G0_inv, Re Σ^R, G^K, Σ^K, Re G^R)`:
 
 ```math
-\\{G_0^{-1} - \\mathrm{Re}\\,\\Sigma^R, G^K\\}_{PB} + \\{\\Sigma^K, \\mathrm{Re}\\,G^R\\}_{PB}.
+\\{G_0^{-1} - \\mathrm{Re}\\,\\Sigma^R, G^K\\}_{PB} - \\{\\Sigma^K, \\mathrm{Re}\\,G^R\\}_{PB}.
 ```
 
 The first bracket is the inhomogeneous Vlasov/streaming drift with self-energy renormalization;
-the second bracket is the off-shell Botermans--Malfliet backflow term. In the quasiparticle
-limit (`G_re = 0`, `G0_inv = ω - H0`), this reduces identically to
-`vlasov_drift_term(H0, Σ_re, G_K)`.
+the second bracket is the off-shell Botermans-Malfliet backflow term (equivalently
+`+ {Re G^R, Σ^K}_{PB}`), which cancels against the first bracket in an inhomogeneous off-shell
+equilibrium state with constant distribution `F`. In the quasiparticle limit (`G_re = 0`,
+`G0_inv = ω - H0`), this reduces identically to `vlasov_drift_term(H0, Σ_re, G_K)`.
+
+Phase-space derivatives in each `WignerPhaseSpaceJet` are assumed to be canonically paired
+(`(r, p)` for spatial coordinates, and `(t, -ω)` if time-frequency is included so that
+`{ω - H0, F}_{PB} = ∂_t F + {F, H0}_{PB}`).
 """
 function kadanoff_baym_gradient_lhs(
     G0_inv::WignerPhaseSpaceJet,
@@ -645,10 +615,6 @@ function kadanoff_baym_gradient_lhs(
     Σ_K::WignerPhaseSpaceJet,
     G_re::WignerPhaseSpaceJet,
 )
-    G_inv_eff = WignerPhaseSpaceJet(
-        G0_inv.value - Σ_re.value,
-        _wigner_grad_sub(G0_inv.dX, Σ_re.dX),
-        _wigner_grad_sub(G0_inv.dp, Σ_re.dp),
-    )
-    return moyal_poisson_bracket(G_inv_eff, G_K) + moyal_poisson_bracket(Σ_K, G_re)
+    return moyal_poisson_bracket(G0_inv, G_K) - moyal_poisson_bracket(Σ_re, G_K) -
+           moyal_poisson_bracket(Σ_K, G_re)
 end
