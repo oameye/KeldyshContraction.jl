@@ -160,12 +160,18 @@ moment_test_function(projection::CollisionMomentProjection) = projection.moment
 """Return the nonlinear or linearized collision object carried by the projection."""
 projected_collision(projection::CollisionMomentProjection) = projection.collision
 
-"""Exact test-function weight for the particle-number moment."""
+"""
+    moment_weight(moment, sector, target)
+    moment_weight(projection, sector)
+
+Return the exact test-function weight for one canonical collision sector: `1` for
+[`NumberMoment`](@ref) and the external quasiparticle dispersion energy for
+[`EnergyMoment`](@ref).
+"""
 function moment_weight(::NumberMoment, ::CollisionKernelSector, ::FieldFamily)
     return one(EnergyCoefficient)
 end
 
-"""Exact external quasiparticle-energy test function for one canonical collision sector."""
 function moment_weight(
     ::EnergyMoment, sector::CollisionKernelSector{S}, target::FieldFamily{S}
 ) where {S<:Statistics}
@@ -175,7 +181,6 @@ function moment_weight(
     return EnergyForm(DispersionAtom(target, basis_momentum(basis, external_index)))
 end
 
-"""Resolve the exact particle-number weight for one sector of a projection."""
 function moment_weight(
     projection::CollisionMomentProjection{NumberMoment,K}, sector::CollisionKernelSector
 ) where {K}
@@ -184,7 +189,6 @@ function moment_weight(
     )
 end
 
-"""Resolve the exact energy weight for one sector of a projection."""
 function moment_weight(
     projection::CollisionMomentProjection{EnergyMoment,K}, sector::CollisionKernelSector
 ) where {K}
