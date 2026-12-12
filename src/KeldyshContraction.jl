@@ -99,6 +99,7 @@ const ComplexRationals = Complex{Rational{Int64}}
     include("collision_projection_core.jl")
     include("finite_width_projected_matrix.jl")
     include("collision_projected_matrix.jl")
+    include("occupation_integrands.jl")
 
     # Legacy private routing used only by the pre-Fourier collision reducer.
     include("propagator_algebra/legacy_momentum_routing.jl")
@@ -142,15 +143,23 @@ const ComplexRationals = Complex{Rational{Int64}}
     NumberMoment,
     EnergyMoment,
     OccupationBackground,
+    MomentumOccupationBackground,
+    OccupationPolynomialIntegrand,
+    OccupationLinearizationIntegrand,
     BackgroundOccupationLinearization,
     BackgroundLinearizedCollisionKernel,
+    LinearizedCollisionIntegrandKernel,
     CollisionProjectionBasis,
     CollisionPerturbationClosure,
+    MomentumPerturbationClosure,
+    ClosedCollisionResponseIntegrand,
     CollisionProjectionFunctional,
+    MomentumProjectionFunctional,
     ProjectedCollisionMatrix,
     SpectralSelfEnergySector,
     SpectralSelfEnergyKernel,
     BackgroundSpectralSelfEnergyKernel,
+    SpectralSelfEnergyIntegrandKernel,
     FiniteWidthFrequencyReductionKind,
     FiniteWidthFactorized,
     FiniteWidthConvolution,
@@ -179,6 +188,7 @@ const ComplexRationals = Complex{Rational{Int64}}
     collision_distribution_coefficient,
     momentum_basis,
     external_wigner_momentum,
+    evaluate_linear_momentum,
     kinematic_factor,
     frequency_support,
     reduced_regular_terms,
@@ -199,6 +209,7 @@ const ComplexRationals = Complex{Rational{Int64}}
     right_perturbation_basis,
     perturbation_amplitude,
     project_collision_channel,
+    project_collision_integrand,
     projected_collision_matrix,
     spectral_self_energy_terms,
     background_spectral_self_energy_terms,
