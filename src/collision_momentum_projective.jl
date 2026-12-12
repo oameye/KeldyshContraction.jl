@@ -284,8 +284,16 @@ function _projective_canonical_loop_transform(
     loop_signs = ones(Int, nloops)
     for (new_slot, old_slot) in enumerate(ordered_slots)
         loop_permutation[old_slot] = new_slot
-        loop_signs[old_slot] =
-            rank[positive_vertices[old_slot]] < rank[negative_vertices[old_slot]] ? 1 : -1
+        incidences = loop_incidences[old_slot]
+        if isempty(incidences)
+            # A loop seen only by derivative kinematics: orient it by its own pair.
+            loop_signs[old_slot] =
+                rank[positive_vertices[old_slot]] < rank[negative_vertices[old_slot]] ? 1 : -1
+        else
+            # Otherwise make its earliest canonical occupation or support occurrence positive.
+            canonical_first = first(sort!(copy(incidences); by=record -> rank[first(record)]))
+            loop_signs[old_slot] = last(canonical_first) > 0 ? 1 : -1
+        end
     end
     return loop_permutation_transform(
         basis, external, loop_permutation, loop_signs, zeros(Int, nloops)
