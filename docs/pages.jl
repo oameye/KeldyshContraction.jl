@@ -12,6 +12,7 @@ pages = [
         "Propagators and self-energy" => "manual/propagators.md",
         "2PI effective action" => "manual/twopi.md",
         "Symmetry breaking and condensates" => "manual/condensate.md",
+        "Symbolic internal indices" => "manual/internal_indices.md",
         "Fourier and Wigner representations" => "manual/transforms.md",
         "Kinetic reduction" => "manual/kinetics.md",
         "Finite-width spectral response" => "manual/finite_width_variation.md",
