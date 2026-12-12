@@ -5,6 +5,14 @@
 # Statistics Promotion
 ########################
 
+function default_field_statistics(::Type{Mixed})
+    throw(
+        ArgumentError(
+            "individual field families must be declared as Boson or Fermion; Mixed is produced automatically by algebra promotion",
+        ),
+    )
+end
+
 promote_statistics(::Type{S}, ::Type{S}) where {S<:Statistics} = S
 promote_statistics(::Type{<:Statistics}, ::Type{<:Statistics}) = Mixed
 
@@ -273,14 +281,8 @@ function Base.adjoint(c::Contraction{Mixed})
         return Contraction(out_adj, in_adj)
     end
 end
-function Base.adjoint(e::Edge{Mixed})
-    c = adjoint(Contraction(e.out, e.in))
-    return Edge{Mixed}(c.out, c.in, propagator_type(Mixed, c.out, c.in), e.momenta)
-end
-
-@inline function propagator_color(c::Contraction{Mixed})
-    ptype = mixed_structural_zero(c.out, c.in) ? -1 : Int(propagator_type(c...))
-    return (field_color(c.out), field_color(c.in), ptype)
+@inline function _propagator_color_type(c::Contraction{Mixed})
+    return mixed_structural_zero(c.out, c.in) ? -1 : Int(propagator_type(c...))
 end
 
 statistics(::InteractionLagrangian{C,S}) where {C,S} = S
@@ -297,6 +299,21 @@ function _production_wick_pairings(
     return _wick_contraction(
         args_nc, Val(E), Val(E2); regularise, _set_reg_to_zero, simplify
     )
+end
+
+function _direct_onepi_wick_pairings(
+    args_nc::Vector{Field{Mixed}},
+    ::Val{E},
+    ::Val{E2};
+    regularise=true,
+    _set_reg_to_zero=false,
+    simplify=false,
+) where {E,E2}
+    pairings = _wick_contraction(
+        args_nc, Val(E), Val(E2); regularise, _set_reg_to_zero, simplify
+    )
+    filter!(entry -> is_irreducible(first(entry).contractions), pairings)
+    return pairings
 end
 
 ########################
@@ -321,6 +338,12 @@ function target_family(
     return target_family(L, promote_family(Mixed, target))
 end
 
+function target_family(
+    Ls::LagrangianSum{C,Mixed}, target::FieldFamily{S}
+) where {C,S<:Union{Boson,Fermion}}
+    return target_family(first(arguments(Ls)), target)
+end
+
 ########################
 # Mixed DressedPropagator & SelfEnergy
 ########################
@@ -343,9 +366,9 @@ function propagator_fields(
 end
 
 function propagator_external_products(
-    ::Type{Mixed}, target::FieldFamily{Mixed}, f1::Field{Mixed}, f2::Field{Mixed}
+    ::Type{Mixed}, f1::Field{Mixed}, f2::Field{Mixed}
 )
-    if is_bosonic(target)
+    if is_bosonic(f1)
         # f1 = Quantum, f2 = Classical
         return (
             f2(Out()) * bar(f2)(In()), f2(Out()) * bar(f1)(In()), f1(Out()) * bar(f2)(In())
@@ -372,9 +395,36 @@ function DressedPropagator(
     )
     fields = propagator_fields(L, target)
     selected_target = field_family(first(fields))
-    external_products = propagator_external_products(Mixed, selected_target, fields...)
+    external_products = propagator_external_products(Mixed, fields...)
     return _dressed_propagator(
         L,
+        external_products,
+        selected_target,
+        order,
+        edges;
+        simplify,
+        _set_reg_to_zero=(!preserve_regularisation),
+        kwargs...,
+    )
+end
+
+function DressedPropagator(
+    Ls::LagrangianSum{C,Mixed},
+    order::Val{O},
+    edges::Val{E};
+    target=nothing,
+    simplify=true,
+    preserve_regularisation=false,
+    kwargs...,
+) where {C<:Number,O,E}
+    isnothing(target) && throw(
+        ArgumentError("a mixed Boson-Fermion interaction requires an explicit `target` family")
+    )
+    fields = propagator_fields(first(arguments(Ls)), target)
+    selected_target = field_family(first(fields))
+    external_products = propagator_external_products(Mixed, fields...)
+    return _dressed_propagator_sum(
+        Ls,
         external_products,
         selected_target,
         order,
@@ -402,42 +452,8 @@ function matrix(G::DressedPropagator{C,Mixed,O,E1,E2}) where {C<:Number,O,E1,E2}
     return result
 end
 
-function self_energy_type(::Type{Mixed}, target::FieldFamily{Mixed}, dict::SmallCollections.SmallDict)
-    return is_bosonic(target) ? self_energy_type(Boson, dict) : self_energy_type(Fermion, dict)
-end
-
-function _construct_mixed_self_energy!(
-    self_energy::SmallCollections.SmallDict,
-    diagrams::Diagrams{C,Mixed,E,E2},
-    target::FieldFamily{Mixed},
-    keep::F,
-) where {C<:Number,E,E2,F}
-    for (diagram, prefactor) in diagrams
-        _contractions = contractions(diagram)
-        keep(_contractions) || continue
-
-        positions = position_category.(_contractions)
-        types_p = propagator_type.(_contractions)
-        dict = SmallCollections.SmallDict{E,Symbol,PropagatorType.T}(
-            p => t for (p, t) in zip(positions, types_p)
-        )
-
-        if is_keldysh(dict[:out]) && is_keldysh(dict[:in])
-            continue
-        end
-
-        bulk_propagators = if E == 2
-            FixedVector{0,Edge{Mixed}}(Edge{Mixed}[])
-        else
-            FixedVector{E - 2,Edge{Mixed}}(edge for edge in _contractions if is_bulk(edge))
-        end
-        push!(
-            self_energy[self_energy_type(Mixed, target, dict)],
-            Diagram(bulk_propagators, Val(E2)),
-            prefactor,
-        )
-    end
-    return self_energy
+function self_energy_type(::Type{Mixed}, dict::SmallCollections.SmallDict)
+    return self_energy_type(Boson, dict)
 end
 
 function _self_energy(
@@ -451,7 +467,7 @@ function _self_energy(
         PropagatorType.Retarded => D(),
         PropagatorType.Keldysh => D(),
     ))
-    _construct_mixed_self_energy!(self_energy, G.keldysh, G.target, keep)
+    construct_self_energy!(self_energy, G.keldysh, keep)
 
     _simplify_prefactors!(self_energy[PropagatorType.Keldysh])
     _simplify_prefactors!(self_energy[PropagatorType.Retarded])

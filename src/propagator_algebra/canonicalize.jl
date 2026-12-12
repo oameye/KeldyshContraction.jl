@@ -43,18 +43,22 @@ sort_by_position_and_type(p::Edge)::Float64 =
     orientation_bits = UInt64(Int(orientation(f))) << 63
     keldysh_bits = UInt64(Int(keldysh_index(f))) << 62
     regularisation_bits = UInt64(Int(regularisation(f)) + 1) << 60
-    return orientation_bits | keldysh_bits | regularisation_bits | derivative
+    stats_bits = UInt64(Int(field_statistics(f))) << 59
+    return orientation_bits | keldysh_bits | regularisation_bits | stats_bits | derivative
 end
 
 @inline function field_color(f::Field)
     return (name(f), slots(field_indices(f)), field_state_color(f))
 end
 
+@inline _propagator_color_type(c::Contraction) = Int(propagator_type(c...))
+@inline _propagator_color_type(e::Edge) = Int(propagator_type(e))
+
 @inline function propagator_color(c::Contraction)
-    return (field_color(c.out), field_color(c.in), Int(propagator_type(c...)))
+    return (field_color(c.out), field_color(c.in), _propagator_color_type(c))
 end
 @inline function propagator_color(e::Edge)
-    return (field_color(e.out), field_color(e.in), Int(propagator_type(e)))
+    return (field_color(e.out), field_color(e.in), _propagator_color_type(e))
 end
 
 function canonicalization_positions(vs)
@@ -81,7 +85,7 @@ function uniform_coloring(vs)
     reference_in_family = field_family(reference.in)
     reference_out_state = field_state_color(reference.out)
     reference_in_state = field_state_color(reference.in)
-    reference_type = propagator_type(reference)
+    reference_type = _propagator_color_type(reference)
 
     @inbounds for i in (firstindex(vs) + 1):lastindex(vs)
         item = vs[i]
@@ -89,7 +93,7 @@ function uniform_coloring(vs)
         isequal(field_family(item.in), reference_in_family) || return false
         field_state_color(item.out) == reference_out_state || return false
         field_state_color(item.in) == reference_in_state || return false
-        propagator_type(item) === reference_type || return false
+        _propagator_color_type(item) == reference_type || return false
     end
     return true
 end

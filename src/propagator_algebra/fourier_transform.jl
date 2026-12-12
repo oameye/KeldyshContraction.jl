@@ -106,6 +106,7 @@ end
     return (
         field.family.name,
         slots(field.family.indices),
+        Int(field_statistics(field)),
         Int(field.orientation),
         Int(field.keldysh),
         Int(field.regularisation),
@@ -457,5 +458,39 @@ function matrix(Σ::FourierSelfEnergy{C,Fermion,O,E1,E2}) where {C<:Number,O,E1,
     result[1, 2] = Σ.keldysh
     result[2, 1] = _fourier_zero(D)
     result[2, 2] = Σ.advanced
+    return result
+end
+
+function matrix(G::FourierDressedPropagator{C,Mixed,O,E1,E2}) where {C<:Number,O,E1,E2}
+    D = FourierDiagrams{C,Mixed,E1,E2}
+    result = Matrix{D}(undef, 2, 2)
+    if is_bosonic(G.target)
+        result[1, 1] = G.keldysh
+        result[1, 2] = G.retarded
+        result[2, 1] = G.advanced
+        result[2, 2] = _fourier_zero(D)
+    else
+        result[1, 1] = G.retarded
+        result[1, 2] = G.keldysh
+        result[2, 1] = _fourier_zero(D)
+        result[2, 2] = G.advanced
+    end
+    return result
+end
+
+function matrix(Σ::FourierSelfEnergy{C,Mixed,O,E1,E2}) where {C<:Number,O,E1,E2}
+    D = FourierDiagrams{C,Mixed,E1,E2}
+    result = Matrix{D}(undef, 2, 2)
+    if is_bosonic(Σ.target)
+        result[1, 1] = _fourier_zero(D)
+        result[1, 2] = Σ.advanced
+        result[2, 1] = Σ.retarded
+        result[2, 2] = Σ.keldysh
+    else
+        result[1, 1] = Σ.retarded
+        result[1, 2] = Σ.keldysh
+        result[2, 1] = _fourier_zero(D)
+        result[2, 2] = Σ.advanced
+    end
     return result
 end
