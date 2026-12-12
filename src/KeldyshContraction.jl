@@ -88,6 +88,7 @@ const ComplexRationals = Complex{Rational{Int64}}
     include("propagator_algebra/spectral_statistical.jl")
     include("response_aware_kinetics.jl")
     include("response_aware_collision.jl")
+    include("response_aware_evaluation.jl")
     include("off_shell_collision.jl")
     include("spectral_dispersive_collision.jl")
     include("frequency_support.jl")
@@ -143,6 +144,16 @@ const ComplexRationals = Complex{Rational{Int64}}
     twopi_self_energy,
     twopi_self_energy_terms,
     physical_self_energy,
+    ResummedPairResponseValue,
+    PhysicalPropagatorData,
+    PhysicalPropagatorModel,
+    PairPolarizationIntegrand,
+    PairPolarizationModel,
+    ResummedResponseExpressionIntegrand,
+    ResummedResponseCollisionIntegrand,
+    evaluate_resummed_pair_response,
+    pair_polarization_integrand,
+    resummed_response_collision_integrand,
     twopi_fourier_self_energy
 
     # Small workflow surface intended for ordinary unqualified use.
