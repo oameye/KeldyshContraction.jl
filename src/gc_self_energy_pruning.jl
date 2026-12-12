@@ -1,10 +1,10 @@
 # KC-owned continuation-safe structural pruning for direct self-energy generation.
 #
-# KC's current `is_irreducible` semantics remove one bulk contraction and then recompute graph
-# vertices from the remaining edges. Consequently a graph-theoretic bridge is not by itself a safe
-# pruning witness: if removing it leaves only one edge-containing component, any isolated endpoint
-# disappears from the oracle graph. We may reject only when a realized edge has an unavoidable cut
-# separating at least two persistent edge-containing components under every continuation.
+# The rule sees only bulk contractions. It rejects a state only when a realized edge has an
+# unavoidable cut separating at least two persistent edge-containing bulk components under every
+# continuation. Such a cut also separates In from Out, so the completion fails `is_irreducible`.
+# The rule is conservative: a cut that leaves a vertex with only an external leg, as in a chain of
+# quadratic insertions, is not detected here and is removed by the final `is_irreducible` filter.
 
 struct _GCOnePIPruningPolicy
     bulk_allowed::Array{Bool,4}
