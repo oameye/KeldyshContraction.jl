@@ -46,6 +46,27 @@ end
     D = D0 + Dreg_mat
     @test D ≈ D0 + D0 * Ω * D rtol = 1e-13
 
+    # Full pair response D = D_0 + D_reg avoids catastrophic cancellation and is 0-alloc.
+    Dfull = @inferred KC.evaluate_full_pair_response(g, γ, ΩK, ΩR, ΩA)
+    @test Dfull isa KC.ResummedPairResponseValue{ComplexF64}
+    @test (@allocated KC.evaluate_full_pair_response(g, γ, ΩK, ΩR, ΩA)) == 0
+    @test KC.keldysh_component(Dfull) ≈ D[1, 1] rtol = 1e-13
+    @test KC.retarded_component(Dfull) ≈ D[1, 2] rtol = 1e-13
+    @test KC.advanced_component(Dfull) ≈ D[2, 1] rtol = 1e-13
+    @test KC.evaluate_full_pair_response(g, γ, KC.ResummedPairResponseValue(ΩK, ΩR, ΩA)) ==
+        Dfull
+    # Type promotion: Int, Float32, and Rational inputs work cleanly.
+    @test (@inferred KC.evaluate_full_pair_response(1, 2, 0, 1, -1)) isa
+        KC.ResummedPairResponseValue{ComplexF64}
+    @test (@inferred KC.evaluate_full_pair_response(1.0f0, 2.0f0, 0.0f0, 1.0f0, -1.0f0)) isa
+        KC.ResummedPairResponseValue{ComplexF32}
+    @test (@inferred KC.evaluate_full_pair_response(1 // 2, 1 // 3, 0, 1 // 4, -1 // 4)) isa
+        KC.ResummedPairResponseValue{Complex{Rational{Int}}}
+    # Strong-dissipation quantum Zeno accuracy where -2γ + D_reg^K suffers cancellation.
+    γ_huge = 1e10
+    Dzeno = KC.evaluate_full_pair_response(0.0, γ_huge, 0.0im, 0.5 + 0.0im, -0.5 + 0.0im)
+    @test KC.keldysh_component(Dzeno) ≈ -2.0 * γ_huge / (1.0 + 0.5 * γ_huge)^2 rtol = 1e-13
+
     # Coherent limit (γ = 0): if Ω satisfies FDT Ω_K = F_pair * (Ω_R - Ω_A), then
     # D_reg^K = F_pair * (D_reg^R - D_reg^A) holds non-perturbatively.
     F_pair = 2.3
