@@ -26,10 +26,7 @@ function response_kinetics_assert_c5_carrier(c5, carrier)
         expected_component = response_kinetics_component(expected, kind)
         @test actual_component.terms == expected_component.terms
         for (term, _) in actual_component
-            @test all(
-                line -> line.family === composite_parity_ψ,
-                KC.kinetic_lines(term),
-            )
+            @test all(line -> line.family === composite_parity_ψ, KC.kinetic_lines(term))
             @test KC.response_component(term) in (
                 KC.PropagatorType.Keldysh,
                 KC.PropagatorType.Retarded,
