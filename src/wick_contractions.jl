@@ -34,6 +34,13 @@ function wick_prefactor(::Type{C}, ::Val{O}) where {C<:Number,O}
     return convert(C, exact)
 end
 
+@inline _fields_per_vertex(L::InteractionLagrangian) = length(first(L.lagrangian.arguments))
+@inline function _valid_propagator_edges(
+    L::InteractionLagrangian, ::Val{O}, ::Val{E}
+) where {O,E}
+    return _fields_per_vertex(L) * O + 2 == 2 * E
+end
+
 """
     wick_contraction(in_out, L, ::Val{order}, ::Val{edges}; kwargs...)
 
@@ -42,7 +49,7 @@ Compute Wick-contracted diagrams of an interaction with the supplied external fi
 function wick_contraction(
     in_out::QMul{CI,S}, L::InteractionLagrangian{CL,S}, ::Val{O}, ::Val{E}; kwargs...
 ) where {CI<:Number,CL<:Number,S<:Statistics,O,E}
-    @assert number_of_propagators(L) * O + 1 == E "The supplied Val{edges} must equal the interaction's propagator count times Val{order}, plus the external propagator"
+    @assert _valid_propagator_edges(L, Val(O), Val(E)) "The supplied Val{edges} must satisfy 2*edges == order*fields_per_vertex + 2"
     return _wick_contraction(in_out, L, Val(E), Val(O); kwargs...)
 end
 
@@ -73,7 +80,7 @@ function wick_contraction(
     simplify::Vector{Bool},
     kwargs...,
 ) where {CI<:Number,CL<:Number,S<:Statistics,O,E}
-    @assert all(number_of_propagators(L) * O + 1 == E for L in arguments(Ls)) "All LagrangianSum terms must produce the supplied number of propagator edges"
+    @assert all(L -> _valid_propagator_edges(L, Val(O), Val(E)), arguments(Ls)) "All LagrangianSum terms must produce the supplied number of propagator edges"
     ps = parameters(Ls)
     exponents = Combinatorics.multiexponents(length(Ls), O)
     L_args = arguments(Ls)
@@ -285,6 +292,9 @@ end
 function _wick_contraction(
     args_nc::Vector{Field{S}}, ::Val{E}; regularise=true, _set_reg_to_zero=false
 )::Vector{WickPairing{S,E}} where {S<:Statistics,E}
+    if any(is_self_conjugate, args_nc)
+        return _general_wick_contraction(args_nc, Val(E); regularise, _set_reg_to_zero)
+    end
     destroys, creates = prepare_args(args_nc, Val(E))
     ps = map(position, args_nc)
     skip = has_in(ps) && has_out(ps)
@@ -323,6 +333,11 @@ function _wick_contraction(
     _set_reg_to_zero=false,
     simplify=false,
 )::Vector{Tuple{WickPairing{S,E},FixedVector{E2,Int},Int}} where {S<:Statistics,E,E2}
+    if any(is_self_conjugate, args_nc)
+        return _general_wick_contraction(
+            args_nc, Val(E), Val(E2); regularise, _set_reg_to_zero, simplify
+        )
+    end
     destroys, creates = prepare_args(args_nc, Val(E))
     ps = map(position, args_nc)
     skip = has_in(ps) && has_out(ps)
@@ -417,4 +432,224 @@ function _wick_contraction(
 ) where {C<:Number,S<:Statistics,E}
     @assert is_bulk(a) "The private two-argument _wick_contraction entry point is for vacuum terms"
     return _wick_contraction(a, Val(E), Val(topology_length(E + 1)); kwargs...)
+end
+
+#################################
+# General (Self-Conjugate & Anomalous) Perfect-Matching Wick Engine
+#################################
+
+@inline _general_pairing_sign(::Type{Boson}, ::Vector{Field{Boson}}, ::Vector{Int})::Int8 =
+    Int8(1)
+
+function _general_pairing_sign(
+    ::Type{S}, args_nc::Vector{Field{S}}, seq::Vector{Int}
+)::Int8 where {S<:Statistics}
+    sign = Int8(1)
+    n = length(seq)
+    @inbounds for a in 1:(n - 1)
+        ia = seq[a]
+        is_fermionic(args_nc[ia]) || continue
+        for b in (a + 1):n
+            ib = seq[b]
+            is_fermionic(args_nc[ib]) || continue
+            ia > ib && (sign = -sign)
+        end
+    end
+    return sign
+end
+
+function _orient_general_pair(
+    a::Field{S}, b::Field{S}, i::Int, j::Int
+)::Tuple{Contraction{S},Int,Int} where {S<:Statistics}
+    if !is_self_conjugate(a) && orientation(a) !== orientation(b)
+        return is_unbarred(a) ? (Contraction(a, b), i, j) : (Contraction(b, a), j, i)
+    end
+    if is_out(a) || is_in(b)
+        return Contraction(a, b), i, j
+    elseif is_out(b) || is_in(a)
+        return Contraction(b, a), j, i
+    elseif is_bosonic(a)
+        if keldysh_index(a) === Quantum && keldysh_index(b) === Classical
+            return Contraction(b, a), j, i
+        end
+        return Contraction(a, b), i, j
+    elseif is_self_conjugate(a) || is_unbarred(a)
+        # Majorana and complex fermionic anomalous F = ⟨ψ ψ⟩ use (One, Two)=R, (Two, One)=A.
+        if keldysh_index(a) === Two && keldysh_index(b) === One
+            return Contraction(b, a), j, i
+        end
+        return Contraction(a, b), i, j
+    else
+        # Complex fermionic conjugate anomalous F̄ = ⟨bar(ψ) bar(ψ)⟩ uses (Two, One)=R, (One, Two)=A.
+        if keldysh_index(a) === One && keldysh_index(b) === Two
+            return Contraction(b, a), j, i
+        end
+        return Contraction(a, b), i, j
+    end
+end
+
+function _general_wick_partners(
+    args_nc::Vector{Field{S}};
+    physical::Bool,
+    anomalous::Bool,
+    regularise::Bool=true,
+    _set_reg_to_zero::Bool=false,
+    skip_external_pair::Bool=false,
+)::Vector{Vector{Tuple{Int,Contraction{S},Int,Int}}} where {S<:Statistics}
+    n = length(args_nc)
+    partners = [Tuple{Int,Contraction{S},Int,Int}[] for _ in 1:n]
+    @inbounds for i in 1:(n - 1)
+        ai = args_nc[i]
+        for j in (i + 1):n
+            aj = args_nc[j]
+            same_field_family(ai, aj) || continue
+            if !anomalous && !is_self_conjugate(ai)
+                orientation(ai) === orientation(aj) && continue
+            end
+            potential, out_idx, in_idx = _orient_general_pair(ai, aj, i, j)
+            if skip_external_pair && is_out(potential.out) && is_in(potential.in)
+                continue
+            end
+            if physical
+                contraction_filter(potential) || continue
+                regularise && !regular(potential) && continue
+                if regularise && _set_reg_to_zero
+                    different_position = !allequal(position.(potential))
+                    if different_position || is_keldysh(potential)
+                        potential = map(set_reg_to_zero, potential)
+                    end
+                end
+            else
+                is_physical_propagator(potential) || continue
+            end
+            push!(partners[i], (j, potential, out_idx, in_idx))
+        end
+    end
+    return partners
+end
+
+function _foreach_general_matching!(
+    f::F,
+    partners::Vector{Vector{Tuple{Int,Contraction{S},Int,Int}}},
+    args_nc::Vector{Field{S}},
+    contractions::Vector{Contraction{S}},
+    seq::Vector{Int},
+    used::Vector{Bool},
+    depth::Int,
+    E::Int,
+    start_i::Int,
+) where {F,S<:Statistics}
+    if depth > E
+        f(contractions, _general_pairing_sign(S, args_nc, seq))
+        return nothing
+    end
+
+    i = start_i
+    n = length(used)
+    @inbounds while i <= n && used[i]
+        i += 1
+    end
+    i > n && return nothing
+
+    used[i] = true
+    @inbounds for (j, contraction, out_idx, in_idx) in partners[i]
+        used[j] && continue
+        used[j] = true
+        contractions[depth] = contraction
+        seq[2 * depth - 1] = out_idx
+        seq[2 * depth] = in_idx
+        _foreach_general_matching!(
+            f, partners, args_nc, contractions, seq, used, depth + 1, E, i + 1
+        )
+        used[j] = false
+    end
+    used[i] = false
+    return nothing
+end
+
+function foreach_general_matching(
+    f::F,
+    partners::Vector{Vector{Tuple{Int,Contraction{S},Int,Int}}},
+    args_nc::Vector{Field{S}},
+    ::Val{E},
+) where {F,S<:Statistics,E}
+    length(args_nc) == 2E || return nothing
+    contractions = Vector{Contraction{S}}(undef, E)
+    seq = Vector{Int}(undef, 2E)
+    used = fill(false, 2E)
+    _foreach_general_matching!(f, partners, args_nc, contractions, seq, used, 1, E, 1)
+    return nothing
+end
+
+function _general_wick_contraction(
+    args_nc::Vector{Field{S}}, ::Val{E}; regularise=true, _set_reg_to_zero=false
+)::Vector{WickPairing{S,E}} where {S<:Statistics,E}
+    ps = map(position, args_nc)
+    skip = has_in(ps) && has_out(ps)
+    partners = _general_wick_partners(
+        args_nc;
+        physical=true,
+        anomalous=false,
+        regularise,
+        _set_reg_to_zero,
+        skip_external_pair=skip,
+    )
+
+    wick_pairings = WickPairing{S,E}[]
+    foreach_general_matching(partners, args_nc, Val(E)) do contractions, sign
+        passes_wick_filters(contractions) || return nothing
+        canonical = canonicalize(contractions)
+        endpoint_sign = _canonicalize_symmetric_endpoints!(canonical)
+        push!(wick_pairings, WickPairing(canonical, sign * endpoint_sign, Val(E)))
+        return nothing
+    end
+    return wick_pairings
+end
+
+function _general_wick_contraction(
+    args_nc::Vector{Field{S}},
+    ::Val{E},
+    ::Val{E2};
+    regularise=true,
+    _set_reg_to_zero=false,
+    simplify=false,
+)::Vector{Tuple{WickPairing{S,E},FixedVector{E2,Int},Int}} where {S<:Statistics,E,E2}
+    ps = map(position, args_nc)
+    skip = has_in(ps) && has_out(ps)
+    partners = _general_wick_partners(
+        args_nc;
+        physical=true,
+        anomalous=false,
+        regularise,
+        _set_reg_to_zero,
+        skip_external_pair=skip,
+    )
+
+    canonical_weights = Dict{FixedVector{E,Contraction{S}},Int}()
+    foreach_general_matching(partners, args_nc, Val(E)) do contractions, sign
+        passes_wick_filters(contractions) || return nothing
+        final_contractions, simplification_sign = if simplify
+            advanced_to_retarded(contractions, 1)
+        else
+            contractions, 1
+        end
+        canonical = canonicalize(final_contractions)
+        endpoint_sign = _canonicalize_symmetric_endpoints!(canonical)
+        canonical_key = sorted_wick_key(canonical, Val(E))
+        final_weight = Int(sign) * Int(simplification_sign) * Int(endpoint_sign)
+        canonical_weights[canonical_key] =
+            get(canonical_weights, canonical_key, 0) + final_weight
+        return nothing
+    end
+
+    wick_pairings = Tuple{WickPairing{S,E},FixedVector{E2,Int},Int}[]
+    sizehint!(wick_pairings, length(canonical_weights))
+    for (canonical, weight) in canonical_weights
+        iszero(weight) && continue
+        contractions = Contraction{S}[contraction for contraction in canonical]
+        topology = topology_signature(contractions, Val(E2))
+        pairing = WickPairing(contractions, Int8(sign(weight)), Val(E))
+        push!(wick_pairings, (pairing, topology, abs(weight)))
+    end
+    return wick_pairings
 end

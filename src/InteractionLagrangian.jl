@@ -100,8 +100,19 @@ end
 
 # Keep tuple/vector methods separate so the statistics parameter remains bound.
 function balanced_orientation(args)
-    n_unbarred = count(is_unbarred, args)
-    return n_unbarred > 0 && n_unbarred == count(is_barred, args)
+    n_unbarred = 0
+    n_barred = 0
+    n_real = 0
+    for f in args
+        if is_self_conjugate(f)
+            n_real += 1
+        elseif is_unbarred(f)
+            n_unbarred += 1
+        else
+            n_barred += 1
+        end
+    end
+    return n_unbarred == n_barred && (n_unbarred > 0 || n_real > 0)
 end
 
 """
@@ -138,7 +149,7 @@ function is_physical(args::Vector{Field{S}}) where {S<:Statistics}
 end
 is_physical(a::QMul) = is_physical(a.args_nc)
 is_physical(a::QAdd) = all(is_physical, a.arguments)
-is_physical(f::Field) = is_unbarred(f) ? !is_in(f) : !is_out(f)
+is_physical(f::Field) = is_self_conjugate(f) ? true : (is_unbarred(f) ? !is_in(f) : !is_out(f))
 
 function (L::InteractionLagrangian)(i::Int)
     new_lagrangian = set_position(L.lagrangian, Bulk(i))

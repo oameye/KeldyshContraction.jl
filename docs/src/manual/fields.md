@@ -30,6 +30,24 @@ Two
 bar
 ```
 
+## Self-conjugate (real and Majorana) fields
+
+Real scalar fields, real phonons, and Majorana fermions are self-conjugate (`bar(φ) == φ`). Construct them with `real_field` or the `self_conjugate=true` keyword on `FieldFamily`:
+
+```julia
+φ = KeldyshContraction.real_field(:φ)             # real bosonic scalar
+χ = KeldyshContraction.real_field(:χ, Fermion)    # Majorana fermion
+φc, φq = φ[Classical], φ[Quantum]
+@assert bar(φc) == φc && bar(φq) == φq
+```
+
+During Wick contraction and 2PI generation, any two fields of the same self-conjugate family can pair directly without requiring opposite orientations, with exact bosonic symmetry factors and Grassmann exchange signs.
+
+```@docs
+KeldyshContraction.real_field
+KeldyshContraction.is_self_conjugate
+```
+
 Coordinate derivatives remain symbolic until Fourier transformation.
 
 ```julia

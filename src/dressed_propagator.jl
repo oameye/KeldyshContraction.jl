@@ -118,7 +118,7 @@ function _dressed_propagator(
     _set_reg_to_zero=true,
     kwargs...,
 ) where {C<:Number,S<:Statistics,P1<:Number,P2<:Number,P3<:Number,O,E}
-    @assert number_of_propagators(L) * O + 1 == E "The supplied Val{edges} must equal the interaction's propagator count times Val{order}, plus the external propagator"
+    @assert _valid_propagator_edges(L, Val(O), Val(E)) "The supplied Val{edges} must satisfy 2*edges == order*fields_per_vertex + 2"
     keldysh_inout, retarded_inout, advanced_inout = external_products
 
     keldysh = wick_contraction(
@@ -198,7 +198,7 @@ function _dressed_propagator_sum(
     _set_reg_to_zero=true,
     kwargs...,
 ) where {C<:Number,S<:Statistics,P1<:Number,P2<:Number,P3<:Number,O,E}
-    @assert all(number_of_propagators(L) * O + 1 == E for L in arguments(Ls)) "All LagrangianSum terms must produce the supplied number of propagator edges"
+    @assert all(L -> _valid_propagator_edges(L, Val(O), Val(E)), arguments(Ls)) "All LagrangianSum terms must produce the supplied number of propagator edges"
     keldysh_inout, retarded_inout, advanced_inout = external_products
     simplify_flags = isa(simplify, Bool) ? fill(simplify, length(Ls)) : simplify
 

@@ -37,6 +37,16 @@ using ExplicitImports
         },
     )
     all_concrete(KeldyshContraction.TwoPISelfEnergyDiagram{KeldyshContraction.Boson,1,0})
+    all_concrete(
+        KeldyshContraction.NambuTwoPISelfEnergy{
+            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson,1,1,0
+        },
+    )
+    all_concrete(
+        KeldyshContraction.NambuTwoPISelfEnergy{
+            KeldyshContraction.ComplexRationals,KeldyshContraction.Fermion,1,1,0
+        },
+    )
     all_concrete(KeldyshContraction.VertexDiagram{KeldyshContraction.Boson,4,2,1})
     all_concrete(
         KeldyshContraction.EffectiveVertex{

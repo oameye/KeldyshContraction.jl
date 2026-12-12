@@ -11,7 +11,7 @@ function is_physical_propagator(a::Contraction)
     positions = position.(a)
     in_out = has_in(positions) ? !has_out(positions) : true
     physical = all(is_physical, a)
-    return in_out && physical
+    return in_out && physical && !is_in(a.out) && !is_out(a.in)
 end
 function is_physical_propagator(a::Tuple{Field{S},Field{S}}) where {S<:Statistics}
     return is_physical_propagator(Contraction(a))
