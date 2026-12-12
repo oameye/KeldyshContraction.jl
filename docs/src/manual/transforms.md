@@ -35,6 +35,8 @@ KeldyshContraction.InhomogeneousWignerContext
 KeldyshContraction.WignerPhaseSpaceJet
 KeldyshContraction.moyal_poisson_bracket
 KeldyshContraction.moyal_star_product
+KeldyshContraction.vlasov_drift_term
+KeldyshContraction.kadanoff_baym_gradient_lhs
 ```
 
 Both transformations preserve the semantic retarded, advanced, and Keldysh components and the physical target-field provenance. Finite equal-time regularisation is also preserved until the kinetic reduction resolves it.
