@@ -325,3 +325,49 @@ end
     @test_throws ArgumentError wigner_transform(SelfEnergy(G), ctxR)
     @test wigner_context(KC.matrix(ΣW1)[2, 1]) == KC.InhomogeneousWignerContext(:X)
 end
+
+@testset "inhomogeneous Vlasov drift and Kadanoff-Baym gradient LHS" begin
+    # 1. Stationary equilibrium in a 2D harmonic trap H(r, p) = (r² + p²)/2:
+    #    F_eq(r, p) = exp(-(r² + p²)/2) has zero Vlasov drift everywhere.
+    r = (0.7, -0.4)
+    p = (-0.5, 1.1)
+    r2 = r[1]^2 + r[2]^2
+    p2 = p[1]^2 + p[2]^2
+    H_trap = KC.WignerPhaseSpaceJet(0.5 * (r2 + p2), r, p)
+    f0 = exp(-0.5 * (r2 + p2))
+    F_eq = KC.WignerPhaseSpaceJet(f0, (-r[1] * f0, -r[2] * f0), (-p[1] * f0, -p[2] * f0))
+    drift_eq = @inferred KC.vlasov_drift_term(H_trap, F_eq)
+    @test drift_eq ≈ 0.0 atol = 1e-15
+    @test (@allocated KC.vlasov_drift_term(H_trap, F_eq)) == 0
+
+    # 2. Breathing-mode basis {r², r⋅p, p²} action of Vlasov streaming:
+    #    {r², H} = 2 r⋅p,  {r⋅p, H} = p² - r²,  {p², H} = -2 r⋅p.
+    J_r2 = KC.WignerPhaseSpaceJet(r2, (2 * r[1], 2 * r[2]), (0.0, 0.0))
+    J_rp = KC.WignerPhaseSpaceJet(r[1] * p[1] + r[2] * p[2], p, r)
+    J_p2 = KC.WignerPhaseSpaceJet(p2, (0.0, 0.0), (2 * p[1], 2 * p[2]))
+    @test KC.vlasov_drift_term(H_trap, J_r2) ≈ 2.0 * (r[1] * p[1] + r[2] * p[2]) atol = 1e-14
+    @test KC.vlasov_drift_term(H_trap, J_rp) ≈ p2 - r2 atol = 1e-14
+    @test KC.vlasov_drift_term(H_trap, J_p2) ≈ -2.0 * (r[1] * p[1] + r[2] * p[2]) atol = 1e-14
+
+    # 3. Mean-field Hartree Vlasov shift Σ_re = c_mf * r² / 2 shifts force to -(1 + c_mf) r.
+    c_mf = 0.35
+    Σ_mf = KC.WignerPhaseSpaceJet(0.5 * c_mf * r2, (c_mf * r[1], c_mf * r[2]), (0.0, 0.0))
+    drift_mf = @inferred KC.vlasov_drift_term(H_trap, Σ_mf, J_rp)
+    @test drift_mf ≈ p2 - (1.0 + c_mf) * r2 atol = 1e-14
+    @test (@allocated KC.vlasov_drift_term(H_trap, Σ_mf, J_rp)) == 0
+
+    # 4. Kadanoff-Baym first-gradient LHS reduces to Vlasov drift when G_re = 0 and includes
+    #    the exact Botermans-Malfliet {Σ_K, G_re}_PB backflow term when G_re != 0.
+    G0_inv = KC.WignerPhaseSpaceJet(1.5 - 0.5 * (r2 + p2), (-r[1], -r[2]), (-p[1], -p[2]))
+    Σ_K = KC.WignerPhaseSpaceJet(0.4, (0.2, -0.3), (0.1, 0.5))
+    G_re_zero = KC.WignerPhaseSpaceJet(0.0, (0.0, 0.0), (0.0, 0.0))
+    G_re = KC.WignerPhaseSpaceJet(0.8, (-0.1, 0.4), (0.3, -0.2))
+
+    lhs_qp = @inferred KC.kadanoff_baym_gradient_lhs(G0_inv, Σ_mf, J_rp, Σ_K, G_re_zero)
+    @test lhs_qp ≈ drift_mf atol = 1e-14
+    @test (@allocated KC.kadanoff_baym_gradient_lhs(G0_inv, Σ_mf, J_rp, Σ_K, G_re_zero)) == 0
+
+    lhs_full = @inferred KC.kadanoff_baym_gradient_lhs(G0_inv, Σ_mf, J_rp, Σ_K, G_re)
+    @test lhs_full ≈ drift_mf + KC.moyal_poisson_bracket(Σ_K, G_re) atol = 1e-14
+    @test (@allocated KC.kadanoff_baym_gradient_lhs(G0_inv, Σ_mf, J_rp, Σ_K, G_re)) == 0
+end

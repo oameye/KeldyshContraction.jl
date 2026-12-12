@@ -257,6 +257,8 @@ const ComplexRationals = Complex{Rational{Int64}}
     WignerPhaseSpaceJet,
     moyal_poisson_bracket,
     moyal_star_product,
+    vlasov_drift_term,
+    kadanoff_baym_gradient_lhs,
     spectral_self_energy_terms,
     background_spectral_self_energy_terms,
     spectral_self_energy_blocked_terms,
