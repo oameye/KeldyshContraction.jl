@@ -31,7 +31,8 @@ For a resolved reduction, `pivot_lines` define the independent Lorentzian freque
 `dependent_lines` contains the single residual line, and `coefficients` gives the exact affine
 relation between the dependent frequency and the pivot frequencies. `external_coefficient`
 multiplies the projected external frequency. `mismatch` is exactly the residual quasiparticle
-energy mismatch used by the strict frequency reducer.
+energy mismatch used by the strict frequency reducer. `external_lines` contains the single
+physical external line, the target family at the external basis momentum.
 """
 struct LorentzianConvolutionReduction{S<:Statistics}
     kind::LorentzianConvolutionReductionKind
@@ -41,6 +42,7 @@ struct LorentzianConvolutionReduction{S<:Statistics}
     coefficients::Vector{EnergyCoefficient}
     external_coefficient::EnergyCoefficient
     mismatch::EnergyForm{S}
+    external_lines::Vector{SpectralLineIdentity{S}}
 end
 
 convolution_reduction_kind(reduction::LorentzianConvolutionReduction) = reduction.kind
@@ -59,6 +61,7 @@ function _unsupported_lorentzian_convolution(
         EnergyCoefficient[],
         zero(EnergyCoefficient),
         EnergyForm{S}(basis_size),
+        SpectralLineIdentity{S}[],
     )
 end
 
@@ -94,6 +97,19 @@ end
 function convolution_energy_mismatch(reduction::LorentzianConvolutionReduction)
     _require_convolution_resolved(reduction)
     return reduction.mismatch
+end
+
+"""
+    convolution_external_line(reduction)
+
+Return the physical external spectral-line identity of a resolved Lorentzian convolution: the
+target family at the external basis momentum of the reduced term. It is the line whose energy
+enters [`convolution_energy_mismatch`](@ref) as the projected external frequency and the line
+integrated by [`evaluate_external_spectral_projection`](@ref).
+"""
+function convolution_external_line(reduction::LorentzianConvolutionReduction)
+    _require_convolution_resolved(reduction)
+    return only(reduction.external_lines)
 end
 
 """
@@ -184,6 +200,7 @@ function lorentzian_convolution_reduction(
         coefficients,
         external_coefficient,
         mismatch,
+        SpectralLineIdentity{S}[SpectralLineIdentity{S}(target, target_momentum)],
     )
 end
 
