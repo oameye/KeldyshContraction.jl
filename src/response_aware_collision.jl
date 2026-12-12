@@ -1,6 +1,6 @@
 """One physical ψ kinetic monomial multiplied by one opaque regular pair-response component."""
-struct ResponseAwareKineticTerm{E1,E2}
-    physical::KineticTerm{Boson,E1,E2}
+struct ResponseAwareKineticTerm{S<:Statistics,E1,E2}
+    physical::KineticTerm{S,E1,E2}
     response_component::PropagatorType.T
     response_momentum::LinearMomentum
 end
@@ -15,8 +15,8 @@ response_component(term::ResponseAwareKineticTerm) = term.response_component
 response_momentum(term::ResponseAwareKineticTerm) = term.response_momentum
 
 function Base.isequal(
-    a::ResponseAwareKineticTerm{E1,E2}, b::ResponseAwareKineticTerm{E1,E2}
-) where {E1,E2}
+    a::ResponseAwareKineticTerm{S,E1,E2}, b::ResponseAwareKineticTerm{S,E1,E2}
+) where {S<:Statistics,E1,E2}
     return isequal(a.physical, b.physical) &&
            a.response_component === b.response_component &&
            isequal(a.response_momentum, b.response_momentum)
@@ -30,19 +30,19 @@ function Base.hash(term::ResponseAwareKineticTerm, h::UInt)
 end
 
 """Exact physical-line kinetic expression with an unresolved nested `Dreg[Ω[G]]` factor."""
-struct ResponseAwareKineticExpression{C<:Number,E1,E2,Ctx<:AbstractWignerContext}
-    terms::Dict{ResponseAwareKineticTerm{E1,E2},C}
+struct ResponseAwareKineticExpression{C<:Number,S<:Statistics,E1,E2,Ctx<:AbstractWignerContext}
+    terms::Dict{ResponseAwareKineticTerm{S,E1,E2},C}
     context::Ctx
 end
 
-function ResponseAwareKineticExpression{C,E1,E2,Ctx}(
+function ResponseAwareKineticExpression{C,S,E1,E2,Ctx}(
     context::Ctx
-) where {C<:Number,E1,E2,Ctx<:AbstractWignerContext}
-    K = ResponseAwareKineticTerm{E1,E2}
-    return ResponseAwareKineticExpression{C,E1,E2,Ctx}(Dict{K,C}(), context)
+) where {C<:Number,S<:Statistics,E1,E2,Ctx<:AbstractWignerContext}
+    K = ResponseAwareKineticTerm{S,E1,E2}
+    return ResponseAwareKineticExpression{C,S,E1,E2,Ctx}(Dict{K,C}(), context)
 end
 
-statistics(::ResponseAwareKineticExpression) = Boson
+statistics(::ResponseAwareKineticExpression{C,S}) where {C,S} = S
 gradient_order(::ResponseAwareKineticExpression) = Val(0)
 wigner_context(expression::ResponseAwareKineticExpression) = expression.context
 Base.length(expression::ResponseAwareKineticExpression) = length(expression.terms)
@@ -54,10 +54,10 @@ function Base.iterate(expression::ResponseAwareKineticExpression, state)
 end
 
 function Base.push!(
-    expression::ResponseAwareKineticExpression{C,E1,E2,Ctx},
-    term::ResponseAwareKineticTerm{E1,E2},
+    expression::ResponseAwareKineticExpression{C,S,E1,E2,Ctx},
+    term::ResponseAwareKineticTerm{S,E1,E2},
     coefficient::Number,
-) where {C<:Number,E1,E2,Ctx<:AbstractWignerContext}
+) where {C<:Number,S<:Statistics,E1,E2,Ctx<:AbstractWignerContext}
     value = _simplify(convert(C, coefficient))
     iszero(value) && return expression
     if haskey(expression.terms, term)
@@ -74,14 +74,14 @@ function Base.push!(
 end
 
 function Base.:+(
-    a::ResponseAwareKineticExpression{C1,E1,E2,Ctx},
-    b::ResponseAwareKineticExpression{C2,E1,E2,Ctx},
-) where {C1<:Number,C2<:Number,E1,E2,Ctx<:AbstractWignerContext}
+    a::ResponseAwareKineticExpression{C1,S,E1,E2,Ctx},
+    b::ResponseAwareKineticExpression{C2,S,E1,E2,Ctx},
+) where {C1<:Number,C2<:Number,S<:Statistics,E1,E2,Ctx<:AbstractWignerContext}
     isequal(a.context, b.context) || throw(
         ArgumentError("cannot add response-aware expressions with different contexts")
     )
     D = promote_type(C1, C2)
-    out = ResponseAwareKineticExpression{D,E1,E2,Ctx}(a.context)
+    out = ResponseAwareKineticExpression{D,S,E1,E2,Ctx}(a.context)
     for (term, coefficient) in a
         push!(out, term, convert(D, coefficient))
     end
@@ -92,10 +92,10 @@ function Base.:+(
 end
 
 function Base.:*(
-    prefactor::P, expression::ResponseAwareKineticExpression{C,E1,E2,Ctx}
-) where {P<:Number,C<:Number,E1,E2,Ctx<:AbstractWignerContext}
+    prefactor::P, expression::ResponseAwareKineticExpression{C,S,E1,E2,Ctx}
+) where {P<:Number,C<:Number,S<:Statistics,E1,E2,Ctx<:AbstractWignerContext}
     D = promote_type(P, C)
-    out = ResponseAwareKineticExpression{D,E1,E2,Ctx}(expression.context)
+    out = ResponseAwareKineticExpression{D,S,E1,E2,Ctx}(expression.context)
     p = convert(D, prefactor)
     for (term, coefficient) in expression
         push!(out, term, p * convert(D, coefficient))
@@ -111,15 +111,15 @@ end
 Base.:-(a::ResponseAwareKineticExpression, b::ResponseAwareKineticExpression) = a + (-b)
 
 function _lower_response_aware_kinetic_term(
-    graph::ResponseAwareWignerDiagram{E1,E2,Ctx},
+    graph::ResponseAwareWignerDiagram{S,E1,E2,Ctx},
     contribution::WignerContribution{C},
     ::Type{D},
-) where {C<:Number,D<:Number,E1,E2,Ctx<:AbstractWignerContext}
+) where {C<:Number,D<:Number,S<:Statistics,E1,E2,Ctx<:AbstractWignerContext}
     response_index = response_edge_index(graph.composite)
     source_edges = contractions(coordinate_diagram(graph))
     routed_momenta = edge_momenta(graph)
     physical_count = E1 - 1
-    lines = Vector{KineticLine{Boson}}(undef, physical_count)
+    lines = Vector{KineticLine{S}}(undef, physical_count)
     keldysh_count = Int8(0)
     destination = 1
 
@@ -133,14 +133,14 @@ function _lower_response_aware_kinetic_term(
         keldysh_count += is_statistical
     end
 
-    physical = KineticTerm{Boson,physical_count,E2}(
+    physical = KineticTerm{S,physical_count,E2}(
         KineticMonomial(lines, Val(physical_count)),
         topology(coordinate_diagram(graph)),
         momentum_basis(graph),
         external_wigner_momentum(graph),
         contribution.kinematic,
     )
-    term = ResponseAwareKineticTerm{physical_count,E2}(
+    term = ResponseAwareKineticTerm{S,physical_count,E2}(
         physical, response_component(graph), response_momentum(graph)
     )
     phase = convert(D, (-im)^Int(keldysh_count))
@@ -149,11 +149,11 @@ function _lower_response_aware_kinetic_term(
 end
 
 function kinetic_expression(
-    diagrams::ResponseAwareWignerDiagrams{C,E1,E2,Ctx}
-) where {C<:Number,E1,E2,Ctx<:AbstractWignerContext}
+    diagrams::ResponseAwareWignerDiagrams{C,S,E1,E2,Ctx}
+) where {C<:Number,S<:Statistics,E1,E2,Ctx<:AbstractWignerContext}
     D = kinetic_coefficient_type(C)
     physical_count = E1 - 1
-    out = ResponseAwareKineticExpression{D,physical_count,E2,Ctx}(wigner_context(diagrams))
+    out = ResponseAwareKineticExpression{D,S,physical_count,E2,Ctx}(wigner_context(diagrams))
     for (graph, contributions) in diagrams
         for contribution in contributions
             term, coefficient = _lower_response_aware_kinetic_term(graph, contribution, D)
@@ -170,18 +170,20 @@ Response-aware physical ψ self-energy after spectral/statistical lowering of ph
 `ResponseAwareKineticPolarization` that records only the physical ψ family. It is retained as a
 nested response input and is never interpreted as a χ distribution or χ quasiparticle collision.
 """
-struct ResponseAwareKineticSelfEnergy{C<:Number,O,E1,E2,R,P,Ctx<:AbstractWignerContext}
-    keldysh::ResponseAwareKineticExpression{C,E1,E2,Ctx}
-    retarded::ResponseAwareKineticExpression{C,E1,E2,Ctx}
-    advanced::ResponseAwareKineticExpression{C,E1,E2,Ctx}
+struct ResponseAwareKineticSelfEnergy{
+    C<:Number,S<:Statistics,O,E1,E2,R,P,Ctx<:AbstractWignerContext
+}
+    keldysh::ResponseAwareKineticExpression{C,S,E1,E2,Ctx}
+    retarded::ResponseAwareKineticExpression{C,S,E1,E2,Ctx}
+    advanced::ResponseAwareKineticExpression{C,S,E1,E2,Ctx}
     response::R
     polarization::P
-    target::FieldFamily{Boson}
+    target::FieldFamily{S}
     context::Ctx
 end
 
-statistics(::ResponseAwareKineticSelfEnergy) = Boson
-order(::ResponseAwareKineticSelfEnergy{C,O}) where {C,O} = O
+statistics(::ResponseAwareKineticSelfEnergy{C,S}) where {C,S} = S
+order(::ResponseAwareKineticSelfEnergy{C,S,O}) where {C,S,O} = O
 target_family(self_energy::ResponseAwareKineticSelfEnergy) = self_energy.target
 function response_family(self_energy::ResponseAwareKineticSelfEnergy)
     return response_family(self_energy.response)
@@ -207,20 +209,24 @@ Pure-ψ pair polarization after spectral/statistical lowering of its physical li
 Only the physical ψ family is recorded. The χ target of the underlying polarization is dropped,
 so ordinary kinetic self-energy methods such as `off_shell_collision_expression` do not apply.
 """
-struct ResponseAwareKineticPolarization{C<:Number,O,E1,E2,G,Ctx<:AbstractWignerContext}
-    keldysh::KineticExpression{C,Boson,E1,E2,G,Ctx}
-    retarded::KineticExpression{C,Boson,E1,E2,G,Ctx}
-    advanced::KineticExpression{C,Boson,E1,E2,G,Ctx}
+struct ResponseAwareKineticPolarization{
+    C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext
+}
+    keldysh::KineticExpression{C,S,E1,E2,G,Ctx}
+    retarded::KineticExpression{C,S,E1,E2,G,Ctx}
+    advanced::KineticExpression{C,S,E1,E2,G,Ctx}
     parameter::ParameterMonomial
-    physical_family::FieldFamily{Boson}
+    physical_family::FieldFamily{S}
     context::Ctx
 end
 
-order(::ResponseAwareKineticPolarization{C,O}) where {C,O} = O
-statistics(::ResponseAwareKineticPolarization) = Boson
+order(::ResponseAwareKineticPolarization{C,S,O}) where {C,S,O} = O
+statistics(::ResponseAwareKineticPolarization{C,S}) where {C,S} = S
 parameters(polarization::ResponseAwareKineticPolarization) = polarization.parameter
 wigner_context(polarization::ResponseAwareKineticPolarization) = polarization.context
-function gradient_order(::ResponseAwareKineticPolarization{C,O,E1,E2,G}) where {C,O,E1,E2,G}
+function gradient_order(
+    ::ResponseAwareKineticPolarization{C,S,O,E1,E2,G}
+) where {C,S,O,E1,E2,G}
     return Val(G)
 end
 keldysh_component(polarization::ResponseAwareKineticPolarization) = polarization.keldysh
@@ -231,11 +237,11 @@ function response_physical_family(polarization::ResponseAwareKineticPolarization
 end
 
 function _assert_physical_kinetic_family(
-    expression::KineticExpression, family::FieldFamily{Boson}
-)
+    expression::KineticExpression, excluded_response_family::FieldFamily{S}
+) where {S<:Statistics}
     for (term, _) in expression
         for line in kinetic_lines(term)
-            isequal(line.family, family) || throw(
+            !isequal(line.family, excluded_response_family) || throw(
                 ArgumentError("nested HS polarization contains a nonphysical kinetic line"),
             )
         end
@@ -244,12 +250,14 @@ function _assert_physical_kinetic_family(
 end
 
 function _response_aware_kinetic_polarization(
-    polarization::KineticSelfEnergy{C,Boson,O,E1,E2,G,Ctx}, family::FieldFamily{Boson}
-) where {C<:Number,O,E1,E2,G,Ctx<:AbstractWignerContext}
-    _assert_physical_kinetic_family(polarization.keldysh, family)
-    _assert_physical_kinetic_family(polarization.retarded, family)
-    _assert_physical_kinetic_family(polarization.advanced, family)
-    return ResponseAwareKineticPolarization{C,O,E1,E2,G,Ctx}(
+    polarization::KineticSelfEnergy{C,S,O,E1,E2,G,Ctx},
+    family::FieldFamily{S},
+    excluded_response_family::FieldFamily{S},
+) where {C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext}
+    _assert_physical_kinetic_family(polarization.keldysh, excluded_response_family)
+    _assert_physical_kinetic_family(polarization.retarded, excluded_response_family)
+    _assert_physical_kinetic_family(polarization.advanced, excluded_response_family)
+    return ResponseAwareKineticPolarization{C,S,O,E1,E2,G,Ctx}(
         polarization.keldysh,
         polarization.retarded,
         polarization.advanced,
@@ -260,11 +268,13 @@ function _response_aware_kinetic_polarization(
 end
 
 function kinetic_expression(
-    self_energy::ResponseAwareWignerSelfEnergy{C,O,E1,E2,R,Ctx}
-) where {C<:Number,O,E1,E2,R,Ctx<:AbstractWignerContext}
+    self_energy::ResponseAwareWignerSelfEnergy{C,S,O,E1,E2,R,Ctx}
+) where {C<:Number,S<:Statistics,O,E1,E2,R,Ctx<:AbstractWignerContext}
     polarization_wigner = wigner_transform(response_polarization(self_energy.response))
     polarization_kinetic = _response_aware_kinetic_polarization(
-        kinetic_expression(polarization_wigner), target_family(self_energy)
+        kinetic_expression(polarization_wigner),
+        target_family(self_energy),
+        response_family(self_energy.response),
     )
 
     keldysh = kinetic_expression(self_energy.keldysh)
@@ -273,7 +283,7 @@ function kinetic_expression(
     D = kinetic_coefficient_type(C)
     physical_count = E1 - 1
     return ResponseAwareKineticSelfEnergy{
-        D,O,physical_count,E2,R,typeof(polarization_kinetic),Ctx
+        D,S,O,physical_count,E2,R,typeof(polarization_kinetic),Ctx
     }(
         keldysh,
         retarded,
@@ -287,18 +297,18 @@ end
 
 """Affine homogeneous KB collision with an exact nested pair response."""
 struct ResponseAwareOffShellCollisionExpression{
-    C<:Number,O,E1,E2,R,P,Ctx<:AbstractWignerContext
+    C<:Number,S<:Statistics,O,E1,E2,R,P,Ctx<:AbstractWignerContext
 }
-    offset::ResponseAwareKineticExpression{C,E1,E2,Ctx}
-    distribution_coefficient::ResponseAwareKineticExpression{C,E1,E2,Ctx}
+    offset::ResponseAwareKineticExpression{C,S,E1,E2,Ctx}
+    distribution_coefficient::ResponseAwareKineticExpression{C,S,E1,E2,Ctx}
     response::R
     polarization::P
-    target::FieldFamily{Boson}
+    target::FieldFamily{S}
     context::Ctx
 end
 
-statistics(::ResponseAwareOffShellCollisionExpression) = Boson
-order(::ResponseAwareOffShellCollisionExpression{C,O}) where {C,O} = O
+statistics(::ResponseAwareOffShellCollisionExpression{C,S}) where {C,S} = S
+order(::ResponseAwareOffShellCollisionExpression{C,S,O}) where {C,S,O} = O
 target_family(collision::ResponseAwareOffShellCollisionExpression) = collision.target
 function response_family(collision::ResponseAwareOffShellCollisionExpression)
     return response_family(collision.response)
@@ -322,13 +332,13 @@ function collision_distribution_coefficient(
 end
 
 function off_shell_collision_expression(
-    self_energy::ResponseAwareKineticSelfEnergy{C,O,E1,E2,R,P,Ctx}
-) where {C<:Number,O,E1,E2,R,P,Ctx<:AbstractWignerContext}
+    self_energy::ResponseAwareKineticSelfEnergy{C,S,O,E1,E2,R,P,Ctx}
+) where {C<:Number,S<:Statistics,O,E1,E2,R,P,Ctx<:AbstractWignerContext}
     D = promote_type(C, ComplexRationals)
     offset = convert(D, im) * self_energy.keldysh
     distribution_coefficient =
         -convert(D, im) * (self_energy.retarded - self_energy.advanced)
-    return ResponseAwareOffShellCollisionExpression{D,O,E1,E2,R,P,Ctx}(
+    return ResponseAwareOffShellCollisionExpression{D,S,O,E1,E2,R,P,Ctx}(
         offset,
         distribution_coefficient,
         self_energy.response,

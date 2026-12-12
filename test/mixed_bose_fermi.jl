@@ -187,4 +187,47 @@ end
     ph_b_sum = sum(values(KC.retarded_component(Σ_ph_b).diagrams))
     @test !iszero(ph_f_sum)
     @test ph_f_sum == -ph_b_sum
+
+    # 3. Full end-to-end Mixed 2PI -> composite Fourier -> response-aware Wigner ->
+    #    off-shell collision -> zero-allocation resummed evaluator for spin-1/2 fermions!
+    composite = KC.twopi_composite_fourier_self_energy(
+        Γ2, mbf_ψ_up, mbf_χ; coherent_parameter=:g, loss_parameter=:γ
+    )
+    @test KC.statistics(composite) === Mixed
+    wigner_resp = KC.response_aware_wigner_transform(composite)
+    kinetic_resp = kinetic_expression(wigner_resp)
+    collision_resp = off_shell_collision_expression(kinetic_resp)
+    @test KC.statistics(collision_resp) === Mixed
+
+    # Fermi-Dirac Lorentzian propagator model: F_F(ω) = tanh(β ω / 2).
+    fermi_prop = KC.PhysicalPropagatorModel(ComplexF64, Float64) do _, p, ω
+        ε = (p[1]^2 + p[2]^2) / 2.0 + 0.5
+        Γ0 = 0.4
+        GR = 1.0 / (ω - ε + im * Γ0 / 2.0)
+        A_sp = Γ0 / ((ω - ε)^2 + (Γ0 / 2.0)^2)
+        F_fd = tanh(0.7 * ω / 2.0)
+        KC.PhysicalPropagatorData(GR, conj(GR), A_sp, F_fd)
+    end
+    pol_integrand = @inferred KC.pair_polarization_integrand(
+        KC.response_polarization(collision_resp), fermi_prop
+    )
+    Ω_pt = @inferred pol_integrand(((0.6, 0.2), (-0.3, 0.4)), (1.1, 0.7))
+    @test Ω_pt isa KC.ResummedPairResponseValue{ComplexF64}
+    @test (@allocated pol_integrand(((0.6, 0.2), (-0.3, 0.4)), (1.1, 0.7))) == 0
+
+    pol_model = KC.PairPolarizationModel(ComplexF64) do P, Ω_pair
+        pol_integrand((P, (0.3, -0.4)), (Ω_pair, 0.7))
+    end
+    res_coll = @inferred KC.resummed_response_collision_integrand(
+        collision_resp, 0.8, 0.6, fermi_prop, pol_model
+    )
+    @test res_coll isa KC.ResummedResponseCollisionIntegrand{Mixed}
+    off_fn = KC.collision_offset(res_coll)
+    dist_fn = KC.collision_distribution_coefficient(res_coll)
+    off_val = @inferred off_fn(((0.5, 0.2), (-0.2, 0.5)), (1.1, 0.8))
+    dist_val = @inferred dist_fn(((0.5, 0.2), (-0.2, 0.5)), (1.1, 0.8))
+    @test isfinite(off_val) && !iszero(off_val)
+    @test isfinite(dist_val) && !iszero(dist_val)
+    @test (@allocated off_fn(((0.5, 0.2), (-0.2, 0.5)), (1.1, 0.8))) == 0
+    @test (@allocated dist_fn(((0.5, 0.2), (-0.2, 0.5)), (1.1, 0.8))) == 0
 end
