@@ -104,6 +104,22 @@ end
     @test KC.retarded_component(Σ_ψ_2pi) == KC.retarded_component(Σ_ψ_raw)
     @test KC.advanced_component(Σ_ψ_2pi) == KC.advanced_component(Σ_ψ_raw)
     @test KC.keldysh_component(Σ_ψ_2pi) == KC.keldysh_component(Σ_ψ_raw)
+
+    # Direct twopi_fourier_self_energy parity for both bosonic (φ) and fermionic (ψ) targets.
+    ΣF_φ_raw = SelfEnergy(
+        fourier_transform(DressedPropagator(L_bf, Val(1), Val(3); target=mbf_φ, simplify=false))
+    )
+    ΣF_ψ_raw = SelfEnergy(
+        fourier_transform(DressedPropagator(L_bf, Val(1), Val(3); target=mbf_ψ, simplify=false))
+    )
+    ΣF_φ_2pi = KC.twopi_fourier_self_energy(Γ2_bf, mbf_φ)
+    ΣF_ψ_2pi = KC.twopi_fourier_self_energy(Γ2_bf, mbf_ψ)
+    @test KC.retarded_component(ΣF_φ_2pi) == KC.retarded_component(ΣF_φ_raw)
+    @test KC.advanced_component(ΣF_φ_2pi) == KC.advanced_component(ΣF_φ_raw)
+    @test KC.keldysh_component(ΣF_φ_2pi) == KC.keldysh_component(ΣF_φ_raw)
+    @test KC.retarded_component(ΣF_ψ_2pi) == KC.retarded_component(ΣF_ψ_raw)
+    @test KC.advanced_component(ΣF_ψ_2pi) == KC.advanced_component(ΣF_ψ_raw)
+    @test KC.keldysh_component(ΣF_ψ_2pi) == KC.keldysh_component(ΣF_ψ_raw)
 end
 
 @testset "Spin-1/2 Fermion + Boson HS pairing vertex (arXiv:2610.19083)" begin
@@ -187,4 +203,97 @@ end
     ph_b_sum = sum(values(KC.retarded_component(Σ_ph_b).diagrams))
     @test !iszero(ph_f_sum)
     @test ph_f_sum == -ph_b_sum
+
+    # 3. Full end-to-end Mixed 2PI -> composite Fourier -> response-aware Wigner ->
+    #    off-shell collision -> zero-allocation resummed evaluator for spin-1/2 fermions!
+    composite = KC.twopi_composite_fourier_self_energy(
+        Γ2, mbf_ψ_up, mbf_χ; coherent_parameter=:g, loss_parameter=:γ
+    )
+    @test KC.statistics(composite) === Mixed
+    wigner_resp = KC.response_aware_wigner_transform(composite)
+    kinetic_resp = kinetic_expression(wigner_resp)
+    collision_resp = off_shell_collision_expression(kinetic_resp)
+    @test KC.statistics(collision_resp) === Mixed
+
+    # Swapping arguments (fermionic response family) is rejected cleanly.
+    @test_throws ArgumentError KC.twopi_composite_fourier_self_energy(Γ2, mbf_χ, mbf_ψ_up)
+
+    # Spin-resolved Fermi-Dirac Lorentzian propagator model: F_F(ω) = tanh(β ω / 2).
+    # Distinct shifts for ψ_↑ vs ψ_↓ verify multi-component routing.
+    β_fd = 0.7
+    fermi_prop = KC.PhysicalPropagatorModel(ComplexF64, Float64) do fam, p, ω
+        shift = KC.name(fam) === :mbf_ψ_up ? 0.5 : 0.9
+        ε = (p[1]^2 + p[2]^2) / 2.0 + shift
+        Γ0 = 0.4
+        GR = 1.0 / (ω - ε + im * Γ0 / 2.0)
+        A_sp = Γ0 / ((ω - ε)^2 + (Γ0 / 2.0)^2)
+        F_fd = tanh(β_fd * ω / 2.0)
+        KC.PhysicalPropagatorData(GR, conj(GR), A_sp, F_fd)
+    end
+    pol_integrand = @inferred KC.pair_polarization_integrand(
+        KC.response_polarization(collision_resp), fermi_prop
+    )
+    Ω_pt = @inferred pol_integrand(((0.6, 0.2), (-0.3, 0.4)), (1.1, 0.7))
+    @test Ω_pt isa KC.ResummedPairResponseValue{ComplexF64}
+    @test (@allocated pol_integrand(((0.6, 0.2), (-0.3, 0.4)), (1.1, 0.7))) == 0
+
+    pol_model = KC.PairPolarizationModel(ComplexF64) do P, Ω_pair
+        pol_integrand((P, (0.3, -0.4)), (Ω_pair, 0.7))
+    end
+    res_coll = @inferred KC.resummed_response_collision_integrand(
+        collision_resp, 0.8, 0.6, fermi_prop, pol_model
+    )
+    @test res_coll isa KC.ResummedResponseCollisionIntegrand{Mixed}
+    off_fn = KC.collision_offset(res_coll)
+    dist_fn = KC.collision_distribution_coefficient(res_coll)
+    pt_p = ((0.5, 0.2), (-0.2, 0.5))
+    pt_ω = (1.1, 0.8)
+    off_val = @inferred off_fn(pt_p, pt_ω)
+    dist_val = @inferred dist_fn(pt_p, pt_ω)
+    @test isfinite(off_val) && !iszero(off_val)
+    @test isfinite(dist_val) && !iszero(dist_val)
+    @test (@allocated off_fn(pt_p, pt_ω)) == 0
+    @test (@allocated dist_fn(pt_p, pt_ω)) == 0
+
+    # Weak-coupling O(ε²) scaling check: at (ε g, ε γ) with ε ≪ 1, D_reg ~ O(ε²).
+    res_w1 = KC.resummed_response_collision_integrand(
+        collision_resp, 1e-2 * 0.8, 1e-2 * 0.6, fermi_prop, pol_model
+    )
+    res_w2 = KC.resummed_response_collision_integrand(
+        collision_resp, 1e-3 * 0.8, 1e-3 * 0.6, fermi_prop, pol_model
+    )
+    @test KC.collision_offset(res_w1)(pt_p, pt_ω) / KC.collision_offset(res_w2)(pt_p, pt_ω) ≈
+        100.0 rtol = 1e-2
+    @test KC.collision_distribution_coefficient(res_w1)(pt_p, pt_ω) /
+          KC.collision_distribution_coefficient(res_w2)(pt_p, pt_ω) ≈ 100.0 rtol = 1e-2
+
+    # Exact analytical oracle check for both offset and distribution_coefficient:
+    # With basis (k, P) = (pt_p[1], pt_p[2]) and (ω, Ω) = (pt_ω[1], pt_ω[2]), the routed
+    # spin-down propagator lives at (P - k, Ω - ω) and the pair response at (P, Ω):
+    #   offset = -(i/4) D_reg^K A_↓ F_↓ + (1/4) (D_reg^R G^A_↓ + D_reg^A G^R_↓)
+    #   dist   = -(i/4) A_↓ (D_reg^K - (D_reg^R - D_reg^A) F_↓)
+    Ω_ref = pol_integrand((pt_p[2], (0.3, -0.4)), (pt_ω[2], 0.7))
+    Dreg_ref = KC.evaluate_resummed_pair_response(0.8, 0.6, Ω_ref)
+    q_dn = (pt_p[2][1] - pt_p[1][1], pt_p[2][2] - pt_p[1][2])
+    ω_dn = pt_ω[2] - pt_ω[1]
+    ε_dn = (q_dn[1]^2 + q_dn[2]^2) / 2.0 + 0.9
+    GR_dn = 1.0 / (ω_dn - ε_dn + im * 0.2)
+    GA_dn = conj(GR_dn)
+    A_dn = 0.4 / ((ω_dn - ε_dn)^2 + 0.04)
+    F_dn = tanh(β_fd * ω_dn / 2.0)
+    off_expected =
+        -(im / 4.0) * KC.keldysh_component(Dreg_ref) * A_dn * F_dn +
+        (1.0 / 4.0) * (
+            KC.retarded_component(Dreg_ref) * GA_dn +
+            KC.advanced_component(Dreg_ref) * GR_dn
+        )
+    dist_expected =
+        -(im / 4.0) *
+        A_dn *
+        (
+            KC.keldysh_component(Dreg_ref) -
+            (KC.retarded_component(Dreg_ref) - KC.advanced_component(Dreg_ref)) * F_dn
+        )
+    @test off_val ≈ off_expected rtol = 1e-13
+    @test dist_val ≈ dist_expected rtol = 1e-13
 end
