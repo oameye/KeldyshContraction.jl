@@ -7,3 +7,5 @@ extend-exclude = ["test/All_graph_topologies.nb"]
 
 [default.extend-words]
 iy = "iy"
+BA = "BA"
+hom = "hom"

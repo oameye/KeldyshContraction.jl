@@ -60,10 +60,12 @@ information beyond the topology label.
 
 @doc """
     wigner_transform(x; gradient_order=Val(0))
+    wigner_transform(x, context::InhomogeneousWignerContext; gradient_order=Val(1))
 
-Transform a Fourier-space propagator or self-energy to homogeneous Wigner variables while
-preserving exact momentum routing, derivative kinematics, target provenance, and finite
-equal-time regularisation. The current kinetic compiler supports only `gradient_order=Val(0)`.
+Transform a Fourier-space propagator or self-energy to Wigner variables while preserving
+exact momentum routing, derivative kinematics, target provenance, and finite equal-time
+regularisation. Supports `gradient_order=Val(0)` (homogeneous) and `gradient_order=Val(1)`
+(inhomogeneous); the current kinetic compiler requires `gradient_order=Val(0)`.
 """ wigner_transform
 
 """

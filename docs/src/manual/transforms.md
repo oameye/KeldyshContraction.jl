@@ -10,7 +10,7 @@
 fourier_transform
 ```
 
-`wigner_transform` then separates centre and relative coordinates. The gradient order is explicit: `Val(0)` produces a homogeneous Wigner representation (used by the kinetic compiler) and `Val(1)` produces an inhomogeneous Wigner representation with [`InhomogeneousWignerContext`](@ref), alongside first-gradient Moyal star-product helpers.
+`wigner_transform` then separates centre and relative coordinates. The gradient order is explicit: `Val(0)` produces a homogeneous Wigner representation (used by the kinetic compiler) and `Val(1)` produces an inhomogeneous Wigner representation with [`KeldyshContraction.InhomogeneousWignerContext`](@ref), alongside first-gradient Moyal star-product helpers.
 
 ```julia
 ΣW0 = wigner_transform(ΣF; gradient_order=Val(0))
