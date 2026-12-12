@@ -105,6 +105,10 @@ end
         :is_stable_mode,
         :collective_mode_poles,
         :solve_collective_mode_pole,
+        :write_latex,
+        :write_typst,
+        :latex_string,
+        :typst_string,
     )
         @test !is_exported(name)
         VERSION >= v"1.11" && @test Base.ispublic(KC, name)
