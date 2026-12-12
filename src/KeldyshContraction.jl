@@ -81,6 +81,8 @@ const ComplexRationals = Complex{Rational{Int64}}
     include("twopi_self_energy.jl")
     include("mixed_statistics.jl")
     include("condensate.jl")
+    include("effective_vertex.jl")
+    include("bethe_salpeter.jl")
 
     include("propagator_algebra/fourier_transform.jl")
     include("nonlocal_vertex.jl")
@@ -346,6 +348,17 @@ const ComplexRationals = Complex{Rational{Int64}}
     twopi_self_energy,
     twopi_self_energy_terms,
     physical_self_energy,
+    EffectiveVertex,
+    effective_vertex,
+    external_legs,
+    vertex_terms,
+    vertex_component,
+    BetheSalpeterKernel,
+    bethe_salpeter_kernel,
+    bethe_salpeter_terms,
+    bethe_salpeter_component,
+    physical_bethe_salpeter_kernel,
+    target_families,
     ResummedPairResponseValue,
     PhysicalPropagatorData,
     PhysicalPropagatorModel,

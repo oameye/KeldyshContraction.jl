@@ -193,3 +193,56 @@ KeldyshContraction.ResummedResponseExpressionIntegrand
 KeldyshContraction.ResummedResponseCollisionIntegrand
 KeldyshContraction.resummed_response_collision_integrand
 ```
+
+## Higher-point 1PI effective vertices
+
+`EffectiveVertex` and `effective_vertex` generalize 1PI diagram extraction beyond two-point
+self-energies to arbitrary `N >= 2` amputated external legs (``\Gamma^{(3)}``, ``\Gamma^{(4)}``,
+and higher):
+
+```julia
+Γ3 = KeldyshContraction.effective_vertex(L_phi3, (c, c, q), Val(3), Val(3))
+Γ4 = KeldyshContraction.effective_vertex(L_psi4, (c, c, bar(c), bar(q)), Val(2), Val(2))
+Γ2 = KeldyshContraction.effective_vertex(G)
+```
+
+Each diagram carries the standard effective-action weight ``(-i)(i^O / O!) i^E`` times the
+interaction coefficient product and signed Wick multiplicity (reducing to the bare vertex at
+tree level `O = 1, E = 0` and to ``\Gamma^{(2)} = -\Sigma`` at `N = 2`). External leg slots
+`1..N` stay distinguished during bulk-vertex canonicalization so distinct momentum channels
+(`s`, `t`, `u` in ``\phi^4``, particle-particle ladders vs particle-hole bubbles in complex
+``|\psi|^4``) remain separated with their exact symmetry factors.
+
+```@docs
+KeldyshContraction.EffectiveVertex
+KeldyshContraction.effective_vertex
+KeldyshContraction.external_legs
+KeldyshContraction.vertex_terms
+KeldyshContraction.vertex_component
+```
+
+## 2PI Bethe-Salpeter four-point kernel
+
+`BetheSalpeterKernel` and `bethe_salpeter_kernel` compute the 2PI four-point irreducible
+kernel by functional differentiation of `TwoPIEffectiveAction` with respect to two full
+propagators (or by cutting one internal propagator line of a 2PI self-energy):
+
+```math
+\Lambda^{(a,b)}_{r_1 c_1; r_2 c_2}(x_1, x_1'; x_2, x_2')
+= \frac{\delta \Sigma^{(a)}_{r_1 c_1}(x_1, x_1')}{\delta G^{(b)}_{c_2 r_2}(x_2', x_2)}
+= \eta_a \frac{\delta^2 \Gamma_2}{\delta G^{(b)}_{c_2 r_2}(x_2', x_2)\, \delta G^{(a)}_{c_1 r_1}(x_1', x_1)},
+```
+
+where ``\eta_a = +i`` for a bosonic first target family `a` and ``\eta_a = -i`` for a fermionic
+first target family `a` (matching `twopi_self_energy`). Formal full-propagator components are
+retained by default; call `physical_bethe_salpeter_kernel` (or pass `physical=true`) to
+project onto the physical Keldysh propagator manifold.
+
+```@docs
+KeldyshContraction.BetheSalpeterKernel
+KeldyshContraction.bethe_salpeter_kernel
+KeldyshContraction.bethe_salpeter_terms
+KeldyshContraction.bethe_salpeter_component
+KeldyshContraction.physical_bethe_salpeter_kernel
+KeldyshContraction.target_families
+```
