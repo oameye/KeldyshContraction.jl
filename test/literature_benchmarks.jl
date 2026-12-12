@@ -1,5 +1,5 @@
 using KeldyshContraction
-using SymbolicUtils: SymbolicUtils, expand
+using SymbolicUtils: expand
 using Test
 import KeldyshContraction as KC
 
@@ -29,11 +29,11 @@ import KeldyshContraction as KC
     model_n1 = KC.ONModel(1)
 
     @testset "Symmetric phase: 2PI vacuum figure-8 (LO) and basketball (NLO)" begin
-        L_2pi = InteractionLagrangian(c * q * bar(c) * bar(q), :λ)
         expected_vac = N_poly * (N_poly + 2) / 3
 
-        # 2PI figure-8 (order 1, 2 edges): N(N+2)/3 unscaled, O(N^1) under lambda/(4! N).
-        Γ2_fig8 = TwoPIEffectiveAction(L_2pi, Val(1), Val(2))
+        # 2PI figure-8 (order 1, 2 edges) on the physical odd-in-q Keldysh quartic action:
+        # N(N+2)/3 unscaled, O(N^1) under lambda/(4! N).
+        Γ2_fig8 = TwoPIEffectiveAction(L_sym, Val(1), Val(2))
         @test !isempty(KC.twopi_terms(Γ2_fig8))
         iΓ2_fig8 = KC.contract_internal_indices(Γ2_fig8, model_sym)
         @test KC.order(iΓ2_fig8) == 1
@@ -49,8 +49,9 @@ import KeldyshContraction as KC
         iΓ2_fig8_scaled = KC.contract_internal_indices(Γ2_fig8, model_large_n)
         @test KC.large_n_order(iΓ2_fig8_scaled) == 1
 
-        # 2PI basketball (order 2, 4 edges): N(N+2)/3 unscaled, O(N^0) under lambda/(4! N).
-        Γ2_bball = TwoPIEffectiveAction(L_2pi, Val(2), Val(4))
+        # 2PI basketball (order 2, 4 edges) on the physical odd-in-q Keldysh quartic action:
+        # N(N+2)/3 unscaled, O(N^0) under lambda/(4! N).
+        Γ2_bball = TwoPIEffectiveAction(L_sym, Val(2), Val(4))
         @test !isempty(KC.twopi_terms(Γ2_bball))
         iΓ2_bball = KC.contract_internal_indices(Γ2_bball, model_sym)
         @test KC.order(iΓ2_bball) == 2
@@ -170,38 +171,36 @@ import KeldyshContraction as KC
             @test ch in (:s, :t, :u)
             ch_sums[ch] += coeff
         end
-        @test !iszero(ch_sums[:s])
+        @test ch_sums[:s] == -im // 4
         @test ch_sums[:s] == ch_sums[:t]
         @test ch_sums[:s] == ch_sums[:u]
 
-        # Exact 1/2 symmetry factor per channel for two identical internal G^K lines:
-        # bare vertices (-1/4)*2!*2! = -1 and (-1/2)*2!*2! = -2 give (-i)*(1/2)*(-1)*(-2) = -im.
-        L_ident = InteractionLagrangian(
-            -(1 // 4) * (c^2 * bar(c)^2 + q^2 * bar(q)^2 + 2 * c^2 * bar(q)^2), :λ
-        )
-        Γ4_ident = KC.effective_vertex(L_ident, (c, c, bar(q), bar(q)), Val(2), Val(2))
-        pp_gk = [
-            coeff for (diag, coeff) in Γ4_ident if
-            diag.legs[1].position == diag.legs[2].position &&
-            all(e -> e.out.keldysh === Classical && e.in.keldysh === Classical, diag.contractions)
-        ]
-        @test length(pp_gk) == 1
-        @test only(pp_gk) == -im
+        # Exact 1/2 symmetry factor on the physical odd-in-q Keldysh quartic action L_sym:
+        # for (c, c, bar(c), bar(q)), the particle-particle ladder (parallel lines, symmetry factor 1/2)
+        # sums to -im, half the magnitude of each particle-hole bubble (antiparallel lines, -2im).
+        Γ4_sym_1loop = KC.effective_vertex(L_sym, (c, c, bar(c), bar(q)), Val(2), Val(2))
+        pp_sum = sum(v for (d, v) in Γ4_sym_1loop if d.legs[1].position == d.legs[2].position)
+        ph_t_sum = sum(v for (d, v) in Γ4_sym_1loop if d.legs[1].position == d.legs[3].position)
+        ph_u_sum = sum(v for (d, v) in Γ4_sym_1loop if d.legs[1].position == d.legs[4].position)
+        @test pp_sum == -im
+        @test ph_t_sum == -2im
+        @test ph_u_sum == -2im
+        @test 2 * pp_sum == ph_t_sum
 
         # 2PI Bethe-Salpeter kernel Lambda = delta Sigma / delta G:
-        # (a) Local contact kernel from 2PI figure-8.
-        L_fig8 = InteractionLagrangian(c * q * bar(c) * bar(q), :λ)
-        Γ2_fig8 = TwoPIEffectiveAction(L_fig8, Val(1), Val(2))
-        Λ_contact = KC.bethe_salpeter_kernel(Γ2_fig8, lb_φ, lb_φ)
+        # (a) Local contact kernel from a formal single-monomial 2PI figure-8 probe.
+        L_fig8_probe = InteractionLagrangian(c * q * bar(c) * bar(q), :λ)
+        Γ2_fig8_probe = TwoPIEffectiveAction(L_fig8_probe, Val(1), Val(2))
+        Λ_contact = KC.bethe_salpeter_kernel(Γ2_fig8_probe, lb_φ, lb_φ)
         @test KC.order(Λ_contact) == 1
         @test KC.target_families(Λ_contact) == (lb_φ, lb_φ)
         @test length(Λ_contact) == 4
         @test all(v == -im for v in values(KC.bethe_salpeter_terms(Λ_contact)))
-        @test KC.bethe_salpeter_kernel(KC.twopi_self_energy(Γ2_fig8, lb_φ), lb_φ) == Λ_contact
+        @test KC.bethe_salpeter_kernel(KC.twopi_self_energy(Γ2_fig8_probe, lb_φ), lb_φ) == Λ_contact
 
         Λ_contact_phys = KC.physical_bethe_salpeter_kernel(Λ_contact)
         @test length(Λ_contact_phys) == 3
-        @test Λ_contact_phys == KC.bethe_salpeter_kernel(SelfEnergy(Γ2_fig8), lb_φ)
+        @test Λ_contact_phys == KC.bethe_salpeter_kernel(SelfEnergy(Γ2_fig8_probe), lb_φ)
         @test isempty(
             KC.bethe_salpeter_component(Λ_contact_phys, (Classical, Classical, Quantum, Quantum))
         )
@@ -252,11 +251,10 @@ import KeldyshContraction as KC
         eom_2pi = KC.one_point_eom(Γ2_cubic, φq)
         @test !iszero(eom_2pi)
         @test KC.order(eom_2pi) == 2
-        for coeff in values(KC.twopi_eom_terms(eom_2pi))
-            @test !iszero(KC.differentiate_background(coeff, φc))
-            @test iszero(KC.differentiate_background(KC.differentiate_background(coeff, φc), φc))
-            @test iszero(KC.differentiate_background(coeff, φq))
-        end
+        @test length(eom_2pi) == 6
+        eom_coeffs = collect(values(KC.twopi_eom_terms(eom_2pi)))
+        @test count(v -> v == (1 // 2) * φc, eom_coeffs) == 4
+        @test count(v -> v == 1 * φc, eom_coeffs) == 2
     end
 end
 
@@ -312,9 +310,9 @@ end
         @test length(KC.keldysh_component(Σ_BL)) == 6
 
         # Exact background-polynomial coefficients proportional to |phi_c|^2.
-        ret_coeffs = collect(values(KC.retarded_component(Σ_BL).diagrams))
-        adv_coeffs = collect(values(KC.advanced_component(Σ_BL).diagrams))
-        kel_coeffs = collect(values(KC.keldysh_component(Σ_BL).diagrams))
+        ret_coeffs = [v for (_, v) in KC.retarded_component(Σ_BL)]
+        adv_coeffs = [v for (_, v) in KC.advanced_component(Σ_BL)]
+        kel_coeffs = [v for (_, v) in KC.keldysh_component(Σ_BL)]
 
         @test all(v == im * abs2_φc for v in ret_coeffs)
         @test all(v == im * abs2_φc for v in adv_coeffs)
@@ -528,17 +526,13 @@ end
         C = KC.MatsubaraKeldyshBlock{Boson}(cR, cA, cL, cG, cM, cRM, cLM)
 
         AB = KC.langreth_product(A, B)
-        @test SymbolicUtils._iszero(expand(KC.retarded_component(AB) - aR * bR))
-        @test SymbolicUtils._iszero(expand(KC.advanced_component(AB) - aA * bA))
-        @test SymbolicUtils._iszero(expand(KC.matsubara_component(AB) - aM * bM))
-        @test SymbolicUtils._iszero(expand(KC.right_mixing_component(AB) - (aR * bRM + aRM * bM)))
-        @test SymbolicUtils._iszero(expand(KC.left_mixing_component(AB) - (aM * bLM + aLM * bA)))
-        @test SymbolicUtils._iszero(
-            expand(KC.lesser_component(AB) - (aR * bL + aL * bA - im * aRM * bLM))
-        )
-        @test SymbolicUtils._iszero(
-            expand(KC.greater_component(AB) - (aR * bG + aG * bA - im * aRM * bLM))
-        )
+        @test isequal(expand(KC.retarded_component(AB)), expand(aR * bR))
+        @test isequal(expand(KC.advanced_component(AB)), expand(aA * bA))
+        @test isequal(expand(KC.matsubara_component(AB)), expand(aM * bM))
+        @test isequal(expand(KC.right_mixing_component(AB)), expand(aR * bRM + aRM * bM))
+        @test isequal(expand(KC.left_mixing_component(AB)), expand(aM * bLM + aLM * bA))
+        @test isequal(expand(KC.lesser_component(AB)), expand(aR * bL + aL * bA - im * aRM * bLM))
+        @test isequal(expand(KC.greater_component(AB)), expand(aR * bG + aG * bA - im * aRM * bLM))
 
         lhs = KC.langreth_product(AB, C)
         rhs = KC.langreth_product(A, KC.langreth_product(B, C))
@@ -551,7 +545,7 @@ end
             KC.right_mixing_component,
             KC.left_mixing_component,
         )
-            @test SymbolicUtils._iszero(expand(acc(lhs) - acc(rhs)))
+            @test isequal(expand(acc(lhs)), expand(acc(rhs)))
         end
     end
 
@@ -656,9 +650,9 @@ end
     ψ1, ψ2 = lb_f[One], lb_f[Two]
     χc, χq = lb_χ[Classical], lb_χ[Quantum]
 
-    # Mixed Boson-Fermion Yukawa / Holstein-Frohlich interaction: g chi bar(psi) psi.
+    # Hermitian mixed Boson-Fermion Yukawa / Holstein-Frohlich interaction: -g (chi + bar(chi)) bar(psi) psi.
     L_yukawa = ChargedInteractionLagrangian(
-        -im * (
+        -(
             (1 // 2) * (bar(ψ1) * ψ2 + bar(ψ2) * ψ1) * (χq + bar(χq)) +
             (1 // 2) * (bar(ψ1) * ψ1 + bar(ψ2) * ψ2) * (χc + bar(χc))
         ),
@@ -678,9 +672,14 @@ end
         β = KC.InternalIndex(:β, :spin)
         γ = KC.InternalIndex(:γ, :spin)
         δ = KC.InternalIndex(:δ, :spin)
-        @test KC.contract_indices(
+        fierz_contracted = KC.contract_indices(
             KC.PauliMatrix(k_ax, α, β) * KC.PauliMatrix(k_ax, γ, δ), [k_ax]
-        ) == KC.fierz_pauli(α, β, γ, δ)
+        )
+        expected_fierz =
+            2 * KC.KroneckerDelta(α, δ) * KC.KroneckerDelta(β, γ) -
+            KC.KroneckerDelta(α, β) * KC.KroneckerDelta(γ, δ)
+        @test fierz_contracted == expected_fierz
+        @test fierz_contracted == KC.fierz_pauli(α, β, γ, δ)
         @test KC.contract_indices(
             KC.PauliMatrix(k_ax, α, β) * KC.PauliMatrix(k_ax, β, γ), [k_ax, β]
         ) == 3 * KC.IndexTensor(KC.KroneckerDelta(α, γ))
@@ -733,7 +732,7 @@ end
         # Closed fermion loop contributes an exact -1 relative to the identical bosonic particle-hole bubble.
         bc, bq = lb_b[Classical], lb_b[Quantum]
         L_yukawa_boson = ChargedInteractionLagrangian(
-            -im * (
+            -(
                 (1 // 2) * (bar(bc) * bq + bar(bq) * bc) * (χc + bar(χc)) +
                 (1 // 2) * (bar(bc) * bc + bar(bq) * bq) * (χq + bar(χq))
             ),
@@ -742,8 +741,10 @@ end
             parameter=:g,
         )
         Σ_χ_boson = SelfEnergy(TwoPIEffectiveAction(L_yukawa_boson, Val(2), Val(3)), lb_χ)
-        @test sum(values(KC.retarded_component(Σ_χ).diagrams)) ==
-              -sum(values(KC.retarded_component(Σ_χ_boson).diagrams))
+        fermion_pol_sum = sum(last, KC.retarded_component(Σ_χ))
+        boson_pol_sum = sum(last, KC.retarded_component(Σ_χ_boson))
+        @test !iszero(fermion_pol_sum)
+        @test fermion_pol_sum == -boson_pol_sum
 
         # One-boson-exchange Bethe-Salpeter kernel:
         # bethe_salpeter_kernel(Gamma2, psi, psi) == bethe_salpeter_kernel(twopi_self_energy(Gamma2, psi), psi).
