@@ -5,6 +5,7 @@ const OUTPUT_MD_DIR = joinpath(@__DIR__, "src", "examples")
 const EXAMPLES = [
     joinpath(EXAMPLES_IN, "bosonic_transport.jl"),
     joinpath(EXAMPLES_IN, "fermionic_transport.jl"),
+    joinpath(EXAMPLES_IN, "phi3_theory.jl"),
 ]
 
 mkpath(OUTPUT_MD_DIR)
