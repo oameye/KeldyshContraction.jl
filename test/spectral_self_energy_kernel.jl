@@ -79,3 +79,32 @@ end
     # Strict-QP loss: C_n = -Γ n_k, with the same Γ and without an extra σ/2 factor.
     @test Cn == -1 * Γ * nk
 end
+
+@testset "spectral self-energy evaluates occupation background before momentum integration" begin
+    kernel = @inferred KC.spectral_self_energy_kernel(
+        generated_first_order_loss_self_energy()
+    )
+    source_sector, _ = only(KC.spectral_self_energy_terms(kernel))
+    background = KC.OccupationBackground(_ -> 3 // 1, Rational{Int64})
+
+    evaluated = @inferred KC.evaluate_spectral_self_energy_background(kernel, background)
+    @test evaluated isa KC.BackgroundSpectralSelfEnergyKernel
+    @test KC.order(evaluated) == KC.order(kernel)
+    @test KC.statistics(evaluated) === KC.statistics(kernel)
+    @test KC.target_family(evaluated) === KC.target_family(kernel)
+    @test KC.parameters(evaluated) == KC.parameters(kernel)
+    @test KC.gradient_order(evaluated) == KC.gradient_order(kernel)
+    @test KC.wigner_context(evaluated) == KC.wigner_context(kernel)
+    @test isempty(KC.spectral_self_energy_blocked_terms(evaluated))
+    @test isempty(KC.spectral_self_energy_trotter_terms(evaluated))
+
+    sector, coefficient = only(KC.background_spectral_self_energy_terms(evaluated))
+    @test sector == source_sector
+    @test coefficient == 12 // 1
+
+    zero_background = KC.OccupationBackground(_ -> 0 // 1, Rational{Int64})
+    zero_evaluated = @inferred KC.evaluate_spectral_self_energy_background(
+        kernel, zero_background
+    )
+    @test isempty(KC.background_spectral_self_energy_terms(zero_evaluated))
+end
