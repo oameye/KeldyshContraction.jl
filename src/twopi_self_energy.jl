@@ -3,6 +3,8 @@ struct TwoPISelfEnergyDiagram{S<:Statistics,E,E2}
     contractions::FixedVector{E,Contraction{S}}
     row::KeldyshIndex.T
     column::KeldyshIndex.T
+    out_position::Position
+    in_position::Position
     topology::FixedVector{E2,Int}
 end
 
@@ -11,6 +13,8 @@ function Base.isequal(
 ) where {S,E,E2}
     return a.row === b.row &&
            a.column === b.column &&
+           a.out_position === b.out_position &&
+           a.in_position === b.in_position &&
            isequal(a.contractions, b.contractions)
 end
 function Base.:(==)(
@@ -20,7 +24,11 @@ function Base.:(==)(
 end
 function Base.hash(d::TwoPISelfEnergyDiagram, h::UInt)
     return hash(
-        TwoPISelfEnergyDiagram, hash(d.column, hash(d.row, hash(d.contractions, h)))
+        TwoPISelfEnergyDiagram,
+        hash(
+            d.in_position,
+            hash(d.out_position, hash(d.column, hash(d.row, hash(d.contractions, h)))),
+        ),
     )
 end
 
@@ -86,6 +94,8 @@ function _twopi_canonical_cut(
     push!(anchored, in_anchor)
 
     canonical = canonicalize(anchored)
+    out_position = position(canonical[end - 1].in)
+    in_position = position(canonical[end].out)
     internal = Contraction{S}[
         contraction for contraction in canonical if is_bulk(contraction)
     ]
@@ -94,7 +104,9 @@ function _twopi_canonical_cut(
     topology = topology_signature(collect(key), Val(E2))
     row = keldysh_index(cut.in)
     column = keldysh_index(cut.out)
-    return TwoPISelfEnergyDiagram{S,E - 1,E2}(key, row, column, topology)
+    return TwoPISelfEnergyDiagram{S,E - 1,E2}(
+        key, row, column, out_position, in_position, topology
+    )
 end
 
 # KC represents a complex bosonic propagator as one oriented ψ -> ψ̄ line. In this
