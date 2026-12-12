@@ -54,7 +54,7 @@ end
 
 function _breathing_kinetic(order::Val{O}, edges::Val{E}; skeleton::Bool=false) where {O,E}
     L = _breathing_loss_lagrangian()
-    G = DressedPropagator(L, order, edges; simplify=true, _set_reg_to_zero=false)
+    G = DressedPropagator(L, order, edges; simplify=true, preserve_regularisation=true)
     GF = fourier_transform(G)
     ΣF = skeleton ? KC.skeleton_self_energy(GF) : SelfEnergy(GF)
     return kinetic_expression(wigner_transform(ΣF; gradient_order=Val(0)))
