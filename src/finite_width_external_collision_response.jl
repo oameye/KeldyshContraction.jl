@@ -133,74 +133,6 @@ function Base.isempty(response::ExternalSpectralCollisionLinearization)
            isempty(response.unsupported_distribution)
 end
 
-function _append_external_spectral_linearization_component!(
-    combined::Dict{
-        FiniteWidthFrequencyTerm{S,E1,E2},BackgroundOccupationLinearization{D,S}
-    },
-    occupation_response::Dict{
-        FiniteWidthFrequencyTerm{S,E1,E2},BackgroundOccupationLinearization{D,S}
-    },
-    spectral_response::Dict{
-        FiniteWidthFrequencyTerm{S,E1,E2},BackgroundOccupationLinearization{D,S}
-    },
-    unsupported::Dict{FiniteWidthFrequencyTerm{S,E1,E2},D},
-    expression::FiniteWidthFrequencyExpression{C,S,E1,E2,G,Ctx},
-    target::FieldFamily{S},
-    model::LorentzianSpectralModel{M,S},
-    background::OccupationBackground{B},
-    response::OccupationSpectralResponse{R,S},
-    include_external::Bool,
-    ::Type{D},
-) where {
-    C<:Number,
-    S<:Statistics,
-    E1,
-    E2,
-    G,
-    Ctx<:AbstractWignerContext,
-    M<:Real,
-    B<:Number,
-    R<:Real,
-    D<:Number,
-}
-    for (term, coefficient) in expression
-        if finite_width_reduction_kind(term) === FiniteWidthUnsupported
-            unsupported[term] = convert(D, coefficient)
-            continue
-        end
-
-        polynomial = _finite_width_occupation_polynomial(
-            term, coefficient, target, include_external
-        )
-        weight = _external_projected_finite_width_weight(term, model, target)
-        linearization = evaluate_occupation_linearization(
-            occupation_linearization(polynomial), background
-        )
-        occupation_part = _scale_background_linearization(linearization, weight, D)
-
-        background_polynomial = convert(
-            D, evaluate_occupation_polynomial(polynomial, background)
-        )
-        spectral_terms = Pair{OccupationAtom{S},D}[]
-        sizehint!(spectral_terms, length(response))
-        for (atom, variation) in response
-            δweight = _external_projected_finite_width_weight_variation(
-                term, model, variation, target
-            )
-            push!(spectral_terms, atom => background_polynomial * convert(D, δweight))
-        end
-        spectral_part = BackgroundOccupationLinearization{D,S}(spectral_terms)
-        combined_part = _combine_background_linearizations(
-            occupation_part, spectral_part, D
-        )
-
-        _push_background_linearization!(occupation_response, term, occupation_part, D)
-        _push_background_linearization!(spectral_response, term, spectral_part, D)
-        _push_background_linearization!(combined, term, combined_part, D)
-    end
-    return nothing
-end
-
 """
     linearize_external_spectral_collision(collision, model, background, spectral_response)
 
@@ -225,46 +157,17 @@ function linearize_external_spectral_collision(
     C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext,M<:Real,B<:Number,R<:Real
 }
     D = promote_type(C, M, B, R, Rational{Int})
-    combined = Dict{
-        FiniteWidthFrequencyTerm{S,E1,E2},BackgroundOccupationLinearization{D,S}
-    }()
-    occupation_response = Dict{
-        FiniteWidthFrequencyTerm{S,E1,E2},BackgroundOccupationLinearization{D,S}
-    }()
-    spectral_response = Dict{
-        FiniteWidthFrequencyTerm{S,E1,E2},BackgroundOccupationLinearization{D,S}
-    }()
-    unsupported_offset = Dict{FiniteWidthFrequencyTerm{S,E1,E2},D}()
-    unsupported_distribution = Dict{FiniteWidthFrequencyTerm{S,E1,E2},D}()
     target = target_family(collision)
-
-    _append_external_spectral_linearization_component!(
-        combined,
-        occupation_response,
-        spectral_response,
-        unsupported_offset,
-        collision_offset(collision),
-        target,
-        model,
+    combined, occupation_response, spectral_response, unsupported_offset, unsupported_distribution = _assemble_finite_width_linearization(
+        collision,
         background,
         response,
-        false,
+        term -> _external_projected_finite_width_weight(term, model, target),
+        (term, variation) -> _external_projected_finite_width_weight_variation(
+            term, model, variation, target
+        ),
         D,
     )
-    _append_external_spectral_linearization_component!(
-        combined,
-        occupation_response,
-        spectral_response,
-        unsupported_distribution,
-        collision_distribution_coefficient(collision),
-        target,
-        model,
-        background,
-        response,
-        true,
-        D,
-    )
-
     return ExternalSpectralCollisionLinearization{D,S,O,E1,E2,G,Ctx}(
         combined,
         occupation_response,
