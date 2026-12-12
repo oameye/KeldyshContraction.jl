@@ -281,6 +281,150 @@ function c5_weak_canonical_collision(ΣF)
     return KC.canonical_frequency_collision(spectral_dispersive_collision(off_shell))
 end
 
+function c5_weak_expand_kinetic_expression(
+    expression::KC.ResponseAwareKineticExpression,
+    polarization::KC.ResponseAwareKineticPolarization,
+    sector::Symbol,
+)
+    basis3 = KC.MomentumBasis(3)
+    k3 = KC.basis_momentum(basis3, 1)
+    q1_3 = KC.basis_momentum(basis3, 2)
+    q2_3 = KC.basis_momentum(basis3, 3)
+    pair_mom = q1_3 + q2_3
+    out = KC.KineticExpression{C5WeakCoeff,Boson,3,1,0,KC.HomogeneousWignerContext}(
+        KC.wigner_context(expression)
+    )
+
+    for (outer_term, outer_coeff) in expression
+        ob = KC.momentum_basis(outer_term)
+        @assert length(ob) == 2
+        o_ext = only(
+            i for (i, v) in enumerate(ob) if v == KC.external_wigner_momentum(outer_term)
+        )
+        o_loop = only(i for i in 1:2 if i != o_ext)
+
+        # Unimodular dummy-loop change of variables: set the routed pair momentum to
+        # P = q1 + q2, solving for the outer loop variable in terms of (k, q1 + q2).
+        rm = KC.response_momentum(outer_term)
+        @assert abs(rm[o_loop]) == 1 // 1
+        o_loop_3 = (1 // rm[o_loop]) * (pair_mom - rm[o_ext] * k3)
+
+        outer_line = only(KC.kinetic_lines(outer_term))
+        om = KC.momentum(outer_line)
+        outer_mom3 = om[o_ext] * k3 + om[o_loop] * o_loop_3
+        outer_line3 = KC.KineticLine{Boson}(
+            outer_line.family,
+            outer_line.out_position,
+            outer_line.in_position,
+            outer_line.regularisation_shift,
+            outer_mom3,
+            outer_line.kind,
+            outer_line.statistical,
+        )
+        @assert KC.kinematic_factor(outer_term) == one(KC.kinematic_factor(outer_term))
+        resp_kind = c5_weak_response_kind(KC.response_component(outer_term))
+
+        for (Ωsymbol, resp_coeff) in c5_weak_response_terms(resp_kind, sector)
+            Ω_expr = c5_weak_component(polarization, c5_weak_Ωkind(Ωsymbol))
+            for (bubble_term, bubble_coeff) in Ω_expr
+                bb = KC.momentum_basis(bubble_term)
+                @assert length(bb) == 2
+                b_ext = only(
+                    i for
+                    (i, v) in enumerate(bb) if v == KC.external_wigner_momentum(bubble_term)
+                )
+                b_loop = only(i for i in 1:2 if i != b_ext)
+                @assert KC.kinematic_factor(bubble_term) ==
+                    one(KC.kinematic_factor(bubble_term))
+                blines = KC.kinetic_lines(bubble_term)
+                @assert length(blines) == 2
+                # Identify which bubble line is pure loop momentum (b_ext coeff == 0) and
+                # map it to q1 (so the partner line maps to ±q2).
+                pure_line = only(l for l in blines if iszero(KC.momentum(l)[b_ext]))
+                pure_sign = KC.momentum(pure_line)[b_loop]
+                @assert abs(pure_sign) == 1 // 1
+                b_loop_3 = (1 // pure_sign) * q1_3
+                lines3 = KC.KineticLine{Boson}[outer_line3]
+                for bline in blines
+                    bm = KC.momentum(bline)
+                    bm3 = bm[b_ext] * pair_mom + bm[b_loop] * b_loop_3
+                    push!(
+                        lines3,
+                        KC.KineticLine{Boson}(
+                            bline.family,
+                            bline.out_position,
+                            bline.in_position,
+                            bline.regularisation_shift,
+                            bm3,
+                            bline.kind,
+                            bline.statistical,
+                        ),
+                    )
+                end
+                term3 = KC.KineticTerm{Boson,3,1}(
+                    KC.KineticMonomial(lines3, Val(3)),
+                    outer_term.physical.topology,
+                    basis3,
+                    basis3[1],
+                    one(KC.kinematic_factor(outer_term)),
+                )
+                coeff = -outer_coeff * resp_coeff * bubble_coeff
+                push!(out, term3, coeff)
+            end
+        end
+    end
+    return out
+end
+
+function c5_weak_expand_kinetic_self_energy(
+    response_kinetic::KC.ResponseAwareKineticSelfEnergy, sector::Symbol, parameter
+)
+    pol = KC.response_polarization(response_kinetic)
+    return KC.KineticSelfEnergy{C5WeakCoeff,Boson,2,3,1,0,KC.HomogeneousWignerContext}(
+        c5_weak_expand_kinetic_expression(
+            KC.keldysh_component(response_kinetic), pol, sector
+        ),
+        c5_weak_expand_kinetic_expression(
+            KC.retarded_component(response_kinetic), pol, sector
+        ),
+        c5_weak_expand_kinetic_expression(
+            KC.advanced_component(response_kinetic), pol, sector
+        ),
+        parameter,
+        KC.target_family(response_kinetic),
+        KC.wigner_context(response_kinetic),
+    )
+end
+
+function c5_weak_expand_collision(
+    response_collision::KC.ResponseAwareOffShellCollisionExpression,
+    sector::Symbol,
+    parameter,
+)
+    pol = KC.response_polarization(response_collision)
+    return KC.OffShellCollisionExpression{
+        C5WeakCoeff,Boson,2,3,1,0,KC.HomogeneousWignerContext
+    }(
+        c5_weak_expand_kinetic_expression(
+            KC.collision_offset(response_collision), pol, sector
+        ),
+        c5_weak_expand_kinetic_expression(
+            KC.collision_distribution_coefficient(response_collision), pol, sector
+        ),
+        KC.target_family(response_collision),
+        parameter,
+        KC.wigner_context(response_collision),
+    )
+end
+
+function c5_weak_collision_kernel(off_shell::KC.OffShellCollisionExpression)
+    reduced = reduce_frequency_collision(spectral_dispersive_collision(off_shell))
+    @test isempty(KC.reduced_blocked_terms(reduced))
+    @test isempty(KC.reduced_trotter_terms(reduced))
+    occupation = KC.occupation_reduced_expression(reduced)
+    return collision_kernel(KC.quotient_loop_momenta(occupation))
+end
+
 @testset "C5 weak response collapses to ordinary KC kinetics" begin
     Γ2 = TwoPIEffectiveAction(c5_weak_hs_interaction(), Val(2), Val(3))
     composite = KC.twopi_composite_fourier_self_energy(
@@ -302,6 +446,25 @@ end
     for (sector, parameter) in sectors
         expanded = c5_weak_expand_self_energy(Γ2, response_wigner, sector, parameter)
         direct = c5_weak_direct_skeleton(parameter)
+        direct_offshell = off_shell_collision_expression(
+            kinetic_expression(wigner_transform(direct; gradient_order=Val(0)))
+        )
+
+        # Direct expansion of the C5 kinetic self-energy and off-shell collision expression
+        # (acceptance item 6 of #416): bypasses Γ2 and expands the C5 IR directly, then
+        # lowers through KC's full kinetic pipeline to canonical CollisionKernel.
+        expanded_kinetic = c5_weak_expand_kinetic_self_energy(
+            response_kinetic, sector, parameter
+        )
+        expanded_offshell_from_kinetic = off_shell_collision_expression(expanded_kinetic)
+        expanded_offshell = c5_weak_expand_collision(response_collision, sector, parameter)
+        @test expanded_offshell == expanded_offshell_from_kinetic
+
+        c5_kernel = c5_weak_collision_kernel(expanded_offshell)
+        direct_kernel = c5_weak_collision_kernel(direct_offshell)
+        @test KC.collision_kernel_terms(c5_kernel) ==
+            KC.collision_kernel_terms(direct_kernel)
+
         if sector === :g2
             @test isequal(expanded.keldysh, direct.keldysh)
             @test isequal(expanded.retarded, direct.retarded)
