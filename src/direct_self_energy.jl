@@ -10,7 +10,7 @@ function _direct_onepi_wick_pairings(
     _set_reg_to_zero=false,
     simplify=false,
 ) where {S<:Statistics,E,E2}
-    if _use_gc_wick(Val(E))
+    if _use_gc_wick(Val(E)) && !any(is_self_conjugate, args_nc)
         pairings, _ = _gc_wick_contraction_with_stats(
             args_nc,
             Val(E),
@@ -172,7 +172,7 @@ function _direct_self_energy(
     simplify=true,
     preserve_regularisation=false,
 ) where {C<:Number,S<:Statistics,O,E}
-    @assert number_of_propagators(L) * O + 1 == E "The supplied Val{edges} must equal the interaction's propagator count times Val{order}, plus the external propagator"
+    @assert _valid_propagator_edges(L, order, edges) "The supplied Val{edges} must satisfy 2*edges == order*fields_per_vertex + 2"
 
     fields = propagator_fields(L, target)
     selected_target = field_family(first(fields))
@@ -197,7 +197,7 @@ function _direct_self_energy(
     simplify=true,
     preserve_regularisation=false,
 ) where {C<:Number,S<:Statistics,O,E}
-    @assert all(number_of_propagators(L) * O + 1 == E for L in arguments(Ls)) "All LagrangianSum terms must produce the supplied number of propagator edges"
+    @assert all(L -> _valid_propagator_edges(L, order, edges), arguments(Ls)) "All LagrangianSum terms must produce the supplied number of propagator edges"
 
     fields = propagator_fields(first(arguments(Ls)), target)
     selected_target = field_family(first(fields))

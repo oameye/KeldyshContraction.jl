@@ -755,9 +755,9 @@ function set_quantum_background_zero(
 end
 
 function TwoPIEffectiveAction(
-    L::ShiftedInteractionLagrangian{C,S}, ::Val{O}, ::Val{E}
+    L::ShiftedInteractionLagrangian{C,S}, ::Val{O}, ::Val{E}; anomalous::Bool=false
 ) where {C<:Number,S<:Statistics,O,E}
-    return _build_twopi_effective_action(L, C, S, Val(O), Val(E))
+    return _build_twopi_effective_action(L, C, S, Val(O), Val(E); anomalous)
 end
 
 #########################
@@ -833,7 +833,8 @@ function _append_shift_rule!(
             "cannot shift fermionic field family $(name(fam)) by a commuting classical background"
         ),
     )
-    bg = _normalize_shift_bg(C, rhs, keldysh_index(lhs), is_real)
+    eff_real = is_real || is_self_conjugate(fam)
+    bg = _normalize_shift_bg(C, rhs, keldysh_index(lhs), eff_real)
     unbarred_bg = is_unbarred(lhs) ? bg : conj(bg)
     push!(out, _FieldShiftRule{C,S}(fam, keldysh_index(lhs), unbarred_bg))
     return out
@@ -858,8 +859,9 @@ function _append_shift_rule!(
             "cannot shift fermionic field family $(name(fam)) by a commuting classical background"
         ),
     )
-    bg_c = _normalize_shift_bg(C, rhs[1], Classical, is_real)
-    bg_q = _normalize_shift_bg(C, rhs[2], Quantum, is_real)
+    eff_real = is_real || is_self_conjugate(fam)
+    bg_c = _normalize_shift_bg(C, rhs[1], Classical, eff_real)
+    bg_q = _normalize_shift_bg(C, rhs[2], Quantum, eff_real)
     push!(out, _FieldShiftRule{C,S}(fam, Classical, bg_c))
     push!(out, _FieldShiftRule{C,S}(fam, Quantum, bg_q))
     return out
@@ -884,10 +886,11 @@ function _append_shift_rule!(
             "cannot shift fermionic field family $(name(fam)) by a commuting classical background"
         ),
     )
-    bg_c = _normalize_shift_bg(C, rhs, Classical, is_real)
+    eff_real = is_real || is_self_conjugate(fam)
+    bg_c = _normalize_shift_bg(C, rhs, Classical, eff_real)
     push!(out, _FieldShiftRule{C,S}(fam, Classical, bg_c))
     if quantum && (rhs isa Symbol || rhs isa CSym)
-        bg_q = _normalize_shift_bg(C, rhs, Quantum, is_real)
+        bg_q = _normalize_shift_bg(C, rhs, Quantum, eff_real)
         push!(out, _FieldShiftRule{C,S}(fam, Quantum, bg_q))
     end
     return out
@@ -1132,7 +1135,23 @@ function Base.show(io::IO, t::TadpoleTerm)
 end
 
 function _tadpole_orientation_and_pair(a::Field{S}, b::Field{S}) where {S<:Statistics}
-    if is_unbarred(a) && is_barred(b)
+    if is_self_conjugate(a)
+        if is_bosonic(a)
+            if keldysh_index(a) === Quantum && keldysh_index(b) === Classical
+                return TadpoleKind.Normal, b, a
+            elseif keldysh_index(a) === keldysh_index(b) && isless(b, a)
+                return TadpoleKind.Normal, b, a
+            end
+            return TadpoleKind.Normal, a, b
+        else
+            if keldysh_index(a) === Two && keldysh_index(b) === One
+                return TadpoleKind.Normal, b, a
+            elseif keldysh_index(a) === keldysh_index(b) && isless(b, a)
+                return TadpoleKind.Normal, b, a
+            end
+            return TadpoleKind.Normal, a, b
+        end
+    elseif is_unbarred(a) && is_barred(b)
         return TadpoleKind.Normal, a, b
     elseif is_barred(a) && is_unbarred(b)
         return TadpoleKind.Normal, b, a
@@ -1161,6 +1180,17 @@ function _is_valid_tadpole(a::Field{S}, b::Field{S}, physical::Bool)::Bool where
             # Equal-time G^A(t + ε_out, t + ε_in) vanishes on the physical manifold unless ε_out < ε_in.
             return !physical || reg_diff < 0
         end
+    elseif is_self_conjugate(out_f)
+        k1, k2 = keldysh_index(out_f), keldysh_index(in_f)
+        if k1 === Two && k2 === Two
+            return false
+        elseif k1 === One && k2 === One
+            return true
+        elseif k1 === One && k2 === Two
+            return !physical || reg_diff > 0
+        else
+            return !physical || reg_diff < 0
+        end
     else
         kind === TadpoleKind.Normal || return false
         k1, k2 = keldysh_index(out_f), keldysh_index(in_f)
@@ -1183,6 +1213,15 @@ function _build_tadpole_term(a::Field{S}, b::Field{S})::TadpoleTerm{S} where {S<
         if k1 === Classical && k2 === Classical
             PropagatorType.Keldysh
         elseif k1 === Classical && k2 === Quantum
+            PropagatorType.Retarded
+        else
+            PropagatorType.Advanced
+        end
+    elseif is_self_conjugate(out_f)
+        k1, k2 = keldysh_index(out_f), keldysh_index(in_f)
+        if k1 === One && k2 === One
+            PropagatorType.Keldysh
+        elseif k1 === One && k2 === Two
             PropagatorType.Retarded
         else
             PropagatorType.Advanced
