@@ -13,6 +13,8 @@ end
     # Ordinary workflow names are imported by `using KeldyshContraction`.
     for name in (
         :InteractionLagrangian,
+        :ChargedInteractionLagrangian,
+        :TwoPIEffectiveAction,
         :DressedPropagator,
         :SelfEnergy,
         :fourier_transform,
@@ -47,6 +49,7 @@ end
         :LinearizedCollisionIntegrandKernel,
         :SpectralSelfEnergyIntegrandKernel,
         :field_families,
+        :field_charge,
         :target_family,
         :parameters,
         :matrix,
@@ -113,6 +116,21 @@ end
         :WignerPhaseSpaceJet,
         :moyal_poisson_bracket,
         :moyal_star_product,
+        :twopi_terms,
+        :twopi_self_energy,
+        :twopi_self_energy_terms,
+        :physical_self_energy,
+        :ResummedPairResponseValue,
+        :PhysicalPropagatorData,
+        :PhysicalPropagatorModel,
+        :PairPolarizationIntegrand,
+        :PairPolarizationModel,
+        :ResummedResponseExpressionIntegrand,
+        :ResummedResponseCollisionIntegrand,
+        :evaluate_resummed_pair_response,
+        :pair_polarization_integrand,
+        :resummed_response_collision_integrand,
+        :twopi_fourier_self_energy,
     )
         @test !is_exported(name)
         VERSION >= v"1.11" && @test Base.ispublic(KC, name)
