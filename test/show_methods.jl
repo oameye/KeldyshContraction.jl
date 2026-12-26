@@ -188,3 +188,83 @@ end
     io = IOBuffer()
     @test @inferred(write_latex(io, ms)) === nothing
 end
+
+@testset "Typst and LaTeX convenience rendering (#162)" begin
+    using KeldyshContraction:
+        Diagram,
+        Diagrams,
+        Edge,
+        Bulk,
+        In,
+        Out,
+        Momenta,
+        Momentum,
+        write_typst,
+        latex_string,
+        typst_string
+
+    @qfields ψ::Fermion
+    ψ₁, ψ₂ = ψ[One], ψ[Two]
+    ∂xψ₂ = partial(ψ₂, :x)
+
+    # Boson and fermion field rendering preserves bar, Keldysh/LO labels, derivatives, regularisation.
+    @test @inferred(typst_string(ϕᶜ)) == "phi^c"
+    @test @inferred(typst_string(bar(ϕᶜ))) == "overline(phi^c)"
+    @test @inferred(typst_string(ϕᶜ(Plus))) == "(phi^c)^+"
+    @test @inferred(typst_string(ψ₁(Minus))) == "(psi^1)^-"
+    @test @inferred(typst_string(bar(ϕᴾ(Plus)))) == "overline(phi^P)^+"
+    @test @inferred(typst_string(bar(ϕᶜ(Minus)))) == "overline(phi^c)^-"
+    @test @inferred(typst_string(ψ₁)) == "psi^1"
+    @test @inferred(typst_string(bar(ψ₂))) == "overline(psi^2)"
+    @test @inferred(typst_string(∂xψ₂)) == "diff_x psi^2"
+
+    # LaTeX convenience string matches write_latex without $ delimiters.
+    @test @inferred(latex_string(ϕᶜ)) == "\\phi^c"
+    @test @inferred(latex_string(ψ₁)) == "\\psi^1"
+    @test @inferred(latex_string(∂xψ₂)) == "\\partial_{x} \\psi^2"
+    @test repr(MIME"text/typst"(), ϕᶜ) == "\$phi^c\$"
+    @test repr(MIME"text/typst"(), bar(ψ₁)) == "\$overline(psi^1)\$"
+
+    # Expressions: rational, complex, negative terms, sums (no "+ -i").
+    expr = (1 // 2) * ϕᶜ * bar(ϕᶜ) - im * ϕᴾ * bar(ϕᴾ)
+    @test @inferred(typst_string(expr)) ==
+        "frac(1, 2) phi^c overline(phi^c) - i phi^P overline(phi^P)"
+    @test contains(@inferred(latex_string(expr)), "\\frac{1}{2}")
+
+    diff_expr = ϕᶜ * bar(ϕᶜ) - ϕᴾ * bar(ϕᴾ)
+    @test @inferred(typst_string(diff_expr)) ==
+        "phi^c overline(phi^c) - phi^P overline(phi^P)"
+    @test @inferred(typst_string(-(ϕᶜ * bar(ϕᶜ)))) == "- phi^c overline(phi^c)"
+    @test contains(
+        @inferred(typst_string(complex(1.0, 2.0) * ϕᶜ * bar(ϕᶜ))), "(1.0 + 2.0 i)"
+    )
+    @test contains(
+        @inferred(typst_string(complex(1.0, -2.0) * ϕᶜ * bar(ϕᶜ))), "(1.0 - 2.0 i)"
+    )
+
+    # InteractionLagrangian, Edge (position and momentum), Diagram, Diagrams.
+    L = InteractionLagrangian(ϕᶜ * ϕᴾ * bar(ϕᶜ) * bar(ϕᴾ))
+    @test @inferred(typst_string(L)) == "phi^P phi^c overline(phi^P) overline(phi^c)"
+    @test repr(MIME"text/typst"(), L) == "\$phi^P phi^c overline(phi^P) overline(phi^c)\$"
+    @test @inferred(latex_string(L)) == "\\phi^P \\phi^c \\bar{\\phi^P} \\bar{\\phi^c}"
+
+    e_pos = Edge(ϕᶜ(Out()), bar(ϕᴾ))
+    @test @inferred(typst_string(e_pos)) == "G^R(x_1, y_1)"
+    @test repr(MIME"text/typst"(), e_pos) == "\$G^R(x_1, y_1)\$"
+
+    ms = Momenta([1, 1, -1], [Momentum(1), Momentum(2), Momentum(0)])
+    e_mom = Edge(Edge(ϕᴾ(Bulk(2)), bar(ϕᶜ)), ms)
+    @test @inferred(typst_string(e_mom)) == "G^A(q_1 + q_2 - k)"
+    ms_scaled = Momenta([2, -3], [Momentum(1), Momentum(0)])
+    @test @inferred(typst_string(ms_scaled)) == "2 q_1 - 3 k"
+
+    e_bulk = Edge(ϕᶜ, bar(ϕᶜ))
+    diag = Diagram([e_bulk, e_bulk], Val(2), Val(0))
+    @test @inferred(typst_string(diag)) == "G^K(y_1, y_1) G^K(y_1, y_1)"
+    diags = Diagrams([diag], Complex{Rational{Int}}(1 // 2))
+    @test @inferred(typst_string(diags)) == "frac(1, 2) G^K(y_1, y_1) G^K(y_1, y_1)"
+
+    io = IOBuffer()
+    @test @inferred(write_typst(io, diag)) === nothing
+    @test @inferred(show(io, MIME"text/typst"(), diag)) === nothing
+end
