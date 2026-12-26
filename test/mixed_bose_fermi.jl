@@ -92,8 +92,12 @@ end
 
     # Certify 2PI SelfEnergy(Γ2, target) matches perturbative SelfEnergy(DressedPropagator(...; simplify=false))
     # for BOTH bosonic target φ (+i derivative factor) and fermionic target ψ (-i derivative factor)!
-    Σ_φ_raw = SelfEnergy(DressedPropagator(L_bf, Val(1), Val(3); target=mbf_φ, simplify=false))
-    Σ_ψ_raw = SelfEnergy(DressedPropagator(L_bf, Val(1), Val(3); target=mbf_ψ, simplify=false))
+    Σ_φ_raw = SelfEnergy(
+        DressedPropagator(L_bf, Val(1), Val(3); target=mbf_φ, simplify=false)
+    )
+    Σ_ψ_raw = SelfEnergy(
+        DressedPropagator(L_bf, Val(1), Val(3); target=mbf_ψ, simplify=false)
+    )
     Γ2_bf = TwoPIEffectiveAction(L_bf, Val(1), Val(2))
     @test !isempty(KC.twopi_terms(Γ2_bf))
     Σ_φ_2pi = SelfEnergy(Γ2_bf, mbf_φ)
@@ -107,10 +111,14 @@ end
 
     # Direct twopi_fourier_self_energy parity for both bosonic (φ) and fermionic (ψ) targets.
     ΣF_φ_raw = SelfEnergy(
-        fourier_transform(DressedPropagator(L_bf, Val(1), Val(3); target=mbf_φ, simplify=false))
+        fourier_transform(
+            DressedPropagator(L_bf, Val(1), Val(3); target=mbf_φ, simplify=false)
+        ),
     )
     ΣF_ψ_raw = SelfEnergy(
-        fourier_transform(DressedPropagator(L_bf, Val(1), Val(3); target=mbf_ψ, simplify=false))
+        fourier_transform(
+            DressedPropagator(L_bf, Val(1), Val(3); target=mbf_ψ, simplify=false)
+        ),
     )
     ΣF_φ_2pi = KC.twopi_fourier_self_energy(Γ2_bf, mbf_φ)
     ΣF_ψ_2pi = KC.twopi_fourier_self_energy(Γ2_bf, mbf_ψ)
@@ -132,10 +140,12 @@ end
     #   ∝ (ψ_{↑1} ψ_{↓2} + ψ_{↑2} ψ_{↓1}) bar(χ_c) + (ψ_{↑1} ψ_{↓1} + ψ_{↑2} ψ_{↓2}) bar(χ_q)
     #   plus conjugate (bar(ψ)_{↓1} bar(ψ)_{↑2} + bar(ψ)_{↓2} bar(ψ)_{↑1}) χ_c
     #   + (bar(ψ)_{↓1} bar(ψ)_{↑1} + bar(ψ)_{↓2} bar(ψ)_{↑2}) χ_q.
-    forward = (1 // 2) * (ψu1 * ψd2 + ψu2 * ψd1) * bar(χc) +
-              (1 // 2) * (ψu1 * ψd1 + ψu2 * ψd2) * bar(χq)
-    backward = (1 // 2) * (bar(ψd1) * bar(ψu2) + bar(ψd2) * bar(ψu1)) * χc +
-               (1 // 2) * (bar(ψd1) * bar(ψu1) + bar(ψd2) * bar(ψu2)) * χq
+    forward =
+        (1 // 2) * (ψu1 * ψd2 + ψu2 * ψd1) * bar(χc) +
+        (1 // 2) * (ψu1 * ψd1 + ψu2 * ψd2) * bar(χq)
+    backward =
+        (1 // 2) * (bar(ψd1) * bar(ψu2) + bar(ψd2) * bar(ψu1)) * χc +
+        (1 // 2) * (bar(ψd1) * bar(ψu1) + bar(ψd2) * bar(ψu2)) * χq
 
     L_hs = ChargedInteractionLagrangian(
         -im * (forward + backward), mbf_ψ_up => 1, mbf_ψ_dn => 1, mbf_χ => 2; parameter=:h
@@ -165,8 +175,9 @@ end
     @qfields mbf_b_up::Boson mbf_b_dn::Boson
     buc, buq = mbf_b_up[Classical], mbf_b_up[Quantum]
     bdc, bdq = mbf_b_dn[Classical], mbf_b_dn[Quantum]
-    b_fwd = (1 // 2) * (buc * bdq + buq * bdc) * bar(χc) +
-            (1 // 2) * (buc * bdc + buq * bdq) * bar(χq)
+    b_fwd =
+        (1 // 2) * (buc * bdq + buq * bdc) * bar(χc) +
+        (1 // 2) * (buc * bdc + buq * bdq) * bar(χq)
     L_hs_boson = ChargedInteractionLagrangian(
         -im * (b_fwd + bar(b_fwd)), mbf_b_up => 1, mbf_b_dn => 1, mbf_χ => 2; parameter=:h
     )
@@ -262,8 +273,8 @@ end
     res_w2 = KC.resummed_response_collision_integrand(
         collision_resp, 1e-3 * 0.8, 1e-3 * 0.6, fermi_prop, pol_model
     )
-    @test KC.collision_offset(res_w1)(pt_p, pt_ω) / KC.collision_offset(res_w2)(pt_p, pt_ω) ≈
-        100.0 rtol = 1e-2
+    @test KC.collision_offset(res_w1)(pt_p, pt_ω) /
+          KC.collision_offset(res_w2)(pt_p, pt_ω) ≈ 100.0 rtol = 1e-2
     @test KC.collision_distribution_coefficient(res_w1)(pt_p, pt_ω) /
           KC.collision_distribution_coefficient(res_w2)(pt_p, pt_ω) ≈ 100.0 rtol = 1e-2
 
@@ -283,10 +294,8 @@ end
     F_dn = tanh(β_fd * ω_dn / 2.0)
     off_expected =
         -(im / 4.0) * KC.keldysh_component(Dreg_ref) * A_dn * F_dn +
-        (1.0 / 4.0) * (
-            KC.retarded_component(Dreg_ref) * GA_dn +
-            KC.advanced_component(Dreg_ref) * GR_dn
-        )
+        (1.0 / 4.0) *
+        (KC.retarded_component(Dreg_ref) * GA_dn + KC.advanced_component(Dreg_ref) * GR_dn)
     dist_expected =
         -(im / 4.0) *
         A_dn *

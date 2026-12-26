@@ -115,9 +115,8 @@ end
 
         # Standard Yukawa vertex (bar(ψ_+) ψ_+ φ_+ - bar(ψ_-) ψ_- φ_-) in LO/Keldysh basis
         L_yuk = InteractionLagrangian(
-            (1 // 2) * (
-                (bar(ψ1) * ψ1 + bar(ψ2) * ψ2) * φc + (bar(ψ1) * ψ2 + bar(ψ2) * ψ1) * φq
-            ),
+            (1 // 2) *
+            ((bar(ψ1) * ψ1 + bar(ψ2) * ψ2) * φc + (bar(ψ1) * ψ2 + bar(ψ2) * ψ1) * φq),
             :g,
         )
         Γ2_yuk = @inferred TwoPIEffectiveAction(L_yuk, Val(2), Val(3))
@@ -171,8 +170,12 @@ end
         # Self-conjugate Majorana 2PI self-energy matches DressedPropagator signs identically
         Σ_maj_phys = @inferred KC.twopi_self_energy(Γ2_maj, χa; physical=true)
         maj_terms = KC.twopi_self_energy_terms(Σ_maj_phys)
-        maj_R = [v for (d, v) in maj_terms if KC.twopi_self_energy_component(d) == (Two, One)]
-        maj_A = [v for (d, v) in maj_terms if KC.twopi_self_energy_component(d) == (One, Two)]
+        maj_R = [
+            v for (d, v) in maj_terms if KC.twopi_self_energy_component(d) == (Two, One)
+        ]
+        maj_A = [
+            v for (d, v) in maj_terms if KC.twopi_self_energy_component(d) == (One, Two)
+        ]
         @test only(maj_R) == im
         @test only(maj_A) == -im
     end
@@ -212,8 +215,7 @@ end
 
         # L = -(g/2)(|ψ_+|^4 - |ψ_-|^4) = -(g/2)[(c^2 + q^2) bar(c) bar(q) + c q (bar(c)^2 + bar(q)^2)]
         L_hfb = InteractionLagrangian(
-            -(1 // 2) * ((c^2 + q^2) * bar(c) * bar(q) + c * q * (bar(c)^2 + bar(q)^2)),
-            :g,
+            -(1 // 2) * ((c^2 + q^2) * bar(c) * bar(q) + c * q * (bar(c)^2 + bar(q)^2)), :g
         )
 
         # Default anomalous=false keeps purely normal diagrams
@@ -227,10 +229,12 @@ end
         Γ2_anom = @inferred TwoPIEffectiveAction(L_hfb, Val(1), Val(2); anomalous=true)
         terms_anom = KC.twopi_terms(Γ2_anom)
         normal_terms = [
-            v for (d, v) in terms_anom if !_has_anomalous_contraction(KC.twopi_contractions(d))
+            v for
+            (d, v) in terms_anom if !_has_anomalous_contraction(KC.twopi_contractions(d))
         ]
         anomalous_terms = [
-            v for (d, v) in terms_anom if _has_anomalous_contraction(KC.twopi_contractions(d))
+            v for
+            (d, v) in terms_anom if _has_anomalous_contraction(KC.twopi_contractions(d))
         ]
         @test !isempty(normal_terms)
         @test !isempty(anomalous_terms)
@@ -304,7 +308,8 @@ end
 
         f_terms = KC.twopi_terms(Γ2_f_anom)
         norm_vals = sort([
-            real(v) for (d, v) in f_terms if !_has_anomalous_contraction(KC.twopi_contractions(d))
+            real(v) for
+            (d, v) in f_terms if !_has_anomalous_contraction(KC.twopi_contractions(d))
         ])
         anom_vals = [
             v for (d, v) in f_terms if _has_anomalous_contraction(KC.twopi_contractions(d))
@@ -390,8 +395,7 @@ end
         @qfields bec_ψ::Boson
         c, q = bec_ψ[Classical], bec_ψ[Quantum]
         L_bec = InteractionLagrangian(
-            -(1 // 2) * ((c^2 + q^2) * bar(c) * bar(q) + c * q * (bar(c)^2 + bar(q)^2)),
-            :g,
+            -(1 // 2) * ((c^2 + q^2) * bar(c) * bar(q) + c * q * (bar(c)^2 + bar(q)^2)), :g
         )
         L_shifted = KC.shift_field(L_bec, bec_ψ => :Φ)
 
@@ -415,8 +419,13 @@ end
 
         # Both normal-only and anomalous-containing internal graphs appear in Σ_11
         s11_diags = collect(keys(KC.twopi_self_energy_terms(Σ_BL.normal)))
-        @test any(d -> !_has_anomalous_contraction(KC.twopi_self_energy_contractions(d)), s11_diags)
-        @test any(d -> _has_anomalous_contraction(KC.twopi_self_energy_contractions(d)), s11_diags)
+        @test any(
+            d -> !_has_anomalous_contraction(KC.twopi_self_energy_contractions(d)),
+            s11_diags,
+        )
+        @test any(
+            d -> _has_anomalous_contraction(KC.twopi_self_energy_contractions(d)), s11_diags
+        )
 
         # Quartic sector L_4 gives full HFB normal + anomalous self-energy
         L4 = KC.fluctuation_sector(L_shifted, 4; physical_background=true)

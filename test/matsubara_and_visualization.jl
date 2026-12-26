@@ -52,8 +52,12 @@ import KeldyshContraction as KC
         @test SymbolicUtils._iszero(expand(KC.retarded_component(AB) - aR * bR))
         @test SymbolicUtils._iszero(expand(KC.advanced_component(AB) - aA * bA))
         @test SymbolicUtils._iszero(expand(KC.matsubara_component(AB) - aM * bM))
-        @test SymbolicUtils._iszero(expand(KC.right_mixing_component(AB) - (aR * bRM + aRM * bM)))
-        @test SymbolicUtils._iszero(expand(KC.left_mixing_component(AB) - (aM * bLM + aLM * bA)))
+        @test SymbolicUtils._iszero(
+            expand(KC.right_mixing_component(AB) - (aR * bRM + aRM * bM))
+        )
+        @test SymbolicUtils._iszero(
+            expand(KC.left_mixing_component(AB) - (aM * bLM + aLM * bA))
+        )
         @test SymbolicUtils._iszero(
             expand(KC.lesser_component(AB) - (aR * bL + aL * bA - im * aRM * bLM))
         )
@@ -64,7 +68,7 @@ import KeldyshContraction as KC
             expand(
                 KC.keldysh_component(AB) -
                 (aR * (bG + bL) + (aG + aL) * bA - 2im * aRM * bLM),
-            )
+            ),
         )
 
         # Associativity (A ∘ B) ∘ C == A ∘ (B ∘ C) for all 7 components
@@ -86,28 +90,31 @@ import KeldyshContraction as KC
     @testset "Numerical matrix Langreth convolution & t0 -> -Inf limit" begin
         A = KC.MatsubaraKeldyshBlock(
             Fermion;
-            retarded=ComplexF64[1.0+0.2im 0.3; 0.0 0.8-0.1im],
-            advanced=ComplexF64[1.0-0.2im 0.0; 0.3 0.8+0.1im],
+            retarded=ComplexF64[1.0 + 0.2im 0.3; 0.0 0.8 - 0.1im],
+            advanced=ComplexF64[1.0 - 0.2im 0.0; 0.3 0.8 + 0.1im],
             lesser=ComplexF64[0.1im 0.2; -0.2 0.3im],
             matsubara=ComplexF64[-0.5 0.1; 0.1 -0.6],
-            right_mixing=ComplexF64[0.2+0.1im -0.1; 0.05 0.3-0.2im],
-            left_mixing=ComplexF64[-0.1+0.2im 0.15; 0.25 0.1+0.05im],
+            right_mixing=ComplexF64[0.2 + 0.1im -0.1; 0.05 0.3 - 0.2im],
+            left_mixing=ComplexF64[-0.1 + 0.2im 0.15; 0.25 0.1 + 0.05im],
         )
         B = KC.MatsubaraKeldyshBlock(
             Fermion;
-            retarded=ComplexF64[0.7-0.1im 0.15; 0.0 0.9+0.2im],
-            advanced=ComplexF64[0.7+0.1im 0.0; 0.15 0.9-0.2im],
+            retarded=ComplexF64[0.7 - 0.1im 0.15; 0.0 0.9 + 0.2im],
+            advanced=ComplexF64[0.7 + 0.1im 0.0; 0.15 0.9 - 0.2im],
             lesser=ComplexF64[0.25im -0.1; 0.1 0.15im],
             matsubara=ComplexF64[-0.4 0.05; 0.05 -0.7],
-            right_mixing=ComplexF64[0.1-0.2im 0.2; -0.1 0.15+0.1im],
-            left_mixing=ComplexF64[0.3+0.05im -0.05; 0.1 0.2-0.1im],
+            right_mixing=ComplexF64[0.1 - 0.2im 0.2; -0.1 0.15 + 0.1im],
+            left_mixing=ComplexF64[0.3 + 0.05im -0.05; 0.1 0.2 - 0.1im],
         )
         dt = 0.05
         dtau = 0.1
         AB = @inferred KC.langreth_convolution(A, B; dt=dt, dtau=dtau)
-        @test KC.retarded_component(AB) ≈ dt * (KC.retarded_component(A) * KC.retarded_component(B))
-        @test KC.advanced_component(AB) ≈ dt * (KC.advanced_component(A) * KC.advanced_component(B))
-        @test KC.matsubara_component(AB) ≈ dtau * (KC.matsubara_component(A) * KC.matsubara_component(B))
+        @test KC.retarded_component(AB) ≈
+            dt * (KC.retarded_component(A) * KC.retarded_component(B))
+        @test KC.advanced_component(AB) ≈
+            dt * (KC.advanced_component(A) * KC.advanced_component(B))
+        @test KC.matsubara_component(AB) ≈
+            dtau * (KC.matsubara_component(A) * KC.matsubara_component(B))
         # Exact identity C^> - C^< = C^R - C^A is preserved even with non-zero mixing!
         @test (KC.greater_component(AB) - KC.lesser_component(AB)) ≈
             (KC.retarded_component(AB) - KC.advanced_component(AB))
@@ -120,14 +127,14 @@ import KeldyshContraction as KC
         @test iszero(KC.left_mixing_component(AB_inf))
         @test KC.lesser_component(AB_inf) ≈
             dt * (
-                KC.retarded_component(A) * KC.lesser_component(B) +
-                KC.lesser_component(A) * KC.advanced_component(B)
-            )
+            KC.retarded_component(A) * KC.lesser_component(B) +
+            KC.lesser_component(A) * KC.advanced_component(B)
+        )
         @test KC.keldysh_component(AB_inf) ≈
             dt * (
-                KC.retarded_component(A) * KC.keldysh_component(B) +
-                KC.keldysh_component(A) * KC.advanced_component(B)
-            )
+            KC.retarded_component(A) * KC.keldysh_component(B) +
+            KC.keldysh_component(A) * KC.advanced_component(B)
+        )
         # Difference between full 3-branch and 2-branch is exactly the vertical-leg term
         @test (KC.lesser_component(AB) - KC.lesser_component(AB_inf)) ≈
             (-im * dtau) * (KC.right_mixing_component(A) * KC.left_mixing_component(B))
@@ -135,12 +142,12 @@ import KeldyshContraction as KC
         # Matrix associativity of langreth_convolution: (A ∘ B) ∘ C ≈ A ∘ (B ∘ C)
         C_mat = KC.MatsubaraKeldyshBlock(
             Fermion;
-            retarded=ComplexF64[0.5+0.1im -0.2; 0.1 0.6-0.05im],
-            advanced=ComplexF64[0.5-0.1im 0.1; -0.2 0.6+0.05im],
+            retarded=ComplexF64[0.5 + 0.1im -0.2; 0.1 0.6 - 0.05im],
+            advanced=ComplexF64[0.5 - 0.1im 0.1; -0.2 0.6 + 0.05im],
             lesser=ComplexF64[0.05im 0.12; -0.08 0.2im],
             matsubara=ComplexF64[-0.3 0.04; 0.04 -0.45],
-            right_mixing=ComplexF64[0.15-0.05im 0.08; -0.06 0.1+0.12im],
-            left_mixing=ComplexF64[0.09+0.1im -0.07; 0.11 0.05-0.04im],
+            right_mixing=ComplexF64[0.15 - 0.05im 0.08; -0.06 0.1 + 0.12im],
+            left_mixing=ComplexF64[0.09 + 0.1im -0.07; 0.11 0.05 - 0.04im],
         )
         lhs_mat = KC.langreth_convolution(AB, C_mat; dt=dt, dtau=dtau)
         rhs_mat = KC.langreth_convolution(
@@ -190,16 +197,10 @@ import KeldyshContraction as KC
 
             # Half-supplied boundary pair must throw ArgumentError
             @test_throws ArgumentError KC.check_kms_boundary(
-                S;
-                gm_tau=G_M(τ_neg),
-                gm_tau_plus_beta=G_M(τ_neg + β),
-                g_rm_0=G_rm(t, 0.0),
+                S; gm_tau=G_M(τ_neg), gm_tau_plus_beta=G_M(τ_neg + β), g_rm_0=G_rm(t, 0.0)
             )
             @test_throws ArgumentError KC.check_kms_boundary(
-                S;
-                gm_tau=G_M(τ_neg),
-                gm_tau_plus_beta=G_M(τ_neg + β),
-                g_lm_beta=G_lm(β, t),
+                S; gm_tau=G_M(τ_neg), gm_tau_plus_beta=G_M(τ_neg + β), g_lm_beta=G_lm(β, t)
             )
         end
     end
@@ -209,7 +210,10 @@ end
     @qfields ϕ::Boson ψ::Fermion
     c, q = ϕ[Classical], ϕ[Quantum]
     L_b = InteractionLagrangian(
-        -((1 // 2) * (c^2 + q^2) * bar(c) * bar(q) + (1 // 2) * c * q * (bar(c)^2 + bar(q)^2)),
+        -(
+            (1 // 2) * (c^2 + q^2) * bar(c) * bar(q) +
+            (1 // 2) * c * q * (bar(c)^2 + bar(q)^2)
+        ),
         :g,
     )
     G_b = DressedPropagator(L_b, Val(1), Val(3))
@@ -224,7 +228,9 @@ end
     @test occursin("loop", tikz_G)
     @test occursin("\\end{tikzpicture}", tikz_G)
 
-    tikz_standalone = KC.to_tikz(Σ_b; component=:retarded, standalone=true, boson_style="scalar")
+    tikz_standalone = KC.to_tikz(
+        Σ_b; component=:retarded, standalone=true, boson_style="scalar"
+    )
     @test occursin("\\documentclass", tikz_standalone)
     @test occursin("tikz-feynman", tikz_standalone)
     @test occursin("scalar", tikz_standalone)

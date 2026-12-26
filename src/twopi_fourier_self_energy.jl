@@ -40,10 +40,12 @@ function _twopi_fourier_in_anchor(
 end
 
 _twopi_anchor_is_zero(::Type{Boson}, c::Contraction{Boson}) = is_qq_contraction(c)
-_twopi_anchor_is_zero(::Type{Fermion}, c::Contraction{Fermion}) =
-    fermionic_structural_zero(c.out, c.in)
-_twopi_anchor_is_zero(::Type{Mixed}, c::Contraction{Mixed}) =
-    mixed_structural_zero(c.out, c.in)
+function _twopi_anchor_is_zero(::Type{Fermion}, c::Contraction{Fermion})
+    return fermionic_structural_zero(c.out, c.in)
+end
+function _twopi_anchor_is_zero(::Type{Mixed}, c::Contraction{Mixed})
+    return mixed_structural_zero(c.out, c.in)
+end
 
 function _twopi_fourier_anchored_diagram(
     contractions::FixedVector{E,Contraction{S}},
@@ -109,9 +111,7 @@ function twopi_fourier_self_energy(
             component = if bosonic_target
                 _twopi_physical_component(keldysh_index(cut.in), keldysh_index(cut.out))
             else
-                _twopi_physical_component_fermion(
-                    keldysh_index(cut.in), keldysh_index(cut.out)
-                )
+                _twopi_physical_component_fermion(keldysh_index(cut.in), keldysh_index(cut.out))
             end
             iszero(component) && continue
 

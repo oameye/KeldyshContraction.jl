@@ -149,7 +149,9 @@ function is_physical(args::Vector{Field{S}}) where {S<:Statistics}
 end
 is_physical(a::QMul) = is_physical(a.args_nc)
 is_physical(a::QAdd) = all(is_physical, a.arguments)
-is_physical(f::Field) = is_self_conjugate(f) ? true : (is_unbarred(f) ? !is_in(f) : !is_out(f))
+function is_physical(f::Field)
+    return is_self_conjugate(f) ? true : (is_unbarred(f) ? !is_in(f) : !is_out(f))
+end
 
 function (L::InteractionLagrangian)(i::Int)
     new_lagrangian = set_position(L.lagrangian, Bulk(i))

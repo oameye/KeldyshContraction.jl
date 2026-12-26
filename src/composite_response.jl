@@ -22,8 +22,7 @@ function TwoBodyLossHSResponse(
 ) where {C<:Number,S<:Statistics,O,E1,E2}
     isequal(target_family(polarization), family) ||
         throw(ArgumentError("HS response family must equal the polarization target family"))
-    is_bosonic(family) ||
-        throw(ArgumentError("HS response family must be bosonic"))
+    is_bosonic(family) || throw(ArgumentError("HS response family must be bosonic"))
     coherent_parameter == loss_parameter &&
         throw(ArgumentError("coherent and loss parameters must be distinct"))
     return TwoBodyLossHSResponse{C,S,O,E1,E2}(
@@ -275,9 +274,7 @@ function twopi_composite_fourier_self_energy(
             component = if bosonic_target
                 _twopi_physical_component(keldysh_index(cut.in), keldysh_index(cut.out))
             else
-                _twopi_physical_component_fermion(
-                    keldysh_index(cut.in), keldysh_index(cut.out)
-                )
+                _twopi_physical_component_fermion(keldysh_index(cut.in), keldysh_index(cut.out))
             end
             iszero(component) && continue
 

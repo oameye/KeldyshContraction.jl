@@ -28,9 +28,7 @@ function Base.isequal(
 ) where {S,N,E,E2}
     return isequal(a.legs, b.legs) && isequal(a.contractions, b.contractions)
 end
-function Base.:(==)(
-    a::VertexDiagram{S,N,E,E2}, b::VertexDiagram{S,N,E,E2}
-) where {S,N,E,E2}
+function Base.:(==)(a::VertexDiagram{S,N,E,E2}, b::VertexDiagram{S,N,E,E2}) where {S,N,E,E2}
     return isequal(a, b)
 end
 function Base.hash(d::VertexDiagram, h::UInt)
@@ -350,7 +348,9 @@ end
 #  Higher-point 1PI vertex generation
 ##########################################
 
-@inline function _vertex_field_matches(candidate::Field{S}, target::Field{S})::Bool where {S}
+@inline function _vertex_field_matches(
+    candidate::Field{S}, target::Field{S}
+)::Bool where {S}
     return isequal(field_family(candidate), field_family(target)) &&
            orientation(candidate) === orientation(target) &&
            keldysh_index(candidate) === keldysh_index(target) &&
@@ -445,7 +445,9 @@ function _vertex_onepi_pairings_for_term!(
     used = fill(false, n_total)
     imag_factor = convert(D, im^E)
 
-    _foreach_ordered_leg_selection!(args_nc, external_fields, chosen, used, 1) do leg_indices
+    _foreach_ordered_leg_selection!(
+        args_nc, external_fields, chosen, used, 1
+    ) do leg_indices
         ext_sign = _external_extraction_sign(S, args_nc, leg_indices)
         leg_fields = Field{S}[
             _set_reg_to_zero ? set_reg_to_zero(args_nc[idx]) : args_nc[idx] for
@@ -455,7 +457,9 @@ function _vertex_onepi_pairings_for_term!(
 
         if E == 0
             _is_one_particle_irreducible_bulk(Contraction{S}[], Val(O)) || return nothing
-            _, _, mapping = _canonicalize_open_graph(leg_positions, Contraction{S}[], Val(O))
+            _, _, mapping = _canonicalize_open_graph(
+                leg_positions, Contraction{S}[], Val(O)
+            )
             canon_legs = Field{S}[relabel_bulk_position(f, mapping) for f in leg_fields]
             fixed_legs = _fixed_vector(canon_legs, Val(N))
             fixed_edges = FixedVector{0,Edge{S}}(Edge{S}[])
@@ -488,7 +492,12 @@ function _vertex_onepi_pairings_for_term!(
         rem_sign = canonicalize_fields!(rem)
         destroys, creates = prepare_args(rem, Val(E))
         candidates = wick_candidates(
-            destroys, creates, Val(E); regularise, _set_reg_to_zero, skip_external_pair=false
+            destroys,
+            creates,
+            Val(E);
+            regularise,
+            _set_reg_to_zero,
+            skip_external_pair=false,
         )
         any(isempty, candidates) && return nothing
 
@@ -502,7 +511,9 @@ function _vertex_onepi_pairings_for_term!(
 
         for (key, weight) in matching_weights
             iszero(weight) && continue
-            contractions_vec = contractions_from_matching_key(key, candidates, Contraction{S})
+            contractions_vec = contractions_from_matching_key(
+                key, candidates, Contraction{S}
+            )
             _is_one_particle_irreducible_bulk(contractions_vec, Val(O)) || continue
             has_zero_loop(contractions_vec) && continue
 
@@ -518,7 +529,9 @@ function _vertex_onepi_pairings_for_term!(
             sort!(canon_contractions; by=sort_by_position_and_type)
 
             fixed_legs = _fixed_vector(canon_legs, Val(N))
-            fixed_edges = _fixed_vector(Edge{S}[Edge(c) for c in canon_contractions], Val(E))
+            fixed_edges = _fixed_vector(
+                Edge{S}[Edge(c) for c in canon_contractions], Val(E)
+            )
             topo = _safe_topology_signature(canon_contractions, Val(O), Val(E2))
             vdiag = VertexDiagram{S,N,E,E2}(fixed_legs, fixed_edges, topo)
 
@@ -571,9 +584,7 @@ function _admissible_external_tuples(
     return sort!(collect(result))
 end
 
-function _promote_external_fields(
-    ::Type{Boson}, fields::NTuple{N,Field{Boson}}
-) where {N}
+function _promote_external_fields(::Type{Boson}, fields::NTuple{N,Field{Boson}}) where {N}
     return fields
 end
 function _promote_external_fields(
@@ -581,9 +592,7 @@ function _promote_external_fields(
 ) where {N}
     return fields
 end
-function _promote_external_fields(
-    ::Type{Mixed}, fields::NTuple{N,Field}
-) where {N}
+function _promote_external_fields(::Type{Mixed}, fields::NTuple{N,Field}) where {N}
     return ntuple(k -> promote_field(Mixed, fields[k]), Val(N))
 end
 

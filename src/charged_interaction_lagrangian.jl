@@ -42,9 +42,7 @@ function _canonical_charge_assignment(
         elseif family isa FieldFamily{S}
             family
         else
-            throw(
-                ArgumentError("charge assignment statistics do not match the interaction")
-            )
+            throw(ArgumentError("charge assignment statistics do not match the interaction"))
         end
         charge isa Integer || throw(ArgumentError("field charges must be integers"))
         family in seen && throw(

@@ -35,7 +35,8 @@ import KeldyshContraction as KC
     @test p_sub == convert(KC.BackgroundPolynomial{KC.ComplexRationals}, 2)
 
     # Atomic differentiation and zero-division edge cases
-    @test @inferred(KC.differentiate_background(φc, φc)) == one(KC.BackgroundPolynomial{Int})
+    @test @inferred(KC.differentiate_background(φc, φc)) ==
+        one(KC.BackgroundPolynomial{Int})
     @test iszero(@inferred(KC.differentiate_background(φc, φq)))
     z = zero(KC.BackgroundPolynomial{Int})
     @test_throws DivideError z / z
@@ -68,7 +69,8 @@ end
     # Mass shift: -(1/4) φ_c^2 δφ_c δφ_q  (= -(λ φ_0^2 / 2) δφ_c δφ_q for φ_c = √2 φ_0)
     @test only(KC.terms(L2)) == (-(1 // 4) * φc^2) * c * q
     # Cubic: -(1/4) φ_c δφ_c^2 δφ_q - (1/12) φ_c δφ_q^3
-    @test Set(KC.terms(L3)) == Set(KC.terms((-(1 // 4) * φc) * c^2 * q + (-(1 // 12) * φc) * q^3))
+    @test Set(KC.terms(L3)) ==
+        Set(KC.terms((-(1 // 4) * φc) * c^2 * q + (-(1 // 12) * φc) * q^3))
     # Quartic: unchanged
     @test Set(KC.terms(L4)) == Set(KC.terms(convert(typeof(L4), L_real_expr)))
 
@@ -104,7 +106,10 @@ end
         values(KC.retarded_component(Σ_beliaev).diagrams),
     )
     @test all(
-        coeff -> !iszero(KC.differentiate_background(KC.differentiate_background(coeff, φc), φc)),
+        coeff ->
+            !iszero(
+                KC.differentiate_background(KC.differentiate_background(coeff, φc), φc)
+            ),
         values(KC.retarded_component(Σ_beliaev).diagrams),
     )
 
@@ -140,12 +145,8 @@ end
     tadpoles = KC.tadpole_terms(eom)
     @test length(tadpoles) == 2
 
-    normal_entries = [
-        (k, v) for (k, v) in tadpoles if k.kind === KC.TadpoleKind.Normal
-    ]
-    anom_entries = [
-        (k, v) for (k, v) in tadpoles if k.kind === KC.TadpoleKind.Anomalous
-    ]
+    normal_entries = [(k, v) for (k, v) in tadpoles if k.kind === KC.TadpoleKind.Normal]
+    anom_entries = [(k, v) for (k, v) in tadpoles if k.kind === KC.TadpoleKind.Anomalous]
     @test length(normal_entries) == 1
     @test length(anom_entries) == 1
 
@@ -199,14 +200,10 @@ end
     )
     @test ret_vals == fill(convert(KC.ComplexRationals, im), 3)
     @test adv_vals == fill(convert(KC.ComplexRationals, im), 3)
-    @test kel_vals == KC.ComplexRationals[
-        im // 2, im // 2, im // 2, im, im, im
-    ]
+    @test kel_vals == KC.ComplexRationals[im // 2, im // 2, im // 2, im, im, im]
 
     for comp in (
-        KC.retarded_component(Σ_BL),
-        KC.advanced_component(Σ_BL),
-        KC.keldysh_component(Σ_BL),
+        KC.retarded_component(Σ_BL), KC.advanced_component(Σ_BL), KC.keldysh_component(Σ_BL)
     )
         for coeff in values(comp.diagrams)
             @test length(coeff.terms) == 1
@@ -293,18 +290,14 @@ end
     @test only(keys(KC.tadpole_terms(eom_phys))).edgetype === KC.PropagatorType.Keldysh
     @test length(KC.tadpole_terms(eom_formal)) == 3
     @test Set(t.edgetype for t in keys(KC.tadpole_terms(eom_formal))) == Set([
-        KC.PropagatorType.Keldysh,
-        KC.PropagatorType.Retarded,
-        KC.PropagatorType.Advanced,
+        KC.PropagatorType.Keldysh, KC.PropagatorType.Retarded, KC.PropagatorType.Advanced
     ])
 
     # Shifting fermionic fields by a commuting c-number background is rejected
     ψ1 = yuk_ψ[One]
     @test_throws ArgumentError KC.shift_field(bar(ψ1) * ψ1, yuk_ψ => :η)
     @test_throws ArgumentError KC.shift_field(bar(ψ1) * ψ1, ψ1 => :η)
-    @test_throws ArgumentError KC.shift_field(
-        yuk_χ[Classical] * bar(ψ1) * ψ1, yuk_ψ => :η
-    )
+    @test_throws ArgumentError KC.shift_field(yuk_χ[Classical] * bar(ψ1) * ψ1, yuk_ψ => :η)
 end
 
 @testset "Mixed Bose-Fermi Yukawa condensate shift" begin
@@ -312,9 +305,8 @@ end
     χc, χq = yuk_χ[Classical], yuk_χ[Quantum]
 
     # Yukawa interaction in Keldysh basis: χ_c (bar(ψ)_1 ψ_1 + bar(ψ)_2 ψ_2) + χ_q (bar(ψ)_2 ψ_1 + bar(ψ)_1 ψ_2)
-    yukawa_expr = (1 // 2) * (
-        χc * (bar(ψ1) * ψ1 + bar(ψ2) * ψ2) + χq * (bar(ψ2) * ψ1 + bar(ψ1) * ψ2)
-    )
+    yukawa_expr =
+        (1 // 2) * (χc * (bar(ψ1) * ψ1 + bar(ψ2) * ψ2) + χq * (bar(ψ2) * ψ1 + bar(ψ1) * ψ2))
     shifted_yuk = @inferred KC.shift_field(yukawa_expr, yuk_χ => :χ0; is_real=true)
 
     χ0c = KC.BackgroundField(:χ0, Classical; is_real=true)

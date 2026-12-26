@@ -49,8 +49,12 @@ end
         _, contribs = _only_graph_contribs(KC.retarded_component(iΣF_b))
         @test length(contribs) == 2
 
-        hartree = only(filter(x -> KC.vertex_arguments(x.vertex_factor) == [zero_q], contribs))
-        fock = only(filter(x -> KC.vertex_arguments(x.vertex_factor) == [exchange_q], contribs))
+        hartree = only(
+            filter(x -> KC.vertex_arguments(x.vertex_factor) == [zero_q], contribs)
+        )
+        fock = only(
+            filter(x -> KC.vertex_arguments(x.vertex_factor) == [exchange_q], contribs)
+        )
 
         @test hartree.index_tensor == N_poly * delta_ab
         @test fock.index_tensor == delta_ab
@@ -65,7 +69,9 @@ end
                 filter(x -> KC.vertex_arguments(x.vertex_factor) == [zero_q], g_contribs)
             )
             g_fock = only(
-                filter(x -> KC.vertex_arguments(x.vertex_factor) == [exchange_q], g_contribs)
+                filter(
+                    x -> KC.vertex_arguments(x.vertex_factor) == [exchange_q], g_contribs
+                ),
             )
             @test g_hartree.index_tensor == N_poly * delta_ab
             @test g_fock.index_tensor == delta_ab
@@ -75,27 +81,38 @@ end
         basis_vals = [2.3, 0.7]
         for N_val in (1, 2, 4)
             total =
-                @inferred(KC.evaluate_nonlocal_contribution(V, hartree, basis_vals, N_val)) +
-                @inferred(KC.evaluate_nonlocal_contribution(V, fock, basis_vals, N_val))
+                @inferred(
+                    KC.evaluate_nonlocal_contribution(V, hartree, basis_vals, N_val)
+                ) + @inferred(KC.evaluate_nonlocal_contribution(V, fock, basis_vals, N_val))
             expected = hartree.coefficient * (N_val * yukawa(0.0) + yukawa(2.3 - 0.7))
             @test isapprox(total, expected; rtol=1e-12)
         end
 
         # N = 1 matches unindexed evaluate_nonlocal_contribution identically.
         _, raw_contribs = _only_graph_contribs(KC.retarded_component(ΣF_b))
-        raw_sum = sum(KC.evaluate_nonlocal_contribution(V, x, basis_vals) for x in raw_contribs)
-        n1_sum = sum(KC.evaluate_nonlocal_contribution(V, x, basis_vals, 1) for x in contribs)
+        raw_sum = sum(
+            KC.evaluate_nonlocal_contribution(V, x, basis_vals) for x in raw_contribs
+        )
+        n1_sum = sum(
+            KC.evaluate_nonlocal_contribution(V, x, basis_vals, 1) for x in contribs
+        )
         @test isapprox(n1_sum, raw_sum; rtol=1e-12)
 
         # Concrete SUNModel(3) evaluates without explicit flavor_value; symbolic requires it.
         @test_throws ArgumentError KC.evaluate_nonlocal_contribution(V, hartree, basis_vals)
         iΣF_b3 = @inferred KC.contract_internal_indices(ΣF_b, KC.SUNModel(3))
         _, c3 = _only_graph_contribs(KC.retarded_component(iΣF_b3))
-        val3 = sum(@inferred(KC.evaluate_nonlocal_contribution(V, x, basis_vals)) for x in c3)
-        @test isapprox(val3, hartree.coefficient * (3 * yukawa(0.0) + yukawa(2.3 - 0.7)); rtol=1e-12)
+        val3 = sum(
+            @inferred(KC.evaluate_nonlocal_contribution(V, x, basis_vals)) for x in c3
+        )
+        @test isapprox(
+            val3, hartree.coefficient * (3 * yukawa(0.0) + yukawa(2.3 - 0.7)); rtol=1e-12
+        )
 
         # O(N) large-N scaling with coupling_power = -1: Hartree is LO O(N^0), Fock is NLO O(N^-1).
-        iΣF_on = @inferred KC.contract_internal_indices(ΣF_b, KC.ONModel(:N; coupling_power=-1))
+        iΣF_on = @inferred KC.contract_internal_indices(
+            ΣF_b, KC.ONModel(:N; coupling_power=-1)
+        )
         @test KC.large_n_order(iΣF_on) == 0
         lo = KC.filter_large_n(iΣF_on; max_subleading=0)
         nlo = KC.filter_large_n(iΣF_on; max_subleading=1)
@@ -105,7 +122,9 @@ end
         @test KC.vertex_arguments(only(lo_c).vertex_factor) == [zero_q]
         @test KC.large_n_factor(only(lo_c)) == KC.FlavorPolynomial(1, :N)
         @test length(nlo_c) == 2
-        @test KC.filter_large_n(ΣF_b, KC.ONModel(:N; coupling_power=-1); max_subleading=0) == lo
+        @test KC.filter_large_n(
+            ΣF_b, KC.ONModel(:N; coupling_power=-1); max_subleading=0
+        ) == lo
     end
 
     @testset "SU(N) Fermion Coulomb Hartree-Fock (N V(0) - V(k - q)) & Pauli exclusion" begin
@@ -126,8 +145,12 @@ end
         _, contribs = _only_graph_contribs(KC.retarded_component(iΣF_f))
         @test length(contribs) == 2
 
-        hartree = only(filter(x -> KC.vertex_arguments(x.vertex_factor) == [zero_q], contribs))
-        fock = only(filter(x -> KC.vertex_arguments(x.vertex_factor) == [exchange_q], contribs))
+        hartree = only(
+            filter(x -> KC.vertex_arguments(x.vertex_factor) == [zero_q], contribs)
+        )
+        fock = only(
+            filter(x -> KC.vertex_arguments(x.vertex_factor) == [exchange_q], contribs)
+        )
 
         @test hartree.index_tensor == N_poly * delta_ab
         @test fock.index_tensor == delta_ab
@@ -139,7 +162,9 @@ end
             @inferred(KC.evaluate_nonlocal_contribution(V, hartree, basis_vals, 2)) +
             @inferred(KC.evaluate_nonlocal_contribution(V, fock, basis_vals, 2))
         @test isapprox(
-            hf_n2, hartree.coefficient * (2 * coulomb(0.0) - coulomb(1.8 - (-0.6))); rtol=1e-12
+            hf_n2,
+            hartree.coefficient * (2 * coulomb(0.0) - coulomb(1.8 - (-0.6)));
+            rtol=1e-12,
         )
 
         # Concrete SUNModel(2) gives the exact same spin-1/2 Coulomb Hartree-Fock result.
@@ -164,7 +189,9 @@ end
         @test isapprox(contact_n2, hartree.coefficient * 3.7; rtol=1e-12)
 
         # PauliSpinModel(:exchange): Hartree vanishes (Tr(sigma^k) = 0), only Fock survives with 3 delta_{ab}.
-        iΣF_pauli = @inferred KC.contract_internal_indices(ΣF_f, KC.PauliSpinModel(:exchange))
+        iΣF_pauli = @inferred KC.contract_internal_indices(
+            ΣF_f, KC.PauliSpinModel(:exchange)
+        )
         _, p_contribs = _only_graph_contribs(KC.retarded_component(iΣF_pauli))
         @test length(p_contribs) == 1
         p_fock = only(p_contribs)
@@ -195,7 +222,9 @@ end
         ρ_χ_cl = bar(χc) * χc + bar(χq) * χq
         ρ_χ_qu = bar(χc) * χq + bar(χq) * χc
 
-        V = KC.transfer_kernel(:Vbf, q -> 2.0 / (1.0 + q^2); transfer_slots=[1, 2], symmetric=true)
+        V = KC.transfer_kernel(
+            :Vbf, q -> 2.0 / (1.0 + q^2); transfer_slots=[1, 2], symmetric=true
+        )
         L_bf =
             (-1 // 4) * KC.nonlocal_vertex(V, ρ_ψ_cl, ρ_χ_qu) +
             (-1 // 4) * KC.nonlocal_vertex(V, ρ_ψ_qu, ρ_χ_cl)
@@ -282,9 +311,9 @@ end
         # Large-N RPA hierarchy: boson polarization O(N^0) dominates Migdal self-energy O(N^-1).
         @test KC.large_n_order(iΣ_χ_rpa) > KC.large_n_order(iΣ_ψ_rpa)
         @test length(KC.filter_large_n(iΣ_χ_rpa; max_subleading=0).retarded) ==
-              length(iΣ_χ_rpa.retarded)
+            length(iΣ_χ_rpa.retarded)
         @test length(KC.filter_large_n(iΣ_ψ_rpa; max_subleading=0).retarded) ==
-              length(iΣ_ψ_rpa.retarded)
+            length(iΣ_ψ_rpa.retarded)
 
         # 3. 2PI Yukawa sunset vacuum diagram Gamma_2 (2 vertices, 1 boson line, 1 fermion loop):
         # factor N unscaled, O(N^0) under g/sqrt(N).
@@ -302,10 +331,12 @@ end
 
     # Concrete N = 2 (spin-1/2 Holstein-Frohlich / electron-phonon): Pi_chi = 2, Sigma_psi = 1 * delta_{ab}, Gamma_2 = 2.
     model_n2 = KC.SUNModel(2; flavored=[cf_ψ])
-    for term in KC.indexed_terms(KC.retarded_component(KC.contract_internal_indices(Σ_χ, model_n2)))
+    for term in
+        KC.indexed_terms(KC.retarded_component(KC.contract_internal_indices(Σ_χ, model_n2)))
         @test term.index_tensor == KC.IndexTensor(2)
     end
-    for term in KC.indexed_terms(KC.retarded_component(KC.contract_internal_indices(Σ_ψ, model_n2)))
+    for term in
+        KC.indexed_terms(KC.retarded_component(KC.contract_internal_indices(Σ_ψ, model_n2)))
         @test term.index_tensor == delta_ab
     end
     for term in KC.indexed_terms(KC.contract_internal_indices(Γ2_yuk, model_n2))

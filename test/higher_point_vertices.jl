@@ -57,9 +57,7 @@ import KeldyshContraction as KC
         parameter=:g,
     )
     Γ3_tri = @inferred KC.effective_vertex(L_tri, (q, c, bar(c)), Val(3), Val(3))
-    gk_tris = [
-        v for (d, v) in Γ3_tri if all(KC.is_keldysh, KC.contractions(d))
-    ]
+    gk_tris = [v for (d, v) in Γ3_tri if all(KC.is_keldysh, KC.contractions(d))]
     @test length(gk_tris) == 3
     @test all(v == im for v in gk_tris)
 
@@ -166,7 +164,7 @@ end
     pp_ident = [
         v for (d, v) in Γ4_ident if
         KC.position(KC.vertex_legs(d)[1]) == KC.position(KC.vertex_legs(d)[2]) &&
-        all(KC.is_keldysh, KC.contractions(d))
+            all(KC.is_keldysh, KC.contractions(d))
     ]
     @test length(pp_ident) == 1
     @test only(pp_ident) == -im
@@ -175,7 +173,10 @@ end
 @testset "complex |psi|^4 Keldysh 1-loop EffectiveVertex (pp ladder + ph bubbles)" begin
     c, q = hpv_ψ[Classical], hpv_ψ[Quantum]
     L_psi4 = InteractionLagrangian(
-        -((1 // 2) * (c^2 + q^2) * bar(c) * bar(q) + (1 // 2) * c * q * (bar(c)^2 + bar(q)^2)),
+        -(
+            (1 // 2) * (c^2 + q^2) * bar(c) * bar(q) +
+            (1 // 2) * c * q * (bar(c)^2 + bar(q)^2)
+        ),
         :g,
     )
 
@@ -191,7 +192,8 @@ end
     # Quantum < Classical) as well as explicit unsorted (c, c, bar(c), bar(q)).
     Γ4_cc_qc = @inferred KC.effective_vertex(L_psi4, (c, c, bar(q), bar(c)), Val(2), Val(2))
     @test !isempty(Γ4_cc_qc)
-    @test KC.vertex_component(Γ4_all, (Classical, Classical, Quantum, Classical)) == Γ4_cc_qc
+    @test KC.vertex_component(Γ4_all, (Classical, Classical, Quantum, Classical)) ==
+        Γ4_cc_qc
 
     Γ4_cc_cq = @inferred KC.effective_vertex(L_psi4, (c, c, bar(c), bar(q)), Val(2), Val(2))
     @test length(Γ4_cc_cq) == length(Γ4_cc_qc)
@@ -231,7 +233,10 @@ end
 @testset "EffectiveVertex from DressedPropagator (N = 2 consistency with -SelfEnergy)" begin
     c, q = hpv_ψ[Classical], hpv_ψ[Quantum]
     L = InteractionLagrangian(
-        -((1 // 2) * (c^2 + q^2) * bar(c) * bar(q) + (1 // 2) * c * q * (bar(c)^2 + bar(q)^2)),
+        -(
+            (1 // 2) * (c^2 + q^2) * bar(c) * bar(q) +
+            (1 // 2) * c * q * (bar(c)^2 + bar(q)^2)
+        ),
         :g,
     )
     G = DressedPropagator(L, Val(1), Val(3); simplify=false)
@@ -248,8 +253,10 @@ end
     kel_Γ = KC.vertex_component(Γ2_from_G, (Quantum, Quantum))
     @test ret_Γ == KC.effective_vertex(L, (c, bar(q)), Val(1), Val(1); simplify=false)
     @test adv_Γ == KC.effective_vertex(L, (q, bar(c)), Val(1), Val(1); simplify=false)
-    @test sum(values(KC.vertex_terms(ret_Γ))) == -sum(values(KC.retarded_component(Σ).diagrams))
-    @test sum(values(KC.vertex_terms(adv_Γ))) == -sum(values(KC.advanced_component(Σ).diagrams))
+    @test sum(values(KC.vertex_terms(ret_Γ))) ==
+        -sum(values(KC.retarded_component(Σ).diagrams))
+    @test sum(values(KC.vertex_terms(adv_Γ))) ==
+        -sum(values(KC.advanced_component(Σ).diagrams))
     @test isempty(kel_Γ) == isempty(KC.keldysh_component(Σ).diagrams)
 
     # Fermionic N = 2 consistency: effective_vertex(G_f) must match effective_vertex(L_f, ...)
@@ -259,16 +266,14 @@ end
     G_f = DressedPropagator(L_f, Val(1), Val(3); simplify=false)
     Γ2_f_from_G = @inferred KC.effective_vertex(G_f)
     @test KC.vertex_component(Γ2_f_from_G, (One, One)) ==
-          KC.effective_vertex(L_f, (f1, bar(f1)), Val(1), Val(1); simplify=false)
+        KC.effective_vertex(L_f, (f1, bar(f1)), Val(1), Val(1); simplify=false)
     @test KC.vertex_component(Γ2_f_from_G, (Two, Two)) ==
-          KC.effective_vertex(L_f, (f2, bar(f2)), Val(1), Val(1); simplify=false)
+        KC.effective_vertex(L_f, (f2, bar(f2)), Val(1), Val(1); simplify=false)
 end
 
 @testset "Fermionic EffectiveVertex Grassmann antisymmetry" begin
     f1, f2 = hpv_f[One], hpv_f[Two]
-    L_f = InteractionLagrangian(
-        (1 // 2) * (f1 * f2 * bar(f1) * bar(f2)), :u
-    )
+    L_f = InteractionLagrangian((1 // 2) * (f1 * f2 * bar(f1) * bar(f2)), :u)
     # Tree-level 4-fermion vertex: swapping the first two fermionic legs negates the amplitude.
     Γ_12 = @inferred KC.effective_vertex(L_f, (f1, f2, bar(f1), bar(f2)), Val(1), Val(0))
     Γ_21 = @inferred KC.effective_vertex(L_f, (f2, f1, bar(f1), bar(f2)), Val(1), Val(0))
@@ -276,9 +281,7 @@ end
     @test only(values(KC.vertex_terms(Γ_12))) == -only(values(KC.vertex_terms(Γ_21)))
 
     # 1-loop (O = 2, N = 4, E = 2) fermionic 4-point vertex Grassmann antisymmetry.
-    L_f2 = InteractionLagrangian(
-        (1 // 2) * (f1 * f2 * bar(f1) * bar(f2)), :u
-    )
+    L_f2 = InteractionLagrangian((1 // 2) * (f1 * f2 * bar(f1) * bar(f2)), :u)
     Γ1l_12 = @inferred KC.effective_vertex(L_f2, (f1, f2, bar(f1), bar(f2)), Val(2), Val(2))
     Γ1l_21 = @inferred KC.effective_vertex(L_f2, (f2, f1, bar(f1), bar(f2)), Val(2), Val(2))
     @test !isempty(Γ1l_12)
@@ -318,14 +321,21 @@ end
     Λ_from_phys_Σ = @inferred KC.bethe_salpeter_kernel(Σ_phys, hpv_φ)
     @test KC.bethe_salpeter_kernel(Σ_phys) == Λ_from_phys_Σ
     @test Λ_from_phys_Σ == Λ_phys
-    @test isempty(KC.bethe_salpeter_component(Λ_phys, (Classical, Classical, Quantum, Quantum)))
-    @test length(KC.bethe_salpeter_component(Λ_phys, (Quantum, Quantum, Classical, Classical))) == 1
+    @test isempty(
+        KC.bethe_salpeter_component(Λ_phys, (Classical, Classical, Quantum, Quantum))
+    )
+    @test length(
+        KC.bethe_salpeter_component(Λ_phys, (Quantum, Quantum, Classical, Classical))
+    ) == 1
 end
 
 @testset "2PI Bethe-Salpeter kernel: phi^4 basketball (1-loop 2PI exchange kernel)" begin
     c, q = hpv_ψ[Classical], hpv_ψ[Quantum]
     L_psi4 = InteractionLagrangian(
-        -((1 // 2) * (c^2 + q^2) * bar(c) * bar(q) + (1 // 2) * c * q * (bar(c)^2 + bar(q)^2)),
+        -(
+            (1 // 2) * (c^2 + q^2) * bar(c) * bar(q) +
+            (1 // 2) * c * q * (bar(c)^2 + bar(q)^2)
+        ),
         :g,
     )
     Γ2_bball = TwoPIEffectiveAction(L_psi4, Val(2), Val(4))
@@ -432,7 +442,9 @@ end
     for (diag, coeff) in Λ_fχ
         att = diag.attachments
         swapped_ext = KC.Position[att[3], att[4], att[1], att[2]]
-        swapped_keldysh = (diag.keldysh[3], diag.keldysh[4], diag.keldysh[1], diag.keldysh[2])
+        swapped_keldysh = (
+            diag.keldysh[3], diag.keldysh[4], diag.keldysh[1], diag.keldysh[2]
+        )
         transposed = KC._canonical_bs_diagram(
             collect(KC.contractions(diag)),
             swapped_ext,

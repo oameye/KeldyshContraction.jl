@@ -223,9 +223,7 @@ function _extract_graphs(
     return graphs
 end
 
-function _extract_graphs(
-    ds::Vector{<:Diagram}; caption::String=""
-)::Vector{_DiagramGraph}
+function _extract_graphs(ds::Vector{<:Diagram}; caption::String="")::Vector{_DiagramGraph}
     graphs = _DiagramGraph[]
     sizehint!(graphs, length(ds))
     for (idx, d) in enumerate(ds)
@@ -280,9 +278,7 @@ function _extract_component_graphs(
     return graphs
 end
 
-function _extract_graphs(
-    Γ::TwoPIEffectiveAction; caption::String=""
-)::Vector{_DiagramGraph}
+function _extract_graphs(Γ::TwoPIEffectiveAction; caption::String="")::Vector{_DiagramGraph}
     entries = collect(Γ.diagrams)
     sort!(entries; by=p -> repr(p.first))
     graphs = _DiagramGraph[]
@@ -401,7 +397,10 @@ function _escape_latex_text(s::String)::String
 end
 
 function _render_tikz_graph(
-    g::_DiagramGraph; scale_x::Float64=5.0, scale_y::Float64=3.2, boson_style::String="boson"
+    g::_DiagramGraph;
+    scale_x::Float64=5.0,
+    scale_y::Float64=3.2,
+    boson_style::String="boson",
 )::String
     coords = _layout_vertices(g.vertices)
     io = IOBuffer()
@@ -411,9 +410,14 @@ function _render_tikz_graph(
         x, y = coords[v.id]
         tx = _round2(x * scale_x)
         ty = _round2((1.0 - y) * scale_y)
-        node_label = v.is_external ? string("\$\\mathrm{", v.label, "}\$") :
-                     string("\$", v.label, "\$")
-        println(io, "    \\vertex (", v.label, ") at (", tx, ", ", ty, ") {", node_label, "};")
+        node_label = if v.is_external
+            string("\$\\mathrm{", v.label, "}\$")
+        else
+            string("\$", v.label, "\$")
+        end
+        println(
+            io, "    \\vertex (", v.label, ") at (", tx, ", ", ty, ") {", node_label, "};"
+        )
     end
     println(io, "    \\diagram* {")
     for e in g.edges
@@ -456,17 +460,12 @@ function _render_tikz_graph(
 end
 
 function _render_tikz_graphs(
-    graphs::Vector{_DiagramGraph};
-    standalone::Bool=false,
-    boson_style::String="boson",
+    graphs::Vector{_DiagramGraph}; standalone::Bool=false, boson_style::String="boson"
 )::String
     body = if isempty(graphs)
         "% empty diagram collection"
     else
-        join(
-            [_render_tikz_graph(g; boson_style=boson_style) for g in graphs],
-            "\n\\quad\n",
-        )
+        join([_render_tikz_graph(g; boson_style=boson_style) for g in graphs], "\n\\quad\n")
     end
     if standalone
         io = IOBuffer()
@@ -494,7 +493,18 @@ Set `standalone=true` to wrap the output in a compilable `standalone` LaTeX docu
 (targeting `lualatex`, as required by `tikz-feynman`).
 """
 function to_tikz(
-    obj::Union{Contraction,Edge,Diagram,Pair{<:Diagram,<:Number},TwoPIDiagram,Pair{<:TwoPIDiagram,<:Number},Diagrams,TwoPIEffectiveAction,Vector{<:Diagram},Dict};
+    obj::Union{
+        Contraction,
+        Edge,
+        Diagram,
+        Pair{<:Diagram,<:Number},
+        TwoPIDiagram,
+        Pair{<:TwoPIDiagram,<:Number},
+        Diagrams,
+        TwoPIEffectiveAction,
+        Vector{<:Diagram},
+        Dict,
+    };
     standalone::Bool=false,
     caption::String="",
     boson_style::String="boson",
@@ -526,7 +536,9 @@ function _write_dot_body(io::IO, g::_DiagramGraph, id_prefix::String, indent::St
     for v in g.vertices
         nid = string(id_prefix, v.label)
         if v.is_external
-            println(io, indent, nid, " [label=\"", _escape_dot(v.label), "\", shape=plaintext];")
+            println(
+                io, indent, nid, " [label=\"", _escape_dot(v.label), "\", shape=plaintext];"
+            )
         else
             println(
                 io,
@@ -569,7 +581,9 @@ function _write_dot_body(io::IO, g::_DiagramGraph, id_prefix::String, indent::St
     return nothing
 end
 
-function _render_dot_graphs(graphs::Vector{_DiagramGraph}; graph_name::String="FeynmanDiagram")::String
+function _render_dot_graphs(
+    graphs::Vector{_DiagramGraph}; graph_name::String="FeynmanDiagram"
+)::String
     io = IOBuffer()
     println(io, "digraph \"", _escape_dot(graph_name), "\" {")
     println(io, "  rankdir=LR;")
@@ -602,7 +616,18 @@ Export a Feynman diagram or diagram collection as a Graphviz DOT `digraph` strin
 labeled vertices, distinct bosonic/fermionic edge styles, and symmetry-factor captions.
 """
 function to_dot(
-    obj::Union{Contraction,Edge,Diagram,Pair{<:Diagram,<:Number},TwoPIDiagram,Pair{<:TwoPIDiagram,<:Number},Diagrams,TwoPIEffectiveAction,Vector{<:Diagram},Dict};
+    obj::Union{
+        Contraction,
+        Edge,
+        Diagram,
+        Pair{<:Diagram,<:Number},
+        TwoPIDiagram,
+        Pair{<:TwoPIDiagram,<:Number},
+        Diagrams,
+        TwoPIEffectiveAction,
+        Vector{<:Diagram},
+        Dict,
+    };
     graph_name::String="FeynmanDiagram",
     caption::String="",
 )::String
@@ -650,10 +675,20 @@ function _svg_arrow_polygon(
     b2_y = my - 4.0 * uy - 3.5 * py
     return string(
         "<polygon points=\"",
-        _round2(tip_x), ",", _round2(tip_y), " ",
-        _round2(b1_x), ",", _round2(b1_y), " ",
-        _round2(b2_x), ",", _round2(b2_y),
-        "\" fill=\"", color, "\"/>",
+        _round2(tip_x),
+        ",",
+        _round2(tip_y),
+        " ",
+        _round2(b1_x),
+        ",",
+        _round2(b1_y),
+        " ",
+        _round2(b2_x),
+        ",",
+        _round2(b2_y),
+        "\" fill=\"",
+        color,
+        "\"/>",
     )
 end
 
@@ -675,8 +710,14 @@ function _write_svg_panel(
 
     println(
         io,
-        "  <rect x=\"", _round2(ox + 2.0), "\" y=\"", _round2(oy + 2.0),
-        "\" width=\"", _round2(pw - 4.0), "\" height=\"", _round2(ph - 4.0),
+        "  <rect x=\"",
+        _round2(ox + 2.0),
+        "\" y=\"",
+        _round2(oy + 2.0),
+        "\" width=\"",
+        _round2(pw - 4.0),
+        "\" height=\"",
+        _round2(ph - 4.0),
         "\" rx=\"8\" fill=\"#ffffff\" stroke=\"#e5e7eb\" stroke-width=\"1\"/>",
     )
 
@@ -698,11 +739,27 @@ function _write_svg_panel(
             c2y = y1 + r * sin(θ + 0.65)
             println(
                 io,
-                "  <path d=\"M ", _round2(x1), " ", _round2(y1),
-                " C ", _round2(c1x), " ", _round2(c1y), ", ",
-                _round2(c2x), " ", _round2(c2y), ", ",
-                _round2(x1), " ", _round2(y1),
-                "\" fill=\"none\" stroke=\"", stroke, "\" stroke-width=\"2\"", dash, "/>",
+                "  <path d=\"M ",
+                _round2(x1),
+                " ",
+                _round2(y1),
+                " C ",
+                _round2(c1x),
+                " ",
+                _round2(c1y),
+                ", ",
+                _round2(c2x),
+                " ",
+                _round2(c2y),
+                ", ",
+                _round2(x1),
+                " ",
+                _round2(y1),
+                "\" fill=\"none\" stroke=\"",
+                stroke,
+                "\" stroke-width=\"2\"",
+                dash,
+                "/>",
             )
             lx = x1 + (r * 0.88) * cos(θ)
             ly = y1 + (r * 0.88) * sin(θ)
@@ -718,9 +775,15 @@ function _write_svg_panel(
             end
             println(
                 io,
-                "  <text x=\"", _round2(lx), "\" y=\"", _round2(ly),
-                "\" font-family=\"monospace\" font-size=\"11\" fill=\"", stroke,
-                "\" text-anchor=\"middle\">", lbl, "</text>",
+                "  <text x=\"",
+                _round2(lx),
+                "\" y=\"",
+                _round2(ly),
+                "\" font-family=\"monospace\" font-size=\"11\" fill=\"",
+                stroke,
+                "\" text-anchor=\"middle\">",
+                lbl,
+                "</text>",
             )
         else
             mx = 0.5 * (x1 + x2)
@@ -741,17 +804,40 @@ function _write_svg_panel(
             if abs(offset) < 1e-6
                 println(
                     io,
-                    "  <line x1=\"", _round2(x1), "\" y1=\"", _round2(y1),
-                    "\" x2=\"", _round2(x2), "\" y2=\"", _round2(y2),
-                    "\" stroke=\"", stroke, "\" stroke-width=\"2\"", dash, "/>",
+                    "  <line x1=\"",
+                    _round2(x1),
+                    "\" y1=\"",
+                    _round2(y1),
+                    "\" x2=\"",
+                    _round2(x2),
+                    "\" y2=\"",
+                    _round2(y2),
+                    "\" stroke=\"",
+                    stroke,
+                    "\" stroke-width=\"2\"",
+                    dash,
+                    "/>",
                 )
             else
                 println(
                     io,
-                    "  <path d=\"M ", _round2(x1), " ", _round2(y1),
-                    " Q ", _round2(cx), " ", _round2(cy), " ",
-                    _round2(x2), " ", _round2(y2),
-                    "\" fill=\"none\" stroke=\"", stroke, "\" stroke-width=\"2\"", dash, "/>",
+                    "  <path d=\"M ",
+                    _round2(x1),
+                    " ",
+                    _round2(y1),
+                    " Q ",
+                    _round2(cx),
+                    " ",
+                    _round2(cy),
+                    " ",
+                    _round2(x2),
+                    " ",
+                    _round2(y2),
+                    "\" fill=\"none\" stroke=\"",
+                    stroke,
+                    "\" stroke-width=\"2\"",
+                    dash,
+                    "/>",
                 )
             end
             # Midpoint on quadratic Bezier: B(0.5) = 0.25*P0 + 0.5*C + 0.25*P1
@@ -766,9 +852,15 @@ function _write_svg_panel(
             ly = bmy + lbl_shift * py
             println(
                 io,
-                "  <text x=\"", _round2(lx), "\" y=\"", _round2(ly),
-                "\" font-family=\"monospace\" font-size=\"11\" fill=\"", stroke,
-                "\" text-anchor=\"middle\">", lbl, "</text>",
+                "  <text x=\"",
+                _round2(lx),
+                "\" y=\"",
+                _round2(ly),
+                "\" font-family=\"monospace\" font-size=\"11\" fill=\"",
+                stroke,
+                "\" text-anchor=\"middle\">",
+                lbl,
+                "</text>",
             )
         end
     end
@@ -779,21 +871,32 @@ function _write_svg_panel(
         if v.is_external
             println(
                 io,
-                "  <text x=\"", _round2(vx), "\" y=\"", _round2(vy + 4.0),
+                "  <text x=\"",
+                _round2(vx),
+                "\" y=\"",
+                _round2(vy + 4.0),
                 "\" font-family=\"sans-serif\" font-size=\"12\" font-weight=\"bold\" fill=\"#374151\" text-anchor=\"middle\">",
-                vlbl, "</text>",
+                vlbl,
+                "</text>",
             )
         else
             println(
                 io,
-                "  <circle cx=\"", _round2(vx), "\" cy=\"", _round2(vy),
+                "  <circle cx=\"",
+                _round2(vx),
+                "\" cy=\"",
+                _round2(vy),
                 "\" r=\"11\" fill=\"#1f2937\"/>",
             )
             println(
                 io,
-                "  <text x=\"", _round2(vx), "\" y=\"", _round2(vy + 4.0),
+                "  <text x=\"",
+                _round2(vx),
+                "\" y=\"",
+                _round2(vy + 4.0),
                 "\" font-family=\"sans-serif\" font-size=\"10\" fill=\"#ffffff\" text-anchor=\"middle\">",
-                vlbl, "</text>",
+                vlbl,
+                "</text>",
             )
         end
     end
@@ -801,9 +904,13 @@ function _write_svg_panel(
     if !isempty(g.caption)
         println(
             io,
-            "  <text x=\"", _round2(ox + 0.5 * pw), "\" y=\"", _round2(oy + ph - 12.0),
+            "  <text x=\"",
+            _round2(ox + 0.5 * pw),
+            "\" y=\"",
+            _round2(oy + ph - 12.0),
             "\" font-family=\"monospace\" font-size=\"11\" fill=\"#4b5563\" text-anchor=\"middle\">",
-            _escape_xml(g.caption), "</text>",
+            _escape_xml(g.caption),
+            "</text>",
         )
     end
     return nothing
@@ -818,8 +925,18 @@ function _render_svg_graphs(
     if n == 0
         return string(
             "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 ",
-            width, " ", height, "\" width=\"", width, "\" height=\"", height, "\">\n",
-            "  <text x=\"", _round2(0.5 * pw), "\" y=\"", _round2(0.5 * ph),
+            width,
+            " ",
+            height,
+            "\" width=\"",
+            width,
+            "\" height=\"",
+            height,
+            "\">\n",
+            "  <text x=\"",
+            _round2(0.5 * pw),
+            "\" y=\"",
+            _round2(0.5 * ph),
             "\" font-family=\"sans-serif\" font-size=\"12\" fill=\"#6b7280\" text-anchor=\"middle\">",
             "empty diagram</text>\n</svg>",
         )
@@ -832,7 +949,14 @@ function _render_svg_graphs(
     println(
         io,
         "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 ",
-        total_w, " ", total_h, "\" width=\"", total_w, "\" height=\"", total_h, "\">",
+        total_w,
+        " ",
+        total_h,
+        "\" width=\"",
+        total_w,
+        "\" height=\"",
+        total_h,
+        "\">",
     )
     for (idx, g) in enumerate(graphs)
         r = (idx - 1) ÷ cols
@@ -854,7 +978,18 @@ midpoint arrows; multi-edges use symmetric quadratic Bezier curves; self-loops u
 Bezier tadpole loops; and symmetry factors / coefficients appear as panel captions.
 """
 function to_svg(
-    obj::Union{Contraction,Edge,Diagram,Pair{<:Diagram,<:Number},TwoPIDiagram,Pair{<:TwoPIDiagram,<:Number},Diagrams,TwoPIEffectiveAction,Vector{<:Diagram},Dict};
+    obj::Union{
+        Contraction,
+        Edge,
+        Diagram,
+        Pair{<:Diagram,<:Number},
+        TwoPIDiagram,
+        Pair{<:TwoPIDiagram,<:Number},
+        Diagrams,
+        TwoPIEffectiveAction,
+        Vector{<:Diagram},
+        Dict,
+    };
     width::Int=360,
     height::Int=220,
     columns::Int=2,

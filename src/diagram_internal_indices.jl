@@ -37,13 +37,17 @@ function _normalize_flavored_families(flavored)::Vector{FieldFamily{Mixed}}
     out = FieldFamily{Mixed}[]
     for fam in flavored
         fam isa FieldFamily || throw(
-            ArgumentError("flavored entries must be FieldFamily values, got $(typeof(fam))")
+            ArgumentError(
+                "flavored entries must be FieldFamily values, got $(typeof(fam))"
+            ),
         )
         pf = promote_family(Mixed, fam)
         pf in out || push!(out, pf)
     end
     isempty(out) && throw(
-        ArgumentError("flavored must be nothing or a non-empty collection of FieldFamily values")
+        ArgumentError(
+            "flavored must be nothing or a non-empty collection of FieldFamily values"
+        ),
     )
     sort!(out)
     return out
@@ -78,16 +82,15 @@ struct ONModel <: InternalSymmetryModel
         coupling_power::Rational{Int},
         flavored_families::Vector{FieldFamily{Mixed}},
     )
-        dimension_value >= 0 ||
-            throw(ArgumentError("dimension_value must be non-negative, got $dimension_value"))
+        dimension_value >= 0 || throw(
+            ArgumentError("dimension_value must be non-negative, got $dimension_value")
+        )
         return new(dimension_name, dimension_value, coupling_power, flavored_families)
     end
 end
 
 function ONModel(;
-    dimension::Symbol=:N,
-    coupling_power::Union{Integer,Rational}=0,
-    flavored=nothing,
+    dimension::Symbol=:N, coupling_power::Union{Integer,Rational}=0, flavored=nothing
 )
     return ONModel(
         dimension,
@@ -96,9 +99,7 @@ function ONModel(;
         _normalize_flavored_families(flavored),
     )
 end
-function ONModel(
-    N::Integer; coupling_power::Union{Integer,Rational}=0, flavored=nothing
-)
+function ONModel(N::Integer; coupling_power::Union{Integer,Rational}=0, flavored=nothing)
     N > 0 || throw(ArgumentError("concrete flavor dimension N must be positive, got $N"))
     return ONModel(
         :N,
@@ -107,9 +108,7 @@ function ONModel(
         _normalize_flavored_families(flavored),
     )
 end
-function ONModel(
-    N::Symbol; coupling_power::Union{Integer,Rational}=0, flavored=nothing
-)
+function ONModel(N::Symbol; coupling_power::Union{Integer,Rational}=0, flavored=nothing)
     return ONModel(
         N,
         0,
@@ -117,9 +116,7 @@ function ONModel(
         _normalize_flavored_families(flavored),
     )
 end
-function ONModel(
-    N::CSym; coupling_power::Union{Integer,Rational}=0, flavored=nothing
-)
+function ONModel(N::CSym; coupling_power::Union{Integer,Rational}=0, flavored=nothing)
     return ONModel(
         _dimension_symbol(N),
         0,
@@ -160,12 +157,17 @@ struct SUNModel <: InternalSymmetryModel
         exchange_sign::Int8,
         flavored_families::Vector{FieldFamily{Mixed}},
     )
-        dimension_value >= 0 ||
-            throw(ArgumentError("dimension_value must be non-negative, got $dimension_value"))
+        dimension_value >= 0 || throw(
+            ArgumentError("dimension_value must be non-negative, got $dimension_value")
+        )
         exchange_sign in (Int8(-1), Int8(0), Int8(1)) ||
             throw(ArgumentError("exchange_sign must be -1, 0, or 1"))
         return new(
-            dimension_name, dimension_value, coupling_power, exchange_sign, flavored_families
+            dimension_name,
+            dimension_value,
+            coupling_power,
+            exchange_sign,
+            flavored_families,
         )
     end
 end
@@ -214,10 +216,7 @@ function SUNModel(
     )
 end
 function SUNModel(
-    N::CSym;
-    coupling_power::Union{Integer,Rational}=0,
-    statistics=nothing,
-    flavored=nothing,
+    N::CSym; coupling_power::Union{Integer,Rational}=0, statistics=nothing, flavored=nothing
 )
     return SUNModel(
         _dimension_symbol(N),
@@ -248,7 +247,9 @@ struct PauliSpinModel <: InternalSymmetryModel
 
     function PauliSpinModel(kind::Symbol, flavored_families::Vector{FieldFamily{Mixed}})
         (kind === :exchange || kind === :polarization) || throw(
-            ArgumentError("PauliSpinModel kind must be :exchange or :polarization, got :$kind")
+            ArgumentError(
+                "PauliSpinModel kind must be :exchange or :polarization, got :$kind"
+            ),
         )
         return new(kind, flavored_families)
     end
@@ -268,7 +269,9 @@ Base.:(==)(a::ONModel, b::ONModel) = isequal(a, b)
 function Base.hash(m::ONModel, h::UInt)
     return hash(
         ONModel,
-        hash((m.dimension_name, m.dimension_value, m.coupling_power, m.flavored_families), h),
+        hash(
+            (m.dimension_name, m.dimension_value, m.coupling_power, m.flavored_families), h
+        ),
     )
 end
 
@@ -380,7 +383,7 @@ function _vertex_tensor(
     else
         throw(
             ArgumentError(
-                "ONModel supports 0-leg, 2-leg, and 4-leg flavored vertices, got vertex with $(length(legs)) legs"
+                "ONModel supports 0-leg, 2-leg, and 4-leg flavored vertices, got vertex with $(length(legs)) legs",
             ),
         )
     end
@@ -400,9 +403,9 @@ function _infer_sun_exchange_sign(model::SUNModel, ::Type{S})::Int where {S<:Sta
             return 1
         end
     end
-    throw(
+    return throw(
         ArgumentError(
-            "SUNModel cannot infer exchange sign for Mixed statistics; specify statistics=Boson or statistics=Fermion"
+            "SUNModel cannot infer exchange sign for Mixed statistics; specify statistics=Boson or statistics=Fermion",
         ),
     )
 end
@@ -433,7 +436,7 @@ function _vertex_tensor(
     else
         throw(
             ArgumentError(
-                "SUNModel expects balanced (0,0), (1,1), or (2,2) flavored legs per vertex, got ($(length(out_legs)), $(length(in_legs)))"
+                "SUNModel expects balanced (0,0), (1,1), or (2,2) flavored legs per vertex, got ($(length(out_legs)), $(length(in_legs)))",
             ),
         )
     end
@@ -452,7 +455,7 @@ function _vertex_tensor(
     if model.kind === :polarization
         (length(out_legs) == 1 && length(in_legs) == 1) || throw(
             ArgumentError(
-                "PauliSpinModel(:polarization) requires bilinear (1,1) vertices, got ($(length(out_legs)), $(length(in_legs)))"
+                "PauliSpinModel(:polarization) requires bilinear (1,1) vertices, got ($(length(out_legs)), $(length(in_legs)))",
             ),
         )
         axis = _external_pauli_axis(vertex_rank)
@@ -460,7 +463,7 @@ function _vertex_tensor(
     else
         (length(out_legs) == 2 && length(in_legs) == 2) || throw(
             ArgumentError(
-                "PauliSpinModel(:exchange) requires quartic (2,2) vertices, got ($(length(out_legs)), $(length(in_legs)))"
+                "PauliSpinModel(:exchange) requires quartic (2,2) vertices, got ($(length(out_legs)), $(length(in_legs)))",
             ),
         )
         u1, u2 = out_legs[1], out_legs[2]
@@ -469,14 +472,15 @@ function _vertex_tensor(
             -1
         elseif S === Boson
             1
-        elseif !isempty(model.flavored_families) && all(is_fermionic, model.flavored_families)
+        elseif !isempty(model.flavored_families) &&
+            all(is_fermionic, model.flavored_families)
             -1
         elseif !isempty(model.flavored_families) && all(is_bosonic, model.flavored_families)
             1
         else
             throw(
                 ArgumentError(
-                    "PauliSpinModel(:exchange) requires pure Boson or Fermion statistics"
+                    "PauliSpinModel(:exchange) requires pure Boson or Fermion statistics",
                 ),
             )
         end
@@ -521,7 +525,7 @@ function _infer_amputated_flavored_legs(
             length(verts) == 1 && return (true, (verts[1], verts[1]))
             throw(
                 ArgumentError(
-                    "could not infer amputated external leg vertices for flavored target $(target)"
+                    "could not infer amputated external leg vertices for flavored target $(target)",
                 ),
             )
         end
@@ -553,14 +557,18 @@ function _infer_amputated_flavored_legs(
     # Otherwise check uniform valence (handles 1-loop tadpoles where out_leg == in_leg).
     valence, remainder = divrem(n_matching + 1, length(verts))
     if iszero(remainder)
-        out_leg = count(<(valence), incoming) == 1 ? verts[findfirst(<(valence), incoming)] : 0
-        in_leg = count(<(valence), outgoing) == 1 ? verts[findfirst(<(valence), outgoing)] : 0
+        out_leg =
+            count(<(valence), incoming) == 1 ? verts[findfirst(<(valence), incoming)] : 0
+        in_leg =
+            count(<(valence), outgoing) == 1 ? verts[findfirst(<(valence), outgoing)] : 0
         if !iszero(out_leg) && !iszero(in_leg)
             return (true, (out_leg, in_leg))
         end
     end
 
-    throw(ArgumentError("could not infer amputated external leg vertices for diagram"))
+    return throw(
+        ArgumentError("could not infer amputated external leg vertices for diagram")
+    )
 end
 
 function _contract_diagram_edges(
@@ -651,9 +659,7 @@ function _contract_diagram_edges(
 end
 
 function _contract_diagram(
-    d::Diagram{S,E1,E2},
-    model::InternalSymmetryModel,
-    target::Union{Nothing,FieldFamily},
+    d::Diagram{S,E1,E2}, model::InternalSymmetryModel, target::Union{Nothing,FieldFamily}
 )::IndexTensor where {S<:Statistics,E1,E2}
     edges = contractions(d)
     ext_flavored = target === nothing ? true : _is_family_flavored(model, target)
@@ -868,7 +874,9 @@ end
 
 function contract_internal_indices(
     Γ::TwoPIEffectiveAction{C,S,O,E,E2}, model::InternalSymmetryModel
-)::IndexedTwoPIEffectiveAction{TwoPIDiagram{S,E,E2},C,S,O} where {C<:Number,S<:Statistics,O,E,E2}
+)::IndexedTwoPIEffectiveAction{
+    TwoPIDiagram{S,E,E2},C,S,O
+} where {C<:Number,S<:Statistics,O,E,E2}
     D = TwoPIDiagram{S,E,E2}
     out = IndexedDiagramTerm{D,C}[]
     sizehint!(out, length(Γ))
@@ -897,7 +905,9 @@ pure scalar vacuum factor or a flavor-diagonal two-point factor proportional to
 function large_n_factor(t::IndexTensor)::FlavorPolynomial
     iszero(t) && return zero(FlavorPolynomial)
     length(t.terms) == 1 || throw(
-        ArgumentError("large_n_factor requires a single-structure scalar or diagonal tensor")
+        ArgumentError(
+            "large_n_factor requires a single-structure scalar or diagonal tensor"
+        ),
     )
     m, poly = first(t.terms)
     if _is_scalar_monomial(m)
@@ -906,7 +916,9 @@ function large_n_factor(t::IndexTensor)::FlavorPolynomial
         return poly
     else
         throw(
-            ArgumentError("large_n_factor requires a scalar or single-delta tensor structure")
+            ArgumentError(
+                "large_n_factor requires a scalar or single-delta tensor structure"
+            ),
         )
     end
 end
@@ -940,14 +952,14 @@ function large_n_order(Σ::IndexedSelfEnergy)::Int
 end
 
 function large_n_order(G::IndexedDressedPropagator)::Int
-    return max(large_n_order(G.keldysh), large_n_order(G.retarded), large_n_order(G.advanced))
+    return max(
+        large_n_order(G.keldysh), large_n_order(G.retarded), large_n_order(G.advanced)
+    )
 end
 
 large_n_order(Γ::IndexedTwoPIEffectiveAction)::Int = large_n_order(Γ.terms)
 
-function large_n_order(
-    d::Union{Diagram,TwoPIDiagram}, model::InternalSymmetryModel
-)::Int
+function large_n_order(d::Union{Diagram,TwoPIDiagram}, model::InternalSymmetryModel)::Int
     return large_n_order(contract_internal_indices(d, model))
 end
 
@@ -1069,13 +1081,17 @@ function Base.isequal(
            isequal(a.vertex_factor, b.vertex_factor) &&
            isequal(a.index_tensor, b.index_tensor)
 end
-Base.:(==)(
+function Base.:(==)(
     a::IndexedNonLocalFourierContribution, b::IndexedNonLocalFourierContribution
-) = isequal(a, b)
+)
+    return isequal(a, b)
+end
 function Base.hash(c::IndexedNonLocalFourierContribution, h::UInt)
     return hash(
         IndexedNonLocalFourierContribution,
-        hash(c.index_tensor, hash(c.vertex_factor, hash(c.kinematic, hash(c.coefficient, h)))),
+        hash(
+            c.index_tensor, hash(c.vertex_factor, hash(c.kinematic, hash(c.coefficient, h)))
+        ),
     )
 end
 
@@ -1114,8 +1130,9 @@ function Base.isequal(
 ) where {C,S,E1,E2}
     return isequal(a.diagrams, b.diagrams)
 end
-Base.:(==)(a::IndexedNonLocalFourierDiagrams, b::IndexedNonLocalFourierDiagrams) =
-    isequal(a, b)
+function Base.:(==)(a::IndexedNonLocalFourierDiagrams, b::IndexedNonLocalFourierDiagrams)
+    return isequal(a, b)
+end
 Base.hash(c::IndexedNonLocalFourierDiagrams, h::UInt) = hash(c.diagrams, h)
 
 """
@@ -1153,10 +1170,11 @@ function Base.isequal(
            isequal(a.parameter, b.parameter) &&
            isequal(a.target, b.target)
 end
-Base.:(==)(
-    a::IndexedNonLocalFourierDressedPropagator,
-    b::IndexedNonLocalFourierDressedPropagator,
-) = isequal(a, b)
+function Base.:(==)(
+    a::IndexedNonLocalFourierDressedPropagator, b::IndexedNonLocalFourierDressedPropagator
+)
+    return isequal(a, b)
+end
 function Base.hash(G::IndexedNonLocalFourierDressedPropagator, h::UInt)
     return hash(
         IndexedNonLocalFourierDressedPropagator,
@@ -1199,8 +1217,11 @@ function Base.isequal(
            isequal(a.parameter, b.parameter) &&
            isequal(a.target, b.target)
 end
-Base.:(==)(a::IndexedNonLocalFourierSelfEnergy, b::IndexedNonLocalFourierSelfEnergy) =
-    isequal(a, b)
+function Base.:(==)(
+    a::IndexedNonLocalFourierSelfEnergy, b::IndexedNonLocalFourierSelfEnergy
+)
+    return isequal(a, b)
+end
 function Base.hash(Σ::IndexedNonLocalFourierSelfEnergy, h::UInt)
     return hash(
         IndexedNonLocalFourierSelfEnergy,
@@ -1232,7 +1253,8 @@ function _contract_bilocal_transfer_tensor(
     loop_fam::FieldFamily{S},
     model::Union{ONModel,SUNModel},
 )::IndexTensor where {S<:Statistics}
-    if model isa ONModel && (S === Fermion || is_fermionic(ext_fam) || is_fermionic(loop_fam))
+    if model isa ONModel &&
+        (S === Fermion || is_fermionic(ext_fam) || is_fermionic(loop_fam))
         throw(
             ArgumentError(
                 "ONModel bilocal transfer contraction only supports bosonic scalar interactions; use SUNModel for fermionic bilocal density-density vertices",
@@ -1260,14 +1282,11 @@ function _contract_bilocal_transfer_tensor(
 end
 
 function _contract_bilocal_transfer_tensor(
-    is_hartree::Bool,
-    ext_fam::FieldFamily,
-    loop_fam::FieldFamily,
-    model::PauliSpinModel,
+    is_hartree::Bool, ext_fam::FieldFamily, loop_fam::FieldFamily, model::PauliSpinModel
 )::IndexTensor
     model.kind === :exchange || throw(
         ArgumentError(
-            "PauliSpinModel(:polarization) requires bilinear (1,1) vertices, not bilocal quartic non-local vertices"
+            "PauliSpinModel(:polarization) requires bilinear (1,1) vertices, not bilocal quartic non-local vertices",
         ),
     )
     if is_hartree
@@ -1294,7 +1313,7 @@ function _contract_nonlocal_contribution(
     )
     O == 1 || throw(
         ArgumentError(
-            "bilocal transfer-kernel internal index contraction currently supports 1-loop (order 1), got order $O"
+            "bilocal transfer-kernel internal index contraction currently supports 1-loop (order 1), got order $O",
         ),
     )
     length(contribution.vertex_factor.arguments) == 1 || throw(
@@ -1339,7 +1358,9 @@ end
 
 function contract_internal_indices(
     G::NonLocalFourierDressedPropagator{C,S,O,E1,E2,F,A}, model::InternalSymmetryModel
-)::IndexedNonLocalFourierDressedPropagator{C,S,O,E1,E2,F,A} where {C<:Number,S<:Statistics,O,E1,E2,F,A}
+)::IndexedNonLocalFourierDressedPropagator{
+    C,S,O,E1,E2,F,A
+} where {C<:Number,S<:Statistics,O,E1,E2,F,A}
     return IndexedNonLocalFourierDressedPropagator{C,S,O,E1,E2,F,A}(
         _contract_nonlocal_diagrams(G.keldysh, G.kernel, G.target, Val(O), model),
         _contract_nonlocal_diagrams(G.retarded, G.kernel, G.target, Val(O), model),
@@ -1352,7 +1373,9 @@ end
 
 function contract_internal_indices(
     Σ::NonLocalFourierSelfEnergy{C,S,O,E1,E2,F,A}, model::InternalSymmetryModel
-)::IndexedNonLocalFourierSelfEnergy{C,S,O,E1,E2,F,A} where {C<:Number,S<:Statistics,O,E1,E2,F,A}
+)::IndexedNonLocalFourierSelfEnergy{
+    C,S,O,E1,E2,F,A
+} where {C<:Number,S<:Statistics,O,E1,E2,F,A}
     return IndexedNonLocalFourierSelfEnergy{C,S,O,E1,E2,F,A}(
         _contract_nonlocal_diagrams(Σ.keldysh, Σ.kernel, Σ.target, Val(O), model),
         _contract_nonlocal_diagrams(Σ.retarded, Σ.kernel, Σ.target, Val(O), model),
@@ -1382,7 +1405,9 @@ function large_n_order(Σ::IndexedNonLocalFourierSelfEnergy)::Int
 end
 
 function large_n_order(G::IndexedNonLocalFourierDressedPropagator)::Int
-    return max(large_n_order(G.keldysh), large_n_order(G.retarded), large_n_order(G.advanced))
+    return max(
+        large_n_order(G.keldysh), large_n_order(G.retarded), large_n_order(G.advanced)
+    )
 end
 
 function _filter_indexed_nonlocal_diagrams(
@@ -1418,7 +1443,9 @@ end
 
 function filter_large_n(
     Σ::IndexedNonLocalFourierSelfEnergy{C,S,O,E1,E2,F,A}; max_subleading::Integer=0
-)::IndexedNonLocalFourierSelfEnergy{C,S,O,E1,E2,F,A} where {C<:Number,S<:Statistics,O,E1,E2,F,A}
+)::IndexedNonLocalFourierSelfEnergy{
+    C,S,O,E1,E2,F,A
+} where {C<:Number,S<:Statistics,O,E1,E2,F,A}
     max_subleading >= 0 || throw(ArgumentError("max_subleading must be non-negative"))
     lead = large_n_order(Σ)
     lead == typemin(Int) && return Σ
@@ -1435,7 +1462,9 @@ end
 
 function filter_large_n(
     G::IndexedNonLocalFourierDressedPropagator{C,S,O,E1,E2,F,A}; max_subleading::Integer=0
-)::IndexedNonLocalFourierDressedPropagator{C,S,O,E1,E2,F,A} where {C<:Number,S<:Statistics,O,E1,E2,F,A}
+)::IndexedNonLocalFourierDressedPropagator{
+    C,S,O,E1,E2,F,A
+} where {C<:Number,S<:Statistics,O,E1,E2,F,A}
     max_subleading >= 0 || throw(ArgumentError("max_subleading must be non-negative"))
     lead = large_n_order(G)
     lead == typemin(Int) && return G
@@ -1483,7 +1512,7 @@ function evaluate_nonlocal_contribution(
     poly = large_n_factor(contribution.index_tensor)
     _is_constant_flavor(poly) || throw(
         ArgumentError(
-            "symbolic flavor factor $(poly) requires an explicit numeric flavor_value argument"
+            "symbolic flavor factor $(poly) requires an explicit numeric flavor_value argument",
         ),
     )
     k_val = evaluate_kinematic_factor(contribution.kinematic, basis_momenta)

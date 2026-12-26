@@ -27,7 +27,9 @@ function Diagram(pairing::WickPairing{S,E}, ::Val{E}, ::Val{E2}) where {S<:Stati
 end
 
 pairing_sign(::Type{Boson}, perm) = Int8(1)
-pairing_sign(::Type{S}, ::Vector{Field{S}}, perm) where {S<:Statistics} = pairing_sign(S, perm)
+function pairing_sign(::Type{S}, ::Vector{Field{S}}, perm) where {S<:Statistics}
+    return pairing_sign(S, perm)
+end
 
 function wick_prefactor(::Type{C}, ::Val{O}) where {C<:Number,O}
     exact = convert(ComplexRationals, -im * im^O) / factorial(O)
@@ -308,7 +310,8 @@ function _wick_contraction(
 
         canonical = canonicalize(contractions)
         push!(
-            wick_pairings, WickPairing(canonical, pairing_sign(S, destroys, permutation), Val(E))
+            wick_pairings,
+            WickPairing(canonical, pairing_sign(S, destroys, permutation), Val(E)),
         )
         return nothing
     end

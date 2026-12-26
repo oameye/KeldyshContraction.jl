@@ -345,9 +345,11 @@ end
     J_r2 = KC.WignerPhaseSpaceJet(r2, (2 * r[1], 2 * r[2]), (0.0, 0.0))
     J_rp = KC.WignerPhaseSpaceJet(r[1] * p[1] + r[2] * p[2], p, r)
     J_p2 = KC.WignerPhaseSpaceJet(p2, (0.0, 0.0), (2 * p[1], 2 * p[2]))
-    @test KC.vlasov_drift_term(H_trap, J_r2) ≈ 2.0 * (r[1] * p[1] + r[2] * p[2]) atol = 1e-14
+    @test KC.vlasov_drift_term(H_trap, J_r2) ≈ 2.0 * (r[1] * p[1] + r[2] * p[2]) atol =
+        1e-14
     @test KC.vlasov_drift_term(H_trap, J_rp) ≈ p2 - r2 atol = 1e-14
-    @test KC.vlasov_drift_term(H_trap, J_p2) ≈ -2.0 * (r[1] * p[1] + r[2] * p[2]) atol = 1e-14
+    @test KC.vlasov_drift_term(H_trap, J_p2) ≈ -2.0 * (r[1] * p[1] + r[2] * p[2]) atol =
+        1e-14
 
     # 3. Mean-field Hartree Vlasov shift Σ_re = c_mf * r² / 2 shifts force to -(1 + c_mf) r.
     c_mf = 0.35
@@ -365,7 +367,8 @@ end
 
     lhs_qp = @inferred KC.kadanoff_baym_gradient_lhs(G0_inv, Σ_mf, J_rp, Σ_K, G_re_zero)
     @test lhs_qp ≈ drift_mf atol = 1e-14
-    @test (@allocated KC.kadanoff_baym_gradient_lhs(G0_inv, Σ_mf, J_rp, Σ_K, G_re_zero)) == 0
+    @test (@allocated KC.kadanoff_baym_gradient_lhs(G0_inv, Σ_mf, J_rp, Σ_K, G_re_zero)) ==
+        0
 
     lhs_full = @inferred KC.kadanoff_baym_gradient_lhs(G0_inv, Σ_mf, J_rp, Σ_K, G_re)
     @test lhs_full ≈ drift_mf - KC.moyal_poisson_bracket(Σ_K, G_re) atol = 1e-14
@@ -412,7 +415,8 @@ end
         (-im * F_const * Γ_dX[1], -im * F_const * Γ_dX[2]),
         (-im * F_const * Γ_dp[1], -im * F_const * Γ_dp[2]),
     )
-    pb_drift_eq = KC.moyal_poisson_bracket(G0_inv, G_K_eq) - KC.moyal_poisson_bracket(Σ_mf, G_K_eq)
+    pb_drift_eq =
+        KC.moyal_poisson_bracket(G0_inv, G_K_eq) - KC.moyal_poisson_bracket(Σ_mf, G_K_eq)
     pb_backflow_eq = KC.moyal_poisson_bracket(Σ_K_eq, G_re_eq)
     @test abs(pb_drift_eq) > 1e-2
     @test abs(pb_backflow_eq) > 1e-2
@@ -424,13 +428,15 @@ end
     H_1d = KC.WignerPhaseSpaceJet(1, 2, 3)
     Σ_1d = KC.WignerPhaseSpaceJet(0.5, 0.25, 0.0)
     F_1d = KC.WignerPhaseSpaceJet(1.0 + 0.5im, 4.0, -1.0)
-    @test @inferred(KC.vlasov_drift_term(H_1d, Σ_1d, F_1d)) ≈ 4.0 * 3.0 - (-1.0) * 2.25 atol = 1e-14
+    @test @inferred(KC.vlasov_drift_term(H_1d, Σ_1d, F_1d)) ≈ 4.0 * 3.0 - (-1.0) * 2.25 atol =
+        1e-14
     @test (@allocated KC.vlasov_drift_term(H_1d, Σ_1d, F_1d)) == 0
 
     H_3d = KC.WignerPhaseSpaceJet(0.0, (1.0, 2.0, 3.0), (4.0, 5.0, 6.0))
     F_3d = KC.WignerPhaseSpaceJet(0.0, (0.5, -1.0, 2.0), (1.0, 0.5, -0.5))
     @test @inferred(KC.vlasov_drift_term(H_3d, F_3d)) ≈
-        (0.5 * 4.0 - 1.0 * 5.0 + 2.0 * 6.0) - (1.0 * 1.0 + 0.5 * 2.0 - 0.5 * 3.0) atol = 1e-14
+        (0.5 * 4.0 - 1.0 * 5.0 + 2.0 * 6.0) - (1.0 * 1.0 + 0.5 * 2.0 - 0.5 * 3.0) atol =
+        1e-14
 
     H_vec = KC.WignerPhaseSpaceJet(0.5 * (r2 + p2), [r[1], r[2]], [p[1], p[2]])
     Σ_vec = KC.WignerPhaseSpaceJet(0.5 * c_mf * r2, [c_mf * r[1], c_mf * r[2]], [0.0, 0.0])
@@ -439,5 +445,7 @@ end
     @test (@allocated KC.vlasov_drift_term(H_vec, Σ_vec, F_vec)) == 0
 
     @test_throws DimensionMismatch KC.vlasov_drift_term(H_3d, F_eq)
-    @test_throws DimensionMismatch KC.kadanoff_baym_gradient_lhs(H_3d, Σ_mf, J_rp, Σ_K, G_re)
+    @test_throws DimensionMismatch KC.kadanoff_baym_gradient_lhs(
+        H_3d, Σ_mf, J_rp, Σ_K, G_re
+    )
 end

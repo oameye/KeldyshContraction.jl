@@ -6,7 +6,7 @@
 ########################
 
 function default_field_statistics(::Type{Mixed})
-    throw(
+    return throw(
         ArgumentError(
             "individual field families must be declared as Boson or Fermion; Mixed is produced automatically by algebra promotion",
         ),
@@ -256,8 +256,11 @@ function propagator_type(
 )::PropagatorType.T
     if is_bosonic(out)
         if keldysh_index(out) === Classical
-            return keldysh_index(in) === Classical ? PropagatorType.Keldysh :
-                   PropagatorType.Retarded
+            return if keldysh_index(in) === Classical
+                PropagatorType.Keldysh
+            else
+                PropagatorType.Retarded
+            end
         elseif keldysh_index(in) === Classical
             return PropagatorType.Advanced
         else
@@ -265,8 +268,11 @@ function propagator_type(
         end
     elseif is_self_conjugate(out)
         if keldysh_index(out) === One
-            return keldysh_index(in) === One ? PropagatorType.Keldysh :
-                   PropagatorType.Retarded
+            return if keldysh_index(in) === One
+                PropagatorType.Keldysh
+            else
+                PropagatorType.Retarded
+            end
         elseif keldysh_index(in) === One
             return PropagatorType.Advanced
         else
@@ -274,8 +280,11 @@ function propagator_type(
         end
     else
         if keldysh_index(out) === One
-            return keldysh_index(in) === One ? PropagatorType.Retarded :
-                   PropagatorType.Keldysh
+            return if keldysh_index(in) === One
+                PropagatorType.Retarded
+            else
+                PropagatorType.Keldysh
+            end
         elseif keldysh_index(in) === Two
             return PropagatorType.Advanced
         else
@@ -382,9 +391,7 @@ function propagator_fields(
     end
 end
 
-function propagator_external_products(
-    ::Type{Mixed}, f1::Field{Mixed}, f2::Field{Mixed}
-)
+function propagator_external_products(::Type{Mixed}, f1::Field{Mixed}, f2::Field{Mixed})
     if is_bosonic(f1)
         # f1 = Quantum, f2 = Classical
         return (
@@ -392,9 +399,7 @@ function propagator_external_products(
         )
     elseif is_self_conjugate(f1)
         # Majorana: f1 = One, f2 = Two (symmetric Keldysh basis)
-        return (
-            f1(Out()) * f1(In()), f1(Out()) * f2(In()), f2(Out()) * f1(In())
-        )
+        return (f1(Out()) * f1(In()), f1(Out()) * f2(In()), f2(Out()) * f1(In()))
     else
         # Dirac: f1 = One, f2 = Two
         return (
@@ -413,7 +418,9 @@ function DressedPropagator(
     kwargs...,
 ) where {C<:Number,O,E}
     isnothing(target) && throw(
-        ArgumentError("a mixed Boson-Fermion interaction requires an explicit `target` family")
+        ArgumentError(
+            "a mixed Boson-Fermion interaction requires an explicit `target` family"
+        ),
     )
     fields = propagator_fields(L, target)
     selected_target = field_family(first(fields))
@@ -440,7 +447,9 @@ function DressedPropagator(
     kwargs...,
 ) where {C<:Number,O,E}
     isnothing(target) && throw(
-        ArgumentError("a mixed Boson-Fermion interaction requires an explicit `target` family")
+        ArgumentError(
+            "a mixed Boson-Fermion interaction requires an explicit `target` family"
+        ),
     )
     fields = propagator_fields(first(arguments(Ls)), target)
     selected_target = field_family(first(fields))
@@ -528,11 +537,15 @@ end
 # Mixed 2PI Self-Energy
 ########################
 
-function _twopi_derivative_factor(::Type{Mixed}, target::FieldFamily{Mixed}, ::Type{C}) where {C<:Number}
+function _twopi_derivative_factor(
+    ::Type{Mixed}, target::FieldFamily{Mixed}, ::Type{C}
+) where {C<:Number}
     return is_bosonic(target) ? convert(C, im) : convert(C, -im)
 end
 
-function _twopi_physical_component_fermion(row::KeldyshIndex.T, column::KeldyshIndex.T)::UInt8
+function _twopi_physical_component_fermion(
+    row::KeldyshIndex.T, column::KeldyshIndex.T
+)::UInt8
     if row === Two && column === One
         return 0x00
     elseif row === One && column === One
@@ -545,7 +558,9 @@ function _twopi_physical_component_fermion(row::KeldyshIndex.T, column::KeldyshI
     return error("unknown fermionic Keldysh self-energy component")
 end
 
-function _twopi_physical_component_majorana(row::KeldyshIndex.T, column::KeldyshIndex.T)::UInt8
+function _twopi_physical_component_majorana(
+    row::KeldyshIndex.T, column::KeldyshIndex.T
+)::UInt8
     if row === One && column === One
         return 0x00
     elseif row === Two && column === One
@@ -568,9 +583,7 @@ function twopi_self_energy(
 end
 
 function nambu_twopi_self_energy(
-    Γ::TwoPIEffectiveAction{C,Mixed,O,E,E2},
-    target::FieldFamily{S};
-    physical::Bool=false,
+    Γ::TwoPIEffectiveAction{C,Mixed,O,E,E2}, target::FieldFamily{S}; physical::Bool=false
 ) where {C<:Number,S<:Union{Boson,Fermion},O,E,E2}
     return nambu_twopi_self_energy(Γ, promote_family(Mixed, target); physical)
 end

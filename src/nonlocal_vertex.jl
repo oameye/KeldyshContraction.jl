@@ -22,9 +22,7 @@ struct VertexKernel{F,A}
     symmetric::Bool
 end
 
-function VertexKernel(
-    name::Symbol, evaluator::F=nothing; symmetric::Bool=false
-) where {F}
+function VertexKernel(name::Symbol, evaluator::F=nothing; symmetric::Bool=false) where {F}
     return VertexKernel{F,Val{:vector}}(name, evaluator, Int[], symmetric)
 end
 
@@ -56,8 +54,7 @@ function transfer_kernel(
     slots = Int[Int(s) for s in transfer_slots]
     isempty(slots) &&
         throw(ArgumentError("transfer_slots must contain at least one vertex slot index"))
-    all(>(0), slots) ||
-        throw(ArgumentError("transfer_slots indices must be positive"))
+    all(>(0), slots) || throw(ArgumentError("transfer_slots indices must be positive"))
     length(unique(slots)) == length(slots) ||
         throw(ArgumentError("transfer_slots must not contain duplicate indices"))
     sort!(slots)
@@ -151,11 +148,13 @@ function _validate_nonlocal_terms(
 ) where {C<:Number,S<:Statistics,F,A}
     isempty(terms) && throw(ArgumentError("a NonLocalVertex requires at least one term"))
     nlegs = length(first(terms).legs)
-    (nlegs > 0 && iseven(nlegs)) ||
-        throw(ArgumentError("each NonLocalVertex term must have a positive even number of legs"))
+    (nlegs > 0 && iseven(nlegs)) || throw(
+        ArgumentError("each NonLocalVertex term must have a positive even number of legs"),
+    )
     for term in terms
-        length(term.legs) == nlegs ||
-            throw(ArgumentError("all NonLocalVertex terms must have the same number of legs"))
+        length(term.legs) == nlegs || throw(
+            ArgumentError("all NonLocalVertex terms must have the same number of legs")
+        )
         all(is_bulk, term.legs) ||
             throw(ArgumentError("NonLocalVertex only accepts bulk fields"))
         balanced_orientation(term.legs) ||
@@ -164,11 +163,8 @@ function _validate_nonlocal_terms(
             throw(ArgumentError("NonLocalVertex only accepts physical terms"))
     end
     for slot in kernel.transfer_slots
-        slot <= nlegs || throw(
-            ArgumentError(
-                "transfer slot $slot exceeds vertex leg count $nlegs"
-            ),
-        )
+        slot <= nlegs ||
+            throw(ArgumentError("transfer slot $slot exceeds vertex leg count $nlegs"))
     end
     if A <: Val && A !== Val{:transfer} && A !== Val{:vector}
         arity = _kernel_arity(A)
@@ -183,7 +179,9 @@ end
 
 @inline _kernel_arity(::Type{Val{N}}) where {N} = N
 
-function _nonlocal_families(terms::Vector{NonLocalTerm{C,S}}) where {C<:Number,S<:Statistics}
+function _nonlocal_families(
+    terms::Vector{NonLocalTerm{C,S}}
+) where {C<:Number,S<:Statistics}
     fams = FieldFamily{S}[]
     for term in terms
         for f in term.legs
@@ -286,16 +284,15 @@ function Base.isequal(
 end
 Base.:(==)(a::NonLocalVertex, b::NonLocalVertex) = isequal(a, b)
 function Base.hash(L::NonLocalVertex, h::UInt)
-    return hash(
-        NonLocalVertex, hash((L.terms, L.kernel, L.families, L.parameter), h)
-    )
+    return hash(NonLocalVertex, hash((L.terms, L.kernel, L.families, L.parameter), h))
 end
 
 function Base.:+(
     a::NonLocalVertex{C1,S1,F,A}, b::NonLocalVertex{C2,S2,F,A}
 ) where {C1<:Number,C2<:Number,S1<:Statistics,S2<:Statistics,F,A}
-    isequal(a.kernel, b.kernel) ||
-        throw(ArgumentError("cannot add NonLocalVertex values with different VertexKernels"))
+    isequal(a.kernel, b.kernel) || throw(
+        ArgumentError("cannot add NonLocalVertex values with different VertexKernels")
+    )
     isequal(a.parameter, b.parameter) ||
         throw(ArgumentError("cannot add NonLocalVertex values with different parameters"))
     S = promote_statistics(S1, S2)
@@ -389,9 +386,7 @@ struct NonLocalFourierContribution{C<:Number,O}
 end
 
 function NonLocalFourierContribution(
-    coefficient::C,
-    kinematic::MomentumPolynomial{ComplexRationals},
-    vf::VertexFactor,
+    coefficient::C, kinematic::MomentumPolynomial{ComplexRationals}, vf::VertexFactor
 ) where {C<:Number}
     return NonLocalFourierContribution{C,1}(coefficient, kinematic, (vf,))
 end
@@ -413,7 +408,9 @@ Return the canonically ordered `NTuple{O,VertexFactor}` carried by a
 """
 vertex_factors(c::NonLocalFourierContribution) = c.vertex_factors
 
-vertex_arguments(c::NonLocalFourierContribution{C,1}) where {C} = c.vertex_factors[1].arguments
+function vertex_arguments(c::NonLocalFourierContribution{C,1}) where {C}
+    return c.vertex_factors[1].arguments
+end
 
 function Base.isequal(
     a::NonLocalFourierContribution{C,O}, b::NonLocalFourierContribution{C,O}
@@ -486,9 +483,7 @@ function _push_nonlocal_fourier!(
             deleteat!(contributions, i)
             isempty(contributions) && delete!(collection.diagrams, graph)
         else
-            contributions[i] = NonLocalFourierContribution{C,O}(
-                combined, kinematic, vfs
-            )
+            contributions[i] = NonLocalFourierContribution{C,O}(combined, kinematic, vfs)
         end
         return collection
     end
@@ -522,8 +517,11 @@ function Base.isequal(
            isequal(a.parameter, b.parameter) &&
            isequal(a.target, b.target)
 end
-Base.:(==)(a::NonLocalFourierDressedPropagator, b::NonLocalFourierDressedPropagator) =
-    isequal(a, b)
+function Base.:(==)(
+    a::NonLocalFourierDressedPropagator, b::NonLocalFourierDressedPropagator
+)
+    return isequal(a, b)
+end
 function Base.hash(G::NonLocalFourierDressedPropagator, h::UInt)
     return hash(
         NonLocalFourierDressedPropagator,
@@ -589,9 +587,7 @@ function _sequence_pairing_sign(
 end
 
 function _sort_fourier_source_with_slots!(
-    stripped::Vector{Edge{S}},
-    decorated::Vector{Edge{S}},
-    slots::Vector{Tuple{Int,Int}},
+    stripped::Vector{Edge{S}}, decorated::Vector{Edge{S}}, slots::Vector{Tuple{Int,Int}}
 )::Nothing where {S<:Statistics}
     @inbounds for i in 2:length(stripped)
         j = i
@@ -616,9 +612,7 @@ function _canonicalize_momentum_sign(p::LinearMomentum)::LinearMomentum
 end
 
 function _build_vertex_factor(
-    kernel::VertexKernel{F,A},
-    legs::Vector{Field{S}},
-    leg_momenta::Vector{LinearMomentum},
+    kernel::VertexKernel{F,A}, legs::Vector{Field{S}}, leg_momenta::Vector{LinearMomentum}
 )::VertexFactor where {F,A,S<:Statistics}
     if A === Val{:transfer}
         slots = kernel.transfer_slots
@@ -801,8 +795,7 @@ function _contract_nonlocal_component!(
     regularise::Bool,
     _set_reg_to_zero::Bool,
 ) where {CD<:Number,C<:Number,S<:Statistics,O,E,E2,F,A}
-    base_prefactor =
-        wick_prefactor(CD, Val(O)) * convert(CD, im^E) * convert(CD, ext_coeff)
+    base_prefactor = wick_prefactor(CD, Val(O)) * convert(CD, im^E) * convert(CD, ext_coeff)
     nterms = length(L.terms)
     nlegs = length(first(L.terms).legs)
 
@@ -901,7 +894,9 @@ function _external_endpoints(ext_mul::QMul{C,S}) where {C<:Number,S<:Statistics}
         sign = exchange_sign(S, f1, f2)
         return f2, f1, sign == 1 ? ext_mul.arg_c : -ext_mul.arg_c
     else
-        throw(ArgumentError("external product must contain one unbarred and one barred field"))
+        throw(
+            ArgumentError("external product must contain one unbarred and one barred field")
+        )
     end
 end
 
@@ -947,9 +942,8 @@ function fourier_dressed_propagator(
     retarded = NonLocalFourierDiagrams{CD,S,O,E,E2}()
     advanced = NonLocalFourierDiagrams{CD,S,O,E,E2}()
 
-    for (dest, ext_mul) in (
-        (keldysh, keldysh_ext), (retarded, retarded_ext), (advanced, advanced_ext)
-    )
+    for (dest, ext_mul) in
+        ((keldysh, keldysh_ext), (retarded, retarded_ext), (advanced, advanced_ext))
         ext_out, ext_in, ext_coeff = _external_endpoints(ext_mul)
         _contract_nonlocal_component!(
             dest,
@@ -1139,8 +1133,9 @@ Evaluate `kernel` on the routed momentum arguments stored in `vf` at numeric
 function evaluate_vertex_factor(
     kernel::VertexKernel{F,Val{:transfer}}, vf::VertexFactor, basis_momenta
 ) where {F}
-    kernel.evaluator === nothing &&
-        throw(ArgumentError("VertexKernel $(kernel.name) has no numeric evaluator attached"))
+    kernel.evaluator === nothing && throw(
+        ArgumentError("VertexKernel $(kernel.name) has no numeric evaluator attached")
+    )
     length(vf.arguments) == 1 ||
         throw(ArgumentError("transfer VertexKernel expects exactly one momentum argument"))
     q = evaluate_linear_momentum(vf.arguments[1], basis_momenta)
@@ -1150,8 +1145,9 @@ end
 function evaluate_vertex_factor(
     kernel::VertexKernel{F,Val{:vector}}, vf::VertexFactor, basis_momenta
 ) where {F}
-    kernel.evaluator === nothing &&
-        throw(ArgumentError("VertexKernel $(kernel.name) has no numeric evaluator attached"))
+    kernel.evaluator === nothing && throw(
+        ArgumentError("VertexKernel $(kernel.name) has no numeric evaluator attached")
+    )
     evaluated = [evaluate_linear_momentum(arg, basis_momenta) for arg in vf.arguments]
     return kernel.evaluator(evaluated)
 end
@@ -1159,8 +1155,9 @@ end
 function evaluate_vertex_factor(
     kernel::VertexKernel{F,Val{N}}, vf::VertexFactor, basis_momenta
 ) where {F,N}
-    kernel.evaluator === nothing &&
-        throw(ArgumentError("VertexKernel $(kernel.name) has no numeric evaluator attached"))
+    kernel.evaluator === nothing && throw(
+        ArgumentError("VertexKernel $(kernel.name) has no numeric evaluator attached")
+    )
     length(vf.arguments) == N ||
         throw(ArgumentError("VertexKernel $(kernel.name) expects $N momentum arguments"))
     evaluated = ntuple(

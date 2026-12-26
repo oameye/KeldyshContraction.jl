@@ -332,7 +332,11 @@ function langreth_convolution(
     real_mul = (x, y) -> dt * (x * y)
     matsubara_mul = (x, y) -> dtau * (x * y)
     return langreth_product(
-        A, B; real_mul=real_mul, matsubara_mul=matsubara_mul, mixing_prefactor=mixing_prefactor
+        A,
+        B;
+        real_mul=real_mul,
+        matsubara_mul=matsubara_mul,
+        mixing_prefactor=mixing_prefactor,
     )
 end
 
@@ -407,9 +411,7 @@ function check_kms_boundary(
         rtol,
         atol,
     )
-    ok &= _kms_pair_ok(
-        g_lm_0, g_greater_t0_left, "g_lm_0", "g_greater_t0_left", rtol, atol
-    )
+    ok &= _kms_pair_ok(g_lm_0, g_greater_t0_left, "g_lm_0", "g_greater_t0_left", rtol, atol)
     ok &= _kms_pair_ok(
         g_lm_beta,
         g_lesser_t0_left === nothing ? nothing : ξ * g_lesser_t0_left,

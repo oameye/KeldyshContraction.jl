@@ -45,12 +45,8 @@ sort_by_position_and_type(p::Edge)::Float64 =
     regularisation_bits = UInt64(Int(regularisation(f)) + 1) << 60
     stats_bits = UInt64(Int(field_statistics(f))) << 59
     self_conjugate_bits = UInt64(is_self_conjugate(f)) << 58
-    return orientation_bits |
-           keldysh_bits |
-           regularisation_bits |
-           stats_bits |
-           self_conjugate_bits |
-           derivative
+    return orientation_bits | keldysh_bits | regularisation_bits | stats_bits |
+           self_conjugate_bits | derivative
 end
 
 @inline function field_color(f::Field)
@@ -212,7 +208,13 @@ function colored_subdivision_graph(vs, graph_positions::Vector{Position})
         u = position_vertex(graph_positions, out)
         v = position_vertex(graph_positions, in)
         if is_bulk(item) && field_color(item.out) == field_color(item.in)
-            push!(edges, u => edge_vertex, edge_vertex => u, v => edge_vertex, edge_vertex => v)
+            push!(
+                edges,
+                u => edge_vertex,
+                edge_vertex => u,
+                v => edge_vertex,
+                edge_vertex => v,
+            )
         else
             push!(edges, u => edge_vertex)
             push!(edges, edge_vertex => v)

@@ -197,8 +197,14 @@ end
     dist_peak = KC.collision_distribution_coefficient(res_peak_int)(pt_p, pt_ω)
     off_zeno = KC.collision_offset(res_zeno_int)(pt_p, pt_ω)
     dist_zeno = KC.collision_distribution_coefficient(res_zeno_int)(pt_p, pt_ω)
-    @test isfinite(off_peak) && !iszero(off_peak) && isfinite(dist_peak) && !iszero(dist_peak)
-    @test isfinite(off_zeno) && !iszero(off_zeno) && isfinite(dist_zeno) && !iszero(dist_zeno)
+    @test isfinite(off_peak) &&
+        !iszero(off_peak) &&
+        isfinite(dist_peak) &&
+        !iszero(dist_peak)
+    @test isfinite(off_zeno) &&
+        !iszero(off_zeno) &&
+        isfinite(dist_zeno) &&
+        !iszero(dist_zeno)
 
     basis_b = KC.CollisionProjectionBasis((:r2, :rp, :p2), (:r2, :rp, :p2))
     function resummed_breathing_pole(γ::Float64)
@@ -212,7 +218,8 @@ end
         @test isfinite(KC.retarded_component(Dreg))
         @test isfinite(KC.advanced_component(Dreg))
         @test KC.advanced_component(Dreg) ≈ -conj(KC.retarded_component(Dreg)) rtol = 1e-13
-        @test KC.keldysh_component(Dfull) ≈ -2.0 * γ + KC.keldysh_component(Dreg) rtol = 1e-12
+        @test KC.keldysh_component(Dfull) ≈ -2.0 * γ + KC.keldysh_component(Dreg) rtol =
+            1e-12
         γ_eff = -real(KC.keldysh_component(Dfull)) / 2.0
         op = KC.FrequencyDependentProjectedOperator(basis_b) do _
             S_trap + γ_eff * K1_mat

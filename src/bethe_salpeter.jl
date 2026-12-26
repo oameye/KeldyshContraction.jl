@@ -41,8 +41,7 @@ function Base.:(==)(
 end
 function Base.hash(d::BetheSalpeterDiagram, h::UInt)
     return hash(
-        BetheSalpeterDiagram,
-        hash(d.keldysh, hash(d.attachments, hash(d.contractions, h))),
+        BetheSalpeterDiagram, hash(d.keldysh, hash(d.attachments, hash(d.contractions, h)))
     )
 end
 
@@ -320,14 +319,15 @@ function bethe_salpeter_kernel(
     physical::Bool=false,
 ) where {C<:Number,S<:Statistics,O,E,E2}
     E >= 2 || throw(
-        ArgumentError("2PI Bethe-Salpeter kernel requires at least 2 vacuum propagator lines")
+        ArgumentError(
+            "2PI Bethe-Salpeter kernel requires at least 2 vacuum propagator lines"
+        ),
     )
     t1 = _promote_bs_target(S, target1)
     t2 = _promote_bs_target(S, target2)
     fams = field_families(Γ)
-    (t1 in fams && t2 in fams) || throw(
-        ArgumentError("target field family is absent from the 2PI effective action")
-    )
+    (t1 in fams && t2 in fams) ||
+        throw(ArgumentError("target field family is absent from the 2PI effective action"))
 
     derivative_factor = _twopi_derivative_factor(S, t1, C)
     ER = E - 2
@@ -441,7 +441,7 @@ function _infer_self_energy_anchors(
     # canonicalization of the 2PI self-energy places the Out-anchored vertex at Bulk(1)
     # and the In-anchored vertex at Bulk(2).
     O == 2 && return (Bulk(1), Bulk(2))
-    throw(
+    return throw(
         ArgumentError(
             "cannot uniquely infer amputated external attachment vertices for self-energy of order $O",
         ),
@@ -485,10 +485,7 @@ function bethe_salpeter_kernel(
 
             ext_positions = Position[out1, in1, position(cut2.out), position(cut2.in)]
             keldysh = (
-                se_diag.row,
-                se_diag.column,
-                keldysh_index(cut2.in),
-                keldysh_index(cut2.out),
+                se_diag.row, se_diag.column, keldysh_index(cut2.in), keldysh_index(cut2.out)
             )
             bs_diag = _canonical_bs_diagram(
                 rem, ext_positions, keldysh, Val(O), Val(ER), Val(E2)
@@ -602,7 +599,10 @@ function bethe_salpeter_kernel(Σ::SelfEnergy)
 end
 
 function BetheSalpeterKernel(
-    Γ::TwoPIEffectiveAction, target1::FieldFamily, target2::FieldFamily; physical::Bool=false
+    Γ::TwoPIEffectiveAction,
+    target1::FieldFamily,
+    target2::FieldFamily;
+    physical::Bool=false,
 )
     return bethe_salpeter_kernel(Γ, target1, target2; physical)
 end

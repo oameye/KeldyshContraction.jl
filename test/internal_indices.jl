@@ -42,8 +42,7 @@ end
     c, q = ϕ_on[Classical], ϕ_on[Quantum]
     # Standard quartic Keldysh bosonic interaction vertex.
     vertex = -(
-        (1 // 2) * (c^2 + q^2) * bar(c) * bar(q) +
-        (1 // 2) * c * q * (bar(c)^2 + bar(q)^2)
+        (1 // 2) * (c^2 + q^2) * bar(c) * bar(q) + (1 // 2) * c * q * (bar(c)^2 + bar(q)^2)
     )
     L = InteractionLagrangian(vertex, :λ)
 
@@ -107,9 +106,8 @@ end
     iΣ2 = KC.contract_internal_indices(Σ2_skeleton, model_sym)
     @test !isempty(KC.keldysh_component(iΣ2))
     @test !isempty(KC.retarded_component(iΣ2))
-    for comp in (
-        KC.keldysh_component(iΣ2), KC.retarded_component(iΣ2), KC.advanced_component(iΣ2)
-    )
+    for comp in
+        (KC.keldysh_component(iΣ2), KC.retarded_component(iΣ2), KC.advanced_component(iΣ2))
         for term in KC.indexed_terms(comp)
             @test KC.large_n_factor(term.index_tensor) == expected_tadpole
             @test KC.evaluate_flavor(KC.large_n_factor(term.index_tensor), 1) == 1
@@ -132,7 +130,8 @@ end
     @test !isempty(KC.keldysh_component(nlo_Σ2_full))
     # Retarded component retains double-tadpole at LO (factor 1/9) and adds sunset at NLO.
     @test !isempty(KC.retarded_component(lo_Σ2_full))
-    @test length(KC.retarded_component(lo_Σ2_full)) < length(KC.retarded_component(nlo_Σ2_full))
+    @test length(KC.retarded_component(lo_Σ2_full)) <
+        length(KC.retarded_component(nlo_Σ2_full))
     for term in KC.indexed_terms(KC.retarded_component(lo_Σ2_full))
         @test KC.large_n_factor(term.index_tensor) == KC.FlavorPolynomial(1 // 9, :N)
     end
@@ -171,7 +170,10 @@ end
     # Bosonic 1-loop self-energy: Hartree (N) + Fock (+1) = N + 1.
     cb, qb = ϕ_un[Classical], ϕ_un[Quantum]
     Lb = InteractionLagrangian(
-        -((1 // 2) * (cb^2 + qb^2) * bar(cb) * bar(qb) + (1 // 2) * cb * qb * (bar(cb)^2 + bar(qb)^2)),
+        -(
+            (1 // 2) * (cb^2 + qb^2) * bar(cb) * bar(qb) +
+            (1 // 2) * cb * qb * (bar(cb)^2 + bar(qb)^2)
+        ),
         :u,
     )
     Σb = SelfEnergy(DressedPropagator(Lb, Val(1), Val(3)))
@@ -213,11 +215,12 @@ end
     for term in KC.indexed_terms(KC.retarded_component(iΣb_M))
         @test KC.large_n_factor(term.index_tensor / 2) == (M_poly + 2) / 6
         @test KC.large_n_factor(KC.evaluate_flavor(term.index_tensor, 4 // 1)) ==
-              KC.FlavorPolynomial(2, :M)
+            KC.FlavorPolynomial(2, :M)
     end
     sf_M = 2 * KC.sun_fierz(:i, :j, :k, :l; dimension=:M)
     @test !iszero(sf_M)
-    @test KC.evaluate_flavor(sf_M, 2) == (1 // 2) * KC.fierz_pauli(
+    @test KC.evaluate_flavor(sf_M, 2) ==
+        (1 // 2) * KC.fierz_pauli(
         KC.InternalIndex(:i, :flavor),
         KC.InternalIndex(:j, :flavor),
         KC.InternalIndex(:k, :flavor),
@@ -225,7 +228,9 @@ end
     )
 
     # 2PI figure-8 vacuum diagrams: N(N + 1) for Boson vs N(N - 1) for Fermion.
-    Γb = TwoPIEffectiveAction(InteractionLagrangian(cb * qb * bar(cb) * bar(qb), :u), Val(1), Val(2))
+    Γb = TwoPIEffectiveAction(
+        InteractionLagrangian(cb * qb * bar(cb) * bar(qb), :u), Val(1), Val(2)
+    )
     Γf = TwoPIEffectiveAction(Lf, Val(1), Val(2))
     iΓb = KC.contract_internal_indices(Γb, model_auto)
     iΓf = KC.contract_internal_indices(Γf, model_auto)
@@ -239,12 +244,13 @@ end
     # SU(N) generator Fierz identity reduces to Pauli Fierz / 4 at N = 2.
     sf = KC.sun_fierz(:α, :β, :γ, :δ; dimension=:N)
     sf_n2 = KC.evaluate_flavor(sf, 2)
-    pf_scaled = (1 // 4) * KC.fierz_pauli(
-        KC.InternalIndex(:α, :flavor),
-        KC.InternalIndex(:β, :flavor),
-        KC.InternalIndex(:γ, :flavor),
-        KC.InternalIndex(:δ, :flavor),
-    )
+    pf_scaled =
+        (1 // 4) * KC.fierz_pauli(
+            KC.InternalIndex(:α, :flavor),
+            KC.InternalIndex(:β, :flavor),
+            KC.InternalIndex(:γ, :flavor),
+            KC.InternalIndex(:δ, :flavor),
+        )
     @test sf_n2 == pf_scaled
 end
 
@@ -253,7 +259,8 @@ end
     @test KC.pauli_trace() == KC.IndexTensor(2)
     @test iszero(KC.pauli_trace(:i))
     @test KC.pauli_trace(:i, :j) == 2 * KC.IndexTensor(KC.KroneckerDelta(:i, :j, :pauli))
-    @test KC.pauli_trace(:i, :j, :k) == 2im * KC.IndexTensor(KC.LeviCivita(:i, :j, :k, :pauli))
+    @test KC.pauli_trace(:i, :j, :k) ==
+        2im * KC.IndexTensor(KC.LeviCivita(:i, :j, :k, :pauli))
 
     # 4-Pauli trace: 2 (delta^{ij} delta^{kl} - delta^{ik} delta^{jl} + delta^{il} delta^{jk}).
     d_ij = KC.KroneckerDelta(:i, :j, :pauli)
@@ -276,7 +283,7 @@ end
     # Contraction sigma^k_{ab} sigma^k_{bg} = 3 delta_{ag}.
     casimir = KC.PauliMatrix(k, α, β) * KC.PauliMatrix(k, β, γ)
     @test KC.contract_indices(casimir, [k, β]) ==
-          3 * KC.IndexTensor(KC.KroneckerDelta(α, γ))
+        3 * KC.IndexTensor(KC.KroneckerDelta(α, γ))
 
     # 1-loop spin-density polarization bubble: chi^{ij} proportional to Tr(sigma^i G sigma^j G) = 2 delta^{ij}.
     @qfields ψ_spin::Fermion
@@ -287,7 +294,9 @@ end
     ]
     bubble_diagram = KC.Diagram(bubble_edges, Val(2), Val(1))
     bubble_diagrams = KC.Diagrams([bubble_diagram], 1)
-    i_bubble = KC.contract_internal_indices(bubble_diagrams, KC.PauliSpinModel(:polarization))
+    i_bubble = KC.contract_internal_indices(
+        bubble_diagrams, KC.PauliSpinModel(:polarization)
+    )
     @test !isempty(i_bubble)
     expected_pol = 2 * KC.IndexTensor(KC.KroneckerDelta(:i, :j, :pauli))
     for term in KC.indexed_terms(i_bubble)
@@ -302,7 +311,7 @@ end
     ]
     tri_diagram = KC.Diagram(tri_edges, Val(3), Val(3))
     @test KC.contract_internal_indices(tri_diagram, KC.PauliSpinModel(:polarization)) ==
-          2im * KC.IndexTensor(KC.LeviCivita(:i, :j, :k, :pauli))
+        2im * KC.IndexTensor(KC.LeviCivita(:i, :j, :k, :pauli))
 
     # Spin-exchange quartic vertex on 1-loop tadpole: Hartree vanishes, Fock gives -3 delta_{ab} (Fermion).
     # Both SelfEnergy and DressedPropagator must yield the exact same sign.
@@ -335,7 +344,7 @@ end
     # Double contraction: eps^{ijk} eps^{ijl} = 2 delta^{kl}.
     double_eps = KC.LeviCivita(i, j, k) * KC.LeviCivita(i, j, l)
     @test KC.contract_indices(double_eps, [i, j]) ==
-          2 * KC.IndexTensor(KC.KroneckerDelta(k, l))
+        2 * KC.IndexTensor(KC.KroneckerDelta(k, l))
 
     # Triple contraction: eps^{ijk} eps^{ijk} = 6.
     triple_eps = KC.LeviCivita(i, j, k) * KC.LeviCivita(i, j, k)
@@ -343,7 +352,7 @@ end
 
     # Product with KroneckerDelta contracts cleanly.
     @test KC.contract_indices(KC.LeviCivita(i, j, k) * KC.KroneckerDelta(k, l), [k]) ==
-          KC.IndexTensor(KC.LeviCivita(i, j, l))
+        KC.IndexTensor(KC.LeviCivita(i, j, l))
 
     # Non-:pauli LeviCivita must NOT apply the 3D-only epsilon contraction identity.
     fa = KC.InternalIndex(:a, :flavor)

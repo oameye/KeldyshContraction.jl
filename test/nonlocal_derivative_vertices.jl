@@ -19,7 +19,7 @@ end
 
     L_nl = @inferred(
         (-1 // 4) * KC.nonlocal_vertex(V, ρ_cl, ρ_qu) +
-        (-1 // 4) * KC.nonlocal_vertex(V, ρ_qu, ρ_cl)
+            (-1 // 4) * KC.nonlocal_vertex(V, ρ_qu, ρ_cl)
     )
     @test KC.vertex_kernel(L_nl) == V
     @test KC.statistics(L_nl) === Boson
@@ -50,7 +50,10 @@ end
     # Local limit oracle: when V(q) = 1, Hartree + Fock reproduces the local 1-loop self-energy
     # across retarded, advanced, and keldysh components (with simplify=false).
     L_local = InteractionLagrangian(
-        -((1 // 2) * (c^2 + q^2) * bar(c) * bar(q) + (1 // 2) * c * q * (bar(c)^2 + bar(q)^2)),
+        -(
+            (1 // 2) * (c^2 + q^2) * bar(c) * bar(q) +
+            (1 // 2) * c * q * (bar(c)^2 + bar(q)^2)
+        ),
         :g,
     )
     ΣF_local = SelfEnergy(
@@ -67,8 +70,9 @@ end
     end
 
     # Unary and binary subtraction, equality, and hashing on NonLocalVertex and Fourier results.
-    L_sub = (-1 // 4) * KC.nonlocal_vertex(V, ρ_cl, ρ_qu) -
-            (1 // 4) * KC.nonlocal_vertex(V, ρ_qu, ρ_cl)
+    L_sub =
+        (-1 // 4) * KC.nonlocal_vertex(V, ρ_cl, ρ_qu) -
+        (1 // 4) * KC.nonlocal_vertex(V, ρ_qu, ρ_cl)
     @test L_sub == L_nl
     @test hash(L_sub) == hash(L_nl)
     @test GF == KC.fourier_dressed_propagator(L_sub, Val(3))
@@ -136,7 +140,7 @@ end
 
     L_f = @inferred(
         (-1 // 4) * KC.nonlocal_vertex(V, ρ_cl, ρ_qu) +
-        (-1 // 4) * KC.nonlocal_vertex(V, ρ_qu, ρ_cl)
+            (-1 // 4) * KC.nonlocal_vertex(V, ρ_qu, ρ_cl)
     )
     @test KC.statistics(L_f) === Fermion
 
@@ -172,7 +176,9 @@ end
     hf_val =
         @inferred(KC.evaluate_nonlocal_contribution(V, hartree, basis_vals)) +
         @inferred(KC.evaluate_nonlocal_contribution(V, fock, basis_vals))
-    @test isapprox(hf_val, hartree.coefficient * (coulomb(0.0) - coulomb(1.8 - (-0.6))); rtol=1e-12)
+    @test isapprox(
+        hf_val, hartree.coefficient * (coulomb(0.0) - coulomb(1.8 - (-0.6))); rtol=1e-12
+    )
 end
 
 @testset "Mixed Bose-Fermi non-local vertex & general 4-leg kernel" begin
@@ -184,15 +190,21 @@ end
     ρ_χ_cl = bar(χc) * χc + bar(χq) * χq
     ρ_χ_qu = bar(χc) * χq + bar(χq) * χc
 
-    V = KC.transfer_kernel(:Vbf, q -> 2.0 / (1.0 + q^2); transfer_slots=[1, 2], symmetric=true)
+    V = KC.transfer_kernel(
+        :Vbf, q -> 2.0 / (1.0 + q^2); transfer_slots=[1, 2], symmetric=true
+    )
     L_bf =
         (-1 // 4) * KC.nonlocal_vertex(V, ρ_ψ_cl, ρ_χ_qu) +
         (-1 // 4) * KC.nonlocal_vertex(V, ρ_ψ_qu, ρ_χ_cl)
     @test KC.statistics(L_bf) === Mixed
 
     # Distinct species have no exchange diagram: only Hartree V(0) appears.
-    Σ_ψ = @inferred SelfEnergy(@inferred KC.fourier_dressed_propagator(L_bf, Val(3); target=nl_ψ))
-    Σ_χ = @inferred SelfEnergy(@inferred KC.fourier_dressed_propagator(L_bf, Val(3); target=nl_χ))
+    Σ_ψ = @inferred SelfEnergy(
+        @inferred KC.fourier_dressed_propagator(L_bf, Val(3); target=nl_ψ)
+    )
+    Σ_χ = @inferred SelfEnergy(
+        @inferred KC.fourier_dressed_propagator(L_bf, Val(3); target=nl_χ)
+    )
     @test size(KC.matrix(Σ_ψ)) == (2, 2)
     @test size(KC.matrix(Σ_χ)) == (2, 2)
 
@@ -206,7 +218,9 @@ end
 
     # General 4-leg momentum kernel V(p1, p2, p3, p4) with Val(4) for type-stable evaluation.
     c, q = nl_ϕ[Classical], nl_ϕ[Quantum]
-    V4 = @inferred KC.VertexKernel(:V4, (p1, p2, p3, p4) -> p1 + 2 * p2 + 3 * p3 + 4 * p4, Val(4))
+    V4 = @inferred KC.VertexKernel(
+        :V4, (p1, p2, p3, p4) -> p1 + 2 * p2 + 3 * p3 + 4 * p4, Val(4)
+    )
     L_4 = KC.NonLocalVertex(V4, [bar(c), c, bar(q), c]; coefficient=-1 // 2)
     Σ4 = @inferred SelfEnergy(@inferred KC.fourier_dressed_propagator(L_4, Val(3)))
     _, c4 = _single_graph_contributions(Σ4.retarded)
@@ -355,9 +369,7 @@ end
     V_nl = KC.transfer_kernel(
         :Vnl, p -> 1.0 / (1.0 + p.x^2); transfer_slots=[1, 2], symmetric=true
     )
-    L_comb = KC.nonlocal_vertex(
-        V_nl, partial(bar(ψ1), :x) * partial(ψ1, :x), ρ_χ_cl
-    )
+    L_comb = KC.nonlocal_vertex(V_nl, partial(bar(ψ1), :x) * partial(ψ1, :x), ρ_χ_cl)
     Σ_comb = SelfEnergy(KC.fourier_dressed_propagator(L_comb, Val(3); target=nl_ψ))
     _, comb_contribs = _single_graph_contributions(Σ_comb.retarded)
     comb_c = only(comb_contribs)
@@ -388,12 +400,13 @@ end
     @test size(KC.matrix(ΣF2_b)) == (2, 2)
 
     # 1PR diagrams (such as double-tadpoles) are present in GF2_b but rejected by SelfEnergy.
-    @test any(
-        !KC.is_irreducible(KC.contractions(g.coordinate)) for (g, _) in GF2_b.keldysh
-    )
+    @test any(!KC.is_irreducible(KC.contractions(g.coordinate)) for (g, _) in GF2_b.keldysh)
 
     L_loc_b = InteractionLagrangian(
-        -((1 // 2) * (c^2 + q^2) * bar(c) * bar(q) + (1 // 2) * c * q * (bar(c)^2 + bar(q)^2)),
+        -(
+            (1 // 2) * (c^2 + q^2) * bar(c) * bar(q) +
+            (1 // 2) * c * q * (bar(c)^2 + bar(q)^2)
+        ),
         :g,
     )
     ΣF2_loc_b = SelfEnergy(
@@ -435,9 +448,7 @@ end
     @test KC.order(ΣF2_f) == 2
     @test KC.statistics(ΣF2_f) === Fermion
 
-    L_loc_f = InteractionLagrangian(
-        (-1 // 2) * (ρu_cl * ρd_qu + ρu_qu * ρd_cl), :g
-    )
+    L_loc_f = InteractionLagrangian((-1 // 2) * (ρu_cl * ρd_qu + ρu_qu * ρd_cl), :g)
     ΣF2_loc_f = SelfEnergy(
         fourier_transform(
             DressedPropagator(L_loc_f, Val(2), Val(5); target=nl2_ψu, simplify=false)
@@ -486,8 +497,12 @@ end
         (-1 // 4) * KC.nonlocal_vertex(V, ρf_cl, ρf_qu) +
         (-1 // 4) * KC.nonlocal_vertex(V, ρf_qu, ρf_cl)
 
-    Σ2_b = @inferred SelfEnergy(@inferred KC.fourier_dressed_propagator(L_b, Val(2), Val(5)))
-    Σ2_f = @inferred SelfEnergy(@inferred KC.fourier_dressed_propagator(L_f, Val(2), Val(5)))
+    Σ2_b = @inferred SelfEnergy(
+        @inferred KC.fourier_dressed_propagator(L_b, Val(2), Val(5))
+    )
+    Σ2_f = @inferred SelfEnergy(
+        @inferred KC.fourier_dressed_propagator(L_f, Val(2), Val(5))
+    )
 
     # Spinless Fermion 2-loop Pauli exclusion: constant V(q) = const cancels identically
     # across all retarded, advanced, and Keldysh 1PI diagrams.
@@ -500,8 +515,12 @@ end
     end
 
     # Extract sunset-topology (topology == [3]) graphs in Σ^R for both Boson and Fermion.
-    b_sunsets = [(g, cs) for (g, cs) in Σ2_b.retarded if collect(g.coordinate.topology) == [3]]
-    f_sunsets = [(g, cs) for (g, cs) in Σ2_f.retarded if collect(g.coordinate.topology) == [3]]
+    b_sunsets = [
+        (g, cs) for (g, cs) in Σ2_b.retarded if collect(g.coordinate.topology) == [3]
+    ]
+    f_sunsets = [
+        (g, cs) for (g, cs) in Σ2_f.retarded if collect(g.coordinate.topology) == [3]
+    ]
     @test !isempty(b_sunsets)
     @test length(b_sunsets) == length(f_sunsets)
 
@@ -511,13 +530,15 @@ end
     ]
     _, b_cs = only(
         filter(
-            p -> [KC.propagator_type(e) for e in KC.contractions(p[1].coordinate)] == target_types,
+            p ->
+                [KC.propagator_type(e) for e in KC.contractions(p[1].coordinate)] == target_types,
             b_sunsets,
         ),
     )
     _, f_cs = only(
         filter(
-            p -> [KC.propagator_type(e) for e in KC.contractions(p[1].coordinate)] == target_types,
+            p ->
+                [KC.propagator_type(e) for e in KC.contractions(p[1].coordinate)] == target_types,
             f_sunsets,
         ),
     )
@@ -550,8 +571,12 @@ end
     # Quantitative numeric verification of |V(k - q1) ± V(k - q2)|^2 structure.
     k_val, q1_val, q2_val = 2.1, -0.7, 1.3
     basis_vals = [k_val, q1_val, q2_val]
-    b_total = sum(@inferred(KC.evaluate_nonlocal_contribution(V, x, basis_vals)) for x in b_cs)
-    f_total = sum(@inferred(KC.evaluate_nonlocal_contribution(V, x, basis_vals)) for x in f_cs)
+    b_total = sum(
+        @inferred(KC.evaluate_nonlocal_contribution(V, x, basis_vals)) for x in b_cs
+    )
+    f_total = sum(
+        @inferred(KC.evaluate_nonlocal_contribution(V, x, basis_vals)) for x in f_cs
+    )
 
     v1 = yukawa(k_val - q1_val)
     v2 = yukawa(k_val - q2_val)
@@ -570,10 +595,14 @@ end
     )
     L_comb =
         (-1 // 2) * KC.nonlocal_vertex(
-            V_nl, partial(bar(ψ1), :x) * partial(ψ1, :x) + partial(bar(ψ2), :x) * partial(ψ2, :x), ρ_χ_cl
+            V_nl,
+            partial(bar(ψ1), :x) * partial(ψ1, :x) + partial(bar(ψ2), :x) * partial(ψ2, :x),
+            ρ_χ_cl,
         ) +
         (-1 // 2) * KC.nonlocal_vertex(
-            V_nl, partial(bar(ψ2), :x) * partial(ψ1, :x) + partial(bar(ψ1), :x) * partial(ψ2, :x), ρ_χ_qu
+            V_nl,
+            partial(bar(ψ2), :x) * partial(ψ1, :x) + partial(bar(ψ1), :x) * partial(ψ2, :x),
+            ρ_χ_qu,
         )
 
     GF2_comb = @inferred KC.fourier_dressed_propagator(L_comb, Val(2), Val(5); target=nl_ψ)
@@ -601,10 +630,14 @@ end
     V_one = KC.transfer_kernel(:Vone, _ -> 1.0; transfer_slots=[1, 2], symmetric=true)
     L_loc_comb = InteractionLagrangian(
         (-1 // 2) * (
-            (partial(bar(ψ1), :x) * partial(ψ1, :x) + partial(bar(ψ2), :x) * partial(ψ2, :x)) *
-            ρ_χ_cl +
-            (partial(bar(ψ2), :x) * partial(ψ1, :x) + partial(bar(ψ1), :x) * partial(ψ2, :x)) *
-            ρ_χ_qu
+            (
+                partial(bar(ψ1), :x) * partial(ψ1, :x) +
+                partial(bar(ψ2), :x) * partial(ψ2, :x)
+            ) * ρ_χ_cl +
+            (
+                partial(bar(ψ2), :x) * partial(ψ1, :x) +
+                partial(bar(ψ1), :x) * partial(ψ2, :x)
+            ) * ρ_χ_qu
         ),
         :g,
     )

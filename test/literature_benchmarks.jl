@@ -154,7 +154,8 @@ import KeldyshContraction as KC
         @test KC.order(Γ4_1loop) == 2
         @test KC.external_legs(Γ4_1loop) == 4
         @test collect(only(keys(topologies(Γ4_1loop)))) == [2]
-        @test KC.vertex_component(Γ4_1loop, (Classical, Classical, Classical, Quantum)) == Γ4_1loop
+        @test KC.vertex_component(Γ4_1loop, (Classical, Classical, Classical, Quantum)) ==
+            Γ4_1loop
 
         ch_sums = Dict{Symbol,Complex{Rational{Int}}}(:s => 0, :t => 0, :u => 0)
         for (diag, coeff) in Γ4_1loop
@@ -179,9 +180,15 @@ import KeldyshContraction as KC
         # for (c, c, bar(c), bar(q)), the particle-particle ladder (parallel lines, symmetry factor 1/2)
         # sums to -im, half the magnitude of each particle-hole bubble (antiparallel lines, -2im).
         Γ4_sym_1loop = KC.effective_vertex(L_sym, (c, c, bar(c), bar(q)), Val(2), Val(2))
-        pp_sum = sum(v for (d, v) in Γ4_sym_1loop if d.legs[1].position == d.legs[2].position)
-        ph_t_sum = sum(v for (d, v) in Γ4_sym_1loop if d.legs[1].position == d.legs[3].position)
-        ph_u_sum = sum(v for (d, v) in Γ4_sym_1loop if d.legs[1].position == d.legs[4].position)
+        pp_sum = sum(
+            v for (d, v) in Γ4_sym_1loop if d.legs[1].position == d.legs[2].position
+        )
+        ph_t_sum = sum(
+            v for (d, v) in Γ4_sym_1loop if d.legs[1].position == d.legs[3].position
+        )
+        ph_u_sum = sum(
+            v for (d, v) in Γ4_sym_1loop if d.legs[1].position == d.legs[4].position
+        )
         @test pp_sum == -im
         @test ph_t_sum == -2im
         @test ph_u_sum == -2im
@@ -196,13 +203,16 @@ import KeldyshContraction as KC
         @test KC.target_families(Λ_contact) == (lb_φ, lb_φ)
         @test length(Λ_contact) == 4
         @test all(v == -im for v in values(KC.bethe_salpeter_terms(Λ_contact)))
-        @test KC.bethe_salpeter_kernel(KC.twopi_self_energy(Γ2_fig8_probe, lb_φ), lb_φ) == Λ_contact
+        @test KC.bethe_salpeter_kernel(KC.twopi_self_energy(Γ2_fig8_probe, lb_φ), lb_φ) ==
+            Λ_contact
 
         Λ_contact_phys = KC.physical_bethe_salpeter_kernel(Λ_contact)
         @test length(Λ_contact_phys) == 3
         @test Λ_contact_phys == KC.bethe_salpeter_kernel(SelfEnergy(Γ2_fig8_probe), lb_φ)
         @test isempty(
-            KC.bethe_salpeter_component(Λ_contact_phys, (Classical, Classical, Quantum, Quantum))
+            KC.bethe_salpeter_component(
+                Λ_contact_phys, (Classical, Classical, Quantum, Quantum)
+            ),
         )
 
         # (b) 1-loop exchange kernel from 2PI basketball.
@@ -267,7 +277,10 @@ end
     c, q = lb_ψ[Classical], lb_ψ[Quantum]
     # -(g/2)(|psi_+|^4 - |psi_-|^4) in Keldysh (cl, q) basis.
     L_bec = InteractionLagrangian(
-        -((1 // 2) * (c^2 + q^2) * bar(c) * bar(q) + (1 // 2) * c * q * (bar(c)^2 + bar(q)^2)),
+        -(
+            (1 // 2) * (c^2 + q^2) * bar(c) * bar(q) +
+            (1 // 2) * c * q * (bar(c)^2 + bar(q)^2)
+        ),
         :g,
     )
     L_shifted = KC.shift_field(L_bec, lb_ψ => :φ)
@@ -354,16 +367,21 @@ end
         V = KC.transfer_kernel(:V, yukawa; transfer_slots=[1, 2], symmetric=true)
 
         # Bosonic non-local 2-body interaction.
-        L_b_nl = (-1 // 4) * KC.nonlocal_vertex(V, ρb_cl, ρb_qu) +
-                 (-1 // 4) * KC.nonlocal_vertex(V, ρb_qu, ρb_cl)
+        L_b_nl =
+            (-1 // 4) * KC.nonlocal_vertex(V, ρb_cl, ρb_qu) +
+            (-1 // 4) * KC.nonlocal_vertex(V, ρb_qu, ρb_cl)
         ΣF_b = SelfEnergy(KC.fourier_dressed_propagator(L_b_nl, Val(3)))
         _, b_contribs = only(KC.retarded_component(ΣF_b))
         @test length(b_contribs) == 2
 
         zero_q = KC.LinearMomentum([0, 0])
         exch_q = KC.LinearMomentum([1, -1])
-        b_hartree = only(filter(x -> KC.vertex_arguments(x.vertex_factor) == [zero_q], b_contribs))
-        b_fock = only(filter(x -> KC.vertex_arguments(x.vertex_factor) == [exch_q], b_contribs))
+        b_hartree = only(
+            filter(x -> KC.vertex_arguments(x.vertex_factor) == [zero_q], b_contribs)
+        )
+        b_fock = only(
+            filter(x -> KC.vertex_arguments(x.vertex_factor) == [exch_q], b_contribs)
+        )
         @test b_fock.coefficient == b_hartree.coefficient
 
         basis_vals = [2.1, -0.4]
@@ -371,21 +389,28 @@ end
             KC.evaluate_nonlocal_contribution(V, b_hartree, basis_vals) +
             KC.evaluate_nonlocal_contribution(V, b_fock, basis_vals)
         @test isapprox(
-            b_hf_val, b_hartree.coefficient * (yukawa(0.0) + yukawa(2.1 - (-0.4))); rtol=1e-12
+            b_hf_val,
+            b_hartree.coefficient * (yukawa(0.0) + yukawa(2.1 - (-0.4)));
+            rtol=1e-12,
         )
 
         # Fermionic non-local 2-body interaction.
         ψ1, ψ2 = lb_f[One], lb_f[Two]
         ρf_cl = bar(ψ2) * ψ1 + bar(ψ1) * ψ2
         ρf_qu = bar(ψ1) * ψ1 + bar(ψ2) * ψ2
-        L_f_nl = (-1 // 4) * KC.nonlocal_vertex(V, ρf_cl, ρf_qu) +
-                 (-1 // 4) * KC.nonlocal_vertex(V, ρf_qu, ρf_cl)
+        L_f_nl =
+            (-1 // 4) * KC.nonlocal_vertex(V, ρf_cl, ρf_qu) +
+            (-1 // 4) * KC.nonlocal_vertex(V, ρf_qu, ρf_cl)
         ΣF_f = SelfEnergy(KC.fourier_dressed_propagator(L_f_nl, Val(3)))
         _, f_contribs = only(KC.retarded_component(ΣF_f))
         @test length(f_contribs) == 2
 
-        f_hartree = only(filter(x -> KC.vertex_arguments(x.vertex_factor) == [zero_q], f_contribs))
-        f_fock = only(filter(x -> KC.vertex_arguments(x.vertex_factor) == [exch_q], f_contribs))
+        f_hartree = only(
+            filter(x -> KC.vertex_arguments(x.vertex_factor) == [zero_q], f_contribs)
+        )
+        f_fock = only(
+            filter(x -> KC.vertex_arguments(x.vertex_factor) == [exch_q], f_contribs)
+        )
         @test f_fock.coefficient == -f_hartree.coefficient
         @test !iszero(f_hartree.coefficient)
 
@@ -393,7 +418,9 @@ end
             KC.evaluate_nonlocal_contribution(V, f_hartree, basis_vals) +
             KC.evaluate_nonlocal_contribution(V, f_fock, basis_vals)
         @test isapprox(
-            f_hf_val, f_hartree.coefficient * (yukawa(0.0) - yukawa(2.1 - (-0.4))); rtol=1e-12
+            f_hf_val,
+            f_hartree.coefficient * (yukawa(0.0) - yukawa(2.1 - (-0.4)));
+            rtol=1e-12,
         )
 
         # Exact Pauli exclusion in the local contact limit V(q) = const for spinless fermions.
@@ -444,7 +471,9 @@ end
 
         H_trap = KC.WignerPhaseSpaceJet(0.5 * (r2 + p2), r, p)
         f0 = exp(-0.5 * (r2 + p2))
-        F_eq = KC.WignerPhaseSpaceJet(f0, (-r[1] * f0, -r[2] * f0), (-p[1] * f0, -p[2] * f0))
+        F_eq = KC.WignerPhaseSpaceJet(
+            f0, (-r[1] * f0, -r[2] * f0), (-p[1] * f0, -p[2] * f0)
+        )
 
         # Exact stationary equilibrium in 2D harmonic trap: vlasov_drift_term = 0.
         @test KC.vlasov_drift_term(H_trap, F_eq) ≈ 0.0 atol = 1e-15
@@ -459,12 +488,16 @@ end
 
         # Mean-field Hartree Vlasov shift Sigma_mf = c_mf * r^2 / 2.
         c_mf = 0.4
-        Σ_mf = KC.WignerPhaseSpaceJet(0.5 * c_mf * r2, (c_mf * r[1], c_mf * r[2]), (0.0, 0.0))
+        Σ_mf = KC.WignerPhaseSpaceJet(
+            0.5 * c_mf * r2, (c_mf * r[1], c_mf * r[2]), (0.0, 0.0)
+        )
         @test KC.vlasov_drift_term(H_trap, Σ_mf, J_rp) ≈ p2 - (1.0 + c_mf) * r2 atol = 1e-14
 
         # Off-shell inhomogeneous equilibrium cancellation (Botermans-Malfliet backflow):
         # {G_0^{-1} - Re Sigma^R, G^K}_PB - {Sigma^K, Re G^R}_PB = 0 with both brackets non-zero.
-        G0_inv = KC.WignerPhaseSpaceJet(1.4 - 0.5 * (r2 + p2), (-r[1], -r[2]), (-p[1], -p[2]))
+        G0_inv = KC.WignerPhaseSpaceJet(
+            1.4 - 0.5 * (r2 + p2), (-r[1], -r[2]), (-p[1], -p[2])
+        )
         M_val = 1.4 - 0.5 * (r2 + p2) - 0.5 * c_mf * r2
         M_dX = (-(1.0 + c_mf) * r[1], -(1.0 + c_mf) * r[2])
         M_dp = (-p[1], -p[2])
@@ -502,11 +535,14 @@ end
             (-im * F_const * Γ_dp[1], -im * F_const * Γ_dp[2]),
         )
 
-        pb_drift = KC.moyal_poisson_bracket(G0_inv, G_K_eq) - KC.moyal_poisson_bracket(Σ_mf, G_K_eq)
+        pb_drift =
+            KC.moyal_poisson_bracket(G0_inv, G_K_eq) -
+            KC.moyal_poisson_bracket(Σ_mf, G_K_eq)
         pb_backflow = KC.moyal_poisson_bracket(Σ_K_eq, G_re_eq)
         @test abs(pb_drift) > 1e-2
         @test abs(pb_backflow) > 1e-2
-        @test KC.kadanoff_baym_gradient_lhs(G0_inv, Σ_mf, G_K_eq, Σ_K_eq, G_re_eq) ≈ 0.0 + 0.0im atol = 1e-14
+        @test KC.kadanoff_baym_gradient_lhs(G0_inv, Σ_mf, G_K_eq, Σ_K_eq, G_re_eq) ≈
+            0.0 + 0.0im atol = 1e-14
     end
 end
 
@@ -531,8 +567,12 @@ end
         @test isequal(expand(KC.matsubara_component(AB)), expand(aM * bM))
         @test isequal(expand(KC.right_mixing_component(AB)), expand(aR * bRM + aRM * bM))
         @test isequal(expand(KC.left_mixing_component(AB)), expand(aM * bLM + aLM * bA))
-        @test isequal(expand(KC.lesser_component(AB)), expand(aR * bL + aL * bA - im * aRM * bLM))
-        @test isequal(expand(KC.greater_component(AB)), expand(aR * bG + aG * bA - im * aRM * bLM))
+        @test isequal(
+            expand(KC.lesser_component(AB)), expand(aR * bL + aL * bA - im * aRM * bLM)
+        )
+        @test isequal(
+            expand(KC.greater_component(AB)), expand(aR * bG + aG * bA - im * aRM * bLM)
+        )
 
         lhs = KC.langreth_product(AB, C)
         rhs = KC.langreth_product(A, KC.langreth_product(B, C))
@@ -552,40 +592,41 @@ end
     @testset "Numerical matrix associativity and t_0 -> -Inf 2-branch Keldysh recovery" begin
         A = KC.MatsubaraKeldyshBlock(
             Fermion;
-            retarded=ComplexF64[1.1+0.2im 0.25; 0.0 0.75-0.15im],
-            advanced=ComplexF64[1.1-0.2im 0.0; 0.25 0.75+0.15im],
+            retarded=ComplexF64[1.1 + 0.2im 0.25; 0.0 0.75 - 0.15im],
+            advanced=ComplexF64[1.1 - 0.2im 0.0; 0.25 0.75 + 0.15im],
             lesser=ComplexF64[0.12im 0.18; -0.18 0.28im],
             matsubara=ComplexF64[-0.55 0.08; 0.08 -0.65],
-            right_mixing=ComplexF64[0.18+0.1im -0.09; 0.06 0.24-0.18im],
-            left_mixing=ComplexF64[-0.12+0.16im 0.14; 0.22 0.09+0.07im],
+            right_mixing=ComplexF64[0.18 + 0.1im -0.09; 0.06 0.24 - 0.18im],
+            left_mixing=ComplexF64[-0.12 + 0.16im 0.14; 0.22 0.09 + 0.07im],
         )
         B = KC.MatsubaraKeldyshBlock(
             Fermion;
-            retarded=ComplexF64[0.8-0.12im 0.14; 0.0 0.92+0.18im],
-            advanced=ComplexF64[0.8+0.12im 0.0; 0.14 0.92-0.18im],
+            retarded=ComplexF64[0.8 - 0.12im 0.14; 0.0 0.92 + 0.18im],
+            advanced=ComplexF64[0.8 + 0.12im 0.0; 0.14 0.92 - 0.18im],
             lesser=ComplexF64[0.22im -0.11; 0.11 0.16im],
             matsubara=ComplexF64[-0.42 0.06; 0.06 -0.72],
-            right_mixing=ComplexF64[0.11-0.19im 0.17; -0.08 0.14+0.11im],
-            left_mixing=ComplexF64[0.27+0.06im -0.04; 0.12 0.19-0.08im],
+            right_mixing=ComplexF64[0.11 - 0.19im 0.17; -0.08 0.14 + 0.11im],
+            left_mixing=ComplexF64[0.27 + 0.06im -0.04; 0.12 0.19 - 0.08im],
         )
         C = KC.MatsubaraKeldyshBlock(
             Fermion;
-            retarded=ComplexF64[0.6+0.09im -0.15; 0.08 0.65-0.06im],
-            advanced=ComplexF64[0.6-0.09im 0.08; -0.15 0.65+0.06im],
+            retarded=ComplexF64[0.6 + 0.09im -0.15; 0.08 0.65 - 0.06im],
+            advanced=ComplexF64[0.6 - 0.09im 0.08; -0.15 0.65 + 0.06im],
             lesser=ComplexF64[0.07im 0.13; -0.09 0.21im],
             matsubara=ComplexF64[-0.35 0.05; 0.05 -0.48],
-            right_mixing=ComplexF64[0.14-0.07im 0.09; -0.05 0.11+0.13im],
-            left_mixing=ComplexF64[0.08+0.11im -0.06; 0.1 0.06-0.05im],
+            right_mixing=ComplexF64[0.14 - 0.07im 0.09; -0.05 0.11 + 0.13im],
+            left_mixing=ComplexF64[0.08 + 0.11im -0.06; 0.1 0.06 - 0.05im],
         )
         dt, dtau = 0.05, 0.1
 
         AB = KC.langreth_convolution(A, B; dt=dt, dtau=dtau)
         @test (KC.greater_component(AB) - KC.lesser_component(AB)) ≈
-              (KC.retarded_component(AB) - KC.advanced_component(AB))
+            (KC.retarded_component(AB) - KC.advanced_component(AB))
 
         # Matrix associativity: (A o B) o C == A o (B o C).
-        @test KC.langreth_convolution(AB, C; dt=dt, dtau=dtau) ≈
-              KC.langreth_convolution(A, KC.langreth_convolution(B, C; dt=dt, dtau=dtau); dt=dt, dtau=dtau)
+        @test KC.langreth_convolution(AB, C; dt=dt, dtau=dtau) ≈ KC.langreth_convolution(
+            A, KC.langreth_convolution(B, C; dt=dt, dtau=dtau); dt=dt, dtau=dtau
+        )
 
         # Asymptotic t_0 -> -Inf limit recovers standard 2-branch Keldysh Langreth rules.
         A_inf = KC.asymptotic_keldysh_block(A)
@@ -594,17 +635,17 @@ end
         @test iszero(KC.right_mixing_component(AB_inf))
         @test iszero(KC.left_mixing_component(AB_inf))
         @test KC.lesser_component(AB_inf) ≈
-              dt * (
-                  KC.retarded_component(A) * KC.lesser_component(B) +
-                  KC.lesser_component(A) * KC.advanced_component(B)
-              )
+            dt * (
+            KC.retarded_component(A) * KC.lesser_component(B) +
+            KC.lesser_component(A) * KC.advanced_component(B)
+        )
         @test KC.keldysh_component(AB_inf) ≈
-              dt * (
-                  KC.retarded_component(A) * KC.keldysh_component(B) +
-                  KC.keldysh_component(A) * KC.advanced_component(B)
-              )
+            dt * (
+            KC.retarded_component(A) * KC.keldysh_component(B) +
+            KC.keldysh_component(A) * KC.advanced_component(B)
+        )
         @test (KC.lesser_component(AB) - KC.lesser_component(AB_inf)) ≈
-              (-im * dtau) * (KC.right_mixing_component(A) * KC.left_mixing_component(B))
+            (-im * dtau) * (KC.right_mixing_component(A) * KC.left_mixing_component(B))
     end
 
     @testset "KMS boundary conditions for Bosons (xi = +1) and Fermions (xi = -1)" begin
@@ -664,8 +705,10 @@ end
 
     @testset "Spin-1/2 Pauli response bubble, 3-vertex spin triangle, and Fierz identity" begin
         # Pauli trace identities and Fierz completeness relation.
-        @test KC.pauli_trace(:i, :j) == 2 * KC.IndexTensor(KC.KroneckerDelta(:i, :j, :pauli))
-        @test KC.pauli_trace(:i, :j, :k) == 2im * KC.IndexTensor(KC.LeviCivita(:i, :j, :k, :pauli))
+        @test KC.pauli_trace(:i, :j) ==
+            2 * KC.IndexTensor(KC.KroneckerDelta(:i, :j, :pauli))
+        @test KC.pauli_trace(:i, :j, :k) ==
+            2im * KC.IndexTensor(KC.LeviCivita(:i, :j, :k, :pauli))
 
         k_ax = KC.InternalIndex(:k, :pauli)
         α = KC.InternalIndex(:α, :spin)

@@ -125,7 +125,9 @@ end
 function _twopi_canonical_cut(
     contractions::FixedVector{E,Contraction{S}}, cut_index::Int, ::Val{E2}
 ) where {S<:Statistics,E,E2}
-    diagram, _ = _twopi_canonical_cut(contractions, cut_index, contractions[cut_index], Val(E2))
+    diagram, _ = _twopi_canonical_cut(
+        contractions, cut_index, contractions[cut_index], Val(E2)
+    )
     return diagram
 end
 
@@ -207,7 +209,9 @@ function _nambu_visit_causal_position(
         destination_bit = causal_position_bit(destination)
         !iszero(active & destination_bit) && return true, visited
         if iszero(visited & destination_bit)
-            has_loop, visited = _nambu_visit_causal_position(vs, destination, visited, active)
+            has_loop, visited = _nambu_visit_causal_position(
+                vs, destination, visited, active
+            )
             has_loop && return true, visited
         end
     end
@@ -313,7 +317,9 @@ function _accumulate_twopi_cut!(
     physical::Bool,
     ::Val{E2},
 ) where {C<:Number,S<:Statistics,E,E1,E2}
-    open_diagram, endpoint_sign = _twopi_canonical_cut(contractions, cut_index, cut, Val(E2))
+    open_diagram, endpoint_sign = _twopi_canonical_cut(
+        contractions, cut_index, cut, Val(E2)
+    )
     if physical
         _twopi_nambu_external_is_physical(
             open_diagram.row, open_diagram.column, target, channel
@@ -359,7 +365,15 @@ function _twopi_self_energy_impl(
                 if channel === :normal
                     base = _simplify(derivative_factor * coefficient)
                     _accumulate_twopi_cut!(
-                        diagrams, contractions, cut_index, cut, base, target, channel, physical, Val(E2)
+                        diagrams,
+                        contractions,
+                        cut_index,
+                        cut,
+                        base,
+                        target,
+                        channel,
+                        physical,
+                        Val(E2),
                     )
                     rev_cut = Contraction(cut.in, cut.out)
                     _accumulate_twopi_cut!(
@@ -377,7 +391,15 @@ function _twopi_self_energy_impl(
                     base = _simplify(derivative_factor * coefficient * swap_sign)
                     rev_cut = Contraction(cut.in, cut.out)
                     _accumulate_twopi_cut!(
-                        diagrams, contractions, cut_index, rev_cut, base, target, channel, physical, Val(E2)
+                        diagrams,
+                        contractions,
+                        cut_index,
+                        rev_cut,
+                        base,
+                        target,
+                        channel,
+                        physical,
+                        Val(E2),
                     )
                     _accumulate_twopi_cut!(
                         diagrams,
@@ -395,21 +417,45 @@ function _twopi_self_energy_impl(
                 kind === :normal || continue
                 base = _simplify(derivative_factor * coefficient)
                 _accumulate_twopi_cut!(
-                    diagrams, contractions, cut_index, cut, base, target, channel, physical, Val(E2)
+                    diagrams,
+                    contractions,
+                    cut_index,
+                    cut,
+                    base,
+                    target,
+                    channel,
+                    physical,
+                    Val(E2),
                 )
             elseif channel === :normal_transpose
                 kind === :normal || continue
                 base = _simplify(derivative_factor * coefficient * swap_sign)
                 rev_cut = Contraction(cut.in, cut.out)
                 _accumulate_twopi_cut!(
-                    diagrams, contractions, cut_index, rev_cut, base, target, channel, physical, Val(E2)
+                    diagrams,
+                    contractions,
+                    cut_index,
+                    rev_cut,
+                    base,
+                    target,
+                    channel,
+                    physical,
+                    Val(E2),
                 )
             elseif channel === :anomalous
                 # Σ_12 = Δ comes from cutting F̄ = ⟨bar(ψ) bar(ψ)⟩
                 kind === :anomalous_bar || continue
                 base = _simplify(derivative_factor * coefficient)
                 _accumulate_twopi_cut!(
-                    diagrams, contractions, cut_index, cut, base, target, channel, physical, Val(E2)
+                    diagrams,
+                    contractions,
+                    cut_index,
+                    cut,
+                    base,
+                    target,
+                    channel,
+                    physical,
+                    Val(E2),
                 )
                 rev_cut = Contraction(cut.in, cut.out)
                 _accumulate_twopi_cut!(
@@ -428,7 +474,15 @@ function _twopi_self_energy_impl(
                 kind === :anomalous || continue
                 base = _simplify(derivative_factor * coefficient)
                 _accumulate_twopi_cut!(
-                    diagrams, contractions, cut_index, cut, base, target, channel, physical, Val(E2)
+                    diagrams,
+                    contractions,
+                    cut_index,
+                    cut,
+                    base,
+                    target,
+                    channel,
+                    physical,
+                    Val(E2),
                 )
                 rev_cut = Contraction(cut.in, cut.out)
                 _accumulate_twopi_cut!(
@@ -551,9 +605,7 @@ function nambu_twopi_self_energy(
     s12 = _twopi_self_energy_impl(Γ, target, :anomalous, factor, physical)
     s21 = _twopi_self_energy_impl(Γ, target, :anomalous_bar, factor, physical)
     s22 = _twopi_self_energy_impl(Γ, target, :normal_transpose, factor, physical)
-    return NambuTwoPISelfEnergy{C,S,O,E - 1,E2}(
-        s11, s12, s21, s22, parameters(Γ), target
-    )
+    return NambuTwoPISelfEnergy{C,S,O,E - 1,E2}(s11, s12, s21, s22, parameters(Γ), target)
 end
 
 function _twopi_physical_component(row::KeldyshIndex.T, column::KeldyshIndex.T)::UInt8
