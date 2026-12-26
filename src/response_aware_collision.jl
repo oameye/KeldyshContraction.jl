@@ -30,7 +30,9 @@ function Base.hash(term::ResponseAwareKineticTerm, h::UInt)
 end
 
 """Exact physical-line kinetic expression with an unresolved nested `Dreg[Ω[G]]` factor."""
-struct ResponseAwareKineticExpression{C<:Number,S<:Statistics,E1,E2,Ctx<:AbstractWignerContext}
+struct ResponseAwareKineticExpression{
+    C<:Number,S<:Statistics,E1,E2,Ctx<:AbstractWignerContext
+}
     terms::Dict{ResponseAwareKineticTerm{S,E1,E2},C}
     context::Ctx
 end
@@ -153,7 +155,9 @@ function kinetic_expression(
 ) where {C<:Number,S<:Statistics,E1,E2,Ctx<:AbstractWignerContext}
     D = kinetic_coefficient_type(C)
     physical_count = E1 - 1
-    out = ResponseAwareKineticExpression{D,S,physical_count,E2,Ctx}(wigner_context(diagrams))
+    out = ResponseAwareKineticExpression{D,S,physical_count,E2,Ctx}(
+        wigner_context(diagrams)
+    )
     for (graph, contributions) in diagrams
         for contribution in contributions
             term, coefficient = _lower_response_aware_kinetic_term(graph, contribution, D)

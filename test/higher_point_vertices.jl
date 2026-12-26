@@ -3,6 +3,21 @@ import KeldyshContraction as KC
 
 @qfields hpv_φ::Boson hpv_ψ::Boson hpv_f::Fermion hpv_χ::Boson
 
+function _restored_parent_has_zero_loop(
+    diag::KC.BetheSalpeterDiagram{S}, t2::FieldFamily{S}
+) where {S<:KC.Statistics}
+    _, _, out2, in2 = diag.attachments
+    _, _, row2, col2 = diag.keldysh
+    cut2 = if KC.is_self_conjugate(t2)
+        KC.Contraction(t2[col2](in2), t2[row2](out2))
+    else
+        KC.Contraction(t2[col2](out2), bar(t2[row2])(in2))
+    end
+    restored = KC.Contraction{S}[c for c in KC.contractions(diag)]
+    push!(restored, cut2)
+    return KC.has_zero_loop(restored)
+end
+
 @testset "phi^3 1-loop triangle EffectiveVertex Gamma^(3)" begin
     c, q = hpv_φ[Classical], hpv_φ[Quantum]
     # Neutral cubic Keldysh interaction built from real combinations (c + bar(c)) and (q + bar(q)).
@@ -57,9 +72,7 @@ import KeldyshContraction as KC
         parameter=:g,
     )
     Γ3_tri = @inferred KC.effective_vertex(L_tri, (q, c, bar(c)), Val(3), Val(3))
-    gk_tris = [
-        v for (d, v) in Γ3_tri if all(KC.is_keldysh, KC.contractions(d))
-    ]
+    gk_tris = [v for (d, v) in Γ3_tri if all(KC.is_keldysh, KC.contractions(d))]
     @test length(gk_tris) == 3
     @test all(v == im for v in gk_tris)
 
@@ -166,7 +179,7 @@ end
     pp_ident = [
         v for (d, v) in Γ4_ident if
         KC.position(KC.vertex_legs(d)[1]) == KC.position(KC.vertex_legs(d)[2]) &&
-        all(KC.is_keldysh, KC.contractions(d))
+            all(KC.is_keldysh, KC.contractions(d))
     ]
     @test length(pp_ident) == 1
     @test only(pp_ident) == -im
@@ -175,7 +188,10 @@ end
 @testset "complex |psi|^4 Keldysh 1-loop EffectiveVertex (pp ladder + ph bubbles)" begin
     c, q = hpv_ψ[Classical], hpv_ψ[Quantum]
     L_psi4 = InteractionLagrangian(
-        -((1 // 2) * (c^2 + q^2) * bar(c) * bar(q) + (1 // 2) * c * q * (bar(c)^2 + bar(q)^2)),
+        -(
+            (1 // 2) * (c^2 + q^2) * bar(c) * bar(q) +
+            (1 // 2) * c * q * (bar(c)^2 + bar(q)^2)
+        ),
         :g,
     )
 
@@ -191,7 +207,8 @@ end
     # Quantum < Classical) as well as explicit unsorted (c, c, bar(c), bar(q)).
     Γ4_cc_qc = @inferred KC.effective_vertex(L_psi4, (c, c, bar(q), bar(c)), Val(2), Val(2))
     @test !isempty(Γ4_cc_qc)
-    @test KC.vertex_component(Γ4_all, (Classical, Classical, Quantum, Classical)) == Γ4_cc_qc
+    @test KC.vertex_component(Γ4_all, (Classical, Classical, Quantum, Classical)) ==
+        Γ4_cc_qc
 
     Γ4_cc_cq = @inferred KC.effective_vertex(L_psi4, (c, c, bar(c), bar(q)), Val(2), Val(2))
     @test length(Γ4_cc_cq) == length(Γ4_cc_qc)
@@ -231,7 +248,10 @@ end
 @testset "EffectiveVertex from DressedPropagator (N = 2 consistency with -SelfEnergy)" begin
     c, q = hpv_ψ[Classical], hpv_ψ[Quantum]
     L = InteractionLagrangian(
-        -((1 // 2) * (c^2 + q^2) * bar(c) * bar(q) + (1 // 2) * c * q * (bar(c)^2 + bar(q)^2)),
+        -(
+            (1 // 2) * (c^2 + q^2) * bar(c) * bar(q) +
+            (1 // 2) * c * q * (bar(c)^2 + bar(q)^2)
+        ),
         :g,
     )
     G = DressedPropagator(L, Val(1), Val(3); simplify=false)
@@ -248,8 +268,10 @@ end
     kel_Γ = KC.vertex_component(Γ2_from_G, (Quantum, Quantum))
     @test ret_Γ == KC.effective_vertex(L, (c, bar(q)), Val(1), Val(1); simplify=false)
     @test adv_Γ == KC.effective_vertex(L, (q, bar(c)), Val(1), Val(1); simplify=false)
-    @test sum(values(KC.vertex_terms(ret_Γ))) == -sum(values(KC.retarded_component(Σ).diagrams))
-    @test sum(values(KC.vertex_terms(adv_Γ))) == -sum(values(KC.advanced_component(Σ).diagrams))
+    @test sum(values(KC.vertex_terms(ret_Γ))) ==
+        -sum(values(KC.retarded_component(Σ).diagrams))
+    @test sum(values(KC.vertex_terms(adv_Γ))) ==
+        -sum(values(KC.advanced_component(Σ).diagrams))
     @test isempty(kel_Γ) == isempty(KC.keldysh_component(Σ).diagrams)
 
     # Fermionic N = 2 consistency: effective_vertex(G_f) must match effective_vertex(L_f, ...)
@@ -259,16 +281,14 @@ end
     G_f = DressedPropagator(L_f, Val(1), Val(3); simplify=false)
     Γ2_f_from_G = @inferred KC.effective_vertex(G_f)
     @test KC.vertex_component(Γ2_f_from_G, (One, One)) ==
-          KC.effective_vertex(L_f, (f1, bar(f1)), Val(1), Val(1); simplify=false)
+        KC.effective_vertex(L_f, (f1, bar(f1)), Val(1), Val(1); simplify=false)
     @test KC.vertex_component(Γ2_f_from_G, (Two, Two)) ==
-          KC.effective_vertex(L_f, (f2, bar(f2)), Val(1), Val(1); simplify=false)
+        KC.effective_vertex(L_f, (f2, bar(f2)), Val(1), Val(1); simplify=false)
 end
 
 @testset "Fermionic EffectiveVertex Grassmann antisymmetry" begin
     f1, f2 = hpv_f[One], hpv_f[Two]
-    L_f = InteractionLagrangian(
-        (1 // 2) * (f1 * f2 * bar(f1) * bar(f2)), :u
-    )
+    L_f = InteractionLagrangian((1 // 2) * (f1 * f2 * bar(f1) * bar(f2)), :u)
     # Tree-level 4-fermion vertex: swapping the first two fermionic legs negates the amplitude.
     Γ_12 = @inferred KC.effective_vertex(L_f, (f1, f2, bar(f1), bar(f2)), Val(1), Val(0))
     Γ_21 = @inferred KC.effective_vertex(L_f, (f2, f1, bar(f1), bar(f2)), Val(1), Val(0))
@@ -276,14 +296,108 @@ end
     @test only(values(KC.vertex_terms(Γ_12))) == -only(values(KC.vertex_terms(Γ_21)))
 
     # 1-loop (O = 2, N = 4, E = 2) fermionic 4-point vertex Grassmann antisymmetry.
-    L_f2 = InteractionLagrangian(
-        (1 // 2) * (f1 * f2 * bar(f1) * bar(f2)), :u
-    )
+    L_f2 = InteractionLagrangian((1 // 2) * (f1 * f2 * bar(f1) * bar(f2)), :u)
     Γ1l_12 = @inferred KC.effective_vertex(L_f2, (f1, f2, bar(f1), bar(f2)), Val(2), Val(2))
     Γ1l_21 = @inferred KC.effective_vertex(L_f2, (f2, f1, bar(f1), bar(f2)), Val(2), Val(2))
     @test !isempty(Γ1l_12)
     @test length(Γ1l_12) == length(Γ1l_21)
     @test sum(values(KC.vertex_terms(Γ1l_12))) == -sum(values(KC.vertex_terms(Γ1l_21)))
+end
+
+@testset "Self-conjugate real phi^4 EffectiveVertex: 1-loop Gamma^(4) and N = 2 Gamma^(2) = -Sigma" begin
+    φ = KC.real_field(:hpv_real_φ)
+    φc, φq = φ[Classical], φ[Quantum]
+    # Microscopic real phi^4 Keldysh interaction: -(lambda/4!)(phi_+^4 - phi_-^4)
+    # = -(lambda/12)(phi_c^3 phi_q + phi_c phi_q^3).
+    L_real = InteractionLagrangian(-(1 // 12) * (φc^3 * φq + φc * φq^3), :λ)
+
+    # Tree-level 4-point vertex for (φc, φc, φc, φq): 3! * (-1/12) = -1/2.
+    Γ4_tree = @inferred KC.effective_vertex(L_real, (φc, φc, φc, φq), Val(1), Val(0))
+    @test KC.order(Γ4_tree) == 1
+    @test KC.external_legs(Γ4_tree) == 4
+    @test length(Γ4_tree) == 1
+    @test only(values(KC.vertex_terms(Γ4_tree))) == -1 // 2
+
+    # 1-loop 4-point vertex for (φc, φc, φc, φq): s, t, u fish bubbles, each -im / 4.
+    Γ4_1loop = @inferred KC.effective_vertex(L_real, (φc, φc, φc, φq), Val(2), Val(2))
+    @test KC.order(Γ4_1loop) == 2
+    @test KC.external_legs(Γ4_1loop) == 4
+    @test KC.parameters(Γ4_1loop) == KC.parameter_monomial(:λ)^2
+    @test length(Γ4_1loop) == 3
+    @test collect(only(keys(topologies(Γ4_1loop)))) == [2]
+
+    channel_sums = Dict{Symbol,KC.ComplexRationals}(:s => 0, :t => 0, :u => 0)
+    for (diag, coeff) in Γ4_1loop
+        pos = [KC.position(f) for f in KC.vertex_legs(diag)]
+        ch = if pos[1] == pos[2] && pos[3] == pos[4] && pos[1] != pos[3]
+            :s
+        elseif pos[1] == pos[3] && pos[2] == pos[4] && pos[1] != pos[2]
+            :t
+        elseif pos[1] == pos[4] && pos[2] == pos[3] && pos[1] != pos[2]
+            :u
+        else
+            :other
+        end
+        @test ch in (:s, :t, :u)
+        channel_sums[ch] += coeff
+    end
+    @test channel_sums[:s] == -im // 4
+    @test channel_sums[:t] == -im // 4
+    @test channel_sums[:u] == -im // 4
+
+    # 1-loop (φc, φc, φq, φq): s-channel vanishes by causality / G_qq = 0; t and u channels
+    # each receive 3 parallel-line bubbles ([G^K, G^K] from (φc^3 φq)^2 and [G^R(1,2)^2],
+    # [G^R(2,1)^2] from the (φc^3 φq)(φc φq^3) cross-term), all 6 carrying the exact 1/2
+    # identical-line symmetry factor (-im) * (1/2) * (-1/2)^2 = -im / 8.
+    Γ4_ccqq = @inferred KC.effective_vertex(L_real, (φc, φc, φq, φq), Val(2), Val(2))
+    ccqq_terms = KC.vertex_terms(Γ4_ccqq)
+    @test length(ccqq_terms) == 6
+    @test count(d -> all(KC.is_keldysh, KC.contractions(d)), keys(ccqq_terms)) == 2
+    @test count(d -> all(KC.is_retarded, KC.contractions(d)), keys(ccqq_terms)) == 4
+    @test all(v == -im // 8 for v in values(ccqq_terms))
+
+    # Full component enumeration (4-arg form) works on self-conjugate fields and matches
+    # the explicit canonical sorted tuple (Quantum < Classical).
+    Γ4_all = @inferred KC.effective_vertex(L_real, Val(2), Val(4), Val(2))
+    @test !isempty(Γ4_all)
+    @test KC.vertex_component(Γ4_all, (Quantum, Classical, Classical, Classical)) ==
+        KC.effective_vertex(L_real, (φq, φc, φc, φc), Val(2), Val(2))
+
+    # N = 2 parity Γ^(2) = -Σ on real φ^4 at 1-loop (O = 1, E = 1) and 2-loop (O = 2, E = 3).
+    G1_real = DressedPropagator(L_real, Val(1), Val(3); simplify=false)
+    Σ1_real = SelfEnergy(G1_real)
+    Γ2_1_from_G = @inferred KC.effective_vertex(G1_real)
+    ret1 = KC.vertex_component(Γ2_1_from_G, (Classical, Quantum))
+    adv1 = KC.vertex_component(Γ2_1_from_G, (Quantum, Classical))
+    kel1 = KC.vertex_component(Γ2_1_from_G, (Quantum, Quantum))
+    @test ret1 == KC.effective_vertex(L_real, (φc, φq), Val(1), Val(1); simplify=false)
+    @test adv1 == KC.effective_vertex(L_real, (φq, φc), Val(1), Val(1); simplify=false)
+    @test kel1 == KC.effective_vertex(L_real, (φq, φq), Val(1), Val(1); simplify=false)
+    @test only(values(KC.vertex_terms(ret1))) == -(1 // 4) * im
+    @test only(values(KC.vertex_terms(adv1))) == -(1 // 4) * im
+    @test only(values(KC.vertex_terms(kel1))) == -(1 // 2) * im
+    @test sum(values(KC.vertex_terms(ret1))) ==
+        -sum(values(KC.retarded_component(Σ1_real).diagrams))
+    @test sum(values(KC.vertex_terms(adv1))) ==
+        -sum(values(KC.advanced_component(Σ1_real).diagrams))
+    @test sum(values(KC.vertex_terms(kel1))) ==
+        -sum(values(KC.keldysh_component(Σ1_real).diagrams))
+
+    G2_real = DressedPropagator(L_real, Val(2), Val(5); simplify=false)
+    Σ2_real = SelfEnergy(G2_real)
+    Γ2_2_from_G = @inferred KC.effective_vertex(G2_real)
+    ret2 = KC.vertex_component(Γ2_2_from_G, (Classical, Quantum))
+    adv2 = KC.vertex_component(Γ2_2_from_G, (Quantum, Classical))
+    kel2 = KC.vertex_component(Γ2_2_from_G, (Quantum, Quantum))
+    @test ret2 == KC.effective_vertex(L_real, (φc, φq), Val(2), Val(3); simplify=false)
+    @test adv2 == KC.effective_vertex(L_real, (φq, φc), Val(2), Val(3); simplify=false)
+    @test kel2 == KC.effective_vertex(L_real, (φq, φq), Val(2), Val(3); simplify=false)
+    @test sum(values(KC.vertex_terms(ret2))) ==
+        -sum(values(KC.retarded_component(Σ2_real).diagrams))
+    @test sum(values(KC.vertex_terms(adv2))) ==
+        -sum(values(KC.advanced_component(Σ2_real).diagrams))
+    @test sum(values(KC.vertex_terms(kel2))) ==
+        -sum(values(KC.keldysh_component(Σ2_real).diagrams))
 end
 
 @testset "2PI Bethe-Salpeter kernel: phi^4 figure-8 (contact kernel)" begin
@@ -318,14 +432,21 @@ end
     Λ_from_phys_Σ = @inferred KC.bethe_salpeter_kernel(Σ_phys, hpv_φ)
     @test KC.bethe_salpeter_kernel(Σ_phys) == Λ_from_phys_Σ
     @test Λ_from_phys_Σ == Λ_phys
-    @test isempty(KC.bethe_salpeter_component(Λ_phys, (Classical, Classical, Quantum, Quantum)))
-    @test length(KC.bethe_salpeter_component(Λ_phys, (Quantum, Quantum, Classical, Classical))) == 1
+    @test isempty(
+        KC.bethe_salpeter_component(Λ_phys, (Classical, Classical, Quantum, Quantum))
+    )
+    @test length(
+        KC.bethe_salpeter_component(Λ_phys, (Quantum, Quantum, Classical, Classical))
+    ) == 1
 end
 
 @testset "2PI Bethe-Salpeter kernel: phi^4 basketball (1-loop 2PI exchange kernel)" begin
     c, q = hpv_ψ[Classical], hpv_ψ[Quantum]
     L_psi4 = InteractionLagrangian(
-        -((1 // 2) * (c^2 + q^2) * bar(c) * bar(q) + (1 // 2) * c * q * (bar(c)^2 + bar(q)^2)),
+        -(
+            (1 // 2) * (c^2 + q^2) * bar(c) * bar(q) +
+            (1 // 2) * c * q * (bar(c)^2 + bar(q)^2)
+        ),
         :g,
     )
     Γ2_bball = TwoPIEffectiveAction(L_psi4, Val(2), Val(4))
@@ -364,16 +485,144 @@ end
     Λ_from_formal_Σ = @inferred KC.bethe_salpeter_kernel(Σ_formal, hpv_ψ)
     @test Λ_from_formal_Σ == Λ_formal
 
-    # Physical SelfEnergy cut matches physical_bethe_salpeter_kernel on every diagram it produces.
+    # Physical SelfEnergy cut matches physical_bethe_salpeter_kernel on every diagram it
+    # produces, while strictly omitting diagrams whose parent self-energy had a causal zero
+    # loop broken by the second cut.
     Λ_phys = @inferred KC.physical_bethe_salpeter_kernel(Λ_formal)
     Σ_phys = SelfEnergy(Γ2_bball)
     Λ_from_phys_Σ = @inferred KC.bethe_salpeter_kernel(Σ_phys, hpv_ψ)
     @test !isempty(Λ_from_phys_Σ)
+    @test length(Λ_from_phys_Σ) < length(Λ_phys)
     phys_terms = KC.bethe_salpeter_terms(Λ_phys)
-    for (diag, coeff) in Λ_from_phys_Σ
+    from_Σ_terms = KC.bethe_salpeter_terms(Λ_from_phys_Σ)
+    for (diag, coeff) in from_Σ_terms
         @test haskey(phys_terms, diag)
         @test phys_terms[diag] == coeff
     end
+    omitted = setdiff(collect(keys(phys_terms)), collect(keys(from_Σ_terms)))
+    @test !isempty(omitted)
+    t2_bball = KC.target_families(Λ_phys)[2]
+    @test all(d -> _restored_parent_has_zero_loop(d, t2_bball), omitted)
+end
+
+@testset "2PI Bethe-Salpeter kernel: Real phi^4 (self-conjugate) & anomalous HFB" begin
+    φ = KC.real_field(:hpv_bs_real_φ)
+    φc, φq = φ[Classical], φ[Quantum]
+    L_real = InteractionLagrangian(-(1 // 12) * (φc^3 * φq + φc * φq^3), :λ)
+
+    # 1. Real phi^4 figure-8 contact kernel (O = 1, E = 2):
+    # Cutting both self-conjugate lines in both orientations yields 8 formal contact terms,
+    # all equal to +(1/2)*im = -i * Γ^(4)_tree.
+    Γ2_fig8 = TwoPIEffectiveAction(L_real, Val(1), Val(2))
+    Λ_fig8 = @inferred KC.bethe_salpeter_kernel(Γ2_fig8)
+    @test length(Λ_fig8) == 8
+    @test all(v == (1 // 2) * im for v in values(KC.bethe_salpeter_terms(Λ_fig8)))
+    @test KC.bethe_salpeter_kernel(KC.twopi_self_energy(Γ2_fig8, φ), φ) == Λ_fig8
+
+    Λ_fig8_phys = @inferred KC.physical_bethe_salpeter_kernel(Λ_fig8)
+    @test length(Λ_fig8_phys) == 4
+    @test Λ_fig8_phys == KC.bethe_salpeter_kernel(SelfEnergy(Γ2_fig8), φ)
+
+    # 2. Real phi^4 basketball 1-loop exchange kernel (O = 2, E = 4):
+    Γ2_bball = TwoPIEffectiveAction(L_real, Val(2), Val(4))
+    Λ_bball = @inferred KC.bethe_salpeter_kernel(Γ2_bball)
+    @test !isempty(Λ_bball)
+    @test collect(only(keys(topologies(Λ_bball)))) == [2]
+    @test KC.bethe_salpeter_kernel(KC.twopi_self_energy(Γ2_bball, φ), φ) == Λ_bball
+
+    Λ_bball_phys = @inferred KC.physical_bethe_salpeter_kernel(Λ_bball)
+    Λ_bball_from_Σ = @inferred KC.bethe_salpeter_kernel(SelfEnergy(Γ2_bball), φ)
+    @test !isempty(Λ_bball_from_Σ)
+    @test length(Λ_bball_from_Σ) < length(Λ_bball_phys)
+    bball_phys_terms = KC.bethe_salpeter_terms(Λ_bball_phys)
+    bball_from_Σ_terms = KC.bethe_salpeter_terms(Λ_bball_from_Σ)
+    for (diag, coeff) in bball_from_Σ_terms
+        @test haskey(bball_phys_terms, diag)
+        @test bball_phys_terms[diag] == coeff
+    end
+    bball_omitted = setdiff(
+        collect(keys(bball_phys_terms)), collect(keys(bball_from_Σ_terms))
+    )
+    @test !isempty(bball_omitted)
+    @test all(d -> _restored_parent_has_zero_loop(d, φ), bball_omitted)
+
+    # 3. Anomalous bosonic |psi|^4 HFB (anomalous=true): cutting anomalous F, F̄ lines includes
+    # both endpoint orientations, strictly enlarging the formal kernel beyond the normal-only one.
+    c, q = hpv_ψ[Classical], hpv_ψ[Quantum]
+    L_hfb = InteractionLagrangian(
+        -(1 // 2) * ((c^2 + q^2) * bar(c) * bar(q) + c * q * (bar(c)^2 + bar(q)^2)), :g
+    )
+    Γ2_norm = TwoPIEffectiveAction(L_hfb, Val(1), Val(2))
+    Γ2_anom = TwoPIEffectiveAction(L_hfb, Val(1), Val(2); anomalous=true)
+    Λ_norm = @inferred KC.bethe_salpeter_kernel(Γ2_norm)
+    Λ_anom = @inferred KC.bethe_salpeter_kernel(Γ2_anom)
+    @test length(Λ_anom) >= length(Λ_norm)
+    # Normal + anomalous + anomalous_bar Nambu cuts sum to the full anomalous kernel.
+    Σ_nambu = KC.nambu_twopi_self_energy(Γ2_anom, hpv_ψ)
+    Λ_sum_terms = Dict{KC.BetheSalpeterDiagram{Boson,0,0},KC.ComplexRationals}()
+    for Σ_blk in (Σ_nambu.normal, Σ_nambu.anomalous, Σ_nambu.anomalous_bar)
+        for (d, v) in KC.bethe_salpeter_kernel(Σ_blk, hpv_ψ)
+            Λ_sum_terms[d] = get(Λ_sum_terms, d, zero(KC.ComplexRationals)) + v
+        end
+    end
+    @test Λ_sum_terms == KC.bethe_salpeter_terms(Λ_anom)
+end
+
+@testset "2PI Bethe-Salpeter kernel: Pure Fermion (Dirac & Majorana)" begin
+    # 1. Pure Dirac fermion contact kernel (O = 1, E = 2) with fermionic derivative factor -im.
+    f1, f2 = hpv_f[One], hpv_f[Two]
+    L_f = InteractionLagrangian(f1 * f2 * bar(f1) * bar(f2), :u)
+    Γ2_f = TwoPIEffectiveAction(L_f, Val(1), Val(2))
+    Λ_f = @inferred KC.bethe_salpeter_kernel(Γ2_f, hpv_f, hpv_f)
+    @test KC.statistics(Λ_f) === Fermion
+    @test KC.order(Λ_f) == 1
+    @test length(Λ_f) == 4
+    Σ_f_nambu = KC.nambu_twopi_self_energy(Γ2_f, hpv_f)
+    @test KC.bethe_salpeter_kernel(Σ_f_nambu.normal, hpv_f) == Λ_f
+
+    # Physical projection matches cutting the 1PI DressedPropagator self-energy exactly.
+    Λ_f_phys = @inferred KC.physical_bethe_salpeter_kernel(Λ_f)
+    Σ_f_phys = SelfEnergy(DressedPropagator(L_f, Val(1), Val(3); simplify=false))
+    @test length(Λ_f_phys) == 3
+    @test Λ_f_phys == KC.bethe_salpeter_kernel(Σ_f_phys, hpv_f)
+
+    # 2. Pure Majorana fermion (self-conjugate Fermion) with antisymmetric swap sign -1.
+    χa = KC.real_field(:hpv_maj_a, Fermion)
+    χb = KC.real_field(:hpv_maj_b, Fermion)
+    a1, a2 = χa[One], χa[Two]
+    b1, b2 = χb[One], χb[Two]
+    L_maj = InteractionLagrangian(a1 * a2 * b1 * b2, :u)
+    Γ2_maj = TwoPIEffectiveAction(L_maj, Val(1), Val(2))
+    Λ_maj = @inferred KC.bethe_salpeter_kernel(Γ2_maj, χa, χb)
+    @test KC.statistics(Λ_maj) === Fermion
+    @test length(Λ_maj) == 4
+    @test KC.bethe_salpeter_kernel(KC.twopi_self_energy(Γ2_maj, χa), χb) == Λ_maj
+    Λ_maj_phys = @inferred KC.physical_bethe_salpeter_kernel(Λ_maj)
+    Σ_maj_phys = SelfEnergy(
+        DressedPropagator(L_maj, Val(1), Val(3); target=χa, simplify=false)
+    )
+    @test Λ_maj_phys == KC.bethe_salpeter_kernel(Σ_maj_phys, χb)
+end
+
+@testset "Self-energy anchor inference inspects actual vertex degrees" begin
+    φ = KC.real_field(:hpv_anchor_φ)
+    φc, φq = φ[Classical], φ[Quantum]
+    # 2-loop double-tadpole on real phi^4: Bulk(1) has degree 2, Bulk(2) has degree 4 ->
+    # both amputated legs sit on Bulk(1) (NOT (Bulk(1), Bulk(2))).
+    double_tad = KC.Contraction{Boson}[
+        KC.Contraction(φc(KC.Bulk(1)), φc(KC.Bulk(2))),
+        KC.Contraction(φc(KC.Bulk(1)), φq(KC.Bulk(2))),
+        KC.Contraction(φc(KC.Bulk(2)), φc(KC.Bulk(2))),
+    ]
+    @test KC._infer_self_energy_anchors(double_tad, φ, Val(2)) == (KC.Bulk(1), KC.Bulk(1))
+
+    # Non-uniform / impossible vertex degrees at O = 2 must throw rather than guessing (1, 2).
+    bad_o2 = KC.Contraction{Boson}[
+        KC.Contraction(φc(KC.Bulk(1)), φc(KC.Bulk(2))),
+        KC.Contraction(φc(KC.Bulk(2)), φc(KC.Bulk(2))),
+        KC.Contraction(φc(KC.Bulk(2)), φq(KC.Bulk(2))),
+    ]
+    @test_throws ArgumentError KC._infer_self_energy_anchors(bad_o2, φ, Val(2))
 end
 
 @testset "2PI Bethe-Salpeter kernel: Mixed Bose-Fermi Yukawa (one-boson & one-fermion exchange)" begin
@@ -404,14 +653,13 @@ end
     end
     @test KC.bethe_salpeter_kernel(KC.twopi_self_energy(Γ2_yuk, hpv_f), hpv_f) == Λ_ff
 
+    # For 1-loop Yukawa OBE, the Larkin-Ovchinnikov vertex structure produces no antiparallel
+    # causal zero loops in physical Σ_ψ components, so cutting SelfEnergy(Γ2_yuk, hpv_f)
+    # reproduces physical_bethe_salpeter_kernel(Λ_ff) identically.
     Λ_ff_phys = @inferred KC.physical_bethe_salpeter_kernel(Λ_ff)
     Λ_ff_from_Σ = @inferred KC.bethe_salpeter_kernel(SelfEnergy(Γ2_yuk, hpv_f), hpv_f)
     @test !isempty(Λ_ff_from_Σ)
-    ff_phys_terms = KC.bethe_salpeter_terms(Λ_ff_phys)
-    for (diag, coeff) in Λ_ff_from_Σ
-        @test haskey(ff_phys_terms, diag)
-        @test ff_phys_terms[diag] == coeff
-    end
+    @test Λ_ff_from_Σ == Λ_ff_phys
 
     # 2. Cutting one fermion + one boson line -> one-fermion-exchange kernel (1 internal fermion line).
     Λ_fχ = @inferred KC.bethe_salpeter_kernel(Γ2_yuk, hpv_f, hpv_χ)
@@ -432,7 +680,9 @@ end
     for (diag, coeff) in Λ_fχ
         att = diag.attachments
         swapped_ext = KC.Position[att[3], att[4], att[1], att[2]]
-        swapped_keldysh = (diag.keldysh[3], diag.keldysh[4], diag.keldysh[1], diag.keldysh[2])
+        swapped_keldysh = (
+            diag.keldysh[3], diag.keldysh[4], diag.keldysh[1], diag.keldysh[2]
+        )
         transposed = KC._canonical_bs_diagram(
             collect(KC.contractions(diag)),
             swapped_ext,
@@ -490,10 +740,4 @@ end
     @test_throws ArgumentError KC.effective_vertex(L, Val(0), Val(4), Val(0))
     @test_throws ArgumentError KC.effective_vertex(L, Val(1), Val(1), Val(0))
     @test_throws ArgumentError KC.bethe_salpeter_kernel(Γ2, hpv_φ, hpv_ψ)
-
-    # Purely fermionic 2PI derivative remains explicitly guarded.
-    f1, f2 = hpv_f[One], hpv_f[Two]
-    L_f = InteractionLagrangian(f1 * f2 * bar(f1) * bar(f2), :u)
-    Γ2_f = TwoPIEffectiveAction(L_f, Val(1), Val(2))
-    @test_throws ArgumentError KC.bethe_salpeter_kernel(Γ2_f, hpv_f, hpv_f)
 end

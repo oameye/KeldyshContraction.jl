@@ -173,6 +173,8 @@ end
         :matsubara_component,
         :right_mixing_component,
         :left_mixing_component,
+        :branch_component,
+        :keldysh_matrix,
         :langreth_product,
         :langreth_convolution,
         :asymptotic_keldysh_block,
@@ -226,6 +228,10 @@ end
         :evaluate_kinematic_factor,
         :evaluate_vertex_factor,
         :evaluate_nonlocal_contribution,
+        :is_self_conjugate,
+        :real_field,
+        :NambuTwoPISelfEnergy,
+        :nambu_twopi_self_energy,
     )
         @test !is_exported(name)
         VERSION >= v"1.11" && @test Base.ispublic(KC, name)

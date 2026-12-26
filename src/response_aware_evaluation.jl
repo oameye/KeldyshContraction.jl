@@ -83,9 +83,7 @@ With `λ = g - iγ`, `Q_R = 1 + iλ Ω_R`, and `Q_A = 1 + iλ̄ Ω_A`:
 Evaluating `D` directly avoids catastrophic cancellation between `D_0` and `D_reg` in the
 strong-dissipation (quantum Zeno) regime where `|D^K| ~ 1/γ`.
 """
-function evaluate_full_pair_response(
-    g::Real, γ::Real, ΩK::Number, ΩR::Number, ΩA::Number
-)
+function evaluate_full_pair_response(g::Real, γ::Real, ΩK::Number, ΩR::Number, ΩA::Number)
     λ = complex(g, -γ)
     λbar = complex(g, γ)
     Q_R = one(λ) + im * λ * ΩR

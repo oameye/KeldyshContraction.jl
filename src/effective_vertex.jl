@@ -28,9 +28,7 @@ function Base.isequal(
 ) where {S,N,E,E2}
     return isequal(a.legs, b.legs) && isequal(a.contractions, b.contractions)
 end
-function Base.:(==)(
-    a::VertexDiagram{S,N,E,E2}, b::VertexDiagram{S,N,E,E2}
-) where {S,N,E,E2}
+function Base.:(==)(a::VertexDiagram{S,N,E,E2}, b::VertexDiagram{S,N,E,E2}) where {S,N,E,E2}
     return isequal(a, b)
 end
 function Base.hash(d::VertexDiagram, h::UInt)
@@ -287,7 +285,7 @@ function _canonicalize_open_graph(
     end
 
     graph_edges = Pair{Int,Int}[]
-    sizehint!(graph_edges, n_ext + 2 * n_edges)
+    sizehint!(graph_edges, n_ext + 4 * n_edges)
     for k in 1:n_ext
         b_idx = Int(index(ext_positions[k]))
         push!(graph_edges, k => (n_ext + b_idx))
@@ -296,8 +294,18 @@ function _canonicalize_open_graph(
         out_idx = Int(index(position(c.out)))
         in_idx = Int(index(position(c.in)))
         edge_vertex = n_ext + O + j
-        push!(graph_edges, (n_ext + out_idx) => edge_vertex)
-        push!(graph_edges, edge_vertex => (n_ext + in_idx))
+        if is_bulk(c) && field_color(c.out) == field_color(c.in)
+            push!(
+                graph_edges,
+                (n_ext + out_idx) => edge_vertex,
+                edge_vertex => (n_ext + out_idx),
+                (n_ext + in_idx) => edge_vertex,
+                edge_vertex => (n_ext + in_idx),
+            )
+        else
+            push!(graph_edges, (n_ext + out_idx) => edge_vertex)
+            push!(graph_edges, edge_vertex => (n_ext + in_idx))
+        end
     end
 
     perm, _ = canonical_order(labels, graph_edges)
@@ -350,7 +358,9 @@ end
 #  Higher-point 1PI vertex generation
 ##########################################
 
-@inline function _vertex_field_matches(candidate::Field{S}, target::Field{S})::Bool where {S}
+@inline function _vertex_field_matches(
+    candidate::Field{S}, target::Field{S}
+)::Bool where {S}
     return isequal(field_family(candidate), field_family(target)) &&
            orientation(candidate) === orientation(target) &&
            keldysh_index(candidate) === keldysh_index(target) &&
@@ -425,6 +435,53 @@ function _foreach_ordered_leg_selection!(
     return nothing
 end
 
+function _accumulate_vertex_diagram!(
+    diagrams::Dict{VertexDiagram{S,N,E,E2},D},
+    leg_fields::Vector{Field{S}},
+    leg_positions::Vector{Position},
+    contractions_vec::Vector{Contraction{S}},
+    weight::Int,
+    imag_factor::D,
+    arg_c::D,
+    ::Val{O},
+    ::Val{N},
+    ::Val{E},
+    ::Val{E2};
+    simplify::Bool,
+) where {D<:Number,S<:Statistics,O,N,E,E2}
+    iszero(weight) && return nothing
+    _is_one_particle_irreducible_bulk(contractions_vec, Val(O)) || return nothing
+    has_zero_loop(contractions_vec) && return nothing
+
+    final_contractions, simp_sign = if simplify
+        advanced_to_retarded(contractions_vec, 1)
+    else
+        contractions_vec, 1
+    end
+    iszero(simp_sign) && return nothing
+    _, canon_contractions, mapping = _canonicalize_open_graph(
+        leg_positions, final_contractions, Val(O)
+    )
+    endpoint_sign = _canonicalize_symmetric_endpoints!(canon_contractions)
+    canon_legs = Field{S}[relabel_bulk_position(f, mapping) for f in leg_fields]
+    sort!(canon_contractions; by=sort_by_position_and_type)
+
+    fixed_legs = _fixed_vector(canon_legs, Val(N))
+    fixed_edges = _fixed_vector(Edge{S}[Edge(c) for c in canon_contractions], Val(E))
+    topo = _safe_topology_signature(canon_contractions, Val(O), Val(E2))
+    vdiag = VertexDiagram{S,N,E,E2}(fixed_legs, fixed_edges, topo)
+
+    total_weight = weight * Int(simp_sign) * Int(endpoint_sign)
+    contribution = _simplify(imag_factor * arg_c * total_weight)
+    combined = _simplify(get(diagrams, vdiag, zero(D)) + contribution)
+    if iszero(combined)
+        delete!(diagrams, vdiag)
+    else
+        diagrams[vdiag] = combined
+    end
+    return nothing
+end
+
 function _vertex_onepi_pairings_for_term!(
     diagrams::Dict{VertexDiagram{S,N,E,E2},D},
     term::QMul{D,S},
@@ -445,7 +502,9 @@ function _vertex_onepi_pairings_for_term!(
     used = fill(false, n_total)
     imag_factor = convert(D, im^E)
 
-    _foreach_ordered_leg_selection!(args_nc, external_fields, chosen, used, 1) do leg_indices
+    _foreach_ordered_leg_selection!(
+        args_nc, external_fields, chosen, used, 1
+    ) do leg_indices
         ext_sign = _external_extraction_sign(S, args_nc, leg_indices)
         leg_fields = Field{S}[
             _set_reg_to_zero ? set_reg_to_zero(args_nc[idx]) : args_nc[idx] for
@@ -455,7 +514,9 @@ function _vertex_onepi_pairings_for_term!(
 
         if E == 0
             _is_one_particle_irreducible_bulk(Contraction{S}[], Val(O)) || return nothing
-            _, _, mapping = _canonicalize_open_graph(leg_positions, Contraction{S}[], Val(O))
+            _, _, mapping = _canonicalize_open_graph(
+                leg_positions, Contraction{S}[], Val(O)
+            )
             canon_legs = Field{S}[relabel_bulk_position(f, mapping) for f in leg_fields]
             fixed_legs = _fixed_vector(canon_legs, Val(N))
             fixed_edges = FixedVector{0,Edge{S}}(Edge{S}[])
@@ -481,6 +542,35 @@ function _vertex_onepi_pairings_for_term!(
             in_chosen[i] || push!(rem, args_nc[i])
         end
 
+        if any(is_self_conjugate, rem)
+            partners = _general_wick_partners(
+                rem;
+                physical=true,
+                anomalous=false,
+                regularise,
+                _set_reg_to_zero,
+                skip_external_pair=false,
+            )
+            foreach_general_matching(partners, rem, Val(E)) do contractions_vec, match_sign
+                _accumulate_vertex_diagram!(
+                    diagrams,
+                    leg_fields,
+                    leg_positions,
+                    contractions_vec,
+                    Int(ext_sign) * Int(match_sign),
+                    imag_factor,
+                    term.arg_c,
+                    Val(O),
+                    Val(N),
+                    Val(E),
+                    Val(E2);
+                    simplify,
+                )
+                return nothing
+            end
+            return nothing
+        end
+
         # Verify remaining internal fields are orientation-balanced before canonicalizing.
         n_unbarred = count(is_unbarred, rem)
         n_unbarred == E || return nothing
@@ -488,7 +578,12 @@ function _vertex_onepi_pairings_for_term!(
         rem_sign = canonicalize_fields!(rem)
         destroys, creates = prepare_args(rem, Val(E))
         candidates = wick_candidates(
-            destroys, creates, Val(E); regularise, _set_reg_to_zero, skip_external_pair=false
+            destroys,
+            creates,
+            Val(E);
+            regularise,
+            _set_reg_to_zero,
+            skip_external_pair=false,
         )
         any(isempty, candidates) && return nothing
 
@@ -502,34 +597,23 @@ function _vertex_onepi_pairings_for_term!(
 
         for (key, weight) in matching_weights
             iszero(weight) && continue
-            contractions_vec = contractions_from_matching_key(key, candidates, Contraction{S})
-            _is_one_particle_irreducible_bulk(contractions_vec, Val(O)) || continue
-            has_zero_loop(contractions_vec) && continue
-
-            final_contractions, simp_sign = if simplify
-                advanced_to_retarded(contractions_vec, 1)
-            else
-                contractions_vec, 1
-            end
-            _, canon_contractions, mapping = _canonicalize_open_graph(
-                leg_positions, final_contractions, Val(O)
+            contractions_vec = contractions_from_matching_key(
+                key, candidates, Contraction{S}
             )
-            canon_legs = Field{S}[relabel_bulk_position(f, mapping) for f in leg_fields]
-            sort!(canon_contractions; by=sort_by_position_and_type)
-
-            fixed_legs = _fixed_vector(canon_legs, Val(N))
-            fixed_edges = _fixed_vector(Edge{S}[Edge(c) for c in canon_contractions], Val(E))
-            topo = _safe_topology_signature(canon_contractions, Val(O), Val(E2))
-            vdiag = VertexDiagram{S,N,E,E2}(fixed_legs, fixed_edges, topo)
-
-            total_weight = Int(ext_sign) * Int(rem_sign) * weight * Int(simp_sign)
-            contribution = _simplify(imag_factor * term.arg_c * total_weight)
-            combined = _simplify(get(diagrams, vdiag, zero(D)) + contribution)
-            if iszero(combined)
-                delete!(diagrams, vdiag)
-            else
-                diagrams[vdiag] = combined
-            end
+            _accumulate_vertex_diagram!(
+                diagrams,
+                leg_fields,
+                leg_positions,
+                contractions_vec,
+                Int(ext_sign) * Int(rem_sign) * weight,
+                imag_factor,
+                term.arg_c,
+                Val(O),
+                Val(N),
+                Val(E),
+                Val(E2);
+                simplify,
+            )
         end
         return nothing
     end
@@ -554,16 +638,32 @@ function _admissible_external_tuples(
         sort!(stripped)
         # Enumerate unique sorted N-combinations from `stripped`.
         n_total = length(stripped)
-        n_unbarred_total = count(is_unbarred, stripped)
-        n_barred_total = n_total - n_unbarred_total
-        for combo in Combinatorics.combinations(1:n_total, N)
-            ext_unbarred = 0
-            for idx in combo
-                is_unbarred(stripped[idx]) && (ext_unbarred += 1)
+        n_sc_total = 0
+        n_nonsc_unbarred_total = 0
+        @inbounds for f in stripped
+            if is_self_conjugate(f)
+                n_sc_total += 1
+            elseif is_unbarred(f)
+                n_nonsc_unbarred_total += 1
             end
-            rem_unbarred = n_unbarred_total - ext_unbarred
-            rem_barred = n_barred_total - (N - ext_unbarred)
-            (rem_unbarred == E && rem_barred == E) || continue
+        end
+        n_nonsc_barred_total = n_total - n_sc_total - n_nonsc_unbarred_total
+        for combo in Combinatorics.combinations(1:n_total, N)
+            ext_sc = 0
+            ext_nonsc_unbarred = 0
+            @inbounds for idx in combo
+                f = stripped[idx]
+                if is_self_conjugate(f)
+                    ext_sc += 1
+                elseif is_unbarred(f)
+                    ext_nonsc_unbarred += 1
+                end
+            end
+            ext_nonsc_barred = N - ext_sc - ext_nonsc_unbarred
+            rem_sc = n_sc_total - ext_sc
+            rem_nonsc_unbarred = n_nonsc_unbarred_total - ext_nonsc_unbarred
+            rem_nonsc_barred = n_nonsc_barred_total - ext_nonsc_barred
+            (iseven(rem_sc) && rem_nonsc_unbarred == rem_nonsc_barred) || continue
             tup = ntuple(k -> stripped[combo[k]], Val(N))
             push!(result, tup)
         end
@@ -571,9 +671,7 @@ function _admissible_external_tuples(
     return sort!(collect(result))
 end
 
-function _promote_external_fields(
-    ::Type{Boson}, fields::NTuple{N,Field{Boson}}
-) where {N}
+function _promote_external_fields(::Type{Boson}, fields::NTuple{N,Field{Boson}}) where {N}
     return fields
 end
 function _promote_external_fields(
@@ -581,9 +679,7 @@ function _promote_external_fields(
 ) where {N}
     return fields
 end
-function _promote_external_fields(
-    ::Type{Mixed}, fields::NTuple{N,Field}
-) where {N}
+function _promote_external_fields(::Type{Mixed}, fields::NTuple{N,Field}) where {N}
     return ntuple(k -> promote_field(Mixed, fields[k]), Val(N))
 end
 
@@ -749,6 +845,7 @@ function effective_vertex(
         _, canon_contractions, mapping = _canonicalize_open_graph(
             leg_positions, bulk_contractions, Val(O)
         )
+        endpoint_sign = _canonicalize_symmetric_endpoints!(canon_contractions)
         canon_legs = Field{S}[relabel_bulk_position(f, mapping) for f in leg_fields]
         sort!(canon_contractions; by=sort_by_position_and_type)
 
@@ -759,7 +856,8 @@ function effective_vertex(
 
         # Γ^(2) = -Σ for bosons; for fermions, leg_fields = [ψ, bar(ψ)] carries an extra
         # Grassmann sign relative to bar(ψ) ψ so effective_vertex(G) matches effective_vertex(L, ...).
-        signed_prefactor = is_fermionic(in_edge.out) ? prefactor : -prefactor
+        signed_prefactor =
+            (is_fermionic(in_edge.out) ? prefactor : -prefactor) * Int(endpoint_sign)
         contribution = _simplify(signed_prefactor)
         combined = _simplify(get(diagrams, vdiag, zero(C)) + contribution)
         if iszero(combined)

@@ -345,9 +345,11 @@ end
     J_r2 = KC.WignerPhaseSpaceJet(r2, (2 * r[1], 2 * r[2]), (0.0, 0.0))
     J_rp = KC.WignerPhaseSpaceJet(r[1] * p[1] + r[2] * p[2], p, r)
     J_p2 = KC.WignerPhaseSpaceJet(p2, (0.0, 0.0), (2 * p[1], 2 * p[2]))
-    @test KC.vlasov_drift_term(H_trap, J_r2) ≈ 2.0 * (r[1] * p[1] + r[2] * p[2]) atol = 1e-14
+    @test KC.vlasov_drift_term(H_trap, J_r2) ≈ 2.0 * (r[1] * p[1] + r[2] * p[2]) atol =
+        1e-14
     @test KC.vlasov_drift_term(H_trap, J_rp) ≈ p2 - r2 atol = 1e-14
-    @test KC.vlasov_drift_term(H_trap, J_p2) ≈ -2.0 * (r[1] * p[1] + r[2] * p[2]) atol = 1e-14
+    @test KC.vlasov_drift_term(H_trap, J_p2) ≈ -2.0 * (r[1] * p[1] + r[2] * p[2]) atol =
+        1e-14
 
     # 3. Mean-field Hartree Vlasov shift Σ_re = c_mf * r² / 2 shifts force to -(1 + c_mf) r.
     c_mf = 0.35
@@ -365,7 +367,8 @@ end
 
     lhs_qp = @inferred KC.kadanoff_baym_gradient_lhs(G0_inv, Σ_mf, J_rp, Σ_K, G_re_zero)
     @test lhs_qp ≈ drift_mf atol = 1e-14
-    @test (@allocated KC.kadanoff_baym_gradient_lhs(G0_inv, Σ_mf, J_rp, Σ_K, G_re_zero)) == 0
+    @test (@allocated KC.kadanoff_baym_gradient_lhs(G0_inv, Σ_mf, J_rp, Σ_K, G_re_zero)) ==
+        0
 
     lhs_full = @inferred KC.kadanoff_baym_gradient_lhs(G0_inv, Σ_mf, J_rp, Σ_K, G_re)
     @test lhs_full ≈ drift_mf - KC.moyal_poisson_bracket(Σ_K, G_re) atol = 1e-14
@@ -412,7 +415,8 @@ end
         (-im * F_const * Γ_dX[1], -im * F_const * Γ_dX[2]),
         (-im * F_const * Γ_dp[1], -im * F_const * Γ_dp[2]),
     )
-    pb_drift_eq = KC.moyal_poisson_bracket(G0_inv, G_K_eq) - KC.moyal_poisson_bracket(Σ_mf, G_K_eq)
+    pb_drift_eq =
+        KC.moyal_poisson_bracket(G0_inv, G_K_eq) - KC.moyal_poisson_bracket(Σ_mf, G_K_eq)
     pb_backflow_eq = KC.moyal_poisson_bracket(Σ_K_eq, G_re_eq)
     @test abs(pb_drift_eq) > 1e-2
     @test abs(pb_backflow_eq) > 1e-2
@@ -424,13 +428,15 @@ end
     H_1d = KC.WignerPhaseSpaceJet(1, 2, 3)
     Σ_1d = KC.WignerPhaseSpaceJet(0.5, 0.25, 0.0)
     F_1d = KC.WignerPhaseSpaceJet(1.0 + 0.5im, 4.0, -1.0)
-    @test @inferred(KC.vlasov_drift_term(H_1d, Σ_1d, F_1d)) ≈ 4.0 * 3.0 - (-1.0) * 2.25 atol = 1e-14
+    @test @inferred(KC.vlasov_drift_term(H_1d, Σ_1d, F_1d)) ≈ 4.0 * 3.0 - (-1.0) * 2.25 atol =
+        1e-14
     @test (@allocated KC.vlasov_drift_term(H_1d, Σ_1d, F_1d)) == 0
 
     H_3d = KC.WignerPhaseSpaceJet(0.0, (1.0, 2.0, 3.0), (4.0, 5.0, 6.0))
     F_3d = KC.WignerPhaseSpaceJet(0.0, (0.5, -1.0, 2.0), (1.0, 0.5, -0.5))
     @test @inferred(KC.vlasov_drift_term(H_3d, F_3d)) ≈
-        (0.5 * 4.0 - 1.0 * 5.0 + 2.0 * 6.0) - (1.0 * 1.0 + 0.5 * 2.0 - 0.5 * 3.0) atol = 1e-14
+        (0.5 * 4.0 - 1.0 * 5.0 + 2.0 * 6.0) - (1.0 * 1.0 + 0.5 * 2.0 - 0.5 * 3.0) atol =
+        1e-14
 
     H_vec = KC.WignerPhaseSpaceJet(0.5 * (r2 + p2), [r[1], r[2]], [p[1], p[2]])
     Σ_vec = KC.WignerPhaseSpaceJet(0.5 * c_mf * r2, [c_mf * r[1], c_mf * r[2]], [0.0, 0.0])
@@ -439,5 +445,73 @@ end
     @test (@allocated KC.vlasov_drift_term(H_vec, Σ_vec, F_vec)) == 0
 
     @test_throws DimensionMismatch KC.vlasov_drift_term(H_3d, F_eq)
-    @test_throws DimensionMismatch KC.kadanoff_baym_gradient_lhs(H_3d, Σ_mf, J_rp, Σ_K, G_re)
+    @test_throws DimensionMismatch KC.kadanoff_baym_gradient_lhs(
+        H_3d, Σ_mf, J_rp, Σ_K, G_re
+    )
+end
+
+@testset "Mixed Wigner matrix layouts for bosonic, Dirac, and Majorana targets" begin
+    ψ1, ψ2 = wigner_fermion_ψ[One], wigner_fermion_ψ[Two]
+    φc, φq = wigner_boson_ϕ[Classical], wigner_boson_ϕ[Quantum]
+    L_bf = InteractionLagrangian(
+        (bar(ψ1) * ψ2 + bar(ψ2) * ψ1) * (bar(φc) * φq + bar(φq) * φc) +
+        (bar(ψ1) * ψ1 + bar(ψ2) * ψ2) * (bar(φc) * φc + bar(φq) * φq),
+        :g,
+    )
+
+    # Bosonic target: [[K, R], [A, 0]] for G and [[0, A], [R, K]] for Σ
+    G_φ = DressedPropagator(L_bf, Val(1), Val(3); target=wigner_boson_ϕ, simplify=false)
+    GF_φ = fourier_transform(G_φ)
+    ΣF_φ = SelfEnergy(GF_φ)
+    GW_φ = @inferred wigner_transform(GF_φ; gradient_order=Val(0))
+    ΣW_φ = @inferred wigner_transform(ΣF_φ; gradient_order=Val(0))
+    MG_φ = @inferred KC.matrix(GW_φ)
+    MΣ_φ = @inferred KC.matrix(ΣW_φ)
+    @test MG_φ[1, 1] == GW_φ.keldysh
+    @test MG_φ[1, 2] == GW_φ.retarded
+    @test MG_φ[2, 1] == GW_φ.advanced
+    @test iszero(MG_φ[2, 2])
+    @test iszero(MΣ_φ[1, 1])
+    @test MΣ_φ[1, 2] == ΣW_φ.advanced
+    @test MΣ_φ[2, 1] == ΣW_φ.retarded
+    @test MΣ_φ[2, 2] == ΣW_φ.keldysh
+
+    # Dirac fermionic target: [[R, K], [0, A]] for both G and Σ (also at Val(1))
+    G_ψ = DressedPropagator(L_bf, Val(1), Val(3); target=wigner_fermion_ψ, simplify=false)
+    GF_ψ = fourier_transform(G_ψ)
+    ΣF_ψ = SelfEnergy(GF_ψ)
+    GW_ψ = @inferred wigner_transform(GF_ψ; gradient_order=Val(1))
+    ΣW_ψ = @inferred wigner_transform(ΣF_ψ; gradient_order=Val(1))
+    MG_ψ = @inferred KC.matrix(GW_ψ)
+    MΣ_ψ = @inferred KC.matrix(ΣW_ψ)
+    @test MG_ψ[1, 1] == GW_ψ.retarded
+    @test MG_ψ[1, 2] == GW_ψ.keldysh
+    @test iszero(MG_ψ[2, 1])
+    @test wigner_context(MG_ψ[2, 1]) == KC.InhomogeneousWignerContext(:X)
+    @test MG_ψ[2, 2] == GW_ψ.advanced
+    @test MΣ_ψ[1, 1] == ΣW_ψ.retarded
+    @test MΣ_ψ[1, 2] == ΣW_ψ.keldysh
+    @test iszero(MΣ_ψ[2, 1])
+    @test wigner_context(MΣ_ψ[2, 1]) == KC.InhomogeneousWignerContext(:X)
+    @test MΣ_ψ[2, 2] == ΣW_ψ.advanced
+
+    # Self-conjugate Majorana target in Mixed: symmetric Keldysh [[K, R], [A, 0]] / [[0, A], [R, K]]
+    χ = FieldFamily{Fermion}(:wigner_maj_χ; self_conjugate=true)
+    χ1, χ2 = χ[One], χ[Two]
+    L_maj = InteractionLagrangian((χ1 * χ2) * (bar(φc) * φc + bar(φq) * φq), :g)
+    G_χ = DressedPropagator(L_maj, Val(1), Val(3); target=χ, simplify=false)
+    GF_χ = fourier_transform(G_χ)
+    ΣF_χ = SelfEnergy(GF_χ)
+    GW_χ = @inferred wigner_transform(GF_χ; gradient_order=Val(0))
+    ΣW_χ = @inferred wigner_transform(ΣF_χ; gradient_order=Val(0))
+    MG_χ = @inferred KC.matrix(GW_χ)
+    MΣ_χ = @inferred KC.matrix(ΣW_χ)
+    @test MG_χ[1, 1] == GW_χ.keldysh
+    @test MG_χ[1, 2] == GW_χ.retarded
+    @test MG_χ[2, 1] == GW_χ.advanced
+    @test iszero(MG_χ[2, 2])
+    @test iszero(MΣ_χ[1, 1])
+    @test MΣ_χ[1, 2] == ΣW_χ.advanced
+    @test MΣ_χ[2, 1] == ΣW_χ.retarded
+    @test MΣ_χ[2, 2] == ΣW_χ.keldysh
 end

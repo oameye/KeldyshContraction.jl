@@ -2,10 +2,22 @@
     advanced_to_retarded(x, prefactor)
 
 Apply the transformation ``G^A(y,y)=-G^R(y,y)`` to equal-position contractions.
+For a self-conjugate bosonic field with identical endpoint derivatives, Bose symmetry
+``G^A(y,y)=+G^R(y,y)`` together with ``G^A(y,y)=-G^R(y,y)`` implies ``G^R(y,y)=G^A(y,y)=0``,
+so the diagram prefactor is set to zero.
 """
 function advanced_to_retarded(
     x::Vector{Contraction{S}}, prefactor::Number
 ) where {S<:Statistics}
+    for c in x
+        if same_position(c) &&
+            is_bosonic(c.out) &&
+            is_self_conjugate(c.out) &&
+            (is_retarded(c) || is_advanced(c)) &&
+            isequal(derivative_multiindex(c.out), derivative_multiindex(c.in))
+            return x, zero(prefactor)
+        end
+    end
     ff(c::Contraction{S}) = is_advanced(c) && same_position(c)
     adv_idx = findall(ff, x)
     if isempty(adv_idx)
@@ -35,8 +47,16 @@ function sort_by_position_and_type(
 )::Float64 where {S<:Statistics}
     return sort_by_position_and_type(Contraction(p))
 end
-sort_by_position_and_type(p::Edge)::Float64 =
-    sort_by_position_and_type(Contraction(fields(p)))
+function sort_by_position_and_type(p::Edge)::Float64
+    if is_out(p.out) || is_out(p.in)
+        return -Inf
+    elseif is_in(p.out) || is_in(p.in)
+        return Inf
+    else
+        i, j = integer_positions(p)
+        return float(pairing(i, j) * 4 + Int(propagator_type(p)))
+    end
+end
 
 @inline function field_state_color(f::Field)::UInt64
     derivative = UInt64(derivative_multiindex(f).orders)
@@ -44,7 +64,9 @@ sort_by_position_and_type(p::Edge)::Float64 =
     keldysh_bits = UInt64(Int(keldysh_index(f))) << 62
     regularisation_bits = UInt64(Int(regularisation(f)) + 1) << 60
     stats_bits = UInt64(Int(field_statistics(f))) << 59
-    return orientation_bits | keldysh_bits | regularisation_bits | stats_bits | derivative
+    self_conjugate_bits = UInt64(is_self_conjugate(f)) << 58
+    return orientation_bits | keldysh_bits | regularisation_bits | stats_bits |
+           self_conjugate_bits | derivative
 end
 
 @inline function field_color(f::Field)
@@ -203,8 +225,20 @@ function colored_subdivision_graph(vs, graph_positions::Vector{Position})
     for (i, item) in enumerate(vs)
         out, in = positions(item)
         edge_vertex = npositions + i
-        push!(edges, position_vertex(graph_positions, out) => edge_vertex)
-        push!(edges, edge_vertex => position_vertex(graph_positions, in))
+        u = position_vertex(graph_positions, out)
+        v = position_vertex(graph_positions, in)
+        if is_bulk(item) && field_color(item.out) == field_color(item.in)
+            push!(
+                edges,
+                u => edge_vertex,
+                edge_vertex => u,
+                v => edge_vertex,
+                edge_vertex => v,
+            )
+        else
+            push!(edges, u => edge_vertex)
+            push!(edges, edge_vertex => v)
+        end
     end
     return labels, edges
 end
@@ -394,4 +428,50 @@ end
 function canonicalize(vs::Vector{Tuple{Field{S},Field{S}}}) where {S<:Statistics}
     contractions = Contraction{S}[Contraction(v) for v in vs]
     return Tuple{Field{S},Field{S}}[Tuple(c) for c in canonicalize(contractions)]
+end
+
+"""
+Normalize endpoint order of bulk symmetric/antisymmetric contractions (self-conjugate or
+same-orientation anomalous pairs) after bulk vertex relabeling, returning the accumulated
+statistics exchange sign (`+1` for bosons, `(-1)^swaps` for fermions).
+"""
+function _canonicalize_symmetric_endpoints!(
+    contractions::Vector{Contraction{S}}
+)::Int8 where {S<:Statistics}
+    sign = Int8(1)
+    @inbounds for i in eachindex(contractions)
+        c = contractions[i]
+        is_bulk(c) || continue
+        u, v = c.out, c.in
+        (is_self_conjugate(u) || orientation(u) === orientation(v)) || continue
+        if is_bosonic(u)
+            ku, kv = keldysh_index(u), keldysh_index(v)
+            if ku === Quantum && kv === Classical
+                contractions[i] = Contraction(v, u)
+            elseif ku === kv && isless(v, u)
+                contractions[i] = Contraction(v, u)
+            end
+        elseif is_self_conjugate(u) || is_unbarred(u)
+            # Majorana and complex fermionic anomalous F = ⟨ψ ψ⟩ canonicalize to (One, Two)=R.
+            ku, kv = keldysh_index(u), keldysh_index(v)
+            if ku === Two && kv === One
+                contractions[i] = Contraction(v, u)
+                sign = -sign
+            elseif ku === kv && isless(v, u)
+                contractions[i] = Contraction(v, u)
+                sign = -sign
+            end
+        else
+            # Complex fermionic conjugate anomalous F̄ = ⟨bar(ψ) bar(ψ)⟩ canonicalizes to (Two, One)=R.
+            ku, kv = keldysh_index(u), keldysh_index(v)
+            if ku === One && kv === Two
+                contractions[i] = Contraction(v, u)
+                sign = -sign
+            elseif ku === kv && isless(v, u)
+                contractions[i] = Contraction(v, u)
+                sign = -sign
+            end
+        end
+    end
+    return sign
 end

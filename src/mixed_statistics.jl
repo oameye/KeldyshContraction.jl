@@ -6,7 +6,7 @@
 ########################
 
 function default_field_statistics(::Type{Mixed})
-    throw(
+    return throw(
         ArgumentError(
             "individual field families must be declared as Boson or Fermion; Mixed is produced automatically by algebra promotion",
         ),
@@ -18,7 +18,7 @@ promote_statistics(::Type{<:Statistics}, ::Type{<:Statistics}) = Mixed
 
 promote_family(::Type{S}, f::FieldFamily{S}) where {S<:Statistics} = f
 function promote_family(::Type{Mixed}, f::FieldFamily{S}) where {S<:Statistics}
-    return FieldFamily{Mixed}(f.name, f.indices, f.stats)
+    return FieldFamily{Mixed}(f.name, f.indices, f.stats, f.self_conjugate)
 end
 
 promote_field(::Type{S}, f::Field{S}) where {S<:Statistics} = f
@@ -58,7 +58,9 @@ end
 
 # Demote a single Mixed field back to its native Boson or Fermion Field for printing/display.
 function _as_boson_field(f::Field{Mixed})::Field{Boson}
-    fam = FieldFamily{Boson}(name(f), field_indices(f), FieldStatistics.Bosonic)
+    fam = FieldFamily{Boson}(
+        name(f), field_indices(f), FieldStatistics.Bosonic, is_self_conjugate(f)
+    )
     return Field{Boson}(
         fam,
         orientation(f),
@@ -70,7 +72,9 @@ function _as_boson_field(f::Field{Mixed})::Field{Boson}
 end
 
 function _as_fermion_field(f::Field{Mixed})::Field{Fermion}
-    fam = FieldFamily{Fermion}(name(f), field_indices(f), FieldStatistics.Fermionic)
+    fam = FieldFamily{Fermion}(
+        name(f), field_indices(f), FieldStatistics.Fermionic, is_self_conjugate(f)
+    )
     return Field{Fermion}(
         fam,
         orientation(f),
@@ -215,6 +219,8 @@ end
 @inline function mixed_structural_zero(out::Field{Mixed}, in::Field{Mixed})::Bool
     if is_bosonic(out)
         return keldysh_index(out) === Quantum && keldysh_index(in) === Quantum
+    elseif is_self_conjugate(out)
+        return keldysh_index(out) === Two && keldysh_index(in) === Two
     else
         return keldysh_index(out) === Two && keldysh_index(in) === One
     end
@@ -229,8 +235,10 @@ function contraction_filter(v::Contraction{Mixed})
 end
 
 function propagator_checks(::Type{Mixed}, out::Field{Mixed}, in::Field{Mixed})::Nothing
-    @assert is_barred(in) "The incoming field must be barred"
-    @assert is_unbarred(out) "The outgoing field must be unbarred"
+    if !is_self_conjugate(out)
+        @assert is_barred(in) "The incoming field must be barred"
+        @assert is_unbarred(out) "The outgoing field must be unbarred"
+    end
     @assert contraction_compatible(Mixed, out, in) "Contracted fields must belong to the same field family"
 
     v = Contraction(out, in)
@@ -248,17 +256,35 @@ function propagator_type(
 )::PropagatorType.T
     if is_bosonic(out)
         if keldysh_index(out) === Classical
-            return keldysh_index(in) === Classical ? PropagatorType.Keldysh :
-                   PropagatorType.Retarded
+            return if keldysh_index(in) === Classical
+                PropagatorType.Keldysh
+            else
+                PropagatorType.Retarded
+            end
         elseif keldysh_index(in) === Classical
             return PropagatorType.Advanced
         else
             throw(ArgumentError("the bosonic (Quantum, Quantum) propagator is zero"))
         end
+    elseif is_self_conjugate(out)
+        if keldysh_index(out) === One
+            return if keldysh_index(in) === One
+                PropagatorType.Keldysh
+            else
+                PropagatorType.Retarded
+            end
+        elseif keldysh_index(in) === One
+            return PropagatorType.Advanced
+        else
+            throw(ArgumentError("the Majorana (Two, Two) propagator is zero"))
+        end
     else
         if keldysh_index(out) === One
-            return keldysh_index(in) === One ? PropagatorType.Retarded :
-                   PropagatorType.Keldysh
+            return if keldysh_index(in) === One
+                PropagatorType.Retarded
+            else
+                PropagatorType.Keldysh
+            end
         elseif keldysh_index(in) === Two
             return PropagatorType.Advanced
         else
@@ -269,7 +295,7 @@ end
 propagator_type(out::Field{Mixed}, in::Field{Mixed}) = propagator_type(Mixed, out, in)
 
 function Base.adjoint(c::Contraction{Mixed})
-    if is_bosonic(c.out)
+    if is_bosonic(c.out) || is_self_conjugate(c.out)
         return Contraction(bar(c.in)(position(c.out)), bar(c.out)(position(c.in)))
     else
         out_adj = reconstruct(
@@ -338,10 +364,17 @@ function target_family(
     return target_family(L, promote_family(Mixed, target))
 end
 
+function target_family(Ls::LagrangianSum{C,Mixed}, target::FieldFamily{Mixed}) where {C}
+    for term in arguments(Ls)
+        target in field_families(term) && return target
+    end
+    return throw(ArgumentError("target field family is not in the interaction"))
+end
+
 function target_family(
     Ls::LagrangianSum{C,Mixed}, target::FieldFamily{S}
 ) where {C,S<:Union{Boson,Fermion}}
-    return target_family(first(arguments(Ls)), target)
+    return target_family(Ls, promote_family(Mixed, target))
 end
 
 ########################
@@ -355,9 +388,9 @@ function structural_zero(
 end
 
 function propagator_fields(
-    L::InteractionLagrangian{C,Mixed}, target::FieldFamily{S}
+    L::Union{InteractionLagrangian{C,Mixed},LagrangianSum{C,Mixed}}, target::FieldFamily{S}
 ) where {C<:Number,S<:Statistics}
-    family = target_family(L, target)
+    family = target_family(L, target)::FieldFamily{Mixed}
     if is_bosonic(family)
         return family[Quantum], family[Classical]
     else
@@ -365,16 +398,17 @@ function propagator_fields(
     end
 end
 
-function propagator_external_products(
-    ::Type{Mixed}, f1::Field{Mixed}, f2::Field{Mixed}
-)
+function propagator_external_products(::Type{Mixed}, f1::Field{Mixed}, f2::Field{Mixed})
     if is_bosonic(f1)
         # f1 = Quantum, f2 = Classical
         return (
             f2(Out()) * bar(f2)(In()), f2(Out()) * bar(f1)(In()), f1(Out()) * bar(f2)(In())
         )
+    elseif is_self_conjugate(f1)
+        # Majorana: f1 = One, f2 = Two (symmetric Keldysh basis)
+        return (f1(Out()) * f1(In()), f1(Out()) * f2(In()), f2(Out()) * f1(In()))
     else
-        # f1 = One, f2 = Two
+        # Dirac: f1 = One, f2 = Two
         return (
             f1(Out()) * bar(f2)(In()), f1(Out()) * bar(f1)(In()), f2(Out()) * bar(f2)(In())
         )
@@ -391,7 +425,9 @@ function DressedPropagator(
     kwargs...,
 ) where {C<:Number,O,E}
     isnothing(target) && throw(
-        ArgumentError("a mixed Boson-Fermion interaction requires an explicit `target` family")
+        ArgumentError(
+            "a mixed Boson-Fermion interaction requires an explicit `target` family"
+        ),
     )
     fields = propagator_fields(L, target)
     selected_target = field_family(first(fields))
@@ -418,9 +454,11 @@ function DressedPropagator(
     kwargs...,
 ) where {C<:Number,O,E}
     isnothing(target) && throw(
-        ArgumentError("a mixed Boson-Fermion interaction requires an explicit `target` family")
+        ArgumentError(
+            "a mixed Boson-Fermion interaction requires an explicit `target` family"
+        ),
     )
-    fields = propagator_fields(first(arguments(Ls)), target)
+    fields = propagator_fields(Ls, target)
     selected_target = field_family(first(fields))
     external_products = propagator_external_products(Mixed, fields...)
     return _dressed_propagator_sum(
@@ -438,7 +476,7 @@ end
 function matrix(G::DressedPropagator{C,Mixed,O,E1,E2}) where {C<:Number,O,E1,E2}
     D = Diagrams{C,Mixed,E1,E2}
     result = Matrix{D}(undef, 2, 2)
-    if is_bosonic(G.target)
+    if is_bosonic(G.target) || is_self_conjugate(G.target)
         result[1, 1] = G.keldysh
         result[1, 2] = G.retarded
         result[2, 1] = G.advanced
@@ -488,7 +526,7 @@ end
 function matrix(Σ::SelfEnergy{C,Mixed,O,E1,E2}) where {C<:Number,O,E1,E2}
     D = Diagrams{C,Mixed,E1,E2}
     result = Matrix{D}(undef, 2, 2)
-    if is_bosonic(Σ.target)
+    if is_bosonic(Σ.target) || is_self_conjugate(Σ.target)
         result[1, 1] = structural_zero(Mixed, D)
         result[1, 2] = Σ.advanced
         result[2, 1] = Σ.retarded
@@ -506,11 +544,15 @@ end
 # Mixed 2PI Self-Energy
 ########################
 
-function _twopi_derivative_factor(::Type{Mixed}, target::FieldFamily{Mixed}, ::Type{C}) where {C<:Number}
+function _twopi_derivative_factor(
+    ::Type{Mixed}, target::FieldFamily{Mixed}, ::Type{C}
+) where {C<:Number}
     return is_bosonic(target) ? convert(C, im) : convert(C, -im)
 end
 
-function _twopi_physical_component_fermion(row::KeldyshIndex.T, column::KeldyshIndex.T)::UInt8
+function _twopi_physical_component_fermion(
+    row::KeldyshIndex.T, column::KeldyshIndex.T
+)::UInt8
     if row === Two && column === One
         return 0x00
     elseif row === One && column === One
@@ -523,10 +565,34 @@ function _twopi_physical_component_fermion(row::KeldyshIndex.T, column::KeldyshI
     return error("unknown fermionic Keldysh self-energy component")
 end
 
+function _twopi_physical_component_majorana(
+    row::KeldyshIndex.T, column::KeldyshIndex.T
+)::UInt8
+    if row === One && column === One
+        return 0x00
+    elseif row === Two && column === One
+        return 0x01
+    elseif row === One && column === Two
+        return 0x02
+    elseif row === Two && column === Two
+        return 0x03
+    end
+    return error("unknown Majorana Keldysh self-energy component")
+end
+
 function twopi_self_energy(
-    Γ::TwoPIEffectiveAction{C,Mixed,O,E,E2}, target::FieldFamily{S}
+    Γ::TwoPIEffectiveAction{C,Mixed,O,E,E2},
+    target::FieldFamily{S};
+    channel::Symbol=:normal,
+    physical::Bool=false,
 ) where {C<:Number,S<:Union{Boson,Fermion},O,E,E2}
-    return twopi_self_energy(Γ, promote_family(Mixed, target))
+    return twopi_self_energy(Γ, promote_family(Mixed, target); channel, physical)
+end
+
+function nambu_twopi_self_energy(
+    Γ::TwoPIEffectiveAction{C,Mixed,O,E,E2}, target::FieldFamily{S}; physical::Bool=false
+) where {C<:Number,S<:Union{Boson,Fermion},O,E,E2}
+    return nambu_twopi_self_energy(Γ, promote_family(Mixed, target); physical)
 end
 
 function physical_self_energy(
@@ -540,9 +606,12 @@ function physical_self_energy(
     ))
 
     bosonic_target = is_bosonic(target_family(Σ))
+    majorana_target = !bosonic_target && is_self_conjugate(target_family(Σ))
     for (formal_diagram, coefficient) in Σ
         component = if bosonic_target
             _twopi_physical_component(formal_diagram.row, formal_diagram.column)
+        elseif majorana_target
+            _twopi_physical_component_majorana(formal_diagram.row, formal_diagram.column)
         else
             _twopi_physical_component_fermion(formal_diagram.row, formal_diagram.column)
         end

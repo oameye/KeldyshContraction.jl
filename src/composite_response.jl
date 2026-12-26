@@ -22,8 +22,7 @@ function TwoBodyLossHSResponse(
 ) where {C<:Number,S<:Statistics,O,E1,E2}
     isequal(target_family(polarization), family) ||
         throw(ArgumentError("HS response family must equal the polarization target family"))
-    is_bosonic(family) ||
-        throw(ArgumentError("HS response family must be bosonic"))
+    is_bosonic(family) || throw(ArgumentError("HS response family must be bosonic"))
     coherent_parameter == loss_parameter &&
         throw(ArgumentError("coherent and loss parameters must be distinct"))
     return TwoBodyLossHSResponse{C,S,O,E1,E2}(
@@ -265,6 +264,9 @@ function twopi_composite_fourier_self_energy(
     ))
     derivative_factor = _twopi_derivative_factor(S, target, C)
     bosonic_target = is_bosonic(target)
+    self_conj = is_self_conjugate(target)
+    majorana_target = !bosonic_target && self_conj
+    swap_sign = bosonic_target ? Int8(1) : Int8(-1)
 
     for (vacuum, coefficient) in Γ
         contractions_source = twopi_contractions(vacuum)
@@ -272,48 +274,42 @@ function twopi_composite_fourier_self_energy(
             cut = contractions_source[cut_index]
             isequal(field_family(cut.out), target) || continue
 
-            component = if bosonic_target
-                _twopi_physical_component(keldysh_index(cut.in), keldysh_index(cut.out))
-            else
-                _twopi_physical_component_fermion(
-                    keldysh_index(cut.in), keldysh_index(cut.out)
-                )
-            end
-            iszero(component) && continue
-
             internal = Contraction{S}[
                 contractions_source[index] for
                 index in eachindex(contractions_source) if index != cut_index
             ]
             _twopi_internal_is_physical(internal) || continue
 
-            source = _twopi_fourier_anchored_diagram(
-                contractions_source, cut_index, target, component, Val(ST)
+            base = _simplify(derivative_factor * coefficient)
+            _accumulate_composite_twopi_cut!(
+                components,
+                contractions_source,
+                cut_index,
+                cut,
+                base,
+                target,
+                response_family_field,
+                bosonic_target,
+                majorana_target,
+                Val(SE),
+                Val(ST),
             )
-            routed, kinematic, _ = _canonical_fourier_source(source)
-            amputated = _amputate_fourier_graph(routed, Val(SE), Val(ST))
-            response_index = _composite_response_edge_index(
-                amputated, response_family_field
-            )
-            graph = CompositeFourierDiagram(amputated, response_index)
-
-            all(
-                edge -> !isequal(field_family(edge.out), response_family_field),
-                physical_contractions(graph),
-            ) || throw(
-                ArgumentError("composite outer graph contains a nonphysical field family"),
-            )
-
-            destination = if component == 0x01
-                components[PropagatorType.Retarded]
-            elseif component == 0x02
-                components[PropagatorType.Advanced]
-            else
-                components[PropagatorType.Keldysh]
+            if self_conj
+                rev_cut = Contraction(cut.in, cut.out)
+                _accumulate_composite_twopi_cut!(
+                    components,
+                    contractions_source,
+                    cut_index,
+                    rev_cut,
+                    _simplify(base * swap_sign),
+                    target,
+                    response_family_field,
+                    bosonic_target,
+                    majorana_target,
+                    Val(SE),
+                    Val(ST),
+                )
             end
-            _push_composite_fourier!(
-                destination, graph, derivative_factor * coefficient, kinematic
-            )
         end
     end
 
@@ -324,6 +320,52 @@ function twopi_composite_fourier_self_energy(
         response,
         target,
     )
+end
+
+function _accumulate_composite_twopi_cut!(
+    components::SmallCollections.SmallDict{
+        3,PropagatorType.T,CompositeFourierDiagrams{C,S,SE,ST}
+    },
+    contractions_source::FixedVector{E,Contraction{S}},
+    cut_index::Int,
+    cut::Contraction{S},
+    prefactor::C,
+    target::FieldFamily{S},
+    response_family_field::FieldFamily{S},
+    bosonic_target::Bool,
+    majorana_target::Bool,
+    ::Val{SE},
+    ::Val{ST},
+) where {C<:Number,S<:Statistics,E,SE,ST}
+    component = _twopi_fourier_physical_component(
+        keldysh_index(cut.in), keldysh_index(cut.out), bosonic_target, majorana_target
+    )
+    iszero(component) && return nothing
+
+    source, endpoint_sign = _twopi_fourier_anchored_diagram(
+        contractions_source, cut_index, cut, target, component, Val(ST)
+    )
+    routed, kinematic, _ = _canonical_fourier_source(source)
+    amputated = _amputate_fourier_graph(routed, Val(SE), Val(ST))
+    response_index = _composite_response_edge_index(amputated, response_family_field)
+    graph = CompositeFourierDiagram(amputated, response_index)
+
+    all(
+        edge -> !isequal(field_family(edge.out), response_family_field),
+        physical_contractions(graph),
+    ) || throw(ArgumentError("composite outer graph contains a nonphysical field family"))
+
+    destination = if component == 0x01
+        components[PropagatorType.Retarded]
+    elseif component == 0x02
+        components[PropagatorType.Advanced]
+    else
+        components[PropagatorType.Keldysh]
+    end
+    _push_composite_fourier!(
+        destination, graph, _simplify(prefactor * endpoint_sign), kinematic
+    )
+    return nothing
 end
 
 function wigner_transform(::CompositeFourierSelfEnergy; gradient_order::Val=Val(0))

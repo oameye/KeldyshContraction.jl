@@ -178,14 +178,86 @@ function Base.adjoint(d::Diagrams{C,S,E1,E2}) where {C<:Number,S<:Statistics,E1,
     return Diagrams{C,S,E1,E2}(dict)
 end
 
+balanced_orientation(c::Contraction)::Bool = balanced_orientation(fields(c))
+
 """Return whether a diagram carries external `In` and `Out` legs."""
 has_external_legs(d::Diagram) = any(e -> is_in(Contraction(fields(e))), contractions(d))
+
+function _amputated_leg_indices_undirected(
+    _contractions::AbstractVector{<:Edge}, verts::Vector{Int}
+)::Tuple{Int,Int}
+    degree_per_vertex, remainder = divrem(2 * length(_contractions) + 2, length(verts))
+    iszero(remainder) || return (0, 0)
+    degrees = zeros(Int, length(verts))
+    for e in _contractions
+        _out, _in = fields(e)
+        degrees[searchsortedfirst(verts, Int(index(_out)))] += 1
+        degrees[searchsortedfirst(verts, Int(index(_in)))] += 1
+    end
+    out_leg = 0
+    in_leg = 0
+    for i in eachindex(verts)
+        deficit = degree_per_vertex - degrees[i]
+        deficit < 0 && return (0, 0)
+        if deficit == 2
+            (iszero(out_leg) && iszero(in_leg)) || return (0, 0)
+            out_leg = verts[i]
+            in_leg = verts[i]
+        elseif deficit == 1
+            if iszero(out_leg)
+                out_leg = verts[i]
+            elseif iszero(in_leg)
+                in_leg = verts[i]
+            else
+                return (0, 0)
+            end
+        elseif deficit != 0
+            return (0, 0)
+        end
+    end
+    return (iszero(out_leg) || iszero(in_leg)) ? (0, 0) : (out_leg, in_leg)
+end
 
 """Infer the bulk attachment vertices of an amputated diagram."""
 function amputated_leg_indices(d::Diagram)
     _contractions = contractions(d)
     verts = sort!(unique(Int(index(f)) for e in _contractions for f in fields(e)))
     isempty(verts) && return (0, 0)
+    if any(e -> is_self_conjugate(e.out), _contractions)
+        # In Mixed theories with an internal real boson and an oriented complex target,
+        # oriented degree imbalance uniquely determines (out_leg, in_leg).
+        n_verts = length(verts)
+        dir_out = zeros(Int, n_verts)
+        dir_in = zeros(Int, n_verts)
+        has_oriented = false
+        for e in _contractions
+            _out, _in = fields(e)
+            is_self_conjugate(_out) && continue
+            has_oriented = true
+            dir_out[searchsortedfirst(verts, Int(index(_out)))] += 1
+            dir_in[searchsortedfirst(verts, Int(index(_in)))] += 1
+        end
+        if has_oriented
+            out_leg = 0
+            in_leg = 0
+            valid = true
+            for i in 1:n_verts
+                delta = dir_out[i] - dir_in[i]
+                if delta == 1
+                    iszero(out_leg) ? (out_leg = verts[i]) : (valid=false; break)
+                elseif delta == -1
+                    iszero(in_leg) ? (in_leg = verts[i]) : (valid=false; break)
+                elseif delta != 0
+                    valid = false
+                    break
+                end
+            end
+            if valid && !iszero(out_leg) && !iszero(in_leg)
+                return (out_leg, in_leg)
+            end
+        end
+        return _amputated_leg_indices_undirected(_contractions, verts)
+    end
     valence, remainder = divrem(length(_contractions) + 1, length(verts))
     iszero(remainder) || return (0, 0)
     outgoing = zeros(Int, length(verts))
@@ -227,7 +299,9 @@ function adjoint_diagram(
         reversed = Contraction{S}[reverse_contraction(c) for c in legged]
         canonical = canonicalize(reversed)
         kept = Contraction{S}[canonical[i] for i in 1:(length(canonical) - added)]
-        Edge{S}[Edge(c) for c in kept]
+        endpoint_sign = _canonicalize_symmetric_endpoints!(kept)
+        prefactor′ *= endpoint_sign
+        Edge{S}[Edge(c.out, c.in, _nambu_propagator_type(c)) for c in kept]
     end
 
     sorted_adjoint_edges = sort(collect(adjoint_edges); by=sort_by_position_and_type)

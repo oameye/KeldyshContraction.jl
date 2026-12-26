@@ -32,10 +32,7 @@ struct BackgroundField
     is_real::Bool
 
     function BackgroundField(
-        name::Symbol,
-        keldysh::KeldyshIndex.T,
-        orientation::Orientation.T,
-        is_real::Bool,
+        name::Symbol, keldysh::KeldyshIndex.T, orientation::Orientation.T, is_real::Bool
     )
         canon_orientation = is_real ? Orientation.Unbarred : orientation
         return new(name, keldysh, canon_orientation, is_real)
@@ -184,8 +181,8 @@ $(DocStringExtensions.TYPEDEF)
 Canonical finite polynomial in [`BackgroundField`](@ref) atoms with numeric coefficients `C`.
 
 `BackgroundPolynomial{C} <: Number`, so shifted condensate coefficients flow directly through
-`QMul`, `QAdd`, `InteractionLagrangian`, `DressedPropagator`, `SelfEnergy`, and
-`TwoPIEffectiveAction` while remaining concretely typed and exact.
+`QMul`, `QAdd`, `ShiftedInteractionLagrangian`, `TwoPIEffectiveAction`, `twopi_self_energy`,
+and `one_point_eom` while remaining concretely typed and exact.
 
 # Fields
 $(DocStringExtensions.FIELDS)
@@ -197,8 +194,11 @@ struct BackgroundPolynomial{C<:Number} <: Number
     function BackgroundPolynomial{C}(
         terms::Vector{Pair{BackgroundMonomial,C}}, ::Val{:raw}
     ) where {C<:Number}
-        C <: BackgroundPolynomial &&
-            throw(ArgumentError("nested BackgroundPolynomial coefficient types are not supported"))
+        C <: BackgroundPolynomial && throw(
+            ArgumentError(
+                "nested BackgroundPolynomial coefficient types are not supported"
+            ),
+        )
         return new{C}(terms)
     end
 end
@@ -230,7 +230,9 @@ function _canonical_background_polynomial(
 end
 
 function BackgroundPolynomial(b::BackgroundField)
-    return BackgroundPolynomial{Int}(Pair{BackgroundMonomial,Int}[BackgroundMonomial(b) => 1], Val(:raw))
+    return BackgroundPolynomial{Int}(
+        Pair{BackgroundMonomial,Int}[BackgroundMonomial(b) => 1], Val(:raw)
+    )
 end
 
 function BackgroundPolynomial{C}(x::Number) where {C<:Number}
@@ -274,14 +276,14 @@ end
 
 Base.zero(::Type{BackgroundPolynomial{C}}) where {C<:Number} = BackgroundPolynomial{C}()
 Base.zero(::BackgroundPolynomial{C}) where {C<:Number} = BackgroundPolynomial{C}()
-Base.one(::Type{BackgroundPolynomial{C}}) where {C<:Number} = BackgroundPolynomial{C}(one(C))
+function Base.one(::Type{BackgroundPolynomial{C}}) where {C<:Number}
+    return BackgroundPolynomial{C}(one(C))
+end
 Base.one(::BackgroundPolynomial{C}) where {C<:Number} = BackgroundPolynomial{C}(one(C))
 
 Base.iszero(p::BackgroundPolynomial) = isempty(p.terms)
 function Base.isone(p::BackgroundPolynomial)
-    return length(p.terms) == 1 &&
-           isone(first(p.terms[1])) &&
-           isone(last(p.terms[1]))
+    return length(p.terms) == 1 && isone(first(p.terms[1])) && isone(last(p.terms[1]))
 end
 
 function _simplify(p::BackgroundPolynomial{C}) where {C<:Number}
@@ -326,9 +328,7 @@ function Base.:-(p::BackgroundPolynomial{C}) where {C<:Number}
     return BackgroundPolynomial{C}(terms, Val(:raw))
 end
 
-function Base.:+(
-    a::BackgroundPolynomial{C}, b::BackgroundPolynomial{C}
-) where {C<:Number}
+function Base.:+(a::BackgroundPolynomial{C}, b::BackgroundPolynomial{C}) where {C<:Number}
     iszero(a) && return b
     iszero(b) && return a
     terms = Vector{Pair{BackgroundMonomial,C}}(undef, length(a.terms) + length(b.terms))
@@ -337,15 +337,11 @@ function Base.:+(
     return _canonical_background_polynomial(terms)
 end
 
-function Base.:-(
-    a::BackgroundPolynomial{C}, b::BackgroundPolynomial{C}
-) where {C<:Number}
+function Base.:-(a::BackgroundPolynomial{C}, b::BackgroundPolynomial{C}) where {C<:Number}
     return a + (-b)
 end
 
-function Base.:*(
-    a::BackgroundPolynomial{C}, b::BackgroundPolynomial{C}
-) where {C<:Number}
+function Base.:*(a::BackgroundPolynomial{C}, b::BackgroundPolynomial{C}) where {C<:Number}
     (iszero(a) || iszero(b)) && return BackgroundPolynomial{C}()
     terms = Pair{BackgroundMonomial,C}[]
     sizehint!(terms, length(a.terms) * length(b.terms))
@@ -360,16 +356,12 @@ function _constant_scalar(p::BackgroundPolynomial{C}) where {C<:Number}
     if length(p.terms) == 1 && isone(first(p.terms[1]))
         return last(p.terms[1])
     end
-    throw(
-        ArgumentError(
-            "division by a non-constant BackgroundPolynomial is not supported"
-        ),
+    return throw(
+        ArgumentError("division by a non-constant BackgroundPolynomial is not supported")
     )
 end
 
-function Base.:/(
-    a::BackgroundPolynomial{C}, b::BackgroundPolynomial{C}
-) where {C<:Number}
+function Base.:/(a::BackgroundPolynomial{C}, b::BackgroundPolynomial{C}) where {C<:Number}
     denom = _constant_scalar(b)
     iszero(denom) && throw(DivideError())
     R = typeof(zero(C) / one(C))
@@ -379,9 +371,7 @@ function Base.:/(
     return _canonical_background_polynomial(terms)
 end
 
-function Base.://(
-    a::BackgroundPolynomial{C}, b::BackgroundPolynomial{C}
-) where {C<:Number}
+function Base.://(a::BackgroundPolynomial{C}, b::BackgroundPolynomial{C}) where {C<:Number}
     denom = _constant_scalar(b)
     iszero(denom) && throw(DivideError())
     R = typeof(zero(C) // one(C))
@@ -409,6 +399,38 @@ end
 Base.adjoint(p::BackgroundPolynomial) = conj(p)
 bar(p::BackgroundPolynomial) = conj(p)
 
+Base.isreal(p::BackgroundPolynomial) = isequal(p, conj(p))
+
+function Base.real(::Type{BackgroundPolynomial{C}}) where {C<:Number}
+    return BackgroundPolynomial{promote_type(C, Rational{Int})}
+end
+
+function Base.real(p::BackgroundPolynomial{C}) where {C<:Number}
+    R = promote_type(C, Rational{Int})
+    iszero(p) && return BackgroundPolynomial{R}()
+    half = convert(R, 1 // 2)
+    terms = Vector{Pair{BackgroundMonomial,R}}(undef, 2 * length(p.terms))
+    @inbounds for i in eachindex(p.terms)
+        monomial, coeff = p.terms[i]
+        terms[2 * i - 1] = monomial => (convert(R, coeff) * half)
+        terms[2 * i] = conj(monomial) => (convert(R, conj(coeff)) * half)
+    end
+    return _canonical_background_polynomial(terms)
+end
+
+function Base.imag(p::BackgroundPolynomial{C}) where {C<:Number}
+    R = promote_type(C, ComplexRationals)
+    iszero(p) && return BackgroundPolynomial{R}()
+    neg_half_im = convert(R, -im // 2)
+    terms = Vector{Pair{BackgroundMonomial,R}}(undef, 2 * length(p.terms))
+    @inbounds for i in eachindex(p.terms)
+        monomial, coeff = p.terms[i]
+        terms[2 * i - 1] = monomial => (convert(R, coeff) * neg_half_im)
+        terms[2 * i] = conj(monomial) => -(convert(R, conj(coeff)) * neg_half_im)
+    end
+    return _canonical_background_polynomial(terms)
+end
+
 function Base.show(io::IO, p::BackgroundPolynomial)
     if iszero(p)
         write(io, "0")
@@ -432,9 +454,15 @@ end
 
 # Ergonomic arithmetic directly on `BackgroundField` atoms (not `<: Number`, so ambiguity-free).
 Base.:-(b::BackgroundField) = -BackgroundPolynomial(b)
-Base.:+(a::BackgroundField, b::BackgroundField) = BackgroundPolynomial(a) + BackgroundPolynomial(b)
-Base.:-(a::BackgroundField, b::BackgroundField) = BackgroundPolynomial(a) - BackgroundPolynomial(b)
-Base.:*(a::BackgroundField, b::BackgroundField) = BackgroundPolynomial(a) * BackgroundPolynomial(b)
+function Base.:+(a::BackgroundField, b::BackgroundField)
+    return BackgroundPolynomial(a) + BackgroundPolynomial(b)
+end
+function Base.:-(a::BackgroundField, b::BackgroundField)
+    return BackgroundPolynomial(a) - BackgroundPolynomial(b)
+end
+function Base.:*(a::BackgroundField, b::BackgroundField)
+    return BackgroundPolynomial(a) * BackgroundPolynomial(b)
+end
 Base.:^(a::BackgroundField, n::Integer) = BackgroundPolynomial(a)^n
 
 Base.:+(a::BackgroundField, b::Number) = BackgroundPolynomial(a) + b
@@ -496,16 +524,22 @@ function differentiate_background(
                 push!(reduced, f)
             end
         end
-        push!(terms, BackgroundMonomial(reduced, Val(:raw)) => _simplify(coeff * multiplicity))
+        push!(
+            terms, BackgroundMonomial(reduced, Val(:raw)) => _simplify(coeff * multiplicity)
+        )
     end
     return _canonical_background_polynomial(terms)
 end
 
-function differentiate_background(q::QMul{BackgroundPolynomial{C},S}, var::BackgroundField) where {C<:Number,S<:Statistics}
+function differentiate_background(
+    q::QMul{BackgroundPolynomial{C},S}, var::BackgroundField
+) where {C<:Number,S<:Statistics}
     return presorted_qmul(differentiate_background(q.arg_c, var), copy(q.args_nc))
 end
 
-function differentiate_background(q::QAdd{BackgroundPolynomial{C},S}, var::BackgroundField) where {C<:Number,S<:Statistics}
+function differentiate_background(
+    q::QAdd{BackgroundPolynomial{C},S}, var::BackgroundField
+) where {C<:Number,S<:Statistics}
     out = QMul{BackgroundPolynomial{C},S}[
         differentiate_background(term, var) for term in q.arguments
     ]
@@ -619,7 +653,9 @@ function substitute_background(
     p::BackgroundPolynomial{C}, rules::Vararg{Pair}
 ) where {C<:Number}
     isempty(rules) && return p
-    R = promote_type(BackgroundPolynomial{C}, BackgroundPolynomial{_rules_coeff_type(rules)})
+    R = promote_type(
+        BackgroundPolynomial{C}, BackgroundPolynomial{_rules_coeff_type(rules)}
+    )
     iszero(p) && return zero(R)
     result = zero(R)
     for (monomial, coeff) in p.terms
@@ -713,7 +749,7 @@ statistics(::ShiftedInteractionLagrangian{C,S}) where {C,S} = S
 function target_family(L::ShiftedInteractionLagrangian)
     length(L.families) == 1 || throw(
         ArgumentError(
-            "a shifted interaction with multiple field families requires an explicit target"
+            "a shifted interaction with multiple field families requires an explicit target",
         ),
     )
     return only(L.families)
@@ -755,9 +791,9 @@ function set_quantum_background_zero(
 end
 
 function TwoPIEffectiveAction(
-    L::ShiftedInteractionLagrangian{C,S}, ::Val{O}, ::Val{E}
+    L::ShiftedInteractionLagrangian{C,S}, ::Val{O}, ::Val{E}; anomalous::Bool=false
 ) where {C<:Number,S<:Statistics,O,E}
-    return _build_twopi_effective_action(L, C, S, Val(O), Val(E))
+    return _build_twopi_effective_action(L, C, S, Val(O), Val(E); anomalous)
 end
 
 #########################
@@ -803,22 +839,37 @@ function _normalize_shift_bg(
     ::Type{C}, val::Symbol, keldysh::KeldyshIndex.T, is_real::Bool
 ) where {C<:Number}
     return convert(
-        BackgroundPolynomial{C}, BackgroundPolynomial(BackgroundField(val, keldysh; is_real))
+        BackgroundPolynomial{C},
+        BackgroundPolynomial(BackgroundField(val, keldysh; is_real)),
     )
 end
 function _normalize_shift_bg(
     ::Type{C}, val::CSym, keldysh::KeldyshIndex.T, is_real::Bool
 ) where {C<:Number}
     return convert(
-        BackgroundPolynomial{C}, BackgroundPolynomial(BackgroundField(val, keldysh; is_real))
+        BackgroundPolynomial{C},
+        BackgroundPolynomial(BackgroundField(val, keldysh; is_real)),
     )
 end
 
+function _push_shift_rule!(
+    out::Vector{_FieldShiftRule{C,S}}, rule::_FieldShiftRule{C,S}
+) where {C<:Number,S<:Statistics}
+    for existing in out
+        if isequal(existing.family, rule.family) && existing.keldysh === rule.keldysh
+            throw(
+                ArgumentError(
+                    "duplicate shift rule for field family $(name(rule.family)) with Keldysh index $(rule.keldysh)",
+                ),
+            )
+        end
+    end
+    push!(out, rule)
+    return out
+end
+
 function _append_shift_rule!(
-    out::Vector{_FieldShiftRule{C,S}},
-    rule::Pair{Field{SF},R},
-    ::Bool,
-    is_real::Bool,
+    out::Vector{_FieldShiftRule{C,S}}, rule::Pair{Field{SF},R}, ::Bool, is_real::Bool
 ) where {C<:Number,S<:Statistics,SF<:Statistics,R}
     lhs, rhs = rule
     fam = if S === Mixed
@@ -830,13 +881,15 @@ function _append_shift_rule!(
     end
     is_fermionic(fam) && throw(
         ArgumentError(
-            "cannot shift fermionic field family $(name(fam)) by a commuting classical background"
+            "cannot shift fermionic field family $(name(fam)) by a commuting classical background",
         ),
     )
-    bg = _normalize_shift_bg(C, rhs, keldysh_index(lhs), is_real)
+    eff_real = is_real || is_self_conjugate(fam)
+    bg = _normalize_shift_bg(C, rhs, keldysh_index(lhs), eff_real)
     unbarred_bg = is_unbarred(lhs) ? bg : conj(bg)
-    push!(out, _FieldShiftRule{C,S}(fam, keldysh_index(lhs), unbarred_bg))
-    return out
+    return _push_shift_rule!(
+        out, _FieldShiftRule{C,S}(fam, keldysh_index(lhs), unbarred_bg)
+    )
 end
 
 function _append_shift_rule!(
@@ -855,13 +908,14 @@ function _append_shift_rule!(
     end
     is_fermionic(fam) && throw(
         ArgumentError(
-            "cannot shift fermionic field family $(name(fam)) by a commuting classical background"
+            "cannot shift fermionic field family $(name(fam)) by a commuting classical background",
         ),
     )
-    bg_c = _normalize_shift_bg(C, rhs[1], Classical, is_real)
-    bg_q = _normalize_shift_bg(C, rhs[2], Quantum, is_real)
-    push!(out, _FieldShiftRule{C,S}(fam, Classical, bg_c))
-    push!(out, _FieldShiftRule{C,S}(fam, Quantum, bg_q))
+    eff_real = is_real || is_self_conjugate(fam)
+    bg_c = _normalize_shift_bg(C, rhs[1], Classical, eff_real)
+    bg_q = _normalize_shift_bg(C, rhs[2], Quantum, eff_real)
+    _push_shift_rule!(out, _FieldShiftRule{C,S}(fam, Classical, bg_c))
+    _push_shift_rule!(out, _FieldShiftRule{C,S}(fam, Quantum, bg_q))
     return out
 end
 
@@ -881,14 +935,15 @@ function _append_shift_rule!(
     end
     is_fermionic(fam) && throw(
         ArgumentError(
-            "cannot shift fermionic field family $(name(fam)) by a commuting classical background"
+            "cannot shift fermionic field family $(name(fam)) by a commuting classical background",
         ),
     )
-    bg_c = _normalize_shift_bg(C, rhs, Classical, is_real)
-    push!(out, _FieldShiftRule{C,S}(fam, Classical, bg_c))
+    eff_real = is_real || is_self_conjugate(fam)
+    bg_c = _normalize_shift_bg(C, rhs, Classical, eff_real)
+    _push_shift_rule!(out, _FieldShiftRule{C,S}(fam, Classical, bg_c))
     if quantum && (rhs isa Symbol || rhs isa CSym)
-        bg_q = _normalize_shift_bg(C, rhs, Quantum, is_real)
-        push!(out, _FieldShiftRule{C,S}(fam, Quantum, bg_q))
+        bg_q = _normalize_shift_bg(C, rhs, Quantum, eff_real)
+        _push_shift_rule!(out, _FieldShiftRule{C,S}(fam, Quantum, bg_q))
     end
     return out
 end
@@ -926,20 +981,22 @@ function _shift_single_field(
         for rule in rules
             if isequal(field_family(f), rule.family) && keldysh_index(f) === rule.keldysh
                 bg = is_unbarred(f) ? rule.unbarred_bg : conj(rule.unbarred_bg)
-                return iszero(bg) ?
-                       normalized_add(
-                           QMul{BackgroundPolynomial{C},S}[
-                               canonical_qmul(one(BackgroundPolynomial{C}), Field{S}[f])
-                           ],
-                       ) :
-                       (bg + f)
+                return if iszero(bg)
+                    normalized_add(
+                        QMul{BackgroundPolynomial{C},S}[canonical_qmul(
+                            one(BackgroundPolynomial{C}), Field{S}[f]
+                        )],
+                    )
+                else
+                    (bg + f)
+                end
             end
         end
     end
     return normalized_add(
-        QMul{BackgroundPolynomial{C},S}[
-            canonical_qmul(one(BackgroundPolynomial{C}), Field{S}[f])
-        ],
+        QMul{BackgroundPolynomial{C},S}[canonical_qmul(
+            one(BackgroundPolynomial{C}), Field{S}[f]
+        )],
     )
 end
 
@@ -1011,7 +1068,11 @@ function shift_field(
 end
 
 function shift_field(
-    L::Union{InteractionLagrangian{C,S},ChargedInteractionLagrangian{C,S},ShiftedInteractionLagrangian{C,S}},
+    L::Union{
+        InteractionLagrangian{C,S},
+        ChargedInteractionLagrangian{C,S},
+        ShiftedInteractionLagrangian{C,S},
+    },
     rules::Vararg{Pair};
     quantum::Bool=true,
     is_real::Bool=false,
@@ -1054,8 +1115,14 @@ function fluctuation_sector(
     q::QAdd{C,S}, degree::Int; physical_background::Bool=false
 ) where {C<:Number,S<:Statistics}
     degree >= 0 || throw(ArgumentError("fluctuation degree must be non-negative"))
-    source = physical_background && C <: BackgroundPolynomial ? set_quantum_background_zero(q) : q
-    selected = QMul{C,S}[term for term in source.arguments if length(term.args_nc) == degree]
+    source = if physical_background && C <: BackgroundPolynomial
+        set_quantum_background_zero(q)
+    else
+        q
+    end
+    selected = QMul{C,S}[
+        term for term in source.arguments if length(term.args_nc) == degree
+    ]
     return collect_qadd_terms(normalized_add(selected))
 end
 
@@ -1132,19 +1199,40 @@ function Base.show(io::IO, t::TadpoleTerm)
 end
 
 function _tadpole_orientation_and_pair(a::Field{S}, b::Field{S}) where {S<:Statistics}
-    if is_unbarred(a) && is_barred(b)
+    if is_self_conjugate(a)
+        if is_bosonic(a)
+            if keldysh_index(a) === Quantum && keldysh_index(b) === Classical
+                return TadpoleKind.Normal, b, a
+            elseif keldysh_index(a) === keldysh_index(b) && isless(b, a)
+                return TadpoleKind.Normal, b, a
+            end
+            return TadpoleKind.Normal, a, b
+        else
+            if keldysh_index(a) === Two && keldysh_index(b) === One
+                return TadpoleKind.Normal, b, a
+            elseif keldysh_index(a) === keldysh_index(b) && isless(b, a)
+                return TadpoleKind.Normal, b, a
+            end
+            return TadpoleKind.Normal, a, b
+        end
+    elseif is_unbarred(a) && is_barred(b)
         return TadpoleKind.Normal, a, b
     elseif is_barred(a) && is_unbarred(b)
         return TadpoleKind.Normal, b, a
     elseif is_unbarred(a) && is_unbarred(b)
         return isless(a, b) ? (TadpoleKind.Anomalous, a, b) : (TadpoleKind.Anomalous, b, a)
     else
-        return isless(a, b) ? (TadpoleKind.AnomalousBar, a, b) :
-               (TadpoleKind.AnomalousBar, b, a)
+        return if isless(a, b)
+            (TadpoleKind.AnomalousBar, a, b)
+        else
+            (TadpoleKind.AnomalousBar, b, a)
+        end
     end
 end
 
-function _is_valid_tadpole(a::Field{S}, b::Field{S}, physical::Bool)::Bool where {S<:Statistics}
+function _is_valid_tadpole(
+    a::Field{S}, b::Field{S}, physical::Bool
+)::Bool where {S<:Statistics}
     same_field_family(a, b) || return false
     kind, out_f, in_f = _tadpole_orientation_and_pair(a, b)
     reg_diff = Int(regularisation(out_f)) - Int(regularisation(in_f))
@@ -1159,6 +1247,17 @@ function _is_valid_tadpole(a::Field{S}, b::Field{S}, physical::Bool)::Bool where
             return !physical || reg_diff > 0
         else
             # Equal-time G^A(t + ε_out, t + ε_in) vanishes on the physical manifold unless ε_out < ε_in.
+            return !physical || reg_diff < 0
+        end
+    elseif is_self_conjugate(out_f)
+        k1, k2 = keldysh_index(out_f), keldysh_index(in_f)
+        if k1 === Two && k2 === Two
+            return false
+        elseif k1 === One && k2 === One
+            return true
+        elseif k1 === One && k2 === Two
+            return !physical || reg_diff > 0
+        else
             return !physical || reg_diff < 0
         end
     else
@@ -1183,6 +1282,15 @@ function _build_tadpole_term(a::Field{S}, b::Field{S})::TadpoleTerm{S} where {S<
         if k1 === Classical && k2 === Classical
             PropagatorType.Keldysh
         elseif k1 === Classical && k2 === Quantum
+            PropagatorType.Retarded
+        else
+            PropagatorType.Advanced
+        end
+    elseif is_self_conjugate(out_f)
+        k1, k2 = keldysh_index(out_f), keldysh_index(in_f)
+        if k1 === One && k2 === One
+            PropagatorType.Keldysh
+        elseif k1 === One && k2 === Two
             PropagatorType.Retarded
         else
             PropagatorType.Advanced
@@ -1293,7 +1401,10 @@ function one_point_eom(
         _is_valid_tadpole(a, b, physical) || continue
         tadpole = _build_tadpole_term(a, b)
         # Each two-field expectation value ⟨ψ_a ψ_b⟩ carries a factor of `i` in KC's convention.
-        coeff = _simplify(convert(BackgroundPolynomial{D}, im) * convert(BackgroundPolynomial{D}, term.arg_c))
+        coeff = _simplify(
+            convert(BackgroundPolynomial{D}, im) *
+            convert(BackgroundPolynomial{D}, term.arg_c),
+        )
         iszero(coeff) && continue
         combined = _simplify(get(tadpoles, tadpole, zero(BackgroundPolynomial{D})) + coeff)
         if iszero(combined)

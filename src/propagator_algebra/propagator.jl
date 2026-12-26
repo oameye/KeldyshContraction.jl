@@ -133,8 +133,10 @@ Base.hash(q::Edge, h::UInt) = hash(Edge, hash(q.in, hash(q.edgetype, hash(q.out,
 
 """Check the rules for a physical propagator with statistics `S`."""
 function propagator_checks(::Type{Boson}, out::Field{Boson}, in::Field{Boson})::Nothing
-    @assert is_barred(in) "The incoming field must be barred"
-    @assert is_unbarred(out) "The outgoing field must be unbarred"
+    if !is_self_conjugate(out)
+        @assert is_barred(in) "The incoming field must be barred"
+        @assert is_unbarred(out) "The outgoing field must be unbarred"
+    end
     @assert contraction_compatible(Boson, out, in) "Contracted fields must belong to the same field family"
 
     v = Contraction(out, in)

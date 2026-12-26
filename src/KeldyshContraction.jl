@@ -398,6 +398,8 @@ const ComplexRationals = Complex{Rational{Int64}}
     matsubara_component,
     right_mixing_component,
     left_mixing_component,
+    branch_component,
+    keldysh_matrix,
     langreth_product,
     langreth_convolution,
     asymptotic_keldysh_block,
@@ -450,7 +452,11 @@ const ComplexRationals = Complex{Rational{Int64}}
     fourier_dressed_propagator,
     evaluate_kinematic_factor,
     evaluate_vertex_factor,
-    evaluate_nonlocal_contribution
+    evaluate_nonlocal_contribution,
+    is_self_conjugate,
+    real_field,
+    NambuTwoPISelfEnergy,
+    nambu_twopi_self_energy
 
     # Small workflow surface intended for ordinary unqualified use.
     export @qfields,

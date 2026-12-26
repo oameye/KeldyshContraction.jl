@@ -99,9 +99,39 @@ function target_family(L::InteractionLagrangian{C,S}, target::FieldFamily{S}) wh
 end
 
 # Keep tuple/vector methods separate so the statistics parameter remains bound.
-function balanced_orientation(args)
-    n_unbarred = count(is_unbarred, args)
-    return n_unbarred > 0 && n_unbarred == count(is_barred, args)
+function balanced_orientation(args::AbstractVector{F})::Bool where {F<:Field}
+    n_unbarred = 0
+    n_barred = 0
+    n_real = 0
+    for f in args
+        f_field = f::Field
+        if is_self_conjugate(f_field)
+            n_real += 1
+        elseif is_unbarred(f_field)
+            n_unbarred += 1
+        else
+            n_barred += 1
+        end
+    end
+    return n_unbarred == n_barred && (n_unbarred > 0 || n_real > 0)
+end
+
+balanced_orientation(::Tuple{}) = false
+function balanced_orientation(args::Tuple{Field,Vararg{Field}})::Bool
+    n_unbarred = 0
+    n_barred = 0
+    n_real = 0
+    for f in args
+        f_field = f::Field
+        if is_self_conjugate(f_field)
+            n_real += 1
+        elseif is_unbarred(f_field)
+            n_unbarred += 1
+        else
+            n_barred += 1
+        end
+    end
+    return n_unbarred == n_barred && (n_unbarred > 0 || n_real > 0)
 end
 
 """
@@ -138,7 +168,9 @@ function is_physical(args::Vector{Field{S}}) where {S<:Statistics}
 end
 is_physical(a::QMul) = is_physical(a.args_nc)
 is_physical(a::QAdd) = all(is_physical, a.arguments)
-is_physical(f::Field) = is_unbarred(f) ? !is_in(f) : !is_out(f)
+function is_physical(f::Field)
+    return is_self_conjugate(f) ? true : (is_unbarred(f) ? !is_in(f) : !is_out(f))
+end
 
 function (L::InteractionLagrangian)(i::Int)
     new_lagrangian = set_position(L.lagrangian, Bulk(i))

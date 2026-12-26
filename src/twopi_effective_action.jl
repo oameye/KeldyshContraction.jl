@@ -67,9 +67,41 @@ function _twopi_formal_candidates(
     end
 end
 
-function _twopi_formal_pairings(
-    args_nc::Vector{Field{S}}, ::Val{E}, ::Val{E2}
+function _twopi_general_pairings(
+    args_nc::Vector{Field{S}}, ::Val{E}, ::Val{E2}; anomalous::Bool=false
 ) where {S<:Statistics,E,E2}
+    length(args_nc) == 2E || return Tuple{TwoPIDiagram{S,E,E2},Int}[]
+    partners = _general_wick_partners(args_nc; physical=false, anomalous)
+
+    canonical_weights = Dict{FixedVector{E,Contraction{S}},Int}()
+    foreach_general_matching(partners, args_nc, Val(E)) do contractions, sign
+        is_two_particle_irreducible(contractions) || return nothing
+        canonical = canonicalize(contractions)
+        endpoint_sign = _canonicalize_symmetric_endpoints!(canonical)
+        canonical_key = sorted_wick_key(canonical, Val(E))
+        weight = Int(sign) * Int(endpoint_sign)
+        canonical_weights[canonical_key] = get(canonical_weights, canonical_key, 0) + weight
+        return nothing
+    end
+
+    result = Tuple{TwoPIDiagram{S,E,E2},Int}[]
+    sizehint!(result, length(canonical_weights))
+    for (canonical, weight) in canonical_weights
+        iszero(weight) && continue
+        contractions = Contraction{S}[contraction for contraction in canonical]
+        topology = topology_signature(contractions, Val(E2))
+        diagram = TwoPIDiagram{S,E,E2}(canonical, topology)
+        push!(result, (diagram, weight))
+    end
+    return result
+end
+
+function _twopi_formal_pairings(
+    args_nc::Vector{Field{S}}, ::Val{E}, ::Val{E2}; anomalous::Bool=false
+) where {S<:Statistics,E,E2}
+    if anomalous || any(is_self_conjugate, args_nc)
+        return _twopi_general_pairings(args_nc, Val(E), Val(E2); anomalous)
+    end
     destroys = Field{S}[field for field in args_nc if is_unbarred(field)]
     creates = Field{S}[field for field in args_nc if is_barred(field)]
     length(destroys) == E && length(creates) == E ||
@@ -123,7 +155,7 @@ function _twopi_uniform_field_count(L::Lagrangian)
 end
 
 function _build_twopi_effective_action(
-    L::Lagrangian, ::Type{C}, ::Type{S}, ::Val{O}, ::Val{E}
+    L::Lagrangian, ::Type{C}, ::Type{S}, ::Val{O}, ::Val{E}; anomalous::Bool=false
 ) where {C<:Number,S<:Statistics,O,E}
     O > 0 || throw(ArgumentError("2PI interaction order must be positive"))
     field_count = _twopi_uniform_field_count(L)
@@ -146,7 +178,8 @@ function _build_twopi_effective_action(
             multiplicity * prod(L(i).lagrangian.arguments[j] for (i, j) in pairs(idxs))
         term = prefactor * vertex_product
 
-        for (diagram, wick_weight) in _twopi_formal_pairings(term.args_nc, Val(E), Val(E2))
+        for (diagram, wick_weight) in
+            _twopi_formal_pairings(term.args_nc, Val(E), Val(E2); anomalous)
             value = _simplify(convert(D, im^E) * convert(D, term.arg_c) * wick_weight)
             combined = _simplify(get(diagrams, diagram, zero(D)) + value)
             if iszero(combined)
@@ -161,7 +194,7 @@ function _build_twopi_effective_action(
 end
 
 """
-    TwoPIEffectiveAction(L, ::Val{order}, ::Val{edges})
+    TwoPIEffectiveAction(L, ::Val{order}, ::Val{edges}; anomalous=false)
 
 Generate the connected 2PI vacuum contribution ``Γ₂`` at fixed interaction order directly from
 an ordinary, charged, or shifted interaction `L`. `edges` is the number of full propagator lines
@@ -174,9 +207,13 @@ other physical-propagator reduction before the effective action is differentiate
 For charged and shifted interactions, barred and unbarred fields are collected from each selected
 product of vertices by their actual orientation. Vertex combinations that cannot form a complete
 vacuum Wick matching therefore contribute no diagram rather than being reinterpreted by field order.
+
+Set `anomalous=true` to include Nambu--Gor'kov anomalous pairings `⟨ψ ψ⟩` (`F`) and
+`⟨bar(ψ) bar(ψ)⟩` (`F̄`) alongside normal `⟨ψ bar(ψ)⟩` (`G`) lines. Self-conjugate fields
+(`is_self_conjugate(f) == true`) always contract with any other field of the same family.
 """
 function TwoPIEffectiveAction(
-    L::TwoPIInteractionLagrangian{C,S}, ::Val{O}, ::Val{E}
+    L::TwoPIInteractionLagrangian{C,S}, ::Val{O}, ::Val{E}; anomalous::Bool=false
 ) where {C<:Number,S<:Statistics,O,E}
-    return _build_twopi_effective_action(L, C, S, Val(O), Val(E))
+    return _build_twopi_effective_action(L, C, S, Val(O), Val(E); anomalous)
 end

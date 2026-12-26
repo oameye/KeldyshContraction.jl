@@ -37,6 +37,16 @@ using ExplicitImports
         },
     )
     all_concrete(KeldyshContraction.TwoPISelfEnergyDiagram{KeldyshContraction.Boson,1,0})
+    all_concrete(
+        KeldyshContraction.NambuTwoPISelfEnergy{
+            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson,1,1,0
+        },
+    )
+    all_concrete(
+        KeldyshContraction.NambuTwoPISelfEnergy{
+            KeldyshContraction.ComplexRationals,KeldyshContraction.Fermion,1,1,0
+        },
+    )
     all_concrete(KeldyshContraction.VertexDiagram{KeldyshContraction.Boson,4,2,1})
     all_concrete(
         KeldyshContraction.EffectiveVertex{
@@ -225,7 +235,9 @@ using ExplicitImports
     all_concrete(KeldyshContraction.PairPolarizationModel{ComplexF64,typeof(identity)})
     all_concrete(KeldyshContraction.BackgroundField)
     all_concrete(KeldyshContraction.BackgroundMonomial)
-    all_concrete(KeldyshContraction.BackgroundPolynomial{KeldyshContraction.ComplexRationals})
+    all_concrete(
+        KeldyshContraction.BackgroundPolynomial{KeldyshContraction.ComplexRationals}
+    )
     all_concrete(
         KeldyshContraction.ShiftedInteractionLagrangian{
             KeldyshContraction.BackgroundPolynomial{KeldyshContraction.ComplexRationals},
@@ -243,8 +255,14 @@ using ExplicitImports
             KeldyshContraction.ComplexRationals,KeldyshContraction.Boson,2,3,1
         },
     )
-    all_concrete(KeldyshContraction.MatsubaraKeldyshBlock{KeldyshContraction.Boson,ComplexF64})
-    all_concrete(KeldyshContraction.MatsubaraKeldyshBlock{KeldyshContraction.Fermion,Matrix{ComplexF64}})
+    all_concrete(
+        KeldyshContraction.MatsubaraKeldyshBlock{KeldyshContraction.Boson,ComplexF64}
+    )
+    all_concrete(
+        KeldyshContraction.MatsubaraKeldyshBlock{
+            KeldyshContraction.Fermion,Matrix{ComplexF64}
+        },
+    )
     all_concrete(KeldyshContraction._DiagramVertex)
     all_concrete(KeldyshContraction._DiagramEdge)
     all_concrete(KeldyshContraction._DiagramGraph)
@@ -306,10 +324,14 @@ using ExplicitImports
         },
     )
     all_concrete(
-        KeldyshContraction.NonLocalFourierContribution{KeldyshContraction.ComplexRationals,1}
+        KeldyshContraction.NonLocalFourierContribution{
+            KeldyshContraction.ComplexRationals,1
+        },
     )
     all_concrete(
-        KeldyshContraction.NonLocalFourierContribution{KeldyshContraction.ComplexRationals,2}
+        KeldyshContraction.NonLocalFourierContribution{
+            KeldyshContraction.ComplexRationals,2
+        },
     )
     all_concrete(
         KeldyshContraction.NonLocalFourierDiagrams{

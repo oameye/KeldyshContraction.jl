@@ -65,6 +65,9 @@ function contraction_compatible(::Type{Fermion}, out::Field{Fermion}, in::Field{
 end
 
 @inline function fermionic_structural_zero(out::Field{Fermion}, in::Field{Fermion})
+    if is_self_conjugate(out)
+        return is_two(out) && is_two(in)
+    end
     return is_two(out) && is_one(in)
 end
 
@@ -79,8 +82,10 @@ end
 function propagator_checks(
     ::Type{Fermion}, out::Field{Fermion}, in::Field{Fermion}
 )::Nothing
-    @assert is_barred(in) "The incoming fermionic field must be barred"
-    @assert is_unbarred(out) "The outgoing fermionic field must be unbarred"
+    if !is_self_conjugate(out)
+        @assert is_barred(in) "The incoming fermionic field must be barred"
+        @assert is_unbarred(out) "The outgoing fermionic field must be unbarred"
+    end
     @assert contraction_compatible(Fermion, out, in) "Contracted fermionic fields must belong to the same field family"
 
     v = Contraction(out, in)
@@ -95,10 +100,19 @@ function propagator_checks(out::Field{Fermion}, in::Field{Fermion})
     return propagator_checks(Fermion, out, in)
 end
 
-"""Determine the fermionic LO propagator type."""
+"""Determine the fermionic propagator type (LO for Dirac, symmetric Keldysh for Majorana)."""
 function propagator_type(
     ::Type{Fermion}, out::Field{Fermion}, in::Field{Fermion}
 )::PropagatorType.T
+    if is_self_conjugate(out)
+        if is_one(out)
+            return is_one(in) ? PropagatorType.Keldysh : PropagatorType.Retarded
+        elseif is_one(in)
+            return PropagatorType.Advanced
+        else
+            throw(ArgumentError("the Majorana (Two, Two) propagator is structurally zero"))
+        end
+    end
     if is_one(out)
         return is_one(in) ? PropagatorType.Retarded : PropagatorType.Keldysh
     elseif is_two(in)
@@ -117,6 +131,9 @@ function fermionic_adjoint_field(field::Field{Fermion}, position::Position)
 end
 
 function Base.adjoint(c::Contraction{Fermion})
+    if is_self_conjugate(c.out)
+        return Contraction(c.in(position(c.out)), c.out(position(c.in)))
+    end
     return Contraction(
         fermionic_adjoint_field(c.in, position(c.out)),
         fermionic_adjoint_field(c.out, position(c.in)),
@@ -125,6 +142,10 @@ end
 function Base.adjoint(e::Edge{Fermion})
     c = adjoint(Contraction(e.out, e.in))
     return Edge{Fermion}(c.out, c.in, propagator_type(Fermion, c.out, c.in), e.momenta)
+end
+
+@inline function _propagator_color_type(c::Contraction{Fermion})
+    return fermionic_structural_zero(c.out, c.in) ? -1 : Int(propagator_type(c...))
 end
 
 function structural_zero(
@@ -142,10 +163,17 @@ function matrix(
 ) where {C<:Number,O,E1,E2}
     D = Diagrams{C,Fermion,E1,E2}
     result = Matrix{D}(undef, 2, 2)
-    result[1, 1] = G.retarded
-    result[1, 2] = G.keldysh
-    result[2, 1] = structural_zero(Fermion, D)
-    result[2, 2] = G.advanced
+    if is_self_conjugate(G.target)
+        result[1, 1] = G.keldysh
+        result[1, 2] = G.retarded
+        result[2, 1] = G.advanced
+        result[2, 2] = structural_zero(Fermion, D)
+    else
+        result[1, 1] = G.retarded
+        result[1, 2] = G.keldysh
+        result[2, 1] = structural_zero(Fermion, D)
+        result[2, 2] = G.advanced
+    end
     return result
 end
 
@@ -163,6 +191,13 @@ end
 function propagator_external_products(
     ::Type{Fermion}, onefield::Field{Fermion}, twofield::Field{Fermion}
 )
+    if is_self_conjugate(onefield)
+        return (
+            onefield(Out()) * onefield(In()),
+            onefield(Out()) * twofield(In()),
+            twofield(Out()) * onefield(In()),
+        )
+    end
     return (
         onefield(Out()) * bar(twofield)(In()),
         onefield(Out()) * bar(onefield)(In()),
@@ -218,9 +253,16 @@ end
 function matrix(::Type{Fermion}, Σ::SelfEnergy{C,Fermion,O,E1,E2}) where {C<:Number,O,E1,E2}
     D = Diagrams{C,Fermion,E1,E2}
     result = Matrix{D}(undef, 2, 2)
-    result[1, 1] = Σ.retarded
-    result[1, 2] = Σ.keldysh
-    result[2, 1] = structural_zero(Fermion, D)
-    result[2, 2] = Σ.advanced
+    if is_self_conjugate(Σ.target)
+        result[1, 1] = structural_zero(Fermion, D)
+        result[1, 2] = Σ.advanced
+        result[2, 1] = Σ.retarded
+        result[2, 2] = Σ.keldysh
+    else
+        result[1, 1] = Σ.retarded
+        result[1, 2] = Σ.keldysh
+        result[2, 1] = structural_zero(Fermion, D)
+        result[2, 2] = Σ.advanced
+    end
     return result
 end

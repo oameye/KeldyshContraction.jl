@@ -19,7 +19,9 @@ function Base.isequal(a::InternalIndex, b::InternalIndex)
     return a.name === b.name && a.space === b.space
 end
 Base.:(==)(a::InternalIndex, b::InternalIndex) = isequal(a, b)
-Base.hash(idx::InternalIndex, h::UInt) = hash(InternalIndex, hash(idx.space, hash(idx.name, h)))
+function Base.hash(idx::InternalIndex, h::UInt)
+    return hash(InternalIndex, hash(idx.space, hash(idx.name, h)))
+end
 function Base.isless(a::InternalIndex, b::InternalIndex)
     a.space === b.space || return isless(a.space, b.space)
     return isless(a.name, b.name)
@@ -34,23 +36,20 @@ end
 #    FlavorPolynomial
 #########################
 
-@inline function _to_complex_rational(x::ComplexRationals)::ComplexRationals
-    return x
-end
-@inline function _to_complex_rational(x::Integer)::ComplexRationals
-    return ComplexRationals(Rational{Int64}(x), Rational{Int64}(0))
-end
-@inline function _to_complex_rational(x::Rational)::ComplexRationals
-    return ComplexRationals(Rational{Int64}(x), Rational{Int64}(0))
-end
-@inline function _to_complex_rational(x::Complex{<:Integer})::ComplexRationals
-    return ComplexRationals(Rational{Int64}(real(x)), Rational{Int64}(imag(x)))
-end
-@inline function _to_complex_rational(x::Complex{<:Rational})::ComplexRationals
-    return ComplexRationals(Rational{Int64}(real(x)), Rational{Int64}(imag(x)))
-end
 @inline function _to_complex_rational(x::Number)::ComplexRationals
-    return ComplexRationals(rationalize(Int64, real(x)), rationalize(Int64, imag(x)))
+    if x isa ComplexRationals
+        return x
+    elseif x isa Integer
+        return ComplexRationals(Rational{Int64}(x), Rational{Int64}(0))
+    elseif x isa Rational
+        return ComplexRationals(Rational{Int64}(x), Rational{Int64}(0))
+    elseif x isa Complex{<:Integer}
+        return ComplexRationals(Rational{Int64}(real(x)), Rational{Int64}(imag(x)))
+    elseif x isa Complex{<:Rational}
+        return ComplexRationals(Rational{Int64}(real(x)), Rational{Int64}(imag(x)))
+    else
+        return ComplexRationals(rationalize(Int64, real(x)), rationalize(Int64, imag(x)))
+    end
 end
 
 function _normalize_flavor_terms(
@@ -109,7 +108,9 @@ end
 Return the degree-1 `FlavorPolynomial` representing the symbolic internal dimension `N`.
 """
 function flavor_dimension(dimension::Symbol=:N)::FlavorPolynomial
-    return FlavorPolynomial(dimension, Pair{Int,ComplexRationals}[1 => one(ComplexRationals)])
+    return FlavorPolynomial(
+        dimension, Pair{Int,ComplexRationals}[1 => one(ComplexRationals)]
+    )
 end
 
 @inline function _is_constant_flavor(p::FlavorPolynomial)::Bool
@@ -123,9 +124,7 @@ function _check_compatible_dimension(a::FlavorPolynomial, b::FlavorPolynomial)::
         return a.dimension
     end
     a.dimension === b.dimension || throw(
-        ArgumentError(
-            "incompatible flavor dimensions: $(a.dimension) and $(b.dimension)"
-        ),
+        ArgumentError("incompatible flavor dimensions: $(a.dimension) and $(b.dimension)"),
     )
     return a.dimension
 end
@@ -175,7 +174,8 @@ end
 Base.:-(a::FlavorPolynomial, b::FlavorPolynomial) = a + (-b)
 
 function Base.:*(a::FlavorPolynomial, b::FlavorPolynomial)::FlavorPolynomial
-    (iszero(a) || iszero(b)) && return FlavorPolynomial(a.dimension, Pair{Int,ComplexRationals}[])
+    (iszero(a) || iszero(b)) &&
+        return FlavorPolynomial(a.dimension, Pair{Int,ComplexRationals}[])
     dim = _check_compatible_dimension(a, b)
     raw = Vector{Pair{Int,ComplexRationals}}()
     sizehint!(raw, length(a.terms) * length(b.terms))
@@ -187,22 +187,33 @@ function Base.:*(a::FlavorPolynomial, b::FlavorPolynomial)::FlavorPolynomial
     return FlavorPolynomial(dim, raw)
 end
 
+function _scale_flavor_polynomial(
+    p::FlavorPolynomial, c::ComplexRationals
+)::FlavorPolynomial
+    iszero(c) && return FlavorPolynomial(p.dimension, Pair{Int,ComplexRationals}[])
+    terms = Pair{Int,ComplexRationals}[k => (coeff * c) for (k, coeff) in p.terms]
+    return FlavorPolynomial(p.dimension, terms)
+end
+
 Base.:+(a::FlavorPolynomial, b::Number) = a + FlavorPolynomial(b, a.dimension)
 Base.:+(a::Number, b::FlavorPolynomial) = FlavorPolynomial(a, b.dimension) + b
 Base.:-(a::FlavorPolynomial, b::Number) = a - FlavorPolynomial(b, a.dimension)
 Base.:-(a::Number, b::FlavorPolynomial) = FlavorPolynomial(a, b.dimension) - b
-Base.:*(a::Number, b::FlavorPolynomial) = FlavorPolynomial(a, b.dimension) * b
-Base.:*(a::FlavorPolynomial, b::Number) = a * FlavorPolynomial(b, a.dimension)
+function Base.:*(a::Number, b::FlavorPolynomial)::FlavorPolynomial
+    return _scale_flavor_polynomial(b, _to_complex_rational(a))
+end
+function Base.:*(a::FlavorPolynomial, b::Number)::FlavorPolynomial
+    return _scale_flavor_polynomial(a, _to_complex_rational(b))
+end
 function Base.:/(a::FlavorPolynomial, b::Number)::FlavorPolynomial
     c = _to_complex_rational(b)
     iszero(c) && throw(DivideError())
-    return a * inv(c)
+    return _scale_flavor_polynomial(a, inv(c))
 end
 
 function Base.inv(p::FlavorPolynomial)::FlavorPolynomial
-    length(p.terms) == 1 || throw(
-        ArgumentError("inv is only supported for single-term FlavorPolynomials")
-    )
+    length(p.terms) == 1 ||
+        throw(ArgumentError("inv is only supported for single-term FlavorPolynomials"))
     k, c = p.terms[1]
     return FlavorPolynomial(p.dimension, Pair{Int,ComplexRationals}[-k => inv(c)])
 end
@@ -212,10 +223,14 @@ function Base.:^(p::FlavorPolynomial, exponent::Integer)::FlavorPolynomial
     e == 0 && return one(p)
     if e < 0
         length(p.terms) == 1 || throw(
-            ArgumentError("negative powers are only supported for single-term FlavorPolynomials")
+            ArgumentError(
+                "negative powers are only supported for single-term FlavorPolynomials"
+            ),
         )
         k, c = p.terms[1]
-        return FlavorPolynomial(p.dimension, Pair{Int,ComplexRationals}[(k * e) => inv(c)^(-e)])
+        return FlavorPolynomial(
+            p.dimension, Pair{Int,ComplexRationals}[(k * e) => inv(c) ^ (-e)]
+        )
     end
     result = one(p)
     base = p
@@ -307,7 +322,9 @@ function evaluate_flavor(p::FlavorPolynomial, sym::CSym)::CSym
     acc = 0 * sym
     for (k, c) in p.terms
         iszero(imag(c)) || throw(
-            ArgumentError("symbolic evaluation on a real symbol requires real flavor coefficients")
+            ArgumentError(
+                "symbolic evaluation on a real symbol requires real flavor coefficients"
+            ),
         )
         rc = real(c)
         term = if k == 0
@@ -373,7 +390,7 @@ struct KroneckerDelta
     function KroneckerDelta(a::InternalIndex, b::InternalIndex)
         a.space === b.space || throw(
             ArgumentError(
-                "KroneckerDelta indices must share a space, got $(a.space) and $(b.space)"
+                "KroneckerDelta indices must share a space, got $(a.space) and $(b.space)",
             ),
         )
         return isless(b, a) ? new(b, a) : new(a, b)
@@ -413,9 +430,8 @@ struct LeviCivita
     third::InternalIndex
 
     function LeviCivita(a::InternalIndex, b::InternalIndex, c::InternalIndex)
-        (a.space === b.space && b.space === c.space) || throw(
-            ArgumentError("LeviCivita indices must share a single index space")
-        )
+        (a.space === b.space && b.space === c.space) ||
+            throw(ArgumentError("LeviCivita indices must share a single index space"))
         return new(a, b, c)
     end
 end
@@ -465,7 +481,16 @@ function Base.isless(a::LeviCivita, b::LeviCivita)
 end
 
 function Base.show(io::IO, e::LeviCivita)
-    write(io, "ε(", string(e.first.name), ",", string(e.second.name), ",", string(e.third.name), ")")
+    write(
+        io,
+        "ε(",
+        string(e.first.name),
+        ",",
+        string(e.second.name),
+        ",",
+        string(e.third.name),
+        ")",
+    )
     return nothing
 end
 
@@ -491,9 +516,7 @@ end
 
 function PauliMatrix(axis::Symbol, row::Symbol, col::Symbol)
     return PauliMatrix(
-        InternalIndex(axis, :pauli),
-        InternalIndex(row, :spin),
-        InternalIndex(col, :spin),
+        InternalIndex(axis, :pauli), InternalIndex(row, :spin), InternalIndex(col, :spin)
     )
 end
 
@@ -541,6 +564,15 @@ function _is_scalar_monomial(m::IndexMonomial)::Bool
     return isempty(m.deltas) && isempty(m.epsilons) && isempty(m.paulis)
 end
 
+function _vec_isless(a::Vector{T}, b::Vector{T})::Bool where {T}
+    na, nb = length(a), length(b)
+    n = min(na, nb)
+    @inbounds for i in 1:n
+        isequal(a[i], b[i]) || return isless(a[i], b[i])
+    end
+    return na < nb
+end
+
 function Base.isequal(a::IndexMonomial, b::IndexMonomial)
     return isequal(a.deltas, b.deltas) &&
            isequal(a.epsilons, b.epsilons) &&
@@ -549,6 +581,11 @@ end
 Base.:(==)(a::IndexMonomial, b::IndexMonomial) = isequal(a, b)
 function Base.hash(m::IndexMonomial, h::UInt)
     return hash(IndexMonomial, hash(m.paulis, hash(m.epsilons, hash(m.deltas, h))))
+end
+function Base.isless(a::IndexMonomial, b::IndexMonomial)::Bool
+    isequal(a.deltas, b.deltas) || return _vec_isless(a.deltas, b.deltas)
+    isequal(a.epsilons, b.epsilons) || return _vec_isless(a.epsilons, b.epsilons)
+    return _vec_isless(a.paulis, b.paulis)
 end
 
 """
@@ -581,7 +618,9 @@ IndexTensor(c::Number, dimension::Symbol=:N) = IndexTensor(FlavorPolynomial(c, d
 
 function IndexTensor(d::KroneckerDelta, dimension::Symbol=:N)
     m = IndexMonomial(KroneckerDelta[d], LeviCivita[], PauliMatrix[])
-    return IndexTensor(Dict{IndexMonomial,FlavorPolynomial}(m => FlavorPolynomial(1, dimension)))
+    return IndexTensor(
+        Dict{IndexMonomial,FlavorPolynomial}(m => FlavorPolynomial(1, dimension))
+    )
 end
 
 function IndexTensor(e::LeviCivita, dimension::Symbol=:N)
@@ -595,7 +634,9 @@ end
 
 function IndexTensor(p::PauliMatrix, dimension::Symbol=:N)
     m = IndexMonomial(KroneckerDelta[], LeviCivita[], PauliMatrix[p])
-    return IndexTensor(Dict{IndexMonomial,FlavorPolynomial}(m => FlavorPolynomial(1, dimension)))
+    return IndexTensor(
+        Dict{IndexMonomial,FlavorPolynomial}(m => FlavorPolynomial(1, dimension))
+    )
 end
 
 Base.zero(::Type{IndexTensor}) = IndexTensor()
@@ -705,10 +746,10 @@ function Base.show(io::IO, t::IndexTensor)
         write(io, "0")
         return nothing
     end
-    first_term = true
-    for (m, c) in t.terms
-        first_term || write(io, " + ")
-        first_term = false
+    monomials = sort!(collect(keys(t.terms)))
+    for (idx, m) in enumerate(monomials)
+        idx > 1 && write(io, " + ")
+        c = t.terms[m]
         if _is_scalar_monomial(m)
             show(io, c)
         else
@@ -899,7 +940,9 @@ function _contract_monomial!(
             d = deltas[i]
             if isequal(d.first, d.second)
                 if d.first in contracted_set
-                    rem_deltas = KroneckerDelta[deltas[j] for j in eachindex(deltas) if j != i]
+                    rem_deltas = KroneckerDelta[
+                        deltas[j] for j in eachindex(deltas) if j != i
+                    ]
                     dim_factor = _space_dimension(d.first.space, dimension, dimension_value)
                     push!(
                         worklist,
@@ -913,7 +956,9 @@ function _contract_monomial!(
                 in_second = d.second in contracted_set
                 if in_first || in_second
                     src, dst = in_second ? (d.second, d.first) : (d.first, d.second)
-                    rem_deltas = KroneckerDelta[deltas[j] for j in eachindex(deltas) if j != i]
+                    rem_deltas = KroneckerDelta[
+                        deltas[j] for j in eachindex(deltas) if j != i
+                    ]
                     s, sub_m = _substitute_monomial(rem_deltas, canon_eps, paulis, src, dst)
                     if !iszero(s)
                         push!(worklist, (sub_m, s == 1 ? c : -c))
@@ -988,7 +1033,8 @@ function _contract_monomial!(
                             deltas, KroneckerDelta[KroneckerDelta(pi.axis, pj.axis)]
                         )
                         push!(
-                            worklist, (IndexMonomial(new_deltas, canon_eps, rem_paulis), 2 * c)
+                            worklist,
+                            (IndexMonomial(new_deltas, canon_eps, rem_paulis), 2 * c),
                         )
                         pauli_handled = true
                         break
@@ -1010,7 +1056,10 @@ function _contract_monomial!(
                                     factor = ComplexRationals(0, Int64(2 * s))
                                     push!(
                                         worklist,
-                                        (IndexMonomial(deltas, new_eps, rem_paulis), factor * c),
+                                        (
+                                            IndexMonomial(deltas, new_eps, rem_paulis),
+                                            factor * c,
+                                        ),
                                     )
                                 end
                                 found_3cycle = true
@@ -1040,8 +1089,7 @@ function _contract_monomial!(
                     if !iszero(s)
                         new_eps = vcat(canon_eps, LeviCivita[ce])
                         new_paulis = vcat(
-                            rem_paulis,
-                            PauliMatrix[PauliMatrix(fresh_axis, pi.row, pj.col)],
+                            rem_paulis, PauliMatrix[PauliMatrix(fresh_axis, pi.row, pj.col)]
                         )
                         factor = ComplexRationals(0, Int64(s))
                         push!(
@@ -1082,12 +1130,10 @@ function _contract_monomial!(
                     canon_eps[k] for k in eachindex(canon_eps) if k != i && k != j
                 ]
                 d1 = vcat(
-                    deltas,
-                    KroneckerDelta[KroneckerDelta(a1, b1), KroneckerDelta(a2, b2)],
+                    deltas, KroneckerDelta[KroneckerDelta(a1, b1), KroneckerDelta(a2, b2)]
                 )
                 d2 = vcat(
-                    deltas,
-                    KroneckerDelta[KroneckerDelta(a1, b2), KroneckerDelta(a2, b1)],
+                    deltas, KroneckerDelta[KroneckerDelta(a1, b2), KroneckerDelta(a2, b1)]
                 )
                 push!(worklist, (IndexMonomial(d1, rem_eps, paulis), c))
                 push!(worklist, (IndexMonomial(d2, rem_eps, paulis), -c))
@@ -1173,7 +1219,9 @@ function Base.isequal(a::FlavorTrace, b::FlavorTrace)
     return isequal(a.tensor, b.tensor) && isequal(a.contracted, b.contracted)
 end
 Base.:(==)(a::FlavorTrace, b::FlavorTrace) = isequal(a, b)
-Base.hash(t::FlavorTrace, h::UInt) = hash(FlavorTrace, hash(t.contracted, hash(t.tensor, h)))
+function Base.hash(t::FlavorTrace, h::UInt)
+    return hash(FlavorTrace, hash(t.contracted, hash(t.tensor, h)))
+end
 
 function contract_indices(
     tr::FlavorTrace; dimension::Symbol=:N, dimension_value::Int=0
@@ -1237,15 +1285,20 @@ Return the `SU(N)` generator Fierz identity
 as an [`IndexTensor`](@ref).
 """
 function sun_fierz(
-    i::InternalIndex, j::InternalIndex, k::InternalIndex, l::InternalIndex;
+    i::InternalIndex,
+    j::InternalIndex,
+    k::InternalIndex,
+    l::InternalIndex;
     dimension::Symbol=:N,
 )::IndexTensor
     inv_n = FlavorPolynomial(dimension, -1, 1)
     half = FlavorPolynomial(1 // 2, dimension)
-    term1 = IndexTensor(KroneckerDelta(i, l), dimension) *
-            IndexTensor(KroneckerDelta(j, k), dimension)
-    term2 = IndexTensor(KroneckerDelta(i, j), dimension) *
-            IndexTensor(KroneckerDelta(k, l), dimension)
+    term1 =
+        IndexTensor(KroneckerDelta(i, l), dimension) *
+        IndexTensor(KroneckerDelta(j, k), dimension)
+    term2 =
+        IndexTensor(KroneckerDelta(i, j), dimension) *
+        IndexTensor(KroneckerDelta(k, l), dimension)
     return half * (term1 - inv_n * term2)
 end
 
