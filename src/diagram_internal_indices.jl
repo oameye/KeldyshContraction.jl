@@ -518,6 +518,7 @@ function _infer_amputated_flavored_legs(
     outgoing = zeros(Int, length(verts))
     incoming = zeros(Int, length(verts))
     n_matching = 0
+    any_self_conj = target !== nothing && is_self_conjugate(target)
     for e in edges
         p_out, p_in = positions(e)
         (is_bulk(p_out) && is_bulk(p_in)) || continue
@@ -527,6 +528,7 @@ function _infer_amputated_flavored_legs(
             continue
         end
         n_matching += 1
+        is_self_conjugate(fam) && (any_self_conj = true)
         outgoing[searchsortedfirst(verts, Int(index(p_out)))] += 1
         incoming[searchsortedfirst(verts, Int(index(p_in)))] += 1
     end
@@ -543,39 +545,16 @@ function _infer_amputated_flavored_legs(
         return (false, (0, 0))
     end
 
-    # When external legs attach to distinct vertices, out_leg has outgoing - incoming == +1
-    # and in_leg has incoming - outgoing == +1 on the flavored sub-graph.
-    out_deficits = Int[]
-    in_deficits = Int[]
-    for i in eachindex(verts)
-        diff = outgoing[i] - incoming[i]
-        if diff == 1
-            push!(out_deficits, verts[i])
-        elseif diff == -1
-            push!(in_deficits, verts[i])
-        end
-    end
-    if length(out_deficits) == 1 && length(in_deficits) == 1
-        return (true, (out_deficits[1], in_deficits[1]))
-    end
-
-    # If target is unknown on a multi-vertex diagram and all flavored degrees are already
-    # balanced, the amputated external legs were flavorless (e.g. a boson polarization bubble).
-    if target === nothing && length(verts) > 1 && outgoing == incoming
+    # If target is unknown on a multi-vertex diagram and all oriented flavored degrees are
+    # already balanced, the amputated external legs were flavorless (e.g. a boson bubble).
+    if target === nothing && length(verts) > 1 && !any_self_conj && outgoing == incoming
         return (false, (0, 0))
     end
 
-    # Otherwise check uniform valence (handles 1-loop tadpoles where out_leg == in_leg).
-    valence, remainder = divrem(n_matching + 1, length(verts))
-    if iszero(remainder)
-        out_leg =
-            count(<(valence), incoming) == 1 ? verts[findfirst(<(valence), incoming)] : 0
-        in_leg =
-            count(<(valence), outgoing) == 1 ? verts[findfirst(<(valence), outgoing)] : 0
-        if !iszero(out_leg) && !iszero(in_leg)
-            return (true, (out_leg, in_leg))
-        end
-    end
+    amp = _infer_endpoints_from_degrees(
+        verts, outgoing, incoming, n_matching; undirected=any_self_conj
+    )
+    amp != (0, 0) && return (true, amp)
 
     return throw(
         ArgumentError("could not infer amputated external leg vertices for diagram")
@@ -916,54 +895,19 @@ Base.isequal(a::IndexedDiagrams, b::IndexedDiagrams) = isequal(a.terms, b.terms)
 Base.:(==)(a::IndexedDiagrams, b::IndexedDiagrams) = isequal(a, b)
 Base.hash(ds::IndexedDiagrams, h::UInt) = hash(IndexedDiagrams, hash(ds.terms, h))
 
+function _empty_two_point_component(
+    ::Type{IndexedDiagrams{D,C}}, ::Nothing
+) where {D,C<:Number}
+    return IndexedDiagrams{D,C}(IndexedDiagramTerm{D,C}[])
+end
+
 """
     IndexedSelfEnergy
 
 Self-energy in the Retarded-Advanced-Keldysh basis with symbolic internal index tensors
 attached to every diagram.
 """
-struct IndexedSelfEnergy{D,C<:Number,S<:Statistics,O}
-    keldysh::IndexedDiagrams{D,C}
-    retarded::IndexedDiagrams{D,C}
-    advanced::IndexedDiagrams{D,C}
-    parameter::ParameterMonomial
-    target::FieldFamily{S}
-end
-
-order(::IndexedSelfEnergy{D,C,S,O}) where {D,C,S,O} = O
-statistics(::IndexedSelfEnergy{D,C,S}) where {D,C,S} = S
-parameters(Σ::IndexedSelfEnergy) = Σ.parameter
-target_family(Σ::IndexedSelfEnergy) = Σ.target
-keldysh_component(Σ::IndexedSelfEnergy) = Σ.keldysh
-retarded_component(Σ::IndexedSelfEnergy) = Σ.retarded
-advanced_component(Σ::IndexedSelfEnergy) = Σ.advanced
-function Base.isequal(
-    a::IndexedSelfEnergy{D1,C1,S,O1}, b::IndexedSelfEnergy{D2,C2,S,O2}
-) where {D1,D2,C1,C2,S,O1,O2}
-    return O1 == O2 &&
-           isequal(a.keldysh, b.keldysh) &&
-           isequal(a.retarded, b.retarded) &&
-           isequal(a.advanced, b.advanced) &&
-           isequal(a.parameter, b.parameter) &&
-           isequal(a.target, b.target)
-end
-Base.:(==)(a::IndexedSelfEnergy, b::IndexedSelfEnergy) = isequal(a, b)
-function Base.hash(Σ::IndexedSelfEnergy{D,C,S,O}, h::UInt) where {D,C,S,O}
-    return hash(
-        IndexedSelfEnergy,
-        hash((O, Σ.keldysh, Σ.retarded, Σ.advanced, Σ.parameter, Σ.target), h),
-    )
-end
-function matrix(Σ::IndexedSelfEnergy{D,C,S,O}) where {D,C<:Number,S<:Statistics,O}
-    return assemble_keldysh_matrix(
-        keldysh_basis(Σ.target),
-        SelfEnergyRole(),
-        Σ.keldysh,
-        Σ.retarded,
-        Σ.advanced,
-        IndexedDiagrams{D,C}(IndexedDiagramTerm{D,C}[]),
-    )
-end
+const IndexedSelfEnergy{D,C,S,O} = SelfEnergy{IndexedDiagrams{D,C},S,O,Nothing}
 
 """
     IndexedDressedPropagator
@@ -971,48 +915,9 @@ end
 Dressed propagator in the Retarded-Advanced-Keldysh basis with symbolic internal index
 tensors attached to every diagram.
 """
-struct IndexedDressedPropagator{D,C<:Number,S<:Statistics,O}
-    keldysh::IndexedDiagrams{D,C}
-    retarded::IndexedDiagrams{D,C}
-    advanced::IndexedDiagrams{D,C}
-    parameter::ParameterMonomial
-    target::FieldFamily{S}
-end
-
-order(::IndexedDressedPropagator{D,C,S,O}) where {D,C,S,O} = O
-statistics(::IndexedDressedPropagator{D,C,S}) where {D,C,S} = S
-parameters(G::IndexedDressedPropagator) = G.parameter
-target_family(G::IndexedDressedPropagator) = G.target
-keldysh_component(G::IndexedDressedPropagator) = G.keldysh
-retarded_component(G::IndexedDressedPropagator) = G.retarded
-advanced_component(G::IndexedDressedPropagator) = G.advanced
-function Base.isequal(
-    a::IndexedDressedPropagator{D1,C1,S,O1}, b::IndexedDressedPropagator{D2,C2,S,O2}
-) where {D1,D2,C1,C2,S,O1,O2}
-    return O1 == O2 &&
-           isequal(a.keldysh, b.keldysh) &&
-           isequal(a.retarded, b.retarded) &&
-           isequal(a.advanced, b.advanced) &&
-           isequal(a.parameter, b.parameter) &&
-           isequal(a.target, b.target)
-end
-Base.:(==)(a::IndexedDressedPropagator, b::IndexedDressedPropagator) = isequal(a, b)
-function Base.hash(G::IndexedDressedPropagator{D,C,S,O}, h::UInt) where {D,C,S,O}
-    return hash(
-        IndexedDressedPropagator,
-        hash((O, G.keldysh, G.retarded, G.advanced, G.parameter, G.target), h),
-    )
-end
-function matrix(G::IndexedDressedPropagator{D,C,S,O}) where {D,C<:Number,S<:Statistics,O}
-    return assemble_keldysh_matrix(
-        keldysh_basis(G.target),
-        PropagatorRole(),
-        G.keldysh,
-        G.retarded,
-        G.advanced,
-        IndexedDiagrams{D,C}(IndexedDiagramTerm{D,C}[]),
-    )
-end
+const IndexedDressedPropagator{D,C,S,O} = DressedPropagator{
+    IndexedDiagrams{D,C},S,O,Nothing
+}
 
 """
     IndexedTwoPIEffectiveAction
@@ -1071,26 +976,26 @@ function contract_internal_indices(
 end
 
 function contract_internal_indices(
-    Σ::SelfEnergy{C,S,O,E1,E2}, model::InternalSymmetryModel
+    Σ::CoordinateSelfEnergy{C,S,O,E1,E2}, model::InternalSymmetryModel
 )::IndexedSelfEnergy{Diagram{S,E1,E2},C,S,O} where {C<:Number,S<:Statistics,O,E1,E2}
-    D = Diagram{S,E1,E2}
-    return IndexedSelfEnergy{D,C,S,O}(
+    return SelfEnergy(
         _contract_diagrams_with_target(Σ.keldysh, model, Σ.target),
         _contract_diagrams_with_target(Σ.retarded, model, Σ.target),
         _contract_diagrams_with_target(Σ.advanced, model, Σ.target),
+        Val(O),
         Σ.parameter,
         Σ.target,
     )
 end
 
 function contract_internal_indices(
-    G::DressedPropagator{C,S,O,E1,E2}, model::InternalSymmetryModel
+    G::CoordinateDressedPropagator{C,S,O,E1,E2}, model::InternalSymmetryModel
 )::IndexedDressedPropagator{Diagram{S,E1,E2},C,S,O} where {C<:Number,S<:Statistics,O,E1,E2}
-    D = Diagram{S,E1,E2}
-    return IndexedDressedPropagator{D,C,S,O}(
+    return DressedPropagator(
         _contract_diagrams_with_target(G.keldysh, model, G.target),
         _contract_diagrams_with_target(G.retarded, model, G.target),
         _contract_diagrams_with_target(G.advanced, model, G.target),
+        Val(O),
         G.parameter,
         G.target,
     )
@@ -1222,10 +1127,11 @@ function filter_large_n(
     lead = large_n_order(Σ)
     lead == typemin(Int) && return Σ
     min_power = lead - Int(max_subleading)
-    return IndexedSelfEnergy{D,C,S,O}(
+    return SelfEnergy(
         _filter_indexed_diagrams(Σ.keldysh, min_power),
         _filter_indexed_diagrams(Σ.retarded, min_power),
         _filter_indexed_diagrams(Σ.advanced, min_power),
+        Val(O),
         Σ.parameter,
         Σ.target,
     )
@@ -1238,10 +1144,11 @@ function filter_large_n(
     lead = large_n_order(G)
     lead == typemin(Int) && return G
     min_power = lead - Int(max_subleading)
-    return IndexedDressedPropagator{D,C,S,O}(
+    return DressedPropagator(
         _filter_indexed_diagrams(G.keldysh, min_power),
         _filter_indexed_diagrams(G.retarded, min_power),
         _filter_indexed_diagrams(G.advanced, min_power),
+        Val(O),
         G.parameter,
         G.target,
     )
@@ -1262,8 +1169,8 @@ end
 function filter_large_n(
     x::Union{
         Diagrams,
-        SelfEnergy,
-        DressedPropagator,
+        CoordinateSelfEnergy,
+        CoordinateDressedPropagator,
         TwoPIEffectiveAction,
         NonLocalFourierDressedPropagator,
         NonLocalFourierSelfEnergy,
@@ -1389,64 +1296,21 @@ function Base.:(==)(a::IndexedNonLocalFourierDiagrams, b::IndexedNonLocalFourier
 end
 Base.hash(c::IndexedNonLocalFourierDiagrams, h::UInt) = hash(c.diagrams, h)
 
+function _empty_two_point_component(
+    ::Type{IndexedNonLocalFourierDiagrams{C,S,E1,E2}}, ::VertexKernel
+) where {C<:Number,S<:Statistics,E1,E2}
+    return IndexedNonLocalFourierDiagrams{C,S,E1,E2}()
+end
+
 """
     IndexedNonLocalFourierDressedPropagator
 
 Exact Fourier-space dressed propagator with both a non-local [`VertexKernel`](@ref) and
 contracted symbolic internal index tensors on every contribution.
 """
-struct IndexedNonLocalFourierDressedPropagator{C<:Number,S<:Statistics,O,E1,E2,F,A}
-    keldysh::IndexedNonLocalFourierDiagrams{C,S,E1,E2}
-    retarded::IndexedNonLocalFourierDiagrams{C,S,E1,E2}
-    advanced::IndexedNonLocalFourierDiagrams{C,S,E1,E2}
-    kernel::VertexKernel{F,A}
-    parameter::ParameterMonomial
-    target::FieldFamily{S}
-end
-
-order(::IndexedNonLocalFourierDressedPropagator{C,S,O}) where {C,S,O} = O
-statistics(::IndexedNonLocalFourierDressedPropagator{C,S}) where {C,S} = S
-parameters(G::IndexedNonLocalFourierDressedPropagator) = G.parameter
-target_family(G::IndexedNonLocalFourierDressedPropagator) = G.target
-vertex_kernel(G::IndexedNonLocalFourierDressedPropagator) = G.kernel
-keldysh_component(G::IndexedNonLocalFourierDressedPropagator) = G.keldysh
-retarded_component(G::IndexedNonLocalFourierDressedPropagator) = G.retarded
-advanced_component(G::IndexedNonLocalFourierDressedPropagator) = G.advanced
-
-function Base.isequal(
-    a::IndexedNonLocalFourierDressedPropagator{C,S,O,E1,E2,F1,A1},
-    b::IndexedNonLocalFourierDressedPropagator{C,S,O,E1,E2,F2,A2},
-) where {C,S,O,E1,E2,F1,F2,A1,A2}
-    return isequal(a.keldysh, b.keldysh) &&
-           isequal(a.retarded, b.retarded) &&
-           isequal(a.advanced, b.advanced) &&
-           isequal(a.kernel, b.kernel) &&
-           isequal(a.parameter, b.parameter) &&
-           isequal(a.target, b.target)
-end
-function Base.:(==)(
-    a::IndexedNonLocalFourierDressedPropagator, b::IndexedNonLocalFourierDressedPropagator
-)
-    return isequal(a, b)
-end
-function Base.hash(G::IndexedNonLocalFourierDressedPropagator, h::UInt)
-    return hash(
-        IndexedNonLocalFourierDressedPropagator,
-        hash((G.keldysh, G.retarded, G.advanced, G.kernel, G.parameter, G.target), h),
-    )
-end
-function matrix(
-    G::IndexedNonLocalFourierDressedPropagator{C,S,O,E1,E2}
-) where {C<:Number,S<:Statistics,O,E1,E2}
-    return assemble_keldysh_matrix(
-        keldysh_basis(G.target),
-        PropagatorRole(),
-        G.keldysh,
-        G.retarded,
-        G.advanced,
-        IndexedNonLocalFourierDiagrams{C,S,E1,E2}(),
-    )
-end
+const IndexedNonLocalFourierDressedPropagator{C,S,O,E1,E2,F,A} = DressedPropagator{
+    IndexedNonLocalFourierDiagrams{C,S,E1,E2},S,O,VertexKernel{F,A}
+}
 
 """
     IndexedNonLocalFourierSelfEnergy
@@ -1454,58 +1318,9 @@ end
 Exact Fourier-space self-energy with both a non-local [`VertexKernel`](@ref) and contracted
 symbolic internal index tensors on every contribution.
 """
-struct IndexedNonLocalFourierSelfEnergy{C<:Number,S<:Statistics,O,E1,E2,F,A}
-    keldysh::IndexedNonLocalFourierDiagrams{C,S,E1,E2}
-    retarded::IndexedNonLocalFourierDiagrams{C,S,E1,E2}
-    advanced::IndexedNonLocalFourierDiagrams{C,S,E1,E2}
-    kernel::VertexKernel{F,A}
-    parameter::ParameterMonomial
-    target::FieldFamily{S}
-end
-
-order(::IndexedNonLocalFourierSelfEnergy{C,S,O}) where {C,S,O} = O
-statistics(::IndexedNonLocalFourierSelfEnergy{C,S}) where {C,S} = S
-parameters(Σ::IndexedNonLocalFourierSelfEnergy) = Σ.parameter
-target_family(Σ::IndexedNonLocalFourierSelfEnergy) = Σ.target
-vertex_kernel(Σ::IndexedNonLocalFourierSelfEnergy) = Σ.kernel
-keldysh_component(Σ::IndexedNonLocalFourierSelfEnergy) = Σ.keldysh
-retarded_component(Σ::IndexedNonLocalFourierSelfEnergy) = Σ.retarded
-advanced_component(Σ::IndexedNonLocalFourierSelfEnergy) = Σ.advanced
-
-function Base.isequal(
-    a::IndexedNonLocalFourierSelfEnergy{C,S,O,E1,E2,F1,A1},
-    b::IndexedNonLocalFourierSelfEnergy{C,S,O,E1,E2,F2,A2},
-) where {C,S,O,E1,E2,F1,F2,A1,A2}
-    return isequal(a.keldysh, b.keldysh) &&
-           isequal(a.retarded, b.retarded) &&
-           isequal(a.advanced, b.advanced) &&
-           isequal(a.kernel, b.kernel) &&
-           isequal(a.parameter, b.parameter) &&
-           isequal(a.target, b.target)
-end
-function Base.:(==)(
-    a::IndexedNonLocalFourierSelfEnergy, b::IndexedNonLocalFourierSelfEnergy
-)
-    return isequal(a, b)
-end
-function Base.hash(Σ::IndexedNonLocalFourierSelfEnergy, h::UInt)
-    return hash(
-        IndexedNonLocalFourierSelfEnergy,
-        hash((Σ.keldysh, Σ.retarded, Σ.advanced, Σ.kernel, Σ.parameter, Σ.target), h),
-    )
-end
-function matrix(
-    Σ::IndexedNonLocalFourierSelfEnergy{C,S,O,E1,E2}
-) where {C<:Number,S<:Statistics,O,E1,E2}
-    return assemble_keldysh_matrix(
-        keldysh_basis(Σ.target),
-        SelfEnergyRole(),
-        Σ.keldysh,
-        Σ.retarded,
-        Σ.advanced,
-        IndexedNonLocalFourierDiagrams{C,S,E1,E2}(),
-    )
-end
+const IndexedNonLocalFourierSelfEnergy{C,S,O,E1,E2,F,A} = SelfEnergy{
+    IndexedNonLocalFourierDiagrams{C,S,E1,E2},S,O,VertexKernel{F,A}
+}
 
 function _bilocal_vertex_tensor(
     model::Union{ONModel,SUNModel},
@@ -1639,21 +1454,12 @@ function _contract_nonlocal_contribution(
     end
 
     if !has_external_legs(graph.coordinate)
-        r_out_ext = 0
-        r_in_ext = 0
-        n_out_ext = 0
-        n_in_ext = 0
-        for r in 1:O
-            if length(in_legs[r]) == 1
-                r_out_ext = r
-                n_out_ext += 1
-            end
-            if length(out_legs[r]) == 1
-                r_in_ext = r
-                n_in_ext += 1
-            end
-        end
-        (n_out_ext == 1 && n_in_ext == 1) || throw(
+        outgoing = Int[length(out_legs[r]) for r in 1:O]
+        incoming = Int[length(in_legs[r]) for r in 1:O]
+        r_out_ext, r_in_ext = _infer_endpoints_from_degrees(
+            collect(1:O), outgoing, incoming, sum(outgoing); undirected=false
+        )
+        (!iszero(r_out_ext) && !iszero(r_in_ext)) || throw(
             ArgumentError(
                 "could not infer amputated external leg vertices for bilocal transfer-kernel diagram",
             ),
@@ -1788,13 +1594,15 @@ function contract_internal_indices(
 )::IndexedNonLocalFourierDressedPropagator{
     C,S,O,E1,E2,F,A
 } where {C<:Number,S<:Statistics,O,E1,E2,F,A}
-    return IndexedNonLocalFourierDressedPropagator{C,S,O,E1,E2,F,A}(
-        _contract_nonlocal_diagrams(G.keldysh, G.kernel, G.target, Val(O), model),
-        _contract_nonlocal_diagrams(G.retarded, G.kernel, G.target, Val(O), model),
-        _contract_nonlocal_diagrams(G.advanced, G.kernel, G.target, Val(O), model),
-        G.kernel,
+    kernel = vertex_kernel(G)
+    return DressedPropagator(
+        _contract_nonlocal_diagrams(G.keldysh, kernel, G.target, Val(O), model),
+        _contract_nonlocal_diagrams(G.retarded, kernel, G.target, Val(O), model),
+        _contract_nonlocal_diagrams(G.advanced, kernel, G.target, Val(O), model),
+        Val(O),
         G.parameter,
         G.target,
+        kernel,
     )
 end
 
@@ -1803,13 +1611,15 @@ function contract_internal_indices(
 )::IndexedNonLocalFourierSelfEnergy{
     C,S,O,E1,E2,F,A
 } where {C<:Number,S<:Statistics,O,E1,E2,F,A}
-    return IndexedNonLocalFourierSelfEnergy{C,S,O,E1,E2,F,A}(
-        _contract_nonlocal_diagrams(Σ.keldysh, Σ.kernel, Σ.target, Val(O), model),
-        _contract_nonlocal_diagrams(Σ.retarded, Σ.kernel, Σ.target, Val(O), model),
-        _contract_nonlocal_diagrams(Σ.advanced, Σ.kernel, Σ.target, Val(O), model),
-        Σ.kernel,
+    kernel = vertex_kernel(Σ)
+    return SelfEnergy(
+        _contract_nonlocal_diagrams(Σ.keldysh, kernel, Σ.target, Val(O), model),
+        _contract_nonlocal_diagrams(Σ.retarded, kernel, Σ.target, Val(O), model),
+        _contract_nonlocal_diagrams(Σ.advanced, kernel, Σ.target, Val(O), model),
+        Val(O),
         Σ.parameter,
         Σ.target,
+        kernel,
     )
 end
 
@@ -1877,13 +1687,14 @@ function filter_large_n(
     lead = large_n_order(Σ)
     lead == typemin(Int) && return Σ
     min_power = lead - Int(max_subleading)
-    return IndexedNonLocalFourierSelfEnergy{C,S,O,E1,E2,F,A}(
+    return SelfEnergy(
         _filter_indexed_nonlocal_diagrams(Σ.keldysh, min_power),
         _filter_indexed_nonlocal_diagrams(Σ.retarded, min_power),
         _filter_indexed_nonlocal_diagrams(Σ.advanced, min_power),
-        Σ.kernel,
+        Val(O),
         Σ.parameter,
         Σ.target,
+        vertex_kernel(Σ),
     )
 end
 
@@ -1896,13 +1707,14 @@ function filter_large_n(
     lead = large_n_order(G)
     lead == typemin(Int) && return G
     min_power = lead - Int(max_subleading)
-    return IndexedNonLocalFourierDressedPropagator{C,S,O,E1,E2,F,A}(
+    return DressedPropagator(
         _filter_indexed_nonlocal_diagrams(G.keldysh, min_power),
         _filter_indexed_nonlocal_diagrams(G.retarded, min_power),
         _filter_indexed_nonlocal_diagrams(G.advanced, min_power),
-        G.kernel,
+        Val(O),
         G.parameter,
         G.target,
+        vertex_kernel(G),
     )
 end
 

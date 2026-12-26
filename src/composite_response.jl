@@ -166,7 +166,8 @@ Unlike `FourierSelfEnergy`, this object is deliberately not a valid input to the
 compiler. The response edge still carries χ routing provenance, and a dedicated physical lowering
 must eliminate that placeholder into ψ response content before statistical atoms are constructed.
 """
-struct CompositeFourierSelfEnergy{C<:Number,S<:Statistics,O,E1,E2,R}
+struct CompositeFourierSelfEnergy{C<:Number,S<:Statistics,O,E1,E2,R} <:
+       AbstractTwoPointFunction{S}
     keldysh::CompositeFourierDiagrams{C,S,E1,E2}
     retarded::CompositeFourierDiagrams{C,S,E1,E2}
     advanced::CompositeFourierDiagrams{C,S,E1,E2}
@@ -174,8 +175,6 @@ struct CompositeFourierSelfEnergy{C<:Number,S<:Statistics,O,E1,E2,R}
     target::FieldFamily{S}
 end
 
-statistics(::CompositeFourierSelfEnergy{C,S}) where {C,S} = S
-target_family(self_energy::CompositeFourierSelfEnergy) = self_energy.target
 function response_family(self_energy::CompositeFourierSelfEnergy)
     return response_family(self_energy.response)
 end
@@ -188,9 +187,6 @@ end
 function response_loss_parameter(self_energy::CompositeFourierSelfEnergy)
     return response_loss_parameter(self_energy.response)
 end
-keldysh_component(self_energy::CompositeFourierSelfEnergy) = self_energy.keldysh
-retarded_component(self_energy::CompositeFourierSelfEnergy) = self_energy.retarded
-advanced_component(self_energy::CompositeFourierSelfEnergy) = self_energy.advanced
 
 function _composite_response_edge_index(
     graph::FourierDiagram{S,E1,E2,Nothing}, family::FieldFamily{S}

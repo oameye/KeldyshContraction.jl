@@ -68,53 +68,26 @@ regularisation. Supports `gradient_order=Val(0)` (homogeneous) and `gradient_ord
 (inhomogeneous); the current kinetic compiler requires `gradient_order=Val(0)`.
 """ wigner_transform
 
-"""
+@doc """
     keldysh_component(x)
 
 Return the Keldysh component of a propagator, self-energy, Fourier/Wigner result, or kinetic
 self-energy returned by the public workflow.
-"""
-keldysh_component(x::DressedPropagator) = x.keldysh
-keldysh_component(x::SelfEnergy) = x.keldysh
-keldysh_component(x::FourierDressedPropagator) = x.keldysh
-keldysh_component(x::FourierSelfEnergy) = x.keldysh
-keldysh_component(x::NonLocalFourierDressedPropagator) = x.keldysh
-keldysh_component(x::NonLocalFourierSelfEnergy) = x.keldysh
-keldysh_component(x::WignerDressedPropagator) = x.keldysh
-keldysh_component(x::WignerSelfEnergy) = x.keldysh
-keldysh_component(x::KineticSelfEnergy) = x.keldysh
+""" keldysh_component
 
-"""
+@doc """
     retarded_component(x)
 
 Return the retarded component of a propagator, self-energy, Fourier/Wigner result, or kinetic
 self-energy returned by the public workflow.
-"""
-retarded_component(x::DressedPropagator) = x.retarded
-retarded_component(x::SelfEnergy) = x.retarded
-retarded_component(x::FourierDressedPropagator) = x.retarded
-retarded_component(x::FourierSelfEnergy) = x.retarded
-retarded_component(x::NonLocalFourierDressedPropagator) = x.retarded
-retarded_component(x::NonLocalFourierSelfEnergy) = x.retarded
-retarded_component(x::WignerDressedPropagator) = x.retarded
-retarded_component(x::WignerSelfEnergy) = x.retarded
-retarded_component(x::KineticSelfEnergy) = x.retarded
+""" retarded_component
 
-"""
+@doc """
     advanced_component(x)
 
 Return the advanced component of a propagator, self-energy, Fourier/Wigner result, or kinetic
 self-energy returned by the public workflow.
-"""
-advanced_component(x::DressedPropagator) = x.advanced
-advanced_component(x::SelfEnergy) = x.advanced
-advanced_component(x::FourierDressedPropagator) = x.advanced
-advanced_component(x::FourierSelfEnergy) = x.advanced
-advanced_component(x::NonLocalFourierDressedPropagator) = x.advanced
-advanced_component(x::NonLocalFourierSelfEnergy) = x.advanced
-advanced_component(x::WignerDressedPropagator) = x.advanced
-advanced_component(x::WignerSelfEnergy) = x.advanced
-advanced_component(x::KineticSelfEnergy) = x.advanced
+""" advanced_component
 
 @doc """
     collision_offset(collision)

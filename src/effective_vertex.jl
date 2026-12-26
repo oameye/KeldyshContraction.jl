@@ -621,7 +621,7 @@ function _vertex_onepi_pairings_for_term!(
 end
 
 function _admissible_external_tuples(
-    L::TwoPIInteractionLagrangian{C,S}, ::Val{O}, ::Val{N}, ::Val{E}
+    L::AbstractSingleInteraction{C,S}, ::Val{O}, ::Val{N}, ::Val{E}
 ) where {C<:Number,S<:Statistics,O,N,E}
     result = Set{NTuple{N,Field{S}}}()
     nterms = length(L.lagrangian)
@@ -696,7 +696,7 @@ channels (`s`, `t`, `u` in ``\\phi^4``, particle-particle ladder vs particle-hol
 complex ``|\\psi|^4``) remain separated with their exact diagrammatic symmetry factors.
 """
 function effective_vertex(
-    L::TwoPIInteractionLagrangian{C,S},
+    L::AbstractSingleInteraction{C,S},
     external_fields::NTuple{N,Field},
     ::Val{O},
     ::Val{E};
@@ -753,7 +753,7 @@ slots distinguished so all `s`, `t`, `u` / particle-particle / particle-hole cha
 retained with exact symmetry factors.
 """
 function effective_vertex(
-    L::TwoPIInteractionLagrangian{C,S},
+    L::AbstractSingleInteraction{C,S},
     ::Val{O},
     ::Val{N},
     ::Val{E};
@@ -805,7 +805,7 @@ Extract the two-point 1PI effective vertex ``\\Gamma^{(2)} = -\\Sigma`` by amput
 external propagator legs of `G` and filtering to 1PI diagrams.
 """
 function effective_vertex(
-    G::DressedPropagator{C,S,O,E1,E2}
+    G::CoordinateDressedPropagator{C,S,O,E1,E2}
 ) where {C<:Number,S<:Statistics,O,E1,E2}
     E = E1 - 2
     ST = max_edges(O)
@@ -871,7 +871,7 @@ function effective_vertex(
 end
 
 function EffectiveVertex(
-    L::TwoPIInteractionLagrangian,
+    L::AbstractSingleInteraction,
     external_fields::NTuple{N,Field},
     order_val::Val{O},
     edges_val::Val{E};
@@ -884,7 +884,7 @@ function EffectiveVertex(
 end
 
 function EffectiveVertex(
-    L::TwoPIInteractionLagrangian,
+    L::AbstractSingleInteraction,
     order_val::Val{O},
     n_legs::Val{N},
     edges_val::Val{E};
@@ -896,4 +896,4 @@ function EffectiveVertex(
     )
 end
 
-EffectiveVertex(G::DressedPropagator) = effective_vertex(G)
+EffectiveVertex(G::CoordinateDressedPropagator) = effective_vertex(G)

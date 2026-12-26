@@ -154,10 +154,11 @@ function twopi_fourier_self_energy(
         end
     end
 
-    return FourierSelfEnergy{C,S,O,SE,ST}(
+    return SelfEnergy(
         self_energy[PropagatorType.Keldysh],
         self_energy[PropagatorType.Retarded],
         self_energy[PropagatorType.Advanced],
+        Val(O),
         parameters(Γ),
         target,
     )

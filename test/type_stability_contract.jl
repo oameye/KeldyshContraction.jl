@@ -73,8 +73,8 @@ function assert_supported_public_contract(
     ΔΣ = @inferred retarded_minus_advanced(KΣ)
     AΣ = @inferred spectral_self_energy(KΣ)
 
-    @test typeof(G).parameters[1] === D
-    @test typeof(Σ).parameters[1] === D
+    @test typeof(G.keldysh).parameters[1] === D
+    @test typeof(Σ.keldysh).parameters[1] === D
     @test Gk isa FourierDressedPropagator{D,Boson,1,3,0}
     @test Σk isa FourierSelfEnergy{D,Boson,1,1,0}
     @test GW isa WignerDressedPropagator{D,Boson,1,3,0,0,HomogeneousWignerContext}
@@ -167,8 +167,8 @@ function assert_supported_fermion_contract(
     G = @inferred(DressedPropagator(L, Val(1), Val(3); target=contract_ψ, simplify=false))
     Σ = @inferred SelfEnergy(G)
 
-    @test typeof(G).parameters[1] === D
-    @test typeof(Σ).parameters[1] === D
+    @test typeof(G.keldysh).parameters[1] === D
+    @test typeof(Σ.keldysh).parameters[1] === D
     @test @inferred(parameters(G)) == parameters(L)
     @test @inferred(parameters(Σ)) == parameters(G)
 
@@ -187,8 +187,8 @@ function assert_supported_fermion_contract(
     self_energy_parameters = @inferred parameters(Σs)
     @test Set(sum_parameters) == Set((parameter_monomial(:g), parameter_monomial(:h)))
     @test Set(self_energy_parameters) == Set(sum_parameters)
-    @test typeof(Gs[:g]).parameters[1] === D
-    @test typeof(Σs[:g]).parameters[1] === D
+    @test typeof(Gs[:g].keldysh).parameters[1] === D
+    @test typeof(Σs[:g].keldysh).parameters[1] === D
     @test contract_recursively_concrete(typeof(Ls))
     @test contract_recursively_concrete(typeof(Gs))
     @test contract_recursively_concrete(typeof(Σs))
@@ -204,8 +204,8 @@ function assert_supported_fermion_contract(
     KΣd = @inferred kinetic_expression(ΣdW)
     ΔΣd = @inferred retarded_minus_advanced(KΣd)
     AΣd = @inferred spectral_self_energy(KΣd)
-    @test typeof(Gd).parameters[1] === D
-    @test typeof(Σd).parameters[1] === D
+    @test typeof(Gd.keldysh).parameters[1] === D
+    @test typeof(Σd.keldysh).parameters[1] === D
     @test Gdk isa FourierDressedPropagator{D,Fermion,1,3,0}
     @test Σdk isa FourierSelfEnergy{D,Fermion,1,1,0}
     @test GdW isa WignerDressedPropagator{D,Fermion,1,3,0,0,HomogeneousWignerContext}

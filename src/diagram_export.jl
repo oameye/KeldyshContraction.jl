@@ -33,22 +33,6 @@ const _RAW_EDGE_TUPLE = Tuple{
     Position,Position,FieldStatistics.T,String,String,String,Bool,PairingKind.T
 }
 
-const _TOPOLOGY_DICT =
-    AbstractDict{FixedVector{E2,Int},V} where {E2,V<:AbstractVector{<:Diagram}}
-
-const _EXPORTABLE_DIAGRAM = Union{
-    Contraction,
-    Edge,
-    Diagram,
-    Pair{<:Diagram,<:Number},
-    TwoPIDiagram,
-    Pair{<:TwoPIDiagram,<:Number},
-    Diagrams,
-    TwoPIEffectiveAction,
-    AbstractVector{<:Diagram},
-    _TOPOLOGY_DICT,
-}
-
 @inline function _edge_anomalous_kind(out::Field, in::Field)::PairingKind.T
     is_self_conjugate(out) && return PairingKind.Normal
     if is_unbarred(out) && is_unbarred(in)
@@ -186,43 +170,67 @@ function _build_diagram_graph(
     return _DiagramGraph(vertices, edges, caption)
 end
 
-function _extract_graphs(c::Contraction; caption::String="")::Vector{_DiagramGraph}
+function _check_single_component_export(component::Symbol)::Nothing
+    component === :all || throw(
+        ArgumentError(
+            "component keyword is only supported for DressedPropagator and SelfEnergy, got :$component",
+        ),
+    )
+    return nothing
+end
+
+function _extract_graphs(
+    c::Contraction; component::Symbol=:all, caption::String=""
+)::Vector{_DiagramGraph}
+    _check_single_component_export(component)
     return _DiagramGraph[_build_diagram_graph(_RAW_EDGE_TUPLE[_raw_edge(c)], caption)]
 end
 
-function _extract_graphs(e::Edge; caption::String="")::Vector{_DiagramGraph}
+function _extract_graphs(
+    e::Edge; component::Symbol=:all, caption::String=""
+)::Vector{_DiagramGraph}
+    _check_single_component_export(component)
     return _DiagramGraph[_build_diagram_graph(_RAW_EDGE_TUPLE[_raw_edge(e)], caption)]
 end
 
-function _extract_graphs(d::Diagram; caption::String="")::Vector{_DiagramGraph}
+function _extract_graphs(
+    d::Diagram; component::Symbol=:all, caption::String=""
+)::Vector{_DiagramGraph}
+    _check_single_component_export(component)
     raw = _RAW_EDGE_TUPLE[_raw_edge(e) for e in contractions(d)]
     return _DiagramGraph[_build_diagram_graph(raw, caption)]
 end
 
 function _extract_graphs(
-    pair::Pair{<:Diagram,<:Number}; caption::String=""
+    pair::Pair{<:Diagram,<:Number}; component::Symbol=:all, caption::String=""
 )::Vector{_DiagramGraph}
+    _check_single_component_export(component)
     d, coeff = pair
     cap = isempty(caption) ? string("coeff = ", _format_coefficient(coeff)) : caption
     return _extract_graphs(d; caption=cap)
 end
 
-function _extract_graphs(d::TwoPIDiagram; caption::String="")::Vector{_DiagramGraph}
+function _extract_graphs(
+    d::TwoPIDiagram; component::Symbol=:all, caption::String=""
+)::Vector{_DiagramGraph}
+    _check_single_component_export(component)
     raw = _RAW_EDGE_TUPLE[_raw_edge(c) for c in twopi_contractions(d)]
     return _DiagramGraph[_build_diagram_graph(raw, caption)]
 end
 
 function _extract_graphs(
-    pair::Pair{<:TwoPIDiagram,<:Number}; caption::String=""
+    pair::Pair{<:TwoPIDiagram,<:Number}; component::Symbol=:all, caption::String=""
 )::Vector{_DiagramGraph}
+    _check_single_component_export(component)
     d, coeff = pair
     cap = isempty(caption) ? string("coeff = ", _format_coefficient(coeff)) : caption
     return _extract_graphs(d; caption=cap)
 end
 
 function _extract_graphs(
-    ds::Diagrams; caption::String="", prefix::String=""
+    ds::Diagrams; component::Symbol=:all, caption::String="", prefix::String=""
 )::Vector{_DiagramGraph}
+    _check_single_component_export(component)
     entries = collect(ds.diagrams)
     sort_keys = String[repr(p.first) for p in entries]
     perm = sortperm(sort_keys)
@@ -245,8 +253,9 @@ function _extract_graphs(
 end
 
 function _extract_graphs(
-    ds::AbstractVector{<:Diagram}; caption::String=""
+    ds::AbstractVector{<:Diagram}; component::Symbol=:all, caption::String=""
 )::Vector{_DiagramGraph}
+    _check_single_component_export(component)
     graphs = _DiagramGraph[]
     sizehint!(graphs, length(ds))
     for (idx, d) in enumerate(ds)
@@ -259,8 +268,10 @@ end
 
 function _extract_graphs(
     topo_map::AbstractDict{FixedVector{E2,Int},<:AbstractVector{<:Diagram}};
+    component::Symbol=:all,
     caption::String="",
 )::Vector{_DiagramGraph} where {E2}
+    _check_single_component_export(component)
     keys_sorted = sort!(collect(keys(topo_map)); by=Tuple)
     graphs = _DiagramGraph[]
     for topo in keys_sorted
@@ -279,8 +290,10 @@ function _extract_graphs(
     return graphs
 end
 
-function _extract_component_graphs(
-    obj::Union{DressedPropagator,SelfEnergy}, component::Symbol, caption::String
+function _extract_graphs(
+    obj::Union{CoordinateDressedPropagator,CoordinateSelfEnergy};
+    component::Symbol=:all,
+    caption::String="",
 )::Vector{_DiagramGraph}
     graphs = _DiagramGraph[]
     if component === :all || component === :retarded
@@ -302,7 +315,10 @@ function _extract_component_graphs(
     return graphs
 end
 
-function _extract_graphs(Γ::TwoPIEffectiveAction; caption::String="")::Vector{_DiagramGraph}
+function _extract_graphs(
+    Γ::TwoPIEffectiveAction; component::Symbol=:all, caption::String=""
+)::Vector{_DiagramGraph}
+    _check_single_component_export(component)
     entries = collect(Γ.diagrams)
     sort_keys = String[repr(p.first) for p in entries]
     perm = sortperm(sort_keys)
@@ -664,23 +680,13 @@ loops. Set `standalone=true` to wrap the output in a compilable `standalone` LaT
 (targeting `lualatex`, as required by `tikz-feynman`).
 """
 function to_tikz(
-    obj::_EXPORTABLE_DIAGRAM;
-    standalone::Bool=false,
-    caption::String="",
-    boson_style::String="boson",
-)::String
-    graphs = _extract_graphs(obj; caption=caption)
-    return _render_tikz_graphs(graphs; standalone=standalone, boson_style=boson_style)
-end
-
-function to_tikz(
-    obj::Union{DressedPropagator,SelfEnergy};
+    obj;
     standalone::Bool=false,
     component::Symbol=:all,
     caption::String="",
     boson_style::String="boson",
 )::String
-    graphs = _extract_component_graphs(obj, component, caption)
+    graphs = _extract_graphs(obj; component=component, caption=caption)
     return _render_tikz_graphs(graphs; standalone=standalone, boson_style=boson_style)
 end
 
@@ -781,19 +787,9 @@ Export a Feynman diagram or diagram collection as a Graphviz DOT `digraph` strin
 labeled vertices, distinct bosonic/fermionic edge styles, and symmetry-factor captions.
 """
 function to_dot(
-    obj::_EXPORTABLE_DIAGRAM; graph_name::String="FeynmanDiagram", caption::String=""
+    obj; graph_name::String="FeynmanDiagram", component::Symbol=:all, caption::String=""
 )::String
-    graphs = _extract_graphs(obj; caption=caption)
-    return _render_dot_graphs(graphs; graph_name=graph_name)
-end
-
-function to_dot(
-    obj::Union{DressedPropagator,SelfEnergy};
-    graph_name::String="FeynmanDiagram",
-    component::Symbol=:all,
-    caption::String="",
-)::String
-    graphs = _extract_component_graphs(obj, component, caption)
+    graphs = _extract_graphs(obj; component=component, caption=caption)
     return _render_dot_graphs(graphs; graph_name=graph_name)
 end
 
@@ -1132,30 +1128,24 @@ omit arrows. Multi-edges use symmetric quadratic Bezier curves; self-loops use c
 tadpole loops; and symmetry factors / coefficients appear as panel captions.
 """
 function to_svg(
-    obj::_EXPORTABLE_DIAGRAM;
-    width::Int=360,
-    height::Int=220,
-    columns::Int=2,
-    caption::String="",
-)::String
-    graphs = _extract_graphs(obj; caption=caption)
-    return _render_svg_graphs(graphs; width=width, height=height, columns=columns)
-end
-
-function to_svg(
-    obj::Union{DressedPropagator,SelfEnergy};
+    obj;
     width::Int=360,
     height::Int=220,
     columns::Int=2,
     component::Symbol=:all,
     caption::String="",
 )::String
-    graphs = _extract_component_graphs(obj, component, caption)
+    graphs = _extract_graphs(obj; component=component, caption=caption)
     return _render_svg_graphs(graphs; width=width, height=height, columns=columns)
 end
 
 const _SVG_SHOWABLE = Union{
-    Diagram,Diagrams,TwoPIDiagram,TwoPIEffectiveAction,DressedPropagator,SelfEnergy
+    Diagram,
+    Diagrams,
+    TwoPIDiagram,
+    TwoPIEffectiveAction,
+    CoordinateDressedPropagator,
+    CoordinateSelfEnergy,
 }
 
 function Base.show(io::IO, ::MIME"image/svg+xml", x::_SVG_SHOWABLE)

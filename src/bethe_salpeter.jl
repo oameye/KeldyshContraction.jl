@@ -523,10 +523,11 @@ function _infer_self_energy_anchors(
     cs::AbstractVector{Contraction{S}}, target::FieldFamily{S}, ::Val{O}
 )::Tuple{Position,Position} where {S<:Statistics,O}
     O == 1 && return (Bulk(1), Bulk(1))
+    verts = collect(1:O)
 
     # 1. For oriented (non-self-conjugate) targets, check oriented degree imbalance on
     #    `target` edges: cutting an edge `out -> in` leaves `out - in == -1` at `out`
-    #    and `+1` at `in`.
+    #    and `+1` at `in` (the reverse of `amputated_leg_indices`'s `(missing_in, missing_out)`).
     if !is_self_conjugate(target)
         out_counts = zeros(Int, O)
         in_counts = zeros(Int, O)
@@ -535,96 +536,33 @@ function _infer_self_energy_anchors(
             out_counts[Int(index(position(c.out)))] += 1
             in_counts[Int(index(position(c.in)))] += 1
         end
-        v_out = 0
-        v_in = 0
-        n_neg = 0
-        n_pos = 0
-        @inbounds for v in 1:O
-            d = out_counts[v] - in_counts[v]
-            if d == -1
-                v_out = v
-                n_neg += 1
-            elseif d == 1
-                v_in = v
-                n_pos += 1
-            end
-        end
-        if n_neg == 1 && n_pos == 1
+        v_in, v_out = _infer_oriented_imbalance(verts, out_counts, in_counts)
+        if !iszero(v_out) && !iszero(v_in)
             return (Bulk(v_out), Bulk(v_in))
         end
     end
 
     # 2. Check undirected total degree deficit across all families for uniform-valence
     #    interactions (total internal half-edges + 2 amputated legs = O * valence).
-    deg = zeros(Int, O)
+    total_out = zeros(Int, O)
+    total_in = zeros(Int, O)
     for c in cs
-        deg[Int(index(position(c.out)))] += 1
-        deg[Int(index(position(c.in)))] += 1
+        total_out[Int(index(position(c.out)))] += 1
+        total_in[Int(index(position(c.in)))] += 1
     end
-    valence, rem = divrem(2 * length(cs) + 2, O)
-    if iszero(rem)
-        v_double = 0
-        n_double = 0
-        v_first = 0
-        v_second = 0
-        n_single = 0
-        valid = true
-        @inbounds for v in 1:O
-            def = valence - deg[v]
-            if def < 0
-                valid = false
-                break
-            elseif def == 2
-                v_double = v
-                n_double += 1
-            elseif def == 1
-                if n_single == 0
-                    v_first = v
-                else
-                    v_second = v
-                end
-                n_single += 1
-            elseif def != 0
-                valid = false
-                break
+    v_first, v_second = _infer_undirected_deficit(verts, total_out, total_in, length(cs))
+    if !iszero(v_first) && !iszero(v_second)
+        v_first == v_second && return (Bulk(v_first), Bulk(v_first))
+        if !is_self_conjugate(target)
+            v_in, v_out = _infer_directed_valence(verts, total_out, total_in, length(cs))
+            if !iszero(v_out) && !iszero(v_in)
+                return (Bulk(v_out), Bulk(v_in))
             end
         end
-        if valid && n_double == 1 && n_single == 0
-            return (Bulk(v_double), Bulk(v_double))
-        elseif valid && n_double == 0 && n_single == 2
-            if !is_self_conjugate(target)
-                total_out = zeros(Int, O)
-                total_in = zeros(Int, O)
-                for c in cs
-                    total_out[Int(index(position(c.out)))] += 1
-                    total_in[Int(index(position(c.in)))] += 1
-                end
-                half_val, half_rem = divrem(valence, 2)
-                if iszero(half_rem)
-                    v_out = 0
-                    v_in = 0
-                    n_out = 0
-                    n_in = 0
-                    @inbounds for v in 1:O
-                        if total_out[v] < half_val
-                            v_out = v
-                            n_out += 1
-                        end
-                        if total_in[v] < half_val
-                            v_in = v
-                            n_in += 1
-                        end
-                    end
-                    if n_out == 1 && n_in == 1
-                        return (Bulk(v_out), Bulk(v_in))
-                    end
-                end
-            end
-            # Canonicalization of the 2PI self-energy places the Out-anchored vertex at
-            # Bulk(1), so when one of the two deficit-1 vertices is Bulk(1), it is the Out
-            # anchor and the other is the In anchor.
-            v_first == 1 && return (Bulk(v_first), Bulk(v_second))
-        end
+        # Canonicalization of the 2PI self-energy places the Out-anchored vertex at
+        # Bulk(1), so when one of the two deficit-1 vertices is Bulk(1), it is the Out
+        # anchor and the other is the In anchor.
+        v_first == 1 && return (Bulk(v_first), Bulk(v_second))
     end
 
     return throw(
@@ -744,7 +682,7 @@ bulk vertex degree deficits. For non-uniform or higher-order interactions where 
 be inferred uniquely, differentiate `Γ₂` or [`twopi_self_energy`](@ref) directly.
 """
 function bethe_salpeter_kernel(
-    Σ::SelfEnergy{C,S,O,E,E2}, target2::FieldFamily
+    Σ::CoordinateSelfEnergy{C,S,O,E,E2}, target2::FieldFamily
 ) where {C<:Number,S<:Statistics,O,E,E2}
     E >= 1 || throw(
         ArgumentError(
@@ -802,7 +740,7 @@ end
 
 Single-family shorthand for `bethe_salpeter_kernel(Σ, target_family(Σ))`.
 """
-function bethe_salpeter_kernel(Σ::SelfEnergy)
+function bethe_salpeter_kernel(Σ::CoordinateSelfEnergy)
     return bethe_salpeter_kernel(Σ, target_family(Σ))
 end
 
@@ -822,7 +760,7 @@ function BetheSalpeterKernel(
 )
     return bethe_salpeter_kernel(Σ, target2; physical)
 end
-function BetheSalpeterKernel(Σ::SelfEnergy, target2::FieldFamily)
+function BetheSalpeterKernel(Σ::CoordinateSelfEnergy, target2::FieldFamily)
     return bethe_salpeter_kernel(Σ, target2)
 end
-BetheSalpeterKernel(Σ::SelfEnergy) = bethe_salpeter_kernel(Σ)
+BetheSalpeterKernel(Σ::CoordinateSelfEnergy) = bethe_salpeter_kernel(Σ)

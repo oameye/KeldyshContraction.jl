@@ -17,7 +17,8 @@ ChargedInteractionLagrangian(expr, ψ => 1, χ => 2; parameter=:h)
 A barred field contributes the negative of its family's charge and an unbarred field the positive
 charge. Every monomial must have total charge zero.
 """
-struct ChargedInteractionLagrangian{C<:Number,S<:Statistics,N} <: Lagrangian
+struct ChargedInteractionLagrangian{C<:Number,S<:Statistics,N} <:
+       AbstractSingleInteraction{C,S}
     lagrangian::QAdd{C,S}
     families::Vector{FieldFamily{S}}
     charges::NTuple{N,Pair{FieldFamily{S},Int}}

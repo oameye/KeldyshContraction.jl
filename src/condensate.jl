@@ -617,12 +617,13 @@ function set_quantum_background_zero(
 end
 
 function set_quantum_background_zero(
-    Σ::SelfEnergy{BackgroundPolynomial{C},S,O,E1,E2}
+    Σ::CoordinateSelfEnergy{BackgroundPolynomial{C},S,O,E1,E2}
 ) where {C<:Number,S<:Statistics,O,E1,E2}
-    return SelfEnergy{BackgroundPolynomial{C},S,O,E1,E2}(
+    return SelfEnergy(
         set_quantum_background_zero(Σ.keldysh),
         set_quantum_background_zero(Σ.retarded),
         set_quantum_background_zero(Σ.advanced),
+        Val(O),
         Σ.parameter,
         Σ.target,
     )
@@ -715,7 +716,8 @@ directly by [`TwoPIEffectiveAction`](@ref) when all monomials share a common flu
 # Fields
 $(DocStringExtensions.FIELDS)
 """
-struct ShiftedInteractionLagrangian{C<:Number,S<:Statistics} <: Lagrangian
+struct ShiftedInteractionLagrangian{C<:Number,S<:Statistics} <:
+       AbstractSingleInteraction{C,S}
     "Expanded shifted Lagrangian expression."
     lagrangian::QAdd{C,S}
     "Physical field families appearing in the fluctuation fields."
@@ -806,12 +808,6 @@ function set_quantum_background_zero(
     return ShiftedInteractionLagrangian(
         set_quantum_background_zero(L.lagrangian), parameters(L)
     )
-end
-
-function TwoPIEffectiveAction(
-    L::ShiftedInteractionLagrangian{C,S}, ::Val{O}, ::Val{E}; anomalous::Bool=false
-) where {C<:Number,S<:Statistics,O,E}
-    return _build_twopi_effective_action(L, C, S, Val(O), Val(E); anomalous)
 end
 
 #########################

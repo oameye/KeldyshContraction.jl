@@ -36,11 +36,11 @@ end
     @test_throws MethodError KC._wick_contraction(L.lagrangian)
 
     propagator = @inferred DressedPropagator(L, Val(1), Val(3); simplify=false)
-    @test propagator isa DressedPropagator{KC.ComplexRationals,Boson,1,3,0}
+    @test propagator isa KC.CoordinateDressedPropagator{KC.ComplexRationals,Boson,1,3,0}
     @test @inferred(matrix(propagator)) isa Matrix{Diagrams{KC.ComplexRationals,Boson,3,0}}
 
     self_energy = @inferred SelfEnergy(propagator)
-    @test self_energy isa SelfEnergy{KC.ComplexRationals,Boson,1,1,0}
+    @test self_energy isa KC.CoordinateSelfEnergy{KC.ComplexRationals,Boson,1,1,0}
     @test @inferred(matrix(self_energy)) isa Matrix{Diagrams{KC.ComplexRationals,Boson,1,0}}
 
     @test_throws ArgumentError DressedPropagator(L, Val(1), Val(2))

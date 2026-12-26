@@ -1,6 +1,16 @@
 const DEFAULT_PARAMETER = ParameterMonomial(:g)
 
-abstract type Lagrangian end
+"""Abstract supertype for all Keldysh interaction Lagrangians and vertices."""
+abstract type AbstractInteraction{S<:Statistics} end
+
+"""Abstract supertype for local Keldysh interaction Lagrangians."""
+abstract type AbstractLocalInteraction{S<:Statistics} <: AbstractInteraction{S} end
+
+"""Abstract supertype for single-term local interactions with coefficient type `C`."""
+abstract type AbstractSingleInteraction{C<:Number,S<:Statistics} <:
+              AbstractLocalInteraction{S} end
+
+const Lagrangian = AbstractLocalInteraction
 
 ###########################
 #  Interaction Lagrangian
@@ -26,7 +36,7 @@ The expression must:
 - be physical (`is_physical`);
 - contain both Keldysh components.
 """
-struct InteractionLagrangian{C<:Number,S<:Statistics} <: Lagrangian
+struct InteractionLagrangian{C<:Number,S<:Statistics} <: AbstractSingleInteraction{C,S}
     "The Lagrangian expression"
     lagrangian::QAdd{C,S}
     "Physical field families appearing in the interaction"
@@ -209,7 +219,7 @@ $(DocStringExtensions.FIELDS)
 # Constructor
 $(DocStringExtensions.TYPEDSIGNATURES)
 """
-struct LagrangianSum{C<:Number,S<:Statistics} <: Lagrangian
+struct LagrangianSum{C<:Number,S<:Statistics} <: AbstractLocalInteraction{S}
     "Interaction Lagrangians in the sum"
     arguments::Vector{InteractionLagrangian{C,S}}
 

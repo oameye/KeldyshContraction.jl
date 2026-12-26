@@ -30,16 +30,8 @@ end
     ΔΣ = @inferred retarded_minus_advanced(KΣ)
     AΣ = @inferred spectral_self_energy(KΣ)
 
-    GT = typeof(G)
-    ΣT = typeof(Σ)
-    @test GT.parameters[2] === Boson
-    @test GT.parameters[3] == 1
-    @test GT.parameters[4] == 3
-    @test GT.parameters[5] == 0
-    @test ΣT.parameters[2] === Boson
-    @test ΣT.parameters[3] == 1
-    @test ΣT.parameters[4] == 1
-    @test ΣT.parameters[5] == 0
+    @test G isa KC.CoordinateDressedPropagator{ComplexF64,Boson,1,3,0}
+    @test Σ isa KC.CoordinateSelfEnergy{ComplexF64,Boson,1,1,0}
 
     @test Gk isa FourierDressedPropagator{ComplexF64,Boson,1,3,0}
     @test Σk isa FourierSelfEnergy{ComplexF64,Boson,1,1,0}
@@ -163,16 +155,8 @@ end
     χ1, χ2 = χ[One], χ[Two]
     V = KC.transfer_kernel(:V, p -> 1.0 / (p^2 + 1.0))
     NL = KC.NonLocalFourierDiagrams{KC.ComplexRationals,Fermion,1,1,0}()
-    G_maj = KC.NonLocalFourierDressedPropagator{
-        KC.ComplexRationals,Fermion,1,1,0,typeof(V.evaluator),Val{:transfer}
-    }(
-        NL, NL, NL, V, KC.ParameterMonomial(:g), χ
-    )
-    Σ_maj = KC.NonLocalFourierSelfEnergy{
-        KC.ComplexRationals,Fermion,1,1,0,typeof(V.evaluator),Val{:transfer}
-    }(
-        NL, NL, NL, V, KC.ParameterMonomial(:g), χ
-    )
+    G_maj = DressedPropagator(NL, NL, NL, Val(1), KC.ParameterMonomial(:g), χ, V)
+    Σ_maj = SelfEnergy(NL, NL, NL, Val(1), KC.ParameterMonomial(:g), χ, V)
     @test @inferred(KC.keldysh_basis(χ)) === KC.KeldyshBasis.MajoranaRAK
     Gm_maj = @inferred KC.matrix(G_maj)
     @test Gm_maj[1, 1] === G_maj.keldysh

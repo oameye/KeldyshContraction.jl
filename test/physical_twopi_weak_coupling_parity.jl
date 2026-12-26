@@ -246,10 +246,11 @@ function weak_coupling_hs_expanded_component(Γ2, component_kind::Symbol, sector
 end
 
 function weak_coupling_hs_fourier_self_energy(Γ2, sector::Symbol, parameter)
-    return KC.FourierSelfEnergy{WeakCouplingCoeff,Boson,2,3,1}(
+    return SelfEnergy(
         weak_coupling_hs_expanded_component(Γ2, :K, sector),
         weak_coupling_hs_expanded_component(Γ2, :R, sector),
         weak_coupling_hs_expanded_component(Γ2, :A, sector),
+        Val(2),
         parameter,
         weak_coupling_ψ,
     )

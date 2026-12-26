@@ -101,6 +101,6 @@ end
     GF2 = DressedPropagator(L, Val(2), Val(5))
     Σ2 = @inferred SelfEnergy(GF2)
     @test KC.order(Σ2) == 2
-    @test all(Σ -> typeof(Σ).parameters[4] == 3, values(arguments(Σ2)))
-    @test all(Σ -> typeof(Σ).parameters[5] == 1, values(arguments(Σ2)))
+    @test all(Σ -> typeof(Σ.keldysh).parameters[3] == 3, values(arguments(Σ2)))
+    @test all(Σ -> typeof(Σ.keldysh).parameters[4] == 1, values(arguments(Σ2)))
 end

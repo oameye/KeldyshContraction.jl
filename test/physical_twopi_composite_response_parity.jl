@@ -266,10 +266,11 @@ function composite_parity_expanded_component(
 end
 
 function composite_parity_expanded_self_energy(Γ2, carrier, sector::Symbol, parameter)
-    return KC.FourierSelfEnergy{CompositeParityCoeff,Boson,2,3,1}(
+    return SelfEnergy(
         composite_parity_expanded_component(Γ2, carrier, :K, sector),
         composite_parity_expanded_component(Γ2, carrier, :R, sector),
         composite_parity_expanded_component(Γ2, carrier, :A, sector),
+        Val(2),
         parameter,
         composite_parity_ψ,
     )

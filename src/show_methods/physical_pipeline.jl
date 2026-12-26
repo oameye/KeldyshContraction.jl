@@ -243,25 +243,25 @@ function _latex_three_components(
 end
 
 function Base.show(
-    io::IO, ::MIME"text/plain", G::DressedPropagator{C,S,O,E1,E2}
+    io::IO, ::MIME"text/plain", G::CoordinateDressedPropagator{C,S,O,E1,E2}
 ) where {C<:Number,S<:_PhysicalDisplayStatistics,O,E1,E2}
     return _plain_three_components(io, "Dressed propagator", G, ("G^K", "G^R", "G^A"))
 end
 
 function Base.show(
-    io::IO, ::MIME"text/latex", G::DressedPropagator{C,S,O,E1,E2}
+    io::IO, ::MIME"text/latex", G::CoordinateDressedPropagator{C,S,O,E1,E2}
 ) where {C<:Number,S<:_PhysicalDisplayStatistics,O,E1,E2}
     return _latex_three_components(io, G, ("G^K", "G^R", "G^A"), "x_1,x_2")
 end
 
 function Base.show(
-    io::IO, ::MIME"text/plain", Σ::SelfEnergy{C,S,O,E1,E2}
+    io::IO, ::MIME"text/plain", Σ::CoordinateSelfEnergy{C,S,O,E1,E2}
 ) where {C<:Number,S<:_PhysicalDisplayStatistics,O,E1,E2}
     return _plain_three_components(io, "1PI self-energy", Σ, ("Σ^K", "Σ^R", "Σ^A"))
 end
 
 function Base.show(
-    io::IO, ::MIME"text/latex", Σ::SelfEnergy{C,S,O,E1,E2}
+    io::IO, ::MIME"text/latex", Σ::CoordinateSelfEnergy{C,S,O,E1,E2}
 ) where {C<:Number,S<:_PhysicalDisplayStatistics,O,E1,E2}
     return _latex_three_components(
         io, Σ, ("\\Sigma^K", "\\Sigma^R", "\\Sigma^A"), "x_1,x_2"

@@ -265,10 +265,11 @@ function c5_weak_expand_component(
 end
 
 function c5_weak_expand_self_energy(Γ2, response_wigner, sector::Symbol, parameter)
-    return KC.FourierSelfEnergy{C5WeakCoeff,Boson,2,3,1}(
+    return SelfEnergy(
         c5_weak_expand_component(Γ2, response_wigner, :K, sector),
         c5_weak_expand_component(Γ2, response_wigner, :R, sector),
         c5_weak_expand_component(Γ2, response_wigner, :A, sector),
+        Val(2),
         parameter,
         c5_weak_ψ,
     )

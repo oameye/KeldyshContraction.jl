@@ -156,11 +156,7 @@ function _twopi_formal_pairings(
     return result
 end
 
-const TwoPIInteractionLagrangian{C,S} = Union{
-    InteractionLagrangian{C,S},ChargedInteractionLagrangian{C,S}
-}
-
-function _twopi_uniform_field_count(L::Lagrangian)
+function _twopi_uniform_field_count(L::AbstractLocalInteraction)
     counts = unique(length(term.args_nc) for term in terms(L.lagrangian))
     length(counts) == 1 || throw(
         ArgumentError(
@@ -171,7 +167,12 @@ function _twopi_uniform_field_count(L::Lagrangian)
 end
 
 function _build_twopi_effective_action(
-    L::Lagrangian, ::Type{C}, ::Type{S}, ::Val{O}, ::Val{E}; anomalous::Bool=false
+    L::AbstractLocalInteraction,
+    ::Type{C},
+    ::Type{S},
+    ::Val{O},
+    ::Val{E};
+    anomalous::Bool=false,
 ) where {C<:Number,S<:Statistics,O,E}
     O > 0 || throw(ArgumentError("2PI interaction order must be positive"))
     field_count = _twopi_uniform_field_count(L)
@@ -229,7 +230,7 @@ Set `anomalous=true` to include Nambu--Gor'kov anomalous pairings `⟨ψ ψ⟩` 
 (`is_self_conjugate(f) == true`) always contract with any other field of the same family.
 """
 function TwoPIEffectiveAction(
-    L::TwoPIInteractionLagrangian{C,S}, ::Val{O}, ::Val{E}; anomalous::Bool=false
+    L::AbstractSingleInteraction{C,S}, ::Val{O}, ::Val{E}; anomalous::Bool=false
 ) where {C<:Number,S<:Statistics,O,E}
     return _build_twopi_effective_action(L, C, S, Val(O), Val(E); anomalous)
 end

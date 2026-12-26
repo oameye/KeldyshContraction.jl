@@ -98,8 +98,8 @@ end
     G = @inferred DressedPropagator(L, Val(1), Val(3); simplify=false)
     Σ = @inferred SelfEnergy(G)
 
-    @test G isa DressedPropagator{KC.ComplexRationals,Fermion,1,3,0}
-    @test Σ isa SelfEnergy{KC.ComplexRationals,Fermion,1,1,0}
+    @test G isa KC.CoordinateDressedPropagator{KC.ComplexRationals,Fermion,1,3,0}
+    @test Σ isa KC.CoordinateSelfEnergy{KC.ComplexRationals,Fermion,1,1,0}
 
     function contains_derivative(ds)
         for diagram in keys(ds.diagrams),

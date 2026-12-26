@@ -239,35 +239,17 @@ function wigner_transform(
 end
 
 """Wigner-space dressed propagator at statically visible gradient order `G`."""
-struct WignerDressedPropagator{C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext}
-    keldysh::WignerDiagrams{C,S,E1,E2,G,Ctx}
-    retarded::WignerDiagrams{C,S,E1,E2,G,Ctx}
-    advanced::WignerDiagrams{C,S,E1,E2,G,Ctx}
-    parameter::ParameterMonomial
-    target::FieldFamily{S}
-    context::Ctx
-end
+const WignerDressedPropagator{C,S,O,E1,E2,G,Ctx} = DressedPropagator{
+    WignerDiagrams{C,S,E1,E2,G,Ctx},S,O,Ctx
+}
 
-order(::WignerDressedPropagator{C,S,O}) where {C,S,O} = O
-statistics(::WignerDressedPropagator{C,S}) where {C,S} = S
-parameters(G::WignerDressedPropagator) = G.parameter
-target_family(G::WignerDressedPropagator) = G.target
 gradient_order(::WignerDressedPropagator{C,S,O,E1,E2,G}) where {C,S,O,E1,E2,G} = Val(G)
-wigner_context(G::WignerDressedPropagator) = G.context
-function Base.isequal(
-    a::WignerDressedPropagator{C,S,O,E1,E2,G,Ctx},
-    b::WignerDressedPropagator{C,S,O,E1,E2,G,Ctx},
-) where {C,S,O,E1,E2,G,Ctx}
-    return isequal(a.keldysh, b.keldysh) &&
-           isequal(a.retarded, b.retarded) &&
-           isequal(a.advanced, b.advanced) &&
-           isequal(a.parameter, b.parameter) &&
-           isequal(a.target, b.target) &&
-           isequal(a.context, b.context)
-end
-Base.:(==)(a::WignerDressedPropagator, b::WignerDressedPropagator) = isequal(a, b)
-function Base.hash(G::WignerDressedPropagator, h::UInt)
-    return hash((G.keldysh, G.retarded, G.advanced, G.parameter, G.target, G.context), h)
+wigner_context(G::WignerDressedPropagator) = G.meta
+
+function _empty_two_point_component(
+    ::Type{WignerDiagrams{C,S,E1,E2,G,Ctx}}, context::Ctx
+) where {C<:Number,S<:Statistics,E1,E2,G,Ctx<:AbstractWignerContext}
+    return WignerDiagrams{C,S,E1,E2,G,Ctx}(context)
 end
 
 function _wigner_dressed_propagator_with_context(
@@ -275,10 +257,11 @@ function _wigner_dressed_propagator_with_context(
 )::WignerDressedPropagator{
     C,S,O,E1,E2,Ord,Ctx
 } where {C<:Number,S<:Statistics,O,E1,E2,Ord,Ctx<:AbstractWignerContext}
-    return WignerDressedPropagator{C,S,O,E1,E2,Ord,Ctx}(
+    return DressedPropagator(
         _wigner_diagrams_with_context(G.keldysh, Val(Ord), context),
         _wigner_diagrams_with_context(G.retarded, Val(Ord), context),
         _wigner_diagrams_with_context(G.advanced, Val(Ord), context),
+        Val(O),
         G.parameter,
         G.target,
         context,
@@ -308,56 +291,36 @@ function wigner_transform(
     return _wigner_dressed_propagator_with_context(G, Val(1), context)
 end
 
-function wigner_transform(G::DressedPropagator; gradient_order::Val=Val(0))
+function wigner_transform(G::CoordinateDressedPropagator; gradient_order::Val=Val(0))
     return wigner_transform(fourier_transform(G); gradient_order=gradient_order)
 end
 
 function wigner_transform(
-    G::DressedPropagator, context::InhomogeneousWignerContext; gradient_order::Val=Val(1)
+    G::CoordinateDressedPropagator,
+    context::InhomogeneousWignerContext;
+    gradient_order::Val=Val(1),
 )
     return wigner_transform(fourier_transform(G), context; gradient_order=gradient_order)
 end
 
 """Wigner-space self-energy at statically visible gradient order `G`."""
-struct WignerSelfEnergy{C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext}
-    keldysh::WignerDiagrams{C,S,E1,E2,G,Ctx}
-    retarded::WignerDiagrams{C,S,E1,E2,G,Ctx}
-    advanced::WignerDiagrams{C,S,E1,E2,G,Ctx}
-    parameter::ParameterMonomial
-    target::FieldFamily{S}
-    context::Ctx
-end
+const WignerSelfEnergy{C,S,O,E1,E2,G,Ctx} = SelfEnergy{
+    WignerDiagrams{C,S,E1,E2,G,Ctx},S,O,Ctx
+}
 
-order(::WignerSelfEnergy{C,S,O}) where {C,S,O} = O
-statistics(::WignerSelfEnergy{C,S}) where {C,S} = S
-parameters(Σ::WignerSelfEnergy) = Σ.parameter
-target_family(Σ::WignerSelfEnergy) = Σ.target
 gradient_order(::WignerSelfEnergy{C,S,O,E1,E2,G}) where {C,S,O,E1,E2,G} = Val(G)
-wigner_context(Σ::WignerSelfEnergy) = Σ.context
-function Base.isequal(
-    a::WignerSelfEnergy{C,S,O,E1,E2,G,Ctx}, b::WignerSelfEnergy{C,S,O,E1,E2,G,Ctx}
-) where {C,S,O,E1,E2,G,Ctx}
-    return isequal(a.keldysh, b.keldysh) &&
-           isequal(a.retarded, b.retarded) &&
-           isequal(a.advanced, b.advanced) &&
-           isequal(a.parameter, b.parameter) &&
-           isequal(a.target, b.target) &&
-           isequal(a.context, b.context)
-end
-Base.:(==)(a::WignerSelfEnergy, b::WignerSelfEnergy) = isequal(a, b)
-function Base.hash(Σ::WignerSelfEnergy, h::UInt)
-    return hash((Σ.keldysh, Σ.retarded, Σ.advanced, Σ.parameter, Σ.target, Σ.context), h)
-end
+wigner_context(Σ::WignerSelfEnergy) = Σ.meta
 
 function _wigner_self_energy_with_context(
     Σ::FourierSelfEnergy{C,S,O,E1,E2}, ::Val{Ord}, context::Ctx
 )::WignerSelfEnergy{
     C,S,O,E1,E2,Ord,Ctx
 } where {C<:Number,S<:Statistics,O,E1,E2,Ord,Ctx<:AbstractWignerContext}
-    return WignerSelfEnergy{C,S,O,E1,E2,Ord,Ctx}(
+    return SelfEnergy(
         _wigner_diagrams_with_context(Σ.keldysh, Val(Ord), context),
         _wigner_diagrams_with_context(Σ.retarded, Val(Ord), context),
         _wigner_diagrams_with_context(Σ.advanced, Val(Ord), context),
+        Val(O),
         Σ.parameter,
         Σ.target,
         context,
@@ -385,7 +348,7 @@ function wigner_transform(
     return _wigner_self_energy_with_context(Σ, Val(1), context)
 end
 
-function wigner_transform(::SelfEnergy; gradient_order::Val=Val(0))
+function wigner_transform(::CoordinateSelfEnergy; gradient_order::Val=Val(0))
     return throw(
         ArgumentError(
             "cannot safely Wigner-transform an amputated coordinate SelfEnergy; transform the DressedPropagator first, construct SelfEnergy(fourier_transform(G)), then call wigner_transform",
@@ -394,43 +357,9 @@ function wigner_transform(::SelfEnergy; gradient_order::Val=Val(0))
 end
 
 function wigner_transform(
-    Σ::SelfEnergy, ::InhomogeneousWignerContext; gradient_order::Val=Val(1)
+    Σ::CoordinateSelfEnergy, ::InhomogeneousWignerContext; gradient_order::Val=Val(1)
 )
     return wigner_transform(Σ; gradient_order=gradient_order)
-end
-
-function _empty_wigner_diagrams(
-    ::Type{WignerDiagrams{C,S,E1,E2,G,Ctx}}, context::Ctx
-) where {C<:Number,S<:Statistics,E1,E2,G,Ctx<:AbstractWignerContext}
-    return WignerDiagrams{C,S,E1,E2,G,Ctx}(context)
-end
-
-function matrix(
-    G::WignerDressedPropagator{C,S,O,E1,E2,Ord,Ctx}
-) where {C<:Number,S<:Statistics,O,E1,E2,Ord,Ctx<:AbstractWignerContext}
-    D = WignerDiagrams{C,S,E1,E2,Ord,Ctx}
-    return assemble_keldysh_matrix(
-        keldysh_basis(target_family(G)),
-        PropagatorRole(),
-        G.keldysh,
-        G.retarded,
-        G.advanced,
-        _empty_wigner_diagrams(D, G.context),
-    )
-end
-
-function matrix(
-    Σ::WignerSelfEnergy{C,S,O,E1,E2,Ord,Ctx}
-) where {C<:Number,S<:Statistics,O,E1,E2,Ord,Ctx<:AbstractWignerContext}
-    D = WignerDiagrams{C,S,E1,E2,Ord,Ctx}
-    return assemble_keldysh_matrix(
-        keldysh_basis(target_family(Σ)),
-        SelfEnergyRole(),
-        Σ.keldysh,
-        Σ.retarded,
-        Σ.advanced,
-        _empty_wigner_diagrams(D, Σ.context),
-    )
 end
 
 """

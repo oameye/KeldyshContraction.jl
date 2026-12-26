@@ -126,7 +126,7 @@ end
     @test Gm[2, 2] == A
     @test eltype(Gm) === KC.Diagrams{ComplexF64,Fermion,1,0}
 
-    Σ = SelfEnergy{ComplexF64,Fermion,1,1,0}(K, R, A, parameter, ψ)
+    Σ = SelfEnergy(K, R, A, Val(1), parameter, ψ)
     Σm = @inferred KC.matrix(Σ)
     @test Σm[1, 1] == R
     @test Σm[1, 2] == K
@@ -147,7 +147,7 @@ end
     @test_throws ArgumentError DressedPropagator(L, Val(1), Val(3); simplify=false)
 
     G = @inferred DressedPropagator(L, Val(1), Val(3); target=ψref, simplify=false)
-    @test G isa DressedPropagator{KC.ComplexRationals,Fermion,1,3,0}
+    @test G isa KC.CoordinateDressedPropagator{KC.ComplexRationals,Fermion,1,3,0}
     @test length(G.retarded) == 1
     @test length(G.keldysh) == 1
     @test isempty(G.advanced)
@@ -165,7 +165,7 @@ end
     @test count(KC.is_keldysh, keldysh_edges) == 1
 
     Σ = @inferred SelfEnergy(G)
-    @test Σ isa SelfEnergy{KC.ComplexRationals,Fermion,1,1,0}
+    @test Σ isa KC.CoordinateSelfEnergy{KC.ComplexRationals,Fermion,1,1,0}
     @test length(Σ.retarded) == 1
     @test isempty(Σ.keldysh)
     @test isempty(Σ.advanced)
