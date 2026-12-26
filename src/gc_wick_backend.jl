@@ -105,13 +105,130 @@ struct _GCFermionTransport{R} <: AbstractTransport{BigInt}
     rule::R
 end
 
+"""
+Mixed Bose-Fermi Wick transport: bosonic port matchings accumulate permanent multiplicities
+while fermionic port matchings track exact Grassmann determinant signs.
+"""
+struct _GCMixedTransport{R} <: AbstractTransport{BigInt}
+    fermion_sources::Vector{NTuple{2,Int}}
+    fermion_targets::Vector{NTuple{2,Int}}
+    is_fermion_source::Vector{Bool}
+    is_fermion_target::Vector{Bool}
+    rule::R
+end
+
 _gc_with_rule(::PrunedMultiplicities, rule) = PrunedMultiplicities(rule)
 _gc_with_rule(t::_GCFermionTransport, rule) = _GCFermionTransport(t.signs, rule)
+function _gc_with_rule(t::_GCMixedTransport, rule)
+    return _GCMixedTransport(
+        t.fermion_sources,
+        t.fermion_targets,
+        t.is_fermion_source,
+        t.is_fermion_target,
+        rule,
+    )
+end
 
 function GraphCombinations.keep(
     t::_GCFermionTransport, state::ColoredPortState, added::ColoredPortEdge
 )::Bool
     return GraphCombinations.keep(t.rule, state, added)
+end
+
+function GraphCombinations.keep(
+    t::_GCMixedTransport, state::ColoredPortState, added::ColoredPortEdge
+)::Bool
+    return GraphCombinations.keep(t.rule, state, added)
+end
+
+function _gc_port_order_sign(cells::Vector{NTuple{2,Int}}, witness::PortRelabeling)::Int
+    sign = 1
+    @inbounds for i in eachindex(cells), j in (i + 1):lastindex(cells)
+        a = (canonical_rank(witness, cells[i][1]), cells[i][2])
+        b = (canonical_rank(witness, cells[j][1]), cells[j][2])
+        b < a && (sign = -sign)
+    end
+    return sign
+end
+
+function _gc_fermion_relabeling_sign(
+    counts::AbstractMatrix{<:Integer}, witness::PortRelabeling, is_fermion::Vector{Bool}
+)::Int
+    odd = false
+    @inbounds for u in axes(counts, 1)
+        su = 0
+        for c in axes(counts, 2)
+            is_fermion[c] && (su += counts[u, c])
+        end
+        isodd(su) || continue
+        for v in (u + 1):lastindex(counts, 1)
+            canonical_rank(witness, u) > canonical_rank(witness, v) || continue
+            sv = 0
+            for c in axes(counts, 2)
+                is_fermion[c] && (sv += counts[v, c])
+            end
+            odd ⊻= isodd(sv)
+        end
+    end
+    return odd ? -1 : 1
+end
+
+function _gc_fermion_ports_before(
+    counts::AbstractMatrix{<:Integer},
+    vertex::Int,
+    color::Int,
+    is_fermion::Vector{Bool},
+)::Int
+    before = 0
+    @inbounds for v in 1:(vertex - 1)
+        for c in axes(counts, 2)
+            is_fermion[c] && (before += counts[v, c])
+        end
+    end
+    @inbounds for c in 1:(color - 1)
+        is_fermion[c] && (before += counts[vertex, c])
+    end
+    return before
+end
+
+function GraphCombinations.initial_weight(
+    t::_GCMixedTransport,
+    ::ColoredPortState,
+    ::ColoredPortState,
+    witness::PortRelabeling,
+)::BigInt
+    return big(
+        _gc_port_order_sign(t.fermion_sources, witness) *
+        _gc_port_order_sign(t.fermion_targets, witness),
+    )
+end
+
+function GraphCombinations.transport_weight(
+    t::_GCMixedTransport,
+    parent_weight::BigInt,
+    target_multiplicity::Int,
+    edge::ColoredPortEdge,
+    raw_child::ColoredPortState,
+    ::ColoredPortState,
+    witness::PortRelabeling,
+)::BigInt
+    sources = source_port_counts(raw_child)
+    targets = target_port_counts(raw_child)
+    relabel =
+        _gc_fermion_relabeling_sign(sources, witness, t.is_fermion_source) *
+        _gc_fermion_relabeling_sign(targets, witness, t.is_fermion_target)
+    if !t.is_fermion_source[edge.source_port_color]
+        return BigInt(target_multiplicity * relabel) * parent_weight
+    end
+    iseven(target_multiplicity) && return zero(BigInt)
+    slots =
+        _gc_fermion_ports_before(
+            sources, edge.source, edge.source_port_color, t.is_fermion_source
+        ) + _gc_fermion_ports_before(
+            targets, edge.target, edge.target_port_color, t.is_fermion_target
+        )
+    sign = (isodd(slots) ? -1 : 1) * relabel
+    return sign * parent_weight
 end
 
 function GraphCombinations.initial_weight(
@@ -300,14 +417,23 @@ function _gc_build_wick_problem(
 
     problem = PortMatching(source_ports, target_ports, colors, allowed, loops)
     rule = _GCCausalRule(causal, causal_pruning)
+    source_is_fermion = Bool[is_fermionic(f) for f in source_fields]
+    target_is_fermion = Bool[is_fermionic(f) for f in target_fields]
     transport = _gc_wick_transport(
-        S, rule, source_vertex, source_color, target_vertex, target_color
+        S,
+        rule,
+        source_vertex,
+        source_color,
+        target_vertex,
+        target_color,
+        source_is_fermion,
+        target_is_fermion,
     )
     return problem, lookup, transport
 end
 
 # Bosons keep the compact traversal of GraphCombinations: multiplicity weights with a rule.
-function _gc_wick_transport(::Type{Boson}, rule::_GCCausalRule, _, _, _, _)
+function _gc_wick_transport(::Type{Boson}, rule::_GCCausalRule, _, _, _, _, _, _)
     return PrunedMultiplicities(rule)
 end
 function _gc_wick_transport(
@@ -317,11 +443,244 @@ function _gc_wick_transport(
     source_color::Vector{Int},
     target_vertex::Vector{Int},
     target_color::Vector{Int},
+    _,
+    _,
 )
     signs = MatchingSigns(
         collect(zip(source_vertex, source_color)), collect(zip(target_vertex, target_color))
     )
     return _GCFermionTransport(signs, rule)
+end
+function _gc_wick_transport(
+    ::Type{Mixed},
+    rule::_GCCausalRule,
+    source_vertex::Vector{Int},
+    source_color::Vector{Int},
+    target_vertex::Vector{Int},
+    target_color::Vector{Int},
+    source_is_fermion::Vector{Bool},
+    target_is_fermion::Vector{Bool},
+)
+    fermion_sources = NTuple{2,Int}[
+        (source_vertex[k], source_color[k]) for
+        k in eachindex(source_vertex) if source_is_fermion[source_color[k]]
+    ]
+    fermion_targets = NTuple{2,Int}[
+        (target_vertex[k], target_color[k]) for
+        k in eachindex(target_vertex) if target_is_fermion[target_color[k]]
+    ]
+    return _GCMixedTransport(
+        fermion_sources, fermion_targets, source_is_fermion, target_is_fermion, rule
+    )
+end
+
+######################
+# Slot-tagged port coloring (vertex-local slots)
+######################
+
+function _gc_intern_slot_field_color!(
+    colors::Vector{Tuple{Field{S},UInt8}}, field::Field{S}, local_slot::UInt8
+) where {S<:Statistics}
+    key = (_gc_normalized_field(field), local_slot)
+    index = findfirst(x -> isequal(x, key), colors)
+    if isnothing(index)
+        push!(colors, key)
+        return length(colors)
+    end
+    return index
+end
+
+function _gc_slot_vertex_signature(
+    destroys::Vector{Field{S}},
+    creates::Vector{Field{S}},
+    destroy_slots::Vector{UInt8},
+    create_slots::Vector{UInt8},
+    p::Position,
+) where {S<:Statistics}
+    signature = Tuple{Field{S},UInt8}[]
+    @inbounds for k in eachindex(destroys)
+        if isequal(position(destroys[k]), p)
+            push!(signature, (_gc_normalized_field(destroys[k]), destroy_slots[k]))
+        end
+    end
+    @inbounds for k in eachindex(creates)
+        if isequal(position(creates[k]), p)
+            push!(signature, (_gc_normalized_field(creates[k]), create_slots[k]))
+        end
+    end
+    sort!(signature; by=t -> (t[2], t[1]))
+    return signature
+end
+
+function _gc_slot_vertex_colors(
+    destroys::Vector{Field{S}},
+    creates::Vector{Field{S}},
+    destroy_slots::Vector{UInt8},
+    create_slots::Vector{UInt8},
+    positions::Vector{Position},
+) where {S<:Statistics}
+    num_fixed = count(p -> is_out(p) || is_in(p), positions)
+    colors = zeros(Int, length(positions))
+    signatures = Vector{Vector{Tuple{Field{S},UInt8}}}()
+    for vertex in eachindex(positions)
+        if vertex <= num_fixed
+            colors[vertex] = vertex
+            continue
+        end
+        signature = _gc_slot_vertex_signature(
+            destroys, creates, destroy_slots, create_slots, positions[vertex]
+        )
+        index = findfirst(existing -> isequal(existing, signature), signatures)
+        if isnothing(index)
+            push!(signatures, signature)
+            index = length(signatures)
+        end
+        colors[vertex] = num_fixed + index
+    end
+    return colors
+end
+
+"""
+Build a GraphCombinations port-matching problem whose port colors carry a vertex-local
+`local_slot::UInt8` tag alongside the normalized `Field`. Because `local_slot` is
+vertex-local, identical bulk vertices share the same vertex color and retain the full `O!`
+automorphism quotient while keeping distinct slots within a vertex (e.g. bilocal sites or
+internal-index roles) separate.
+"""
+function _gc_build_slot_wick_problem(
+    destroys::Vector{Field{S}},
+    creates::Vector{Field{S}},
+    destroy_slots::Vector{UInt8},
+    create_slots::Vector{UInt8},
+    E::Int;
+    regularise::Bool=true,
+    _set_reg_to_zero::Bool=false,
+    causal_pruning::Bool=true,
+    skip_external_pair::Bool=true,
+) where {S<:Statistics}
+    all_fields = Vector{Field{S}}(undef, 2E)
+    copyto!(all_fields, 1, destroys, 1, E)
+    copyto!(all_fields, E + 1, creates, 1, E)
+    positions = _gc_matching_positions(all_fields)
+    colors = _gc_slot_vertex_colors(
+        destroys, creates, destroy_slots, create_slots, positions
+    )
+
+    source_fields = Tuple{Field{S},UInt8}[]
+    target_fields = Tuple{Field{S},UInt8}[]
+    source_color = Vector{Int}(undef, E)
+    target_color = Vector{Int}(undef, E)
+    source_vertex = Vector{Int}(undef, E)
+    target_vertex = Vector{Int}(undef, E)
+
+    @inbounds for k in 1:E
+        source_color[k] = _gc_intern_slot_field_color!(
+            source_fields, destroys[k], destroy_slots[k]
+        )
+        target_color[k] = _gc_intern_slot_field_color!(
+            target_fields, creates[k], create_slots[k]
+        )
+        source_vertex[k] = _gc_vertex_index(positions, destroys[k])
+        target_vertex[k] = _gc_vertex_index(positions, creates[k])
+    end
+
+    nv, ns, nt = length(positions), length(source_fields), length(target_fields)
+    source_ports = zeros(Int, nv, ns)
+    target_ports = zeros(Int, nv, nt)
+    @inbounds for k in 1:E
+        source_ports[source_vertex[k], source_color[k]] += 1
+        target_ports[target_vertex[k], target_color[k]] += 1
+    end
+
+    admissible = falses(nv, ns, nv, nt)
+    causal = zeros(Int8, nv, ns, nv, nt)
+    lookup = Dict{NTuple{4,Int},Tuple{Contraction{S},UInt8,UInt8}}()
+    @inbounds for k in 1:E
+        fu = destroys[k]
+        su = destroy_slots[k]
+        for l in 1:E
+            fb = creates[l]
+            sb = create_slots[l]
+            if skip_external_pair && is_out(position(fu)) && is_in(position(fb))
+                continue
+            end
+            potential = Contraction(fu, fb)
+            contraction_filter(potential) || continue
+            regularise && !regular(potential) && continue
+            if regularise && _set_reg_to_zero
+                different_position = !allequal(position.(potential))
+                if different_position || is_keldysh(potential)
+                    potential = map(set_reg_to_zero, potential)
+                end
+            end
+            cell = (source_vertex[k], source_color[k], target_vertex[l], target_color[l])
+            admissible[cell...] = true
+            causal[cell...] = _gc_causal_kind(potential)
+            entry = (potential, su, sb)
+            if haskey(lookup, cell)
+                isequal(lookup[cell], entry) || error(
+                    "Internal error: slot-colored port encoding merged distinct Wick contractions.",
+                )
+            else
+                lookup[cell] = entry
+            end
+        end
+    end
+
+    num_colors = maximum(colors; init=0)
+    allowed = falses(num_colors, ns, num_colors, nt)
+    loops = falses(num_colors, ns, nt)
+    for u in 1:nv, s in 1:ns, v in 1:nv, t in 1:nt
+        admissible[u, s, v, t] || continue
+        if u == v
+            loops[colors[u], s, t] = true
+        else
+            allowed[colors[u], s, colors[v], t] = true
+        end
+    end
+    for u in 1:nv, s in 1:ns, v in 1:nv, t in 1:nt
+        expected = u == v ? loops[colors[u], s, t] : allowed[colors[u], s, colors[v], t]
+        admissible[u, s, v, t] == expected || error(
+            "Internal error: slot-tagged Wick admissibility is not a function of vertex colors.",
+        )
+    end
+
+    problem = PortMatching(source_ports, target_ports, colors, allowed, loops)
+    rule = _GCCausalRule(causal, causal_pruning)
+    source_is_fermion = Bool[is_fermionic(f) for (f, _) in source_fields]
+    target_is_fermion = Bool[is_fermionic(f) for (f, _) in target_fields]
+    transport = _gc_wick_transport(
+        S,
+        rule,
+        source_vertex,
+        source_color,
+        target_vertex,
+        target_color,
+        source_is_fermion,
+        target_is_fermion,
+    )
+    return problem, lookup, transport
+end
+
+function _gc_completion_slot_contractions(
+    edges::Vector{ColoredPortEdge},
+    lookup::Dict{NTuple{4,Int},Tuple{Contraction{S},UInt8,UInt8}},
+    E::Int,
+)::Tuple{Vector{Contraction{S}},Vector{Tuple{UInt8,UInt8}}} where {S<:Statistics}
+    length(edges) == E ||
+        error("Internal error: GraphCombinations returned an incomplete Wick matching.")
+    contractions = Vector{Contraction{S}}(undef, E)
+    slots = Vector{Tuple{UInt8,UInt8}}(undef, E)
+    @inbounds for i in eachindex(edges)
+        key = _gc_cell(edges[i])
+        haskey(lookup, key) || error(
+            "Internal error: canonical slot Wick edge has no physical contraction representative.",
+        )
+        c, su, sb = lookup[key]
+        contractions[i] = c
+        slots[i] = (su, sb)
+    end
+    return contractions, slots
 end
 
 function _gc_completion_contractions(

@@ -22,6 +22,22 @@ import KeldyshContraction as KC
     @test KC.contract_indices(KC.FlavorTrace(loop, [a])) == KC.IndexTensor(N_poly)
     @test KC.contract_indices(loop, [a]; dimension_value=3) == KC.IndexTensor(3)
 
+    # Multi-way Kronecker delta contraction (hypercubic vertex bugfix):
+    # δ(a,a) must collapse to 1 (not N) whenever `a` also appears elsewhere in the monomial.
+    hyper = KC.KroneckerDelta(a, a) * KC.KroneckerDelta(a, b) * KC.KroneckerDelta(a, c)
+    @test KC.contract_indices(hyper, [a]) == KC.IndexTensor(KC.KroneckerDelta(b, c))
+    hyper_closed =
+        KC.KroneckerDelta(a, a) * KC.KroneckerDelta(a, b) * KC.KroneckerDelta(b, b)
+    @test KC.contract_indices(hyper_closed, [a, b]) == KC.IndexTensor(N_poly)
+    # Mixed delta + Pauli trace: δ(α,α) * σ^μ_{αβ} σ^μ_{βα} = Tr(σ^μ σ^μ) = 6 (no spurious ×2).
+    sα = KC.InternalIndex(:α, :spin)
+    sβ = KC.InternalIndex(:β, :spin)
+    pμ = KC.InternalIndex(:μ, :pauli)
+    mixed_self_delta =
+        KC.IndexTensor(KC.KroneckerDelta(sα, sα)) *
+        (KC.PauliMatrix(pμ, sα, sβ) * KC.PauliMatrix(pμ, sβ, sα))
+    @test KC.contract_indices(mixed_self_delta, [sα, sβ, pμ]) == KC.IndexTensor(6)
+
     # SymbolicUtils evaluation of FlavorPolynomial.
     @syms N
     poly = (N_poly + 2) / 3

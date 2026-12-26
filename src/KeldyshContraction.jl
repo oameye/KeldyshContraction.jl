@@ -22,6 +22,7 @@ using GraphCombinations:
     PortRelabeling,
     PrunedMultiplicities,
     canonical_permutation,
+    canonical_rank,
     canonicalize!,
     generation_statistics,
     group_order,
@@ -62,6 +63,7 @@ const ComplexRationals = Complex{Rational{Int64}}
     include("propagator_algebra/momentum_polynomial.jl")
 
     # Wick contraction and pruning engines
+    include("internal_indices.jl")
     include("wick_contractions.jl")
     include("fermionic_keldysh.jl")
     include("gc_wick_backend.jl")
@@ -115,7 +117,6 @@ const ComplexRationals = Complex{Rational{Int64}}
     include("finite_width/spectral_models.jl")
     include("finite_width/collision_evaluation.jl")
     include("finite_width/linear_response.jl")
-    include("internal_indices.jl")
     include("diagram_internal_indices.jl")
 
     # show methods

@@ -557,6 +557,22 @@ end
         for term in KC.indexed_terms(iΓ2_rpa)
             @test term.index_tensor == KC.IndexTensor(1)
         end
+
+        # 4. Direct edge-indexed 2PI differentiation from iΓ2_rpa:
+        # cutting the flavorless boson line gives O(N^0) RPA polarization, while cutting
+        # a flavored fermion line gives O(N^-1) Migdal self-energy with δ(a,b).
+        iΣ2pi_χ = @inferred KC.twopi_self_energy(iΓ2_rpa, cf_χ)
+        iΣ2pi_ψ = @inferred KC.twopi_self_energy(iΓ2_rpa, cf_ψ)
+        @test !isempty(iΣ2pi_χ)
+        @test !isempty(iΣ2pi_ψ)
+        @test KC.large_n_order(iΣ2pi_χ) == 0
+        @test KC.large_n_order(iΣ2pi_ψ) == -1
+        for term in KC.indexed_terms(iΣ2pi_χ)
+            @test term.index_tensor == KC.IndexTensor(1)
+        end
+        for term in KC.indexed_terms(iΣ2pi_ψ)
+            @test term.index_tensor == (N_poly^(-1)) * delta_ab
+        end
     end
 
     # Concrete N = 2 (spin-1/2 Holstein-Frohlich / electron-phonon): Pi_chi = 2, Sigma_psi = 1 * delta_{ab}, Gamma_2 = 2.

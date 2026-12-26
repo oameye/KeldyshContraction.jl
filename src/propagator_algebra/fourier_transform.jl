@@ -1,20 +1,117 @@
-"""Numeric coefficient and exact kinematic factor attached to one Fourier graph."""
-struct FourierContribution{C<:Number}
-    coefficient::C
+"""
+    VertexFactor(kernel_name::Symbol, arguments::Vector{LinearMomentum})
+
+Exact routed momentum arguments entering one non-local vertex kernel in a Fourier diagram.
+For a momentum-transfer kernel `V(q)`, `arguments` has length 1 (`[q]`). For a general
+`n`-leg kernel `V(p_1, ..., p_n)`, `arguments` has length `n` in vertex slot order.
+"""
+struct VertexFactor
+    kernel_name::Symbol
+    arguments::Vector{LinearMomentum}
+end
+
+"""
+    vertex_arguments(vf::VertexFactor)
+    vertex_arguments(c::FourierContribution)
+
+Return the exact routed `LinearMomentum` arguments of a `VertexFactor` (or of the sole
+vertex factor in a first-order `FourierContribution`).
+"""
+vertex_arguments(vf::VertexFactor) = vf.arguments
+
+Base.length(vf::VertexFactor) = length(vf.arguments)
+Base.getindex(vf::VertexFactor, i::Int) = vf.arguments[i]
+Base.iterate(vf::VertexFactor) = iterate(vf.arguments)
+Base.iterate(vf::VertexFactor, state) = iterate(vf.arguments, state)
+Base.eltype(::Type{VertexFactor}) = LinearMomentum
+Base.IteratorSize(::Type{VertexFactor}) = Base.HasLength()
+
+function Base.isequal(a::VertexFactor, b::VertexFactor)
+    return a.kernel_name === b.kernel_name && isequal(a.arguments, b.arguments)
+end
+Base.:(==)(a::VertexFactor, b::VertexFactor) = isequal(a, b)
+function Base.hash(vf::VertexFactor, h::UInt)
+    return hash(VertexFactor, hash(vf.arguments, hash(vf.kernel_name, h)))
+end
+
+"""
+    FourierContribution{W}
+
+Unified momentum-space diagram contribution carrying a weight `weight::W` (scalar
+coefficient or indexed weight), an exact derivative `MomentumPolynomial`, and a
+canonically sorted `Vector{VertexFactor}` (empty for pure local vertices).
+"""
+struct FourierContribution{W}
+    weight::W
     kinematic::MomentumPolynomial{ComplexRationals}
+    vertex_factors::Vector{VertexFactor}
+end
+
+function FourierContribution{W}(
+    weight::W, kinematic::MomentumPolynomial{ComplexRationals}
+) where {W}
+    return FourierContribution{W}(weight, kinematic, VertexFactor[])
+end
+
+function FourierContribution(
+    weight::W, kinematic::MomentumPolynomial{ComplexRationals}
+) where {W}
+    return FourierContribution{W}(weight, kinematic, VertexFactor[])
+end
+
+function FourierContribution(
+    weight::W, kinematic::MomentumPolynomial{ComplexRationals}, vf::VertexFactor
+) where {W}
+    return FourierContribution{W}(weight, kinematic, VertexFactor[vf])
+end
+
+function Base.getproperty(c::FourierContribution, s::Symbol)
+    if s === :coefficient
+        return getfield(c, :weight)
+    elseif s === :vertex_factor
+        vfs = getfield(c, :vertex_factors)
+        length(vfs) == 1 || throw(
+            ArgumentError(
+                "vertex_factor is only defined for a single-vertex contribution; use vertex_factors(c)",
+            ),
+        )
+        return vfs[1]
+    end
+    return getfield(c, s)
 end
 
 kinematic_factor(c::FourierContribution) = c.kinematic
 
-function Base.isequal(
-    a::FourierContribution{C1}, b::FourierContribution{C2}
-) where {C1<:Number,C2<:Number}
-    return isequal(a.coefficient, b.coefficient) && isequal(a.kinematic, b.kinematic)
+"""
+    vertex_factors(c::FourierContribution)
+
+Return the canonically ordered `Vector{VertexFactor}` carried by a
+[`FourierContribution`](@ref).
+"""
+vertex_factors(c::FourierContribution) = c.vertex_factors
+
+function vertex_arguments(c::FourierContribution)
+    length(c.vertex_factors) == 1 || throw(
+        ArgumentError(
+            "vertex_arguments is only defined for a single-vertex contribution; use vertex_factors(c)",
+        ),
+    )
+    return c.vertex_factors[1].arguments
+end
+
+function Base.isequal(a::FourierContribution{W1}, b::FourierContribution{W2}) where {W1,W2}
+    return isequal(a.weight, b.weight) &&
+           isequal(a.kinematic, b.kinematic) &&
+           isequal(a.vertex_factors, b.vertex_factors)
 end
 Base.:(==)(a::FourierContribution, b::FourierContribution) = isequal(a, b)
 function Base.hash(contribution::FourierContribution, h::UInt)
     return hash(
-        FourierContribution, hash(contribution.kinematic, hash(contribution.coefficient, h))
+        FourierContribution,
+        hash(
+            contribution.vertex_factors,
+            hash(contribution.kinematic, hash(contribution.weight, h)),
+        ),
     )
 end
 
