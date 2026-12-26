@@ -206,46 +206,30 @@ function _add_projective_loop_semantics!(
 
     support = frequency_support(sector)
     for shell in support.shells
-        support_vertex = _add_loop_vertex!(builder, _loop_graph_color(30))
-        _add_loop_edge!(builder, root, support_vertex)
-        for (atom, coefficient) in shell.energy
-            momentum = atom.momentum
-            energy_vertex = _add_loop_vertex!(
-                builder,
-                _loop_family_color(32, atom.family, coefficient, momentum[external_index]),
-            )
-            _add_loop_edge!(builder, support_vertex, energy_vertex)
-            _add_loop_momentum_incidence!(
-                builder,
-                energy_vertex,
-                momentum,
-                loop_indices,
-                positive_vertices,
-                negative_vertices,
-                loop_incidences,
-            )
-        end
+        _add_loop_support!(
+            builder,
+            root,
+            30,
+            shell.energy,
+            external_index,
+            loop_indices,
+            positive_vertices,
+            negative_vertices,
+            loop_incidences,
+        )
     end
     for principal_value in support.principal_values
-        support_vertex = _add_loop_vertex!(builder, _loop_graph_color(31))
-        _add_loop_edge!(builder, root, support_vertex)
-        for (atom, coefficient) in principal_value.energy
-            momentum = atom.momentum
-            energy_vertex = _add_loop_vertex!(
-                builder,
-                _loop_family_color(32, atom.family, coefficient, momentum[external_index]),
-            )
-            _add_loop_edge!(builder, support_vertex, energy_vertex)
-            _add_loop_momentum_incidence!(
-                builder,
-                energy_vertex,
-                momentum,
-                loop_indices,
-                positive_vertices,
-                negative_vertices,
-                loop_incidences,
-            )
-        end
+        _add_loop_support!(
+            builder,
+            root,
+            31,
+            principal_value.energy,
+            external_index,
+            loop_indices,
+            positive_vertices,
+            negative_vertices,
+            loop_incidences,
+        )
     end
     return builder
 end
@@ -300,8 +284,22 @@ function _projective_canonical_loop_transform(
     loop_signs = ones(Int, nloops)
     for (new_slot, old_slot) in enumerate(ordered_slots)
         loop_permutation[old_slot] = new_slot
-        loop_signs[old_slot] =
-            rank[positive_vertices[old_slot]] < rank[negative_vertices[old_slot]] ? 1 : -1
+        incidences = loop_incidences[old_slot]
+        if isempty(incidences)
+            # A loop seen only by derivative kinematics: orient it by its own pair.
+            loop_signs[old_slot] =
+                if rank[positive_vertices[old_slot]] < rank[negative_vertices[old_slot]]
+                    1
+                else
+                    -1
+                end
+        else
+            # Otherwise make its earliest canonical occupation or support occurrence positive.
+            canonical_first = first(
+                sort!(copy(incidences); by=record -> rank[first(record)])
+            )
+            loop_signs[old_slot] = last(canonical_first) > 0 ? 1 : -1
+        end
     end
     return loop_permutation_transform(
         basis, external, loop_permutation, loop_signs, zeros(Int, nloops)
