@@ -121,7 +121,7 @@ function wick_contraction!(
     @assert is_conserved(a)
     @assert is_physical(a)
 
-    pairings = _wick_contraction(
+    pairings = _production_wick_pairings(
         a.args_nc, Val(E1), Val(E2); regularise, _set_reg_to_zero, simplify
     )
     make_diagram!(diagrams, pairings, a.arg_c)
