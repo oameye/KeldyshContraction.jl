@@ -7,24 +7,26 @@ physical pair parameters are named explicitly because the exact response is non-
 `Dreg = D - D0`, with `D⁻¹ = D0⁻¹ - Ω`, without expanding the rational response into a graph
 series.
 """
-struct TwoBodyLossHSResponse{C<:Number,O,E1,E2}
-    polarization::FourierSelfEnergy{C,Boson,O,E1,E2}
-    family::FieldFamily{Boson}
+struct TwoBodyLossHSResponse{C<:Number,S<:Statistics,O,E1,E2}
+    polarization::FourierSelfEnergy{C,S,O,E1,E2}
+    family::FieldFamily{S}
     coherent_parameter::Symbol
     loss_parameter::Symbol
 end
 
 function TwoBodyLossHSResponse(
-    polarization::FourierSelfEnergy{C,Boson,O,E1,E2},
-    family::FieldFamily{Boson};
+    polarization::FourierSelfEnergy{C,S,O,E1,E2},
+    family::FieldFamily{S};
     coherent_parameter::Symbol=:g,
     loss_parameter::Symbol=:γ,
-) where {C<:Number,O,E1,E2}
+) where {C<:Number,S<:Statistics,O,E1,E2}
     isequal(target_family(polarization), family) ||
         throw(ArgumentError("HS response family must equal the polarization target family"))
+    is_bosonic(family) ||
+        throw(ArgumentError("HS response family must be bosonic"))
     coherent_parameter == loss_parameter &&
         throw(ArgumentError("coherent and loss parameters must be distinct"))
-    return TwoBodyLossHSResponse{C,O,E1,E2}(
+    return TwoBodyLossHSResponse{C,S,O,E1,E2}(
         polarization, family, coherent_parameter, loss_parameter
     )
 end
@@ -43,16 +45,16 @@ endpoint-provenance placeholder. It must never be interpreted as an independent 
 propagator. Its momentum and Keldysh component specify which component of the opaque regular
 response multiplies the remaining physical ψ graph.
 """
-struct CompositeFourierDiagram{E1,E2}
-    fourier::FourierDiagram{Boson,E1,E2,Nothing}
+struct CompositeFourierDiagram{S<:Statistics,E1,E2}
+    fourier::FourierDiagram{S,E1,E2,Nothing}
     response_edge::Int16
 end
 
 function CompositeFourierDiagram(
-    fourier::FourierDiagram{Boson,E1,E2,Nothing}, response_edge::Integer
-) where {E1,E2}
+    fourier::FourierDiagram{S,E1,E2,Nothing}, response_edge::Integer
+) where {S<:Statistics,E1,E2}
     1 <= response_edge <= E1 || throw(ArgumentError("invalid composite response edge"))
-    return CompositeFourierDiagram{E1,E2}(fourier, convert(Int16, response_edge))
+    return CompositeFourierDiagram{S,E1,E2}(fourier, convert(Int16, response_edge))
 end
 
 fourier_diagram(diagram::CompositeFourierDiagram) = diagram.fourier
@@ -79,17 +81,17 @@ function response_momentum(diagram::CompositeFourierDiagram)
     return edge_momenta(diagram)[response_edge_index(diagram)]
 end
 
-function physical_contractions(diagram::CompositeFourierDiagram)
+function physical_contractions(diagram::CompositeFourierDiagram{S}) where {S<:Statistics}
     index = response_edge_index(diagram)
-    return Edge{Boson}[
+    return Edge{S}[
         edge for
         (i, edge) in enumerate(contractions(coordinate_diagram(diagram))) if i != index
     ]
 end
 
 function Base.isequal(
-    a::CompositeFourierDiagram{E1,E2}, b::CompositeFourierDiagram{E1,E2}
-) where {E1,E2}
+    a::CompositeFourierDiagram{S,E1,E2}, b::CompositeFourierDiagram{S,E1,E2}
+) where {S<:Statistics,E1,E2}
     return isequal(a.fourier, b.fourier) && a.response_edge == b.response_edge
 end
 Base.:(==)(a::CompositeFourierDiagram, b::CompositeFourierDiagram) = isequal(a, b)
@@ -100,19 +102,19 @@ function Base.hash(diagram::CompositeFourierDiagram, h::UInt)
 end
 
 """Collection of routed outer graphs with one opaque response edge each."""
-struct CompositeFourierDiagrams{C<:Number,E1,E2}
-    diagrams::Dict{CompositeFourierDiagram{E1,E2},Vector{FourierContribution{C}}}
+struct CompositeFourierDiagrams{C<:Number,S<:Statistics,E1,E2}
+    diagrams::Dict{CompositeFourierDiagram{S,E1,E2},Vector{FourierContribution{C}}}
 end
 
-function CompositeFourierDiagrams{C,E1,E2}() where {C<:Number,E1,E2}
-    K = CompositeFourierDiagram{E1,E2}
-    return CompositeFourierDiagrams{C,E1,E2}(Dict{K,Vector{FourierContribution{C}}}())
+function CompositeFourierDiagrams{C,S,E1,E2}() where {C<:Number,S<:Statistics,E1,E2}
+    K = CompositeFourierDiagram{S,E1,E2}
+    return CompositeFourierDiagrams{C,S,E1,E2}(Dict{K,Vector{FourierContribution{C}}}())
 end
 
 function SmallCollections.default(
-    ::Type{CompositeFourierDiagrams{C,E1,E2}}
-) where {C<:Number,E1,E2}
-    return CompositeFourierDiagrams{C,E1,E2}()
+    ::Type{CompositeFourierDiagrams{C,S,E1,E2}}
+) where {C<:Number,S<:Statistics,E1,E2}
+    return CompositeFourierDiagrams{C,S,E1,E2}()
 end
 
 Base.length(collection::CompositeFourierDiagrams) = length(collection.diagrams)
@@ -123,19 +125,19 @@ function Base.iterate(collection::CompositeFourierDiagrams, state)
     return iterate(collection.diagrams, state)
 end
 function Base.isequal(
-    a::CompositeFourierDiagrams{C,E1,E2}, b::CompositeFourierDiagrams{C,E1,E2}
-) where {C<:Number,E1,E2}
+    a::CompositeFourierDiagrams{C,S,E1,E2}, b::CompositeFourierDiagrams{C,S,E1,E2}
+) where {C<:Number,S<:Statistics,E1,E2}
     return isequal(a.diagrams, b.diagrams)
 end
 Base.:(==)(a::CompositeFourierDiagrams, b::CompositeFourierDiagrams) = isequal(a, b)
 Base.hash(collection::CompositeFourierDiagrams, h::UInt) = hash(collection.diagrams, h)
 
 function _push_composite_fourier!(
-    collection::CompositeFourierDiagrams{C,E1,E2},
-    graph::CompositeFourierDiagram{E1,E2},
+    collection::CompositeFourierDiagrams{C,S,E1,E2},
+    graph::CompositeFourierDiagram{S,E1,E2},
     coefficient::D,
     kinematic::MomentumPolynomial{ComplexRationals},
-) where {C<:Number,D<:Number,E1,E2}
+) where {C<:Number,D<:Number,S<:Statistics,E1,E2}
     value = _simplify(convert(C, coefficient))
     iszero(value) && return collection
 
@@ -165,15 +167,15 @@ Unlike `FourierSelfEnergy`, this object is deliberately not a valid input to the
 compiler. The response edge still carries χ routing provenance, and a dedicated physical lowering
 must eliminate that placeholder into ψ response content before statistical atoms are constructed.
 """
-struct CompositeFourierSelfEnergy{C<:Number,O,E1,E2,R}
-    keldysh::CompositeFourierDiagrams{C,E1,E2}
-    retarded::CompositeFourierDiagrams{C,E1,E2}
-    advanced::CompositeFourierDiagrams{C,E1,E2}
+struct CompositeFourierSelfEnergy{C<:Number,S<:Statistics,O,E1,E2,R}
+    keldysh::CompositeFourierDiagrams{C,S,E1,E2}
+    retarded::CompositeFourierDiagrams{C,S,E1,E2}
+    advanced::CompositeFourierDiagrams{C,S,E1,E2}
     response::R
-    target::FieldFamily{Boson}
+    target::FieldFamily{S}
 end
 
-statistics(::CompositeFourierSelfEnergy) = Boson
+statistics(::CompositeFourierSelfEnergy{C,S}) where {C,S} = S
 target_family(self_energy::CompositeFourierSelfEnergy) = self_energy.target
 function response_family(self_energy::CompositeFourierSelfEnergy)
     return response_family(self_energy.response)
@@ -192,8 +194,8 @@ retarded_component(self_energy::CompositeFourierSelfEnergy) = self_energy.retard
 advanced_component(self_energy::CompositeFourierSelfEnergy) = self_energy.advanced
 
 function _composite_response_edge_index(
-    graph::FourierDiagram{Boson,E1,E2,Nothing}, family::FieldFamily{Boson}
-) where {E1,E2}
+    graph::FourierDiagram{S,E1,E2,Nothing}, family::FieldFamily{S}
+) where {S<:Statistics,E1,E2}
     found = 0
     for (index, edge) in enumerate(contractions(coordinate_diagram(graph)))
         isequal(field_family(edge.out), family) || continue
@@ -209,20 +211,35 @@ end
     twopi_composite_fourier_self_energy(Γ₂, target, response_family; ...)
 
 Construct the production Fourier-side carrier for the physical regular HS response. The target
-line is cut while its endpoints are known, physical external ψ segments are attached, and the
-outer ψ+response graph is canonically Fourier-routed before amputation. The response-family edge
-is retained only as an opaque routing placeholder whose exact `Dreg[Ω[G]]` semantics live in the
-attached `TwoBodyLossHSResponse`.
+line is cut while its endpoints are known, physical external segments are attached, and the
+outer matter+response graph is canonically Fourier-routed before amputation. The response-family
+edge is retained only as an opaque routing placeholder whose exact `Dreg[Ω[G]]` semantics live in
+the attached `TwoBodyLossHSResponse`.
 
 No response denominator is expanded into diagrams and χ is not lowered as a statistical species.
 """
 function twopi_composite_fourier_self_energy(
-    Γ::TwoPIEffectiveAction{C,Boson,O,E,E2},
-    target::FieldFamily{Boson},
-    response_family_field::FieldFamily{Boson};
+    Γ::TwoPIEffectiveAction{C,S,O,E,E2},
+    target_in::FieldFamily,
+    response_in::FieldFamily;
     coherent_parameter::Symbol=:g,
     loss_parameter::Symbol=:γ,
-) where {C<:Number,O,E,E2}
+) where {C<:Number,S<:Union{Boson,Mixed},O,E,E2}
+    target = if S === Mixed
+        promote_family(Mixed, target_in)
+    elseif target_in isa FieldFamily{S}
+        target_in
+    else
+        throw(ArgumentError("target field family statistics do not match Γ₂"))
+    end
+    response_family_field = if S === Mixed
+        promote_family(Mixed, response_in)
+    elseif response_in isa FieldFamily{S}
+        response_in
+    else
+        throw(ArgumentError("response field family statistics do not match Γ₂"))
+    end
+
     families = field_families(Γ)
     target in families || throw(ArgumentError("target field family is absent from Γ₂"))
     response_family_field in families ||
@@ -240,13 +257,14 @@ function twopi_composite_fourier_self_energy(
 
     SE = E - 1
     ST = max_edges(O)
-    D = CompositeFourierDiagrams{C,SE,ST}
+    D = CompositeFourierDiagrams{C,S,SE,ST}
     components = SmallCollections.SmallDict{3,PropagatorType.T,D}((
         PropagatorType.Advanced => D(),
         PropagatorType.Retarded => D(),
         PropagatorType.Keldysh => D(),
     ))
-    derivative_factor = _twopi_derivative_factor(Boson, C)
+    derivative_factor = _twopi_derivative_factor(S, target, C)
+    bosonic_target = is_bosonic(target)
 
     for (vacuum, coefficient) in Γ
         contractions_source = twopi_contractions(vacuum)
@@ -254,12 +272,16 @@ function twopi_composite_fourier_self_energy(
             cut = contractions_source[cut_index]
             isequal(field_family(cut.out), target) || continue
 
-            component = _twopi_physical_component(
-                keldysh_index(cut.in), keldysh_index(cut.out)
-            )
+            component = if bosonic_target
+                _twopi_physical_component(keldysh_index(cut.in), keldysh_index(cut.out))
+            else
+                _twopi_physical_component_fermion(
+                    keldysh_index(cut.in), keldysh_index(cut.out)
+                )
+            end
             iszero(component) && continue
 
-            internal = Contraction{Boson}[
+            internal = Contraction{S}[
                 contractions_source[index] for
                 index in eachindex(contractions_source) if index != cut_index
             ]
@@ -276,7 +298,7 @@ function twopi_composite_fourier_self_energy(
             graph = CompositeFourierDiagram(amputated, response_index)
 
             all(
-                edge -> isequal(field_family(edge.out), target),
+                edge -> !isequal(field_family(edge.out), response_family_field),
                 physical_contractions(graph),
             ) || throw(
                 ArgumentError("composite outer graph contains a nonphysical field family"),
@@ -295,7 +317,7 @@ function twopi_composite_fourier_self_energy(
         end
     end
 
-    return CompositeFourierSelfEnergy{C,O,SE,ST,typeof(response)}(
+    return CompositeFourierSelfEnergy{C,S,O,SE,ST,typeof(response)}(
         components[PropagatorType.Keldysh],
         components[PropagatorType.Retarded],
         components[PropagatorType.Advanced],

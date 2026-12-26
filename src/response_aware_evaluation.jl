@@ -360,10 +360,12 @@ end
 Affine off-shell collision integrands `(offset, distribution_coefficient)` evaluated with the
 exact non-perturbative resummed pair response `D_reg[Ω]`.
 """
-struct ResummedResponseCollisionIntegrand{E,G<:Real,C<:Complex,R<:Real,FP,CP<:Complex,FQ}
+struct ResummedResponseCollisionIntegrand{
+    S<:Statistics,E,G<:Real,C<:Complex,R<:Real,FP,CP<:Complex,FQ
+}
     offset::ResummedResponseExpressionIntegrand{E,G,C,R,FP,CP,FQ}
     distribution_coefficient::ResummedResponseExpressionIntegrand{E,G,C,R,FP,CP,FQ}
-    target::FieldFamily{Boson}
+    target::FieldFamily{S}
 end
 
 collision_offset(collision::ResummedResponseCollisionIntegrand) = collision.offset
