@@ -1,10 +1,13 @@
+using Documenter: DocMeta, doctest
 using KeldyshContraction
 using Test
-using Documenter
+
+# Documenter evaluates manual-page metadata in the worker's Main module.
+Core.eval(Main, :(import KeldyshContraction))
 
 @testset "Documentation" begin
     DocMeta.setdocmeta!(
         KeldyshContraction, :DocTestSetup, :(using KeldyshContraction); recursive=true
     )
-    Documenter.doctest(KeldyshContraction)
+    doctest(KeldyshContraction)
 end

@@ -968,7 +968,30 @@ function quotient_momenta(
     )
 end
 
-"""Lower a loop-quotiented regular expression to the final symbolic collision-kernel IR."""
+"""
+    collision_kernel(G::DressedPropagator; gradient_order=Val(0))
+    collision_kernel(x)
+
+Compile a coordinate [`DressedPropagator`](@ref) (or an intermediate reduced-frequency,
+occupation-reduced, or loop-quotiented collision expression) to a canonical strict-quasiparticle
+[`CollisionKernel`](@ref).
+
+Throws an error if genuine causal-frequency pinches or unresolved finite-Trotter states remain;
+pass [`resolved_only`](@ref) to discard unresolved branches explicitly.
+
+# Examples
+
+```jldoctest
+julia> @qfields ϕ::Boson; c, q = ϕ[Classical], ϕ[Quantum];
+
+julia> L = InteractionLagrangian(-((1//2) * (c^2 + q^2) * bar(c) * bar(q) + (1//2) * c * q * (bar(c)^2 + bar(q)^2)), :g);
+
+julia> length(collision_kernel(DressedPropagator(L, Val(2), Val(5))))
+1
+```
+
+See also [`CollisionKernel`](@ref), [`resolved_only`](@ref), [Quantum kinetic theory](@ref kinetics-theory).
+"""
 function collision_kernel(
     expression::LoopQuotientedExpression{C,S,O,G,Ctx}
 ) where {C<:Number,S<:Statistics,O,G,Ctx<:AbstractWignerContext}

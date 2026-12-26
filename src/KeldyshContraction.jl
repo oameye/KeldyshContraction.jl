@@ -1,9 +1,3 @@
-"""
-    KeldyshContraction
-
-Symbolic Schwinger--Keldysh perturbation theory for bosonic and fermionic fields, from
-interaction actions and 1PI self-energies to quantum-kinetic collision kernels.
-"""
 module KeldyshContraction
 
 using DocStringExtensions: DocStringExtensions

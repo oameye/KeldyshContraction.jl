@@ -2,7 +2,11 @@
 #      FieldFamily
 #########################
 
-"""Physical field identity shared by all Keldysh components."""
+"""
+    FieldFamily{S}
+
+Physical field identity shared by all Keldysh components.
+"""
 struct FieldFamily{S<:Statistics}
     name::Symbol
     indices::FieldIndices
@@ -54,7 +58,18 @@ end
     real_field(name::Symbol, ::Type{S}=Boson; indices=FieldIndices())
 
 Construct a self-conjugate [`FieldFamily`](@ref) with `bar(φ) == φ` (real scalar or phonon
-for `Boson`, Majorana fermion for `Fermion`).
+for [`Boson`](@ref), Majorana fermion for [`Fermion`](@ref)).
+
+# Examples
+
+```jldoctest
+julia> φ = KeldyshContraction.real_field(:φ);
+
+julia> bar(φ[Classical]) == φ[Classical]
+true
+```
+
+See also [`is_self_conjugate`](@ref), [`bar`](@ref), [`FieldFamily`](@ref).
 """
 function real_field(
     name::Symbol, ::Type{S}=Boson; indices::FieldIndices=FieldIndices()
@@ -91,7 +106,11 @@ end
 #       Field{S}
 #########################
 
-"""Fundamental Keldysh path-integral field with statistics `S`."""
+"""
+    Field{S}
+
+Fundamental Keldysh path-integral field with statistics `S`.
+"""
 struct Field{S<:Statistics} <: QSym
     family::FieldFamily{S}
     orientation::Orientation.T
@@ -163,7 +182,11 @@ position(f::Field) = f.position
 derivative_multiindex(f::Field) = f.derivative
 index(f::Field) = index(position(f))
 
-"""Return an owned canonical list of coordinate-derivative axes on a field."""
+"""
+    derivatives(f::Field)
+
+Return an owned canonical list of coordinate-derivative axes on a field.
+"""
 derivatives(f::Field) = derivative_axes(derivative_multiindex(f))
 
 """
@@ -171,8 +194,21 @@ derivatives(f::Field) = derivative_axes(derivative_multiindex(f))
     partial(expr, axis::Symbol[, n::Integer=1])
 
 Return a field or field expression differentiated along coordinate `axis` (`:t`, `:x`, `:y`,
-or `:z`). On `QMul` and `QAdd` expressions, `partial` applies the Leibniz product rule and
-linearity while preserving Grassmann ordering.
+or `:z`). On products and sums, `partial` applies the Leibniz product rule and linearity
+while preserving Grassmann ordering.
+
+# Examples
+
+```jldoctest
+julia> @qfields ψ::Fermion;
+
+julia> KeldyshContraction.derivatives(partial(partial(ψ[One], :x), :y))
+2-element Vector{Symbol}:
+ :x
+ :y
+```
+
+See also [`derivatives`](@ref), [`fourier_transform`](@ref).
 """
 function partial(f::Field, axis::Symbol)
     derivative = append_derivative(derivative_multiindex(f), axis)
@@ -213,7 +249,24 @@ end
 
 contour_integers(v::Vector{Field{S}}) where {S} = Int[Int(keldysh_index(x)) for x in v]
 
-"""Toggle the path-integral orientation of a field. Self-conjugate fields are invariant."""
+"""
+    bar(x)
+
+Toggle the path-integral orientation of a field, product, or sum. For [`Fermion`](@ref)
+fields this produces the independent barred Grassmann variable, not an operator adjoint.
+Self-conjugate fields satisfy `bar(φ) == φ`.
+
+# Examples
+
+```jldoctest
+julia> @qfields ϕ::Boson;
+
+julia> bar(bar(ϕ[Classical])) == ϕ[Classical]
+true
+```
+
+See also [`real_field`](@ref), [`is_self_conjugate`](@ref).
+"""
 function bar(f::Field)
     is_self_conjugate(f) && return f
     o = is_unbarred(f) ? Orientation.Barred : Orientation.Unbarred
@@ -283,7 +336,11 @@ Base.zero(f::Field{S}) where {S<:Statistics} = QMul{Int,S}(0, Field{S}[])
 Base.one(::Type{Field{S}}) where {S<:Statistics} = QMul{Int,S}(1, Field{S}[])
 Base.zero(::Type{Field{S}}) where {S<:Statistics} = QMul{Int,S}(0, Field{S}[])
 
-"""Declare physical field families."""
+"""
+    @qfields name::Statistics ...
+
+Declare physical [`FieldFamily`](@ref) bindings for bosonic or fermionic fields.
+"""
 macro qfields(qs...)
     defs = map(qs) do q
         q isa Expr && q.head == :(::) && length(q.args) == 2 ||

@@ -36,14 +36,13 @@ end
 """
     transfer_kernel(name::Symbol, evaluator=nothing; transfer_slots=[1, 2], symmetric=true)
 
-Construct a momentum-transfer [`VertexKernel`](@ref) representing a two-body potential
-`V(q)`, where `q` is the net momentum transferred out of `transfer_slots` under the package
-Fourier convention `G(x_out - x_in) = ∫ e^{+i p (x_out - x_in)} G(p)` and
-`V(x - y) = ∫ e^{+i q (x - y)} V(q)` (giving `+p_j` for barred legs and `-p_j` for unbarred
-legs).
+Construct a momentum-transfer [`VertexKernel`](@ref) representing a two-body potential `V(q)`.
 
-When `symmetric=true`, `q` and `-q` are canonicalized to the same sign representative so
-exchange contractions with `V(k - q)` and `V(q - k)` combine automatically.
+Here `q` is the net momentum transferred out of `transfer_slots` under the package Fourier
+convention `G(x_out - x_in) = ∫ e^{+i p (x_out - x_in)} G(p)` and
+`V(x - y) = ∫ e^{+i q (x - y)} V(q)` (giving `+p_j` for barred legs and `-p_j` for unbarred
+legs). When `symmetric=true`, `q` and `-q` are canonicalized to the same sign representative
+so exchange contractions with `V(k - q)` and `V(q - k)` combine automatically.
 """
 function transfer_kernel(
     name::Symbol,

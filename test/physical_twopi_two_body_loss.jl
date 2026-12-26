@@ -5,7 +5,7 @@ import KeldyshContraction as KC
 
 # Convention. This benchmark follows the source note and rotates the contour fields
 # asymmetrically, ψ± = ψc ± ψq/2 and χ± = χc ± χq/2. KC's bosonic convention is the symmetric
-# one, ψ± = (ψc ± ψq)/√2 (docs/src/conventions.md); the weak-coupling parity test
+# one, ψ± = (ψc ± ψq)/√2 (docs/src/theory/keldysh.md); the weak-coupling parity test
 # (physical_twopi_weak_coupling_parity.jl) uses it. The two are related by
 #   ψc^asym = ψc^sym/√2,  ψq^asym = √2 ψq^sym,
 # so retarded and advanced components agree, while

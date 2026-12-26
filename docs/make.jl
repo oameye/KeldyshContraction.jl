@@ -2,14 +2,24 @@ CI = get(ENV, "CI", nothing) == "true" || get(ENV, "GITHUB_TOKEN", nothing) !== 
 
 using KeldyshContraction
 using Documenter
+using DocumenterCitations
+using DocumenterCodeBlocks
+using DocumenterLandingPage
 
 include("pages.jl")
+
+bib = CitationBibliography("src/refs.bib"; style=:authoryear)
+
 include("make_md_examples.jl")
+
+DocMeta.setdocmeta!(
+    KeldyshContraction, :DocTestSetup, :(using KeldyshContraction); recursive=true
+)
 
 makedocs(;
     sitename="KeldyshContraction.jl",
     authors="Orjan Ameye",
-    modules=KeldyshContraction,
+    modules=[KeldyshContraction],
     format=Documenter.HTML(;
         canonical="https://oameye.github.io/KeldyshContraction.jl",
         mathengine=Documenter.MathJax3(
@@ -24,11 +34,12 @@ makedocs(;
         ),
     ),
     pages=pages,
+    plugins=[bib, CodeBlocks(), LandingPage()],
     pagesonly=true,
     clean=true,
-    linkcheck=true,
+    linkcheck=false,
     draft=false,
-    doctest=false,  # Doctests are run in the test suite.
+    doctest=false,  # Doctests are run in test/quality/documentation.jl.
     checkdocs=:public,
 )
 

@@ -563,8 +563,10 @@ end
     set_quantum_background_zero(x)
 
 Set every `Quantum` Keldysh background component (`keldysh_index(b) === Quantum`) to zero.
-Works on [`BackgroundPolynomial`](@ref), field expressions, [`ShiftedInteractionLagrangian`](@ref),
+Works on background polynomials, field expressions, shifted interaction Lagrangians,
 [`TwoPIEffectiveAction`](@ref), and [`SelfEnergy`](@ref).
+
+See also [`shift_field`](@ref), [`one_point_eom`](@ref).
 """
 function set_quantum_background_zero(p::BackgroundPolynomial{C}) where {C<:Number}
     iszero(p) && return p
@@ -1046,7 +1048,11 @@ Rules can be specified as:
 
 Set `is_real=true` for a real scalar background (`bar(φ) == φ`). When applied to an
 [`InteractionLagrangian`](@ref) or [`ChargedInteractionLagrangian`](@ref), returns a
-[`ShiftedInteractionLagrangian`](@ref).
+shifted interaction Lagrangian that can be decomposed with [`classical_lagrangian`](@ref)
+and [`fluctuation_sector`](@ref) or passed to [`TwoPIEffectiveAction`](@ref) and
+[`one_point_eom`](@ref).
+
+See also [`BackgroundField`](@ref), [`set_quantum_background_zero`](@ref).
 """
 function shift_field(
     f::Field{S}, rules::Vararg{Pair}; quantum::Bool=true, is_real::Bool=false
@@ -1104,8 +1110,10 @@ end
 """
     classical_lagrangian(expr)
 
-Extract the zero-fluctuation (pure background) part ``L_0(\\varphi)`` of a shifted expression
-or [`ShiftedInteractionLagrangian`](@ref) as a [`BackgroundPolynomial`](@ref).
+Extract the zero-fluctuation (pure background) part ``L_0(\\varphi)`` of a shifted field
+expression or shifted interaction Lagrangian.
+
+See also [`shift_field`](@ref), [`fluctuation_sector`](@ref).
 """
 function classical_lagrangian(q::QAdd{C,S}) where {C<:Number,S<:Statistics}
     acc = zero(C)
@@ -1123,9 +1131,11 @@ end
     fluctuation_sector(expr, degree::Int; physical_background=false)
 
 Extract the homogeneous sector of `expr` containing exactly `degree` fluctuation fields.
-When `physical_background=true`, quantum background components (`φ_q`) are set to zero first.
-For a [`ShiftedInteractionLagrangian`](@ref) with `degree >= 1`, returns a new
-[`ShiftedInteractionLagrangian`](@ref) suitable for [`TwoPIEffectiveAction`](@ref).
+When `physical_background=true`, quantum background components are set to zero first.
+On a shifted interaction Lagrangian with `degree >= 1`, returns a shifted interaction
+suitable for [`TwoPIEffectiveAction`](@ref).
+
+See also [`shift_field`](@ref), [`classical_lagrangian`](@ref).
 """
 function fluctuation_sector(
     q::QAdd{C,S}, degree::Int; physical_background::Bool=false
@@ -1158,7 +1168,7 @@ end
 #   1-Point EOM / HFP
 #########################
 
-"""Classification of an equal-time two-field tadpole contraction."""
+# Classification of an equal-time two-field tadpole contraction.
 @enumx TadpoleKind::UInt8 begin
     Normal = 0
     Anomalous = 1
@@ -1437,16 +1447,19 @@ end
     one_point_eom(L_shifted, var::BackgroundField; physical=true)
     one_point_eom(Γ2::TwoPIEffectiveAction, var::BackgroundField; physical=true)
 
-Compute the one-point condensate equation of motion by differentiating with respect to the
-quantum background field `var` (for example `bar(φ_q)` for a complex boson or `φ_q` for a
-real scalar) and evaluating at `φ_q = 0`.
+Compute the one-point condensate equation of motion at vanishing quantum background.
 
-- On a [`ShiftedInteractionLagrangian`](@ref) (or `QAdd`), returns a [`OnePointEOM`](@ref)
-  containing both the tree-level classical term (`L_0`) and the one-loop Wick-contracted
-  fluctuation tadpoles (`⟨L_2⟩`, carrying the propagator factor `i` from `⟨ψ bar(ψ)⟩ = i G`).
-- On a [`TwoPIEffectiveAction`](@ref), returns a [`TwoPIOnePointEOM`](@ref) containing the
-  differentiated 2PI vacuum diagrams evaluated at `φ_q = 0`, projected onto the physical
-  Keldysh propagator manifold when `physical=true`.
+Differentiates with respect to the quantum background field `var` (for example `bar(φ_q)`
+for a complex boson or `φ_q` for a real scalar) and evaluates at `φ_q = 0`.
+
+- On a shifted interaction Lagrangian (or field expression), returns the tree-level
+  classical term (`L_0`) together with one-loop Wick-contracted fluctuation tadpoles
+  (`⟨L_2⟩`, carrying the propagator factor `i` from `⟨ψ bar(ψ)⟩ = i G`).
+- On a [`TwoPIEffectiveAction`](@ref), returns the differentiated 2PI vacuum diagrams
+  evaluated at `φ_q = 0`, projected onto the physical Keldysh propagator manifold when
+  `physical=true`.
+
+See also [`shift_field`](@ref), [`BackgroundField`](@ref), [`TwoPIEffectiveAction`](@ref).
 """
 function one_point_eom(
     q::QAdd{BackgroundPolynomial{C},S},

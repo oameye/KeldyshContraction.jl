@@ -20,10 +20,18 @@ abstract type QTerm <: QField end
 """Statistics carried by a Keldysh field."""
 abstract type Statistics end
 
-"""Bosonic field statistics."""
+"""
+    Boson
+
+Bosonic field statistics.
+"""
 struct Boson <: Statistics end
 
-"""Fermionic field statistics."""
+"""
+    Fermion
+
+Fermionic field statistics.
+"""
 struct Fermion <: Statistics end
 
 # Internal per-family statistics tag used to preserve Boson/Fermion identity inside `Mixed`.
@@ -47,16 +55,32 @@ end
     Second = 1
 end
 
-"""Quantum bosonic Keldysh component."""
+"""
+    Quantum
+
+Quantum bosonic Keldysh component.
+"""
 const Quantum = KeldyshIndex.First
 
-"""Classical bosonic Keldysh component."""
+"""
+    Classical
+
+Classical bosonic Keldysh component.
+"""
 const Classical = KeldyshIndex.Second
 
-"""First fermionic Larkin-Ovchinnikov component."""
+"""
+    One
+
+First fermionic Larkin-Ovchinnikov component.
+"""
 const One = KeldyshIndex.First
 
-"""Second fermionic Larkin-Ovchinnikov component."""
+"""
+    Two
+
+Second fermionic Larkin-Ovchinnikov component.
+"""
 const Two = KeldyshIndex.Second
 
 # Internal field-index kind used by `FieldIndices`.

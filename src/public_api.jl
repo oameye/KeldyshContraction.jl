@@ -15,8 +15,8 @@ Return the physical field families carried by an interaction or 2PI effective ac
 @doc """
     momentum(x)
 
-Return the routed [`LinearMomentum`](@ref) carried by a kinetic line, occupation atom,
-dispersion atom, statistical atom, spectral line identity, or momentum component.
+Return the routed linear momentum carried by a kinetic line, occupation atom, dispersion
+atom, statistical atom, spectral line identity, or momentum component.
 """ momentum
 
 @doc """
@@ -334,10 +334,12 @@ physical_project(Λ::BetheSalpeterKernel) = physical_bethe_salpeter_kernel(Λ)
 """
     evaluate(x, args...; kwargs...)
 
-Evaluate a symbolic momentum, kinematic polynomial, vertex factor, flavor polynomial,
-condensate background polynomial, occupation polynomial, collision kernel, spectral
-self-energy kernel, Lorentzian spectral data, or finite-width collision expression at
-supplied numerical or symbolic data.
+Evaluate a symbolic momentum, vertex, flavor, background, kinetic, or spectral object.
+
+Supports `LinearMomentum`, kinematic polynomials, [`VertexKernel`](@ref) factors, flavor
+polynomials, background polynomials, occupation polynomials, collision kernels, spectral
+self-energy kernels, [`LorentzianSpectralData`](@ref), and finite-width collision
+expressions at supplied numerical or symbolic data.
 """
 evaluate(m::LinearMomentum, basis_momenta) = evaluate_linear_momentum(m, basis_momenta)
 function evaluate(poly::MomentumPolynomial, basis_momenta)
@@ -558,11 +560,12 @@ const _MomentProjectablePublic = Union{
     project(linearized, basis, closure, functional)
     project(linearized, left::Tuple, right::Tuple, closure_fn, functional_fn[, closure_type=Float64[, value_type=Float64]])
 
-Project a collision kernel (nonlinear, linearized, background-evaluated, or integrand) onto
-a moment (`NumberMoment()`, `EnergyMoment()`, or custom descriptor), or project a
-background-linearized collision operator onto a finite-dimensional matrix `K_ij`. Plain
-callables `(right_mode, atom) -> amplitude` and `(left_mode, sector, atom, response) -> entry`
-may be passed directly without constructing wrapper structs.
+Project a collision kernel onto a moment or a linearized collision operator onto a matrix.
+
+Supports nonlinear, linearized, background-evaluated, and integrand collision kernels with
+[`NumberMoment`](@ref), [`EnergyMoment`](@ref), or custom descriptors, as well as
+finite-dimensional matrix assembly `K_ij` using plain callables
+`(right_mode, atom) -> amplitude` and `(left_mode, sector, atom, response) -> entry`.
 """
 project(kernel::_MomentProjectablePublic, ::NumberMoment) = number_moment_projection(kernel)
 project(kernel::_MomentProjectablePublic, ::EnergyMoment) = energy_moment_projection(kernel)
