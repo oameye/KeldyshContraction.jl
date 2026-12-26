@@ -89,9 +89,13 @@ function physical_contractions(diagram::CompositeFourierDiagram{S}) where {S<:St
 end
 
 function Base.isequal(
-    a::CompositeFourierDiagram{S,E1,E2}, b::CompositeFourierDiagram{S,E1,E2}
-) where {S<:Statistics,E1,E2}
-    return isequal(a.fourier, b.fourier) && a.response_edge == b.response_edge
+    a::CompositeFourierDiagram{S1,E1a,E2a}, b::CompositeFourierDiagram{S2,E1b,E2b}
+) where {S1<:Statistics,S2<:Statistics,E1a,E2a,E1b,E2b}
+    return S1 === S2 &&
+           E1a == E1b &&
+           E2a == E2b &&
+           isequal(a.fourier, b.fourier) &&
+           a.response_edge == b.response_edge
 end
 Base.:(==)(a::CompositeFourierDiagram, b::CompositeFourierDiagram) = isequal(a, b)
 function Base.hash(diagram::CompositeFourierDiagram, h::UInt)
@@ -124,9 +128,9 @@ function Base.iterate(collection::CompositeFourierDiagrams, state)
     return iterate(collection.diagrams, state)
 end
 function Base.isequal(
-    a::CompositeFourierDiagrams{C,S,E1,E2}, b::CompositeFourierDiagrams{C,S,E1,E2}
-) where {C<:Number,S<:Statistics,E1,E2}
-    return isequal(a.diagrams, b.diagrams)
+    a::CompositeFourierDiagrams{C1,S1,E1a,E2a}, b::CompositeFourierDiagrams{C2,S2,E1b,E2b}
+) where {C1<:Number,C2<:Number,S1<:Statistics,S2<:Statistics,E1a,E2a,E1b,E2b}
+    return S1 === S2 && E1a == E1b && E2a == E2b && isequal(a.diagrams, b.diagrams)
 end
 Base.:(==)(a::CompositeFourierDiagrams, b::CompositeFourierDiagrams) = isequal(a, b)
 Base.hash(collection::CompositeFourierDiagrams, h::UInt) = hash(collection.diagrams, h)
@@ -181,6 +185,39 @@ function wigner_context(
     self_energy::ResponseSelfEnergy{Comp,S,O,R,P,Ctx}
 ) where {Comp,S,O,R,P,Ctx<:AbstractWignerContext}
     return self_energy.context
+end
+
+function Base.isequal(
+    a::ResponseSelfEnergy{Ca,S1,O1,R1,P1,Ctx1}, b::ResponseSelfEnergy{Cb,S2,O2,R2,P2,Ctx2}
+) where {Ca,Cb,S1<:Statistics,S2<:Statistics,O1,O2,R1,R2,P1,P2,Ctx1,Ctx2}
+    return S1 === S2 &&
+           O1 == O2 &&
+           isequal(a.keldysh, b.keldysh) &&
+           isequal(a.retarded, b.retarded) &&
+           isequal(a.advanced, b.advanced) &&
+           isequal(a.response, b.response) &&
+           isequal(a.polarization, b.polarization) &&
+           isequal(a.target, b.target) &&
+           isequal(a.context, b.context)
+end
+Base.:(==)(a::ResponseSelfEnergy, b::ResponseSelfEnergy) = isequal(a, b)
+function Base.hash(se::ResponseSelfEnergy{Comp,S,O}, h::UInt) where {Comp,S,O}
+    return hash(
+        ResponseSelfEnergy,
+        hash(
+            (
+                O,
+                se.keldysh,
+                se.retarded,
+                se.advanced,
+                se.response,
+                se.polarization,
+                se.target,
+                se.context,
+            ),
+            h,
+        ),
+    )
 end
 
 """

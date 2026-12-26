@@ -35,9 +35,10 @@ frequency_support(reduction::FullRankFrequencyReduction) = reduction.support
 frequency_factor(reduction::FullRankFrequencyReduction) = reduction.factor
 
 function Base.isequal(
-    a::FullRankFrequencyReduction{S}, b::FullRankFrequencyReduction{S}
-) where {S<:Statistics}
-    return isequal(a.loop_basis_indices, b.loop_basis_indices) &&
+    a::FullRankFrequencyReduction{S1}, b::FullRankFrequencyReduction{S2}
+) where {S1<:Statistics,S2<:Statistics}
+    return S1 === S2 &&
+           isequal(a.loop_basis_indices, b.loop_basis_indices) &&
            isequal(a.loop_energies, b.loop_energies) &&
            isequal(a.pivot_spectral_lines, b.pivot_spectral_lines) &&
            isequal(a.support, b.support) &&

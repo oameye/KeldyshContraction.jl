@@ -129,7 +129,7 @@ K_{ij}=\sum_{s,a}\mathcal P_i[s,a,c_{s,a}\psi_j(a)].
 
 The finite-width coefficients `c_{s,a}` already contain the complete self-consistent product-rule response `\bar W\,\delta P+\bar P\,\delta W`. KC still does not choose the trap basis, phase-space quadrature, Chapman--Enskog closure, collective-mode frequency, or pole condition.
 
-Projection requires complete finite-width resolution. If either the offset or distribution branch still contains unsupported sectors, `projected_collision_matrix` throws instead of silently discarding them.
+Projection requires complete finite-width resolution. If either the offset or distribution branch still contains unsupported sectors, `project` (`projected_collision_matrix`) throws instead of silently discarding them.
 
 
 ## External spectral projection

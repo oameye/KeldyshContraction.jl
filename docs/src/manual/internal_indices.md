@@ -103,14 +103,14 @@ KeldyshContraction.filter_large_n
 
 ## Non-local Hartree-Fock and mixed flavored/flavorless models
 
-`contract_internal_indices` also composes directly with 1-loop bilocal `transfer_kernel`
+`contract_indices` also composes directly with 1-loop bilocal `transfer_kernel`
 propagators and self-energies (`NonLocalFourierDressedPropagator` and
 `NonLocalFourierSelfEnergy`). For a bilocal density-density interaction
 `V(x - y) (ψ†_a(x) ψ_a(x)) (ψ†_b(y) ψ_b(y))` under `SUNModel` (or bosonic `ONModel`), the
 Hartree contribution (`V(0)`) receives the closed-loop factor `N δ_{ab}` while the Fock
 exchange contribution (`V(k - q)`) receives `δ_{ab}` (with the bosonic `+1` or fermionic
 `-1` sign already carried by the diagrammatic contraction). Evaluating with
-`evaluate_nonlocal_contribution` yields `N V(0) + V(k - q)` for bosons and
+`evaluate` yields `N V(0) + V(k - q)` for bosons and
 `N V(0) - V(k - q)` for fermions (for example `2 V(0) - V(k - q)` for spin-1/2 electrons).
 Fermionic bilocal vertices require `SUNModel` or `PauliSpinModel(:exchange)`.
 

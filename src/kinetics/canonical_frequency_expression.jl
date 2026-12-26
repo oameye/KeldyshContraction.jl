@@ -28,9 +28,10 @@ function CausalFrequencyDenominator(
 end
 
 function Base.isequal(
-    a::CausalFrequencyDenominator{S}, b::CausalFrequencyDenominator{S}
-) where {S<:Statistics}
-    return isequal(a.loop_coefficients, b.loop_coefficients) &&
+    a::CausalFrequencyDenominator{S1}, b::CausalFrequencyDenominator{S2}
+) where {S1<:Statistics,S2<:Statistics}
+    return S1 === S2 &&
+           isequal(a.loop_coefficients, b.loop_coefficients) &&
            isequal(a.energy, b.energy) &&
            a.infinitesimal == b.infinitesimal
 end

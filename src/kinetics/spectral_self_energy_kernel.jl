@@ -65,6 +65,47 @@ function _spectral_self_energy_frequency_problem(
     )
 end
 
+function _convert_blocked_terms(
+    ::Type{D},
+    blocked::Dict{TrotterFrequencyGroupKey{S},TrotterFrequencyBlockedContribution{C,S}},
+) where {D<:Number,C<:Number,S<:Statistics}
+    D === C && return copy(blocked)
+    out = Dict{TrotterFrequencyGroupKey{S},TrotterFrequencyBlockedContribution{D,S}}()
+    sizehint!(out, length(blocked))
+    for (key, contrib) in blocked
+        terms = CausalFrequencyTerm{D,S}[
+            CausalFrequencyTerm{D,S}(
+                convert(D, term.coefficient), copy(term.denominators), Val(:canonical)
+            ) for term in contrib.expression.terms
+        ]
+        expr = CausalFrequencyExpression{D,S}(terms, Val(:canonical))
+        out[key] = TrotterFrequencyBlockedContribution{D,S}(
+            contrib.key,
+            expr,
+            contrib.kind,
+            contrib.blocked_frequency,
+            copy(contrib.supports),
+        )
+    end
+    return out
+end
+
+function _convert_trotter_terms(
+    ::Type{D}, unresolved::Vector{TrotterFrequencyState{C,S,E1,E2}}
+) where {D<:Number,C<:Number,S<:Statistics,E1,E2}
+    D === C && return copy(unresolved)
+    return TrotterFrequencyState{D,S,E1,E2}[
+        TrotterFrequencyState{D,S,E1,E2}(
+            state.source,
+            convert(D, state.coefficient),
+            state.statistical,
+            state.parameter,
+            copy(state.active_line_indices),
+            copy(state.active_frequency_indices),
+        ) for state in unresolved
+    ]
+end
+
 """
     spectral_self_energy_kernel(Σ)
 
@@ -94,8 +135,8 @@ function spectral_self_energy_kernel(
 
     return SpectralSelfEnergyKernel{D,S,O,E1,E2,G,Ctx}(
         regular,
-        copy(reduced_blocked_terms(reduced)),
-        copy(reduced_trotter_terms(reduced)),
+        _convert_blocked_terms(D, reduced_blocked_terms(reduced)),
+        _convert_trotter_terms(D, reduced_trotter_terms(reduced)),
         target_family(Σ),
         parameters(Σ),
         wigner_context(Σ),

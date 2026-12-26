@@ -27,9 +27,11 @@ function AffineFrequencyConstraint(denominator::CausalFrequencyDenominator{S}) w
 end
 
 function Base.isequal(
-    a::AffineFrequencyConstraint{S}, b::AffineFrequencyConstraint{S}
-) where {S<:Statistics}
-    return isequal(a.loop_coefficients, b.loop_coefficients) && isequal(a.energy, b.energy)
+    a::AffineFrequencyConstraint{S1}, b::AffineFrequencyConstraint{S2}
+) where {S1<:Statistics,S2<:Statistics}
+    return S1 === S2 &&
+           isequal(a.loop_coefficients, b.loop_coefficients) &&
+           isequal(a.energy, b.energy)
 end
 Base.:(==)(a::AffineFrequencyConstraint, b::AffineFrequencyConstraint) = isequal(a, b)
 function Base.hash(constraint::AffineFrequencyConstraint, h::UInt)
@@ -172,8 +174,11 @@ struct AffineSingularSupport{S<:Statistics}
     dependency_rows::Vector{Vector{EnergyCoefficient}}
 end
 
-function Base.isequal(a::AffineSingularSupport{S}, b::AffineSingularSupport{S}) where {S}
-    return isequal(a.independent_constraints, b.independent_constraints) &&
+function Base.isequal(
+    a::AffineSingularSupport{S1}, b::AffineSingularSupport{S2}
+) where {S1<:Statistics,S2<:Statistics}
+    return S1 === S2 &&
+           isequal(a.independent_constraints, b.independent_constraints) &&
            isequal(a.dependency_rows, b.dependency_rows)
 end
 Base.:(==)(a::AffineSingularSupport, b::AffineSingularSupport) = isequal(a, b)

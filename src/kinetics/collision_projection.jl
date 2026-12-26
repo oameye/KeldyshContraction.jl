@@ -138,20 +138,6 @@ function _projected_channel_entry(
     return entry
 end
 
-function _require_finite_width_projection_resolved(response::FiniteWidthLinearization)
-    isempty(finite_width_unsupported_offset_terms(response)) || throw(
-        ArgumentError(
-            "cannot project finite-width response with unresolved offset sectors"
-        ),
-    )
-    isempty(finite_width_unsupported_distribution_terms(response)) || throw(
-        ArgumentError(
-            "cannot project finite-width response with unresolved distribution sectors"
-        ),
-    )
-    return response.terms
-end
-
 """
     projected_collision_matrix(kernel_or_response, basis, closure, functional)
 
@@ -175,20 +161,6 @@ function projected_collision_matrix(
     functional::CollisionProjectionFunctional{V},
 ) where {V<:Number}
     terms = background_linearized_collision_terms(kernel)
-    return _assemble_projected_matrix(
-        (left, right) -> _projected_channel_entry(terms, left, right, closure, functional),
-        basis,
-        V,
-    )
-end
-
-function projected_collision_matrix(
-    response::FiniteWidthLinearization,
-    basis::CollisionProjectionBasis,
-    closure::CollisionPerturbationClosure,
-    functional::CollisionProjectionFunctional{V},
-) where {V<:Number}
-    terms = _require_finite_width_projection_resolved(response)
     return _assemble_projected_matrix(
         (left, right) -> _projected_channel_entry(terms, left, right, closure, functional),
         basis,

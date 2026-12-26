@@ -354,10 +354,6 @@ function DressedPropagator(
     )
 end
 
-function self_energy_type(::Type{Mixed}, dict::SmallCollections.SmallDict)
-    return self_energy_type(Boson, dict)
-end
-
 ########################
 # Mixed 2PI Self-Energy
 ########################

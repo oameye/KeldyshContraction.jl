@@ -102,9 +102,14 @@ function Base.NamedTuple(term::FiniteWidthFrequencyTerm)
 end
 
 function Base.isequal(
-    a::FiniteWidthFrequencyTerm{S,E1,E2}, b::FiniteWidthFrequencyTerm{S,E1,E2}
-) where {S,E1,E2}
-    return a.kind === b.kind && isequal(a.target, b.target) && isequal(a.source, b.source)
+    a::FiniteWidthFrequencyTerm{S1,E1a,E2a}, b::FiniteWidthFrequencyTerm{S2,E1b,E2b}
+) where {S1<:Statistics,S2<:Statistics,E1a,E2a,E1b,E2b}
+    return S1 === S2 &&
+           E1a == E1b &&
+           E2a == E2b &&
+           a.kind === b.kind &&
+           isequal(a.target, b.target) &&
+           isequal(a.source, b.source)
 end
 Base.:(==)(a::FiniteWidthFrequencyTerm, b::FiniteWidthFrequencyTerm) = isequal(a, b)
 function Base.hash(term::FiniteWidthFrequencyTerm, h::UInt)
@@ -233,6 +238,12 @@ end
 function Base.isempty(expression::FiniteWidthEvaluatedExpression)
     return isempty(expression.resolved) && isempty(expression.unsupported)
 end
+Base.length(expression::FiniteWidthEvaluatedExpression) = length(expression.resolved)
+Base.pairs(expression::FiniteWidthEvaluatedExpression) = pairs(expression.resolved)
+Base.iterate(expression::FiniteWidthEvaluatedExpression) = iterate(expression.resolved)
+function Base.iterate(expression::FiniteWidthEvaluatedExpression, state)
+    return iterate(expression.resolved, state)
+end
 
 function resolved_only(
     expr::FiniteWidthEvaluatedExpression{C,S,E1,E2,G,Ctx}
@@ -270,7 +281,7 @@ function _evaluate_finite_width_expression(
     model::LorentzianSpectralModel{M,S},
     ω_external::A,
 ) where {C<:Number,S<:Statistics,E1,E2,G,Ctx<:AbstractWignerContext,M<:Real,A<:Real}
-    D = promote_type(C, M, A)
+    D = promote_type(C, typeof(one(M) / one(M)), typeof(one(A) / one(A)))
     resolved = Dict{FiniteWidthFrequencyTerm{S,E1,E2},D}()
     unsupported = Dict{FiniteWidthFrequencyTerm{S,E1,E2},D}()
     for (term, coefficient) in expression
@@ -339,7 +350,7 @@ function evaluate_finite_width_collision(
     distribution = _evaluate_finite_width_expression(
         collision_distribution_coefficient(collision), model, ω_external
     )
-    D = promote_type(C, M, A)
+    D = promote_type(C, typeof(one(M) / one(M)), typeof(one(A) / one(A)))
     return FiniteWidthEvaluatedCollision{D,S,O,E1,E2,G,Ctx}(
         offset,
         distribution,
@@ -578,4 +589,49 @@ function finite_width_occupation_collision(
         parameters(collision),
         wigner_context(collision),
     )
+end
+
+"""
+    FixedFrequency(ω)
+
+Concrete frequency policy tag selecting evaluation or linearization of a finite-width
+collision expression at a fixed microscopic external frequency `ω`.
+"""
+struct FixedFrequency{T<:Real}
+    ω::T
+end
+
+Base.isequal(a::FixedFrequency, b::FixedFrequency) = isequal(a.ω, b.ω)
+Base.:(==)(a::FixedFrequency, b::FixedFrequency) = isequal(a, b)
+Base.hash(f::FixedFrequency, h::UInt) = hash(FixedFrequency, hash(f.ω, h))
+
+"""
+    IntegrateExternal()
+
+Concrete frequency policy tag selecting evaluation or linearization of a finite-width
+collision expression with the microscopic external spectral line integrated over frequency.
+"""
+struct IntegrateExternal end
+
+"""
+    reduce_frequencies(collision::SpectralDispersiveCollision, ::Type{LorentzianSpectralModel})
+
+Classify every term of `collision` for analytic finite-width Lorentzian frequency reduction
+(factorized repeated/independent lines or one-residual-shell Cauchy convolutions), returning
+a finite-width frequency collision ready for [`evaluate`](@ref) or [`linearize`](@ref).
+"""
+function reduce_frequencies(
+    collision::SpectralDispersiveCollision, ::Type{LorentzianSpectralModel}
+)
+    return finite_width_frequency_collision(collision)
+end
+
+"""
+    reduce_occupations(collision::FiniteWidthEvaluatedCollision)
+
+Lower the analytically resolved branch of an evaluated finite-width collision to occupation
+variables using `F_S = 1 + 2σ_S n_S` and `C_n = σ_S I_package/2`.
+"""
+function reduce_occupations(collision::FiniteWidthEvaluatedCollision)
+    return finite_width_occupation_collision(collision)
 end

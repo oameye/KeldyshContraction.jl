@@ -113,16 +113,14 @@ const ComplexRationals = Complex{Rational{Int64}}
     include("kinetics/collision_linear_response.jl")
     include("kinetics/collision_background_response.jl")
     include("kinetics/spectral_self_energy_kernel.jl")
+    include("kinetics/collision_projection.jl")
+    include("kinetics/occupation_integrands.jl")
+    include("kinetics/collective_mode_poles.jl")
 
     # Finite-width spectral models, collision evaluation, and linear response
     include("finite_width/spectral_models.jl")
     include("finite_width/collision_evaluation.jl")
     include("finite_width/linear_response.jl")
-
-    # Projection, integrands, and collective modes
-    include("kinetics/collision_projection.jl")
-    include("kinetics/occupation_integrands.jl")
-    include("kinetics/collective_mode_poles.jl")
     include("internal_indices.jl")
     include("diagram_internal_indices.jl")
 

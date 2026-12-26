@@ -50,9 +50,22 @@ function physical_contractions(diagram::ResponseAwareWignerDiagram)
 end
 
 function Base.isequal(
-    a::ResponseAwareWignerDiagram{S,E1,E2,Ctx}, b::ResponseAwareWignerDiagram{S,E1,E2,Ctx}
-) where {S<:Statistics,E1,E2,Ctx}
-    return isequal(a.composite, b.composite) &&
+    a::ResponseAwareWignerDiagram{S1,E1a,E2a,Ctx1},
+    b::ResponseAwareWignerDiagram{S2,E1b,E2b,Ctx2},
+) where {
+    S1<:Statistics,
+    S2<:Statistics,
+    E1a,
+    E2a,
+    E1b,
+    E2b,
+    Ctx1<:AbstractWignerContext,
+    Ctx2<:AbstractWignerContext,
+}
+    return S1 === S2 &&
+           E1a == E1b &&
+           E2a == E2b &&
+           isequal(a.composite, b.composite) &&
            isequal(a.external_momentum, b.external_momentum) &&
            isequal(a.context, b.context)
 end

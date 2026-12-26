@@ -21,9 +21,10 @@ function TrotterFrequencyGroupKey(
 end
 
 function Base.isequal(
-    a::TrotterFrequencyGroupKey{S}, b::TrotterFrequencyGroupKey{S}
-) where {S<:Statistics}
-    return isequal(a.sector, b.sector) &&
+    a::TrotterFrequencyGroupKey{S1}, b::TrotterFrequencyGroupKey{S2}
+) where {S1<:Statistics,S2<:Statistics}
+    return S1 === S2 &&
+           isequal(a.sector, b.sector) &&
            isequal(a.active_frequency_indices, b.active_frequency_indices)
 end
 Base.:(==)(a::TrotterFrequencyGroupKey, b::TrotterFrequencyGroupKey) = isequal(a, b)

@@ -858,7 +858,9 @@ struct IndexedDiagramTerm{D,C<:Number}
     index_tensor::IndexTensor
 end
 
-function Base.isequal(a::IndexedDiagramTerm{D,C}, b::IndexedDiagramTerm{D,C}) where {D,C}
+function Base.isequal(
+    a::IndexedDiagramTerm{D1,C1}, b::IndexedDiagramTerm{D2,C2}
+) where {D1,D2,C1<:Number,C2<:Number}
     return isequal(a.diagram, b.diagram) &&
            isequal(a.coefficient, b.coefficient) &&
            isequal(a.index_tensor, b.index_tensor)
@@ -872,7 +874,7 @@ end
     IndexedDiagrams{D,C}
 
 Collection of [`IndexedDiagramTerm`](@ref) entries produced by
-[`contract_internal_indices`](@ref).
+[`contract_indices`](@ref).
 """
 struct IndexedDiagrams{D,C<:Number}
     terms::Vector{IndexedDiagramTerm{D,C}}
@@ -936,9 +938,10 @@ Base.iszero(Γ::IndexedTwoPIEffectiveAction) = iszero(Γ.terms)
 Base.iterate(Γ::IndexedTwoPIEffectiveAction) = iterate(Γ.terms)
 Base.iterate(Γ::IndexedTwoPIEffectiveAction, state) = iterate(Γ.terms, state)
 function Base.isequal(
-    a::IndexedTwoPIEffectiveAction{D1,C1,S,O1}, b::IndexedTwoPIEffectiveAction{D2,C2,S,O2}
-) where {D1,D2,C1,C2,S,O1,O2}
-    return O1 == O2 &&
+    a::IndexedTwoPIEffectiveAction{D1,C1,S1,O1}, b::IndexedTwoPIEffectiveAction{D2,C2,S2,O2}
+) where {D1,D2,C1<:Number,C2<:Number,S1<:Statistics,S2<:Statistics,O1,O2}
+    return S1 === S2 &&
+           O1 == O2 &&
            isequal(a.terms, b.terms) &&
            isequal(a.parameter, b.parameter) &&
            isequal(a.families, b.families)

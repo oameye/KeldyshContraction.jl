@@ -70,6 +70,24 @@ spectral_energy(data::LorentzianSpectralData) = data.energy
 spectral_linewidth(data::LorentzianSpectralData) = data.linewidth
 spectral_residue(data::LorentzianSpectralData) = data.residue
 
+function Base.convert(
+    ::Type{LorentzianSpectralData{C}}, d::LorentzianSpectralData{C}
+) where {C<:Real}
+    return d
+end
+function Base.convert(
+    ::Type{LorentzianSpectralData{C}}, d::LorentzianSpectralData
+) where {C<:Real}
+    return LorentzianSpectralData{C}(
+        convert(C, d.energy), convert(C, d.linewidth), convert(C, d.residue)
+    )
+end
+function Base.promote_rule(
+    ::Type{LorentzianSpectralData{A}}, ::Type{LorentzianSpectralData{B}}
+) where {A<:Real,B<:Real}
+    return LorentzianSpectralData{promote_type(A, B)}
+end
+
 function Base.isequal(a::LorentzianSpectralData, b::LorentzianSpectralData)
     return isequal(a.energy, b.energy) &&
            isequal(a.linewidth, b.linewidth) &&

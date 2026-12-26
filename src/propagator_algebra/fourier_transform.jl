@@ -7,8 +7,8 @@ end
 kinematic_factor(c::FourierContribution) = c.kinematic
 
 function Base.isequal(
-    a::FourierContribution{C}, b::FourierContribution{C}
-) where {C<:Number}
+    a::FourierContribution{C1}, b::FourierContribution{C2}
+) where {C1<:Number,C2<:Number}
     return isequal(a.coefficient, b.coefficient) && isequal(a.kinematic, b.kinematic)
 end
 Base.:(==)(a::FourierContribution, b::FourierContribution) = isequal(a, b)
@@ -50,9 +50,9 @@ function Base.eltype(::Type{FourierDiagrams{C,S,E1,E2}}) where {C,S,E1,E2}
     return Pair{FourierDiagram{S,E1,E2,Nothing},Vector{FourierContribution{C}}}
 end
 function Base.isequal(
-    a::FourierDiagrams{C,S,E1,E2}, b::FourierDiagrams{C,S,E1,E2}
-) where {C,S,E1,E2}
-    return isequal(a.diagrams, b.diagrams)
+    a::FourierDiagrams{C1,S1,E1a,E2a}, b::FourierDiagrams{C2,S2,E1b,E2b}
+) where {C1<:Number,C2<:Number,S1<:Statistics,S2<:Statistics,E1a,E2a,E1b,E2b}
+    return S1 === S2 && E1a == E1b && E2a == E2b && isequal(a.diagrams, b.diagrams)
 end
 Base.:(==)(a::FourierDiagrams, b::FourierDiagrams) = isequal(a, b)
 Base.hash(collection::FourierDiagrams, h::UInt) = hash(collection.diagrams, h)

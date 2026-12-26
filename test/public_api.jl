@@ -339,4 +339,66 @@ end
     @test rationalize(KC.convert_coefficients(Float64, Ls)) == Ls
     L_ch = ChargedInteractionLagrangian(c * q * bar(c) * bar(q), api_k => 1; parameter=:h)
     @test rationalize(KC.convert_coefficients(Float64, L_ch)) == L_ch
+
+    # Review regression checks: render(:latex/:typst), project/linearize moment dispatches,
+    # non-indexed NonLocal evaluate, component/iterate protocols, value equality, mixed/int FW
+    @test !isempty(KC.render(G2, :latex))
+    @test !isempty(KC.render(SelfEnergy(G2), :latex))
+    @test !isempty(KC.render(C, :latex))
+    @test !isempty(KC.render(I, :latex))
+    @test !isempty(KC.render(L_ch, :latex))
+    @test !isempty(KC.render(L_ch, :typst))
+
+    @test KC.project(KC.linearize(C), KC.NumberMoment()) ==
+        KC.number_moment_projection(KC.linearize(C))
+    @test KC.project(lin_bg, KC.EnergyMoment()) == KC.energy_moment_projection(lin_bg)
+    @test KC.linearize(num_proj, bg) == KC.linearize_collision_moment(num_proj, bg)
+    @test KC.project(KC.linearize(C, bg_mom), KC.NumberMoment()) isa
+        KC.CollisionMomentProjection
+    @test KC.linearize(num_proj, bg_mom) isa KC.CollisionMomentProjection
+
+    _, nl_contribs = first(KC.component(G_nl, :retarded))
+    @test KC.evaluate(V, first(nl_contribs), [1.0, 2.0]) isa Number
+
+    @test KC.component(I, :offset) == I.offset
+    @test KC.component(I, :distribution) == I.distribution_coefficient
+    @test KC.component(lin_fw_sc, :total) == lin_fw_sc.terms
+    @test KC.component(lin_fw_sc, :occupation) == lin_fw_sc.occupation
+    @test KC.component(lin_fw_sc, :spectral) == lin_fw_sc.spectral
+    @test length(collect(pairs(lin_fw_sc))) == length(lin_fw_sc)
+    @test length(collect(pairs(ev.offset))) == length(ev.offset)
+
+    @test KC.FixedFrequency(1) == KC.FixedFrequency(1.0)
+    @test hash(KC.FixedFrequency(1)) == hash(KC.FixedFrequency(1.0))
+    j1 = KC.WignerPhaseSpaceJet(1.0, [1.0, 2.0], [3.0, 4.0])
+    j2 = KC.WignerPhaseSpaceJet(1.0, [1.0, 2.0], [3.0, 4.0])
+    @test j1 == j2 && isequal(j1, j2) && hash(j1) == hash(j2)
+
+    # Cross-parameter Fourier equality must not StackOverflow
+    G1_exact = DressedPropagator(L, Val(1), Val(3))
+    G1_float = DressedPropagator(KC.convert_coefficients(Float64, L), Val(1), Val(3))
+    @test fourier_transform(G1_exact) == fourier_transform(G1_float)
+
+    # Mixed real subtypes in LorentzianSpectralModel callback & integer-linewidth promotion
+    @test promote_type(
+        KC.LorentzianSpectralData{Int}, KC.LorentzianSpectralData{Float64}
+    ) === KC.LorentzianSpectralData{Float64}
+    @test convert(KC.LorentzianSpectralData{Float64}, KC.LorentzianSpectralData(1, 2)) ==
+        KC.LorentzianSpectralData(1.0, 2.0)
+    toggle = Ref(false)
+    model_mixed = KC.LorentzianSpectralModel(
+        _ -> begin
+            toggle[] = !toggle[]
+            return if toggle[]
+                KC.LorentzianSpectralData(1, 2)
+            else
+                KC.LorentzianSpectralData(1.5, 0.5)
+            end
+        end, fw, Float64
+    )
+    @test model_mixed isa KC.LorentzianSpectralModel{Float64,Boson}
+    @test_throws ArgumentError KC.LorentzianSpectralModel(_ -> 1.0, fw, Float64)
+    model_int = KC.LorentzianSpectralModel(KC.LorentzianSpectralData(1, 3), fw)
+    ev_int = KC.evaluate(fw, model_int, KC.FixedFrequency(0))
+    @test valtype(typeof(ev_int.offset.resolved)) === ComplexF64
 end
