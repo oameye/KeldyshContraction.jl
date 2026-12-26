@@ -13,12 +13,13 @@ spectral_line_momentum(line::SpectralLineIdentity) = line.momentum
 end
 
 """
-Parameters of one normalized Lorentzian/Breit--Wigner spectral line,
+    LorentzianSpectralData(energy, linewidth[, residue=1])
 
-    A(ω) = Z Γ / ((ω - E)^2 + Γ^2/4).
+Parameters of one normalized Lorentzian/Breit-Wigner spectral line
+``A(\\omega) = Z\\Gamma / ((\\omega - E)^2 + \\Gamma^2/4)``.
 
-`energy`, `linewidth`, and `residue` are explicit so the spectral prescription can be inspected.
-The linewidth must be strictly positive. `Z = 1` is the normalized unit-residue convention.
+`energy`, `linewidth`, and `residue` are explicit so the spectral prescription can be
+inspected. The linewidth must be strictly positive. `Z = 1` is the unit-residue convention.
 """
 struct LorentzianSpectralData{C<:Real}
     energy::C
@@ -100,7 +101,11 @@ function Base.hash(data::LorentzianSpectralData, h::UInt)
     )
 end
 
-"""Explicit line-by-line Lorentzian spectral prescription."""
+"""
+    LorentzianSpectralModel
+
+Explicit line-by-line Lorentzian spectral prescription.
+"""
 struct LorentzianSpectralModel{C<:Real,S<:Statistics}
     data::Dict{SpectralLineIdentity{S},LorentzianSpectralData{C}}
 end

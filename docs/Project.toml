@@ -1,4 +1,19 @@
 [deps]
 Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
+DocumenterCitations = "daee34ce-89f3-4625-b898-19384cb65244"
+DocumenterCodeBlocks = "b6400b83-267f-4b55-9fd8-bffc853bdfd8"
+DocumenterLandingPage = "1c52b33b-3e2f-4e99-b3b5-a6ad63f0d6d2"
 KeldyshContraction = "da6be1f2-7f61-475e-9253-2fea1ca4beca"
 Literate = "98b081ad-f1c9-55d3-8b20-4c87d4299306"
+SymbolicUtils = "d1185830-fcd6-423d-90d6-eec64667417b"
+
+[sources]
+KeldyshContraction = {path = ".."}
+
+[compat]
+Documenter = "1"
+DocumenterCitations = "1"
+DocumenterCodeBlocks = "1"
+DocumenterLandingPage = "0.2"
+Literate = "2"
+SymbolicUtils = "4"

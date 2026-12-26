@@ -1,47 +1,52 @@
-# Equal-time regularisation
-
-Coincident-time propagators are not defined by the continuum contour notation alone. Their value depends on the operator ordering inherited from the discrete-time construction of the path integral.
-
-For an equal-time contraction one must therefore retain whether a field approaches the time slice from above or below,
-
-```math
-t^+=t+0^+,
-\qquad
-t^-=t-0^+.
+```@meta
+CurrentModule = KeldyshContraction
+CollapsedDocStrings = true
 ```
 
-This information is physically relevant before the equal-time limit is taken.
+# [Equal-time regularisation](@id regularisation-theory)
 
-## Trotter origin
+Coincident-time propagators are ambiguous in continuum path-integral notation because their
+value depends on the discrete-time operator ordering inherited from the Trotter construction of
+the coherent-state path integral [Kamenev2011, Sieberer2016, Thompson2023](@cite).
 
-In a coherent-state path integral, normally ordered operators act on neighbouring time slices after Trotter decomposition. Passing directly to a continuum action and setting all times equal erases that ordering information.
+## Trotter origin of infinitesimal shifts
 
-For closed-system vertices this often disappears after the appropriate cancellations. For Lindblad vertices it can change tadpoles, relative factors, and even whether disconnected contributions cancel. A dissipative action therefore has to retain the finite contour displacement implied by its microscopic discretisation.
+In a normally ordered discrete-time action, creation and annihilation fields at the same
+continuum time ``t`` live on neighbouring time slices separated by an infinitesimal step
+``0^+``:
 
-KeldyshContraction.jl represents this provenance explicitly by `Plus`, `Zero`, and `Minus` regularisation labels on fields. These labels are carried through Wick contraction, Fourier transformation, and Wigner transformation.
+```math
+t^+ = t + 0^+,
+\qquad
+t^- = t - 0^+.
+```
+
+For unitary Hamiltonian vertices these shifts often cancel once retarded and advanced pieces are
+combined. For Markovian Lindblad dissipators, however, dropping the shifts before Wick
+contraction and frequency integration changes equal-time tadpoles, relative prefactors, and
+vacuum-diagram cancellations [Thompson2023, Gerbino2025](@cite).
 
 ## Relative equal-time shift
 
-At the kinetic boundary the absolute endpoint labels are replaced by their physical relative shift,
+Every contraction depends only on the relative ordering of its two endpoints,
 
 ```math
-\delta r=r_{\mathrm{out}}-r_{\mathrm{in}}.
+\delta r = r_{\mathrm{out}} - r_{\mathrm{in}},
 ```
 
-Thus propagators such as `G^R(y^+,y)` and `G^R(y,y^-)` represent the same regulated equal-time limit because both have `\delta r=+1`. This allows algebraically equivalent terms to combine without discarding their equal-time prescription.
+where ``r \in \{-1, 0, +1\}`` labels ``t^-``, ``t``, and ``t^+``. Thus ``G^R(y^+, y)`` and
+``G^R(y, y^-)`` represent the same regulated equal-time limit (``\delta r = +1``) and combine
+canonically before frequency integration. In particular, the retarded step function satisfies
 
-The regulator is removed only when the corresponding structural equal-time reduction is performed. It is not absorbed into the generic definition of the spectral function or into an ad hoc numerical factor.
-
-## Practical rule
-
-Use
-
-```julia
-DressedPropagator(...; preserve_regularisation=true)
+```math
+\theta(0^+) = 1,
+\qquad
+\theta(0^-) = 0,
 ```
 
-whenever the interaction contains finite-Trotter shifts, in particular for dissipative jump vertices. Ordinary interactions that do not depend on equal-time ordering can use the default.
+so the regulator selects which causal propagators survive or vanish at coincident times without
+introducing ad hoc subtraction rules.
 
-The package does not invent the microscopic contour ordering of a jump operator. The interaction action must encode the correct finite-Trotter placement; the package then preserves and reduces that information consistently.
-
-This distinction is essential in the two-body-loss examples, where the correct first-order loss kernel follows only after the regulated contour vertex is kept through the kinetic reduction.
+For attaching regularisation labels to fields and preserving them through Wick contraction and
+kinetic reduction, see [Fields and interactions](@ref fields-and-actions-manual) and
+[Propagators and self-energy](@ref propagators-manual).

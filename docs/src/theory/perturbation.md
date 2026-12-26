@@ -1,76 +1,97 @@
-# Perturbation theory and self-consistency
-
-Split the contour action into a Gaussian part and an interaction,
-
-```math
-S=S_0+S_{\mathrm{int}}.
+```@meta
+CurrentModule = KeldyshContraction
+CollapsedDocStrings = true
 ```
 
-Expanding `\exp(iS_{\mathrm{int}})` and applying Wick's theorem expresses interacting correlators in products of Gaussian two-point functions. For the two-point function this produces the usual diagrammatic series.
+# [Perturbation theory and 2PI](@id perturbation-theory)
 
-## From Wick contractions to the self-energy
+Split the contour action into a Gaussian quadratic part and an interaction,
+``S = S_0 + S_{\mathrm{int}}``. Expanding ``\exp(iS_{\mathrm{int}})`` and applying Wick's
+theorem expresses correlators as sums of connected diagrams weighted by combinatorial symmetry
+factors and fermionic permutation parity [Kamenev2011](@cite).
 
-The perturbative Green function may be reorganised into one-particle-irreducible two-point insertions,
+## Dyson equation and 1PI self-energy
 
-```math
-G=G_0+G_0\circ\Sigma\circ G_0
-  +G_0\circ\Sigma\circ G_0\circ\Sigma\circ G_0+\cdots,
-```
-
-or equivalently
+Resumming one-particle-irreducible (1PI) two-point insertions yields the Dyson series
 
 ```math
-G^{-1}=G_0^{-1}-\Sigma.
-```
-
-The self-energy is the 1PI two-point kernel. At fixed order,
-
-```math
-\Sigma=\Sigma^{(1)}+\Sigma^{(2)}+\cdots.
-```
-
-KeldyshContraction.jl performs the Wick expansion, keeps the exact combinatorial prefactors and fermionic permutation signs, removes reducible two-point diagrams, and returns the retarded, advanced, and Keldysh components of `\Sigma`.
-
-Coordinate derivatives remain attached to their contraction endpoints at this stage. They become momentum polynomials only after Fourier transformation.
-
-## Fixed-order and self-consistent approximations
-
-Two approximations that are often conflated should be kept distinct.
-
-A fixed-order calculation evaluates the retained diagrams with the Gaussian propagator,
-
-```math
-\Sigma\approx\Sigma^{(m)}[G_0].
-```
-
-A self-consistent or skeleton approximation keeps a chosen diagram class but dresses its internal lines,
-
-```math
-\Sigma\approx\Sigma^{(m)}[G],
+\hat G = \hat G_0 + \hat G_0 \circ \hat\Sigma \circ \hat G_0 + \cdots,
 \qquad
-G^{-1}=G_0^{-1}-\Sigma[G].
+\hat G^{-1} = \hat G_0^{-1} - \hat\Sigma.
 ```
 
-The first statement selects perturbative diagrams; the second adds a nonlinear Dyson closure and therefore resums infinitely many ordinary perturbative contributions. In a conserving self-consistent approximation the retained skeletons must be chosen consistently--for example from a common `\Phi[G]` functional--rather than dressing an arbitrary subset of diagrams.
+At fixed perturbative order ``O``, ``\hat\Sigma = \sum_{m=1}^{O}\hat\Sigma^{(m)}[G_0]`` is
+obtained by amputating external propagator legs and discarding reducible two-point diagrams.
+More generally, amputating all ``N \ge 2`` external legs of connected 1PI diagrams yields the
+``N``-point effective vertex ``\Gamma^{(N)}`` (with ``\Gamma^{(2)} = -\Sigma`` at ``N = 2``).
 
-`SelfEnergy(G)` retains the package's existing fixed-order 1PI semantics. For a diagrammatic Dyson/2PI organization, `KeldyshContraction.skeleton_self_energy(G)` applies the additional two-particle-irreducibility condition: removing any pair of bulk propagator lines must leave the diagram connected once the external points are joined by the closing line of the vacuum diagram, that is, every component left by the cut must contain an external vertex. This removes 1PI self-energy-insertion diagrams while retaining genuine skeletons. The same selector is available before or after Fourier transformation, and it returns the ordinary self-energy representation so all downstream Wigner and kinetic transformations are unchanged.
+When an interaction combines multiple physical processes, ``S_{\mathrm{int}} = g S_g + \gamma S_\gamma``,
+each perturbative monomial (``g^2``, ``g\gamma``, ``\gamma^2``) defines an independent sector.
 
-```@docs
-KeldyshContraction.skeleton_self_energy
-```
+## Two-particle-irreducible (2PI) effective action
 
-The package still does **not** iterate the Dyson equation to self-consistency. Skeleton selection determines which exact diagrams are supplied to such a closure; the nonlinear self-consistent solver itself remains outside the package.
+A conserving self-consistent approximation evaluates self-energy skeletons on the full propagator
+``G`` by deriving ``\Sigma[G]`` from a common generating functional [Baym1962, Cornwall1974, Berges2004](@cite).
+The 2PI effective action ``\Gamma[\varphi, G]`` has an interaction part ``\Gamma_2[\varphi, G]``
+equal to the sum of all closed, connected, two-particle-irreducible vacuum skeleton diagrams
+constructed from full propagators ``G``.
 
-## Multiple processes
-
-Different interactions may be combined while keeping their perturbative parameters distinct. If
+Crucially, ``\Gamma_2[G]`` is a functional of the **formal** full propagator matrix before
+imposing physical causality identities (such as ``G_{qq} = 0``). Functional differentiation with
+respect to the oriented propagator gives the self-energy,
 
 ```math
-S_{\mathrm{int}}=gS_g+\gamma S_\gamma,
+\Sigma_{ab}(x, x') = \eta_a\,\frac{\delta \Gamma_2[G]}{\delta G_{ba}(x', x)},
 ```
 
-then second order contains separate `g^2`, `g\gamma`, and `\gamma^2` sectors. The package preserves that provenance through the self-energy and kinetic pipeline rather than expanding all processes into one anonymous expression.
+with ``\eta_B = +i`` for bosons and ``\eta_F = -i`` for fermions. Only after differentiation are
+internal and external lines restricted to the physical Keldysh manifold: cutting a formal
+``G_{qq}`` line is what generates the physical Keldysh self-energy ``\Sigma^K``.
 
-This becomes important for open systems: coherent and dissipative vertices can contribute different shell, principal-value, and singular sectors even when they share the same fields.
+A second functional derivative produces the 2PI Bethe–Salpeter four-point kernel,
 
-See [Equal-time regularisation](regularisation.md) for the additional ordering information required by coincident-time dissipative vertices.
+```math
+\Lambda^{(a,b)}_{r_1 c_1; r_2 c_2}(x_1, x_1'; x_2, x_2')
+= \frac{\delta \Sigma^{(a)}_{r_1 c_1}(x_1, x_1')}{\delta G^{(b)}_{c_2 r_2}(x_2', x_2)}
+= \eta_a \frac{\delta^2 \Gamma_2}{\delta G^{(b)}_{c_2 r_2}(x_2', x_2)\,\delta G^{(a)}_{c_1 r_1}(x_1', x_1)}.
+```
+
+## Nambu–Gor'kov anomalous propagators and symmetry breaking
+
+When ``U(1)`` symmetry is broken, both a classical condensate ``\varphi`` and anomalous
+pairings ``F = -i\langle \psi\psi\rangle``, ``\bar F = -i\langle \bar\psi\bar\psi\rangle`` can
+appear [Berges2004](@cite).
+
+Shifting a bosonic field around a uniform background on the Keldysh contour,
+
+```math
+\psi_c(x) \to \varphi_c + \delta\psi_c(x),
+\qquad
+\psi_q(x) \to \varphi_q + \delta\psi_q(x),
+```
+
+splits the interaction into classical (``L_0``), linear (``L_1``), quadratic Bogoliubov
+(``L_2``), cubic Beliaev–Landau (``L_3``), and higher fluctuation sectors. Keeping ``\varphi_q``
+symbolic until after differentiation yields the one-point condensate equation of motion,
+
+```math
+\left.\frac{\delta \Gamma[\varphi, G]}{\delta \bar\varphi_q}\right|_{\varphi_q = 0} = 0,
+```
+
+combining the Gross–Pitaevskii tree-level term, one-loop equal-time tadpoles, and higher-loop
+2PI damping terms. In the doubled Nambu–Gor'kov basis ``(\psi, \bar\psi)^T``, differentiating
+``\Gamma_2`` with respect to the normal and anomalous propagator blocks yields the ``2 \times 2``
+Nambu self-energy matrix.
+
+## Internal symmetries and large-N expansion
+
+For fields carrying ``N`` internal flavor or spin components with diagonal propagators, each
+diagram acquires an exact polynomial factor in ``N`` from contracting Kronecker deltas,
+Levi–Civita tensors, or Pauli matrices. Rescaling the coupling as ``g \sim 1/N`` (or
+``g \sim 1/\sqrt{N}`` for cubic mediator couplings) organizes diagrams by powers of ``1/N``,
+separating leading-order (LO) bubbles and Hartree tadpoles from next-to-leading-order (NLO)
+exchange and sunset contributions [Berges2004](@cite).
+
+For the corresponding user workflows, see [Propagators and self-energy](@ref propagators-manual),
+[2PI effective action and condensates](@ref twopi-and-condensates-manual), and
+[Internal symmetries and large-N](@ref internal-indices-manual).

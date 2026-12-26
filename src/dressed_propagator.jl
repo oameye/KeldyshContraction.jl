@@ -14,6 +14,21 @@ order `O`, and optional stage metadata `M` are encoded in the type.
 
 # Fields
 $(DocStringExtensions.FIELDS)
+
+# Examples
+
+```jldoctest
+julia> @qfields ϕ::Boson; c, q = ϕ[Classical], ϕ[Quantum];
+
+julia> L = InteractionLagrangian(-((1//2) * (c^2 + q^2) * bar(c) * bar(q) + (1//2) * c * q * (bar(c)^2 + bar(q)^2)), :g);
+
+julia> G = DressedPropagator(L, Val(1), Val(3));
+
+julia> KeldyshContraction.order(G), KeldyshContraction.statistics(G)
+(1, Boson)
+```
+
+See also [`SelfEnergy`](@ref), [`fourier_transform`](@ref), [Perturbation theory and 2PI](@ref perturbation-theory).
 """
 struct DressedPropagator{R,S<:Statistics,O,M} <: AbstractTwoPointFunction{S}
     "The Keldysh component of the propagator"
@@ -40,6 +55,21 @@ type.
 
 # Fields
 $(DocStringExtensions.FIELDS)
+
+# Examples
+
+```jldoctest
+julia> @qfields ϕ::Boson; c, q = ϕ[Classical], ϕ[Quantum];
+
+julia> L = InteractionLagrangian(-((1//2) * (c^2 + q^2) * bar(c) * bar(q) + (1//2) * c * q * (bar(c)^2 + bar(q)^2)), :g);
+
+julia> Σ = SelfEnergy(L, Val(1), Val(3));
+
+julia> length(KeldyshContraction.component(Σ, :retarded))
+1
+```
+
+See also [`DressedPropagator`](@ref), [`TwoPIEffectiveAction`](@ref), [Perturbation theory and 2PI](@ref perturbation-theory).
 """
 struct SelfEnergy{R,S<:Statistics,O,M} <: AbstractTwoPointFunction{S}
     "The Keldysh component of the self-energy."

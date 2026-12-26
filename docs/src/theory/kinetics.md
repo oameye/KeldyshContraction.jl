@@ -1,132 +1,108 @@
-# Quantum kinetic theory
-
-Quantum transport follows from the Keldysh Dyson equation after separating spectral information from the distribution function. KeldyshContraction.jl focuses on the collision side of this derivation and keeps each approximation explicit.
-
-## From Dyson to the kinetic equation
-
-Write the exact Keldysh propagator as
-
-```math
-G^K=G^R\circ F-F\circ G^A,
+```@meta
+CurrentModule = KeldyshContraction
+CollapsedDocStrings = true
 ```
 
-where `\circ` denotes space-time convolution. Combining the left and right Dyson equations gives
+# [Quantum kinetic theory](@id kinetics-theory)
+
+Quantum kinetic equations follow from the Keldysh Dyson equation after separating spectral
+dynamics from the distribution function [KadanoffBaym1962, Kamenev2011, Gerbino2025](@cite).
+
+## Kadanoff–Baym equation
+
+Substituting the exact parametrization ``G^K = G^R \circ F - F \circ G^A`` into the left and
+right Dyson equations eliminates the bare inverse propagator on the right-hand side and gives
+the off-shell kinetic identity
 
 ```math
-[F,G_0^{-1}]_\circ
-=\Sigma^K-\Sigma^R\circ F+F\circ\Sigma^A.
+\left[F, G_0^{-1} - \operatorname{Re}\Sigma^R\right]_\circ
+= \Sigma^K - \Sigma^R \circ F + F \circ \Sigma^A.
 ```
 
-The left-hand side generates streaming and gradient corrections. The right-hand side is the collision term. This identity is off shell and does not assume a quasiparticle form.
+The left-hand side generates free streaming and mean-field drift; the right-hand side is the
+collision functional. No quasiparticle or gradient approximation has been made at this stage.
 
-## Wigner representation
+## Wigner transformation and Moyal expansion
 
-For a two-point function `G(x_1,x_2)`, introduce centre and relative coordinates,
+Introducing centre and relative coordinates for any two-point function ``A(x_1, x_2)``,
 
 ```math
-X=\frac{x_1+x_2}{2},
+X = \frac{x_1 + x_2}{2},
 \qquad
-s=x_1-x_2,
+s = x_1 - x_2,
 ```
 
-and Fourier transform in `s`. Convolutions become Moyal products. Expanding the Moyal product converts the left-hand commutator into the familiar drift/Poisson-bracket structure. The current collision compiler uses the homogeneous zeroth-gradient limit for the right-hand side, where the products reduce to ordinary multiplication.
-
-With
+and Fourier transforming in ``s`` maps space-time convolutions ``A \circ B`` to the Moyal star
+product,
 
 ```math
-A_\Sigma=i\left(\Sigma^R-\Sigma^A\right),
+(A \star B)(X, p) = A(X, p)\,B(X, p) + \frac{i}{2}\{A, B\}_{\mathrm{PB}} + \mathcal{O}(\partial_X^2),
 ```
 
-the collision combination becomes
+where ``\{A, B\}_{\mathrm{PB}} = \partial_X A \cdot \partial_p B - \partial_p A \cdot \partial_X B``
+is the phase-space Poisson bracket. Retaining first-order gradients on the left-hand side yields
+the Vlasov drift term, while the homogeneous zeroth-gradient limit on the right-hand side
+reduces convolutions to ordinary products:
 
 ```math
-I_{\mathrm{coll}}
-=i\Sigma^K-iF_k\left(\Sigma^R-\Sigma^A\right)
-=i\Sigma^K-F_kA_\Sigma.
-```
-
-It is formed from the **complete** retarded and advanced self-energies. Products of causal propagators are therefore reduced only after the full Kadanoff--Baym combination has been assembled.
-
-For internal lines at zeroth gradient order,
-
-```math
-G^K=-iFA,
-```
-
-with the statistics-dependent occupation maps
-
-```math
-F_B=1+2n_B,
+I_{\mathrm{coll}}(k)
+= i\Sigma^K(k) - F(k)\,A_\Sigma(k),
 \qquad
-F_F=1-2n_F.
+A_\Sigma = i\left(\Sigma^R - \Sigma^A\right).
 ```
 
-The collision-reduction algorithm itself is consequently shared by bosons and fermions; statistics enters through the field algebra, Wick signs, and the final map from `F` to `n`.
+Forming ``I_{\mathrm{coll}}`` from the complete retarded, advanced, and Keldysh self-energies
+before taking any on-shell limit is essential so that causal cancellations occur at the level of
+the field theory.
 
-## Spectral and dispersive parts
+## Spectral–dispersive decomposition and strict quasiparticle reduction
 
-A causal propagator carries both spectral and dispersive information. Frequency reduction therefore retains both
+Splitting retarded and advanced propagators into spectral and dispersive parts,
 
 ```math
-\delta(\Delta E),
+G^R = D - \frac{i}{2}A,
 \qquad
-\operatorname{PV}\!\left(\frac{1}{\Delta E}\right).
+G^A = D + \frac{i}{2}A,
 ```
 
-The shell terms generate on-shell gain/loss processes. Principal-value terms describe virtual dispersive contributions and are not discarded merely because they are off shell. Momentum conservation is exact; equivalent loop-coordinate choices are quotiented only after the occupation polynomial is formed.
+and substituting ``G^K = -iFA`` expresses ``I_{\mathrm{coll}}`` as a sum of routed products of
+``A``, ``D``, and ``F`` factors. In the strict quasiparticle limit, ``A(\omega, k) = 2\pi\delta(\omega - \varepsilon_k)``
+and ``D(\omega, k) = \operatorname{PV}(1 / (\omega - \varepsilon_k))``. Exact frequency
+integration produces on-shell energy-conserving deltas ``\delta(\Delta E)`` alongside off-shell
+principal-value sectors ``\operatorname{PV}(1/\Delta E)``.
 
-## Strict quasiparticle reduction
-
-In the strict quasiparticle limit the spectral support collapses onto single-particle shells. After the external frequency is projected onto its physical shell, the finite part takes the schematic form
+Converting ``F_S = 1 + 2\sigma_S n_S`` with the collision normalization
+``C_n = \frac{\sigma_S}{2} I_{\mathrm{coll}}`` and quotienting equivalent dummy-loop momentum
+relabelings gives the canonical Boltzmann-type collision kernel,
 
 ```math
-C[n](k)
-=\int_{\boldsymbol q\ldots}
-\mathcal K(k,\boldsymbol q,\ldots)
-\,\mathcal N[n]
-\,\delta(\Delta E),
+C[n](k) = \int_{\boldsymbol{q}\ldots}
+\mathcal{K}(k, \boldsymbol{q}, \ldots)\,\mathcal{N}[n]\,\delta(\Delta E)
++ (\text{principal-value sectors}).
 ```
 
-with principal-value sectors retained when present. `\mathcal K` is the exact momentum polynomial produced by the vertices and `\mathcal N[n]` is the bosonic or fermionic occupation polynomial.
+When degenerate retarded and advanced poles coalesce in a frequency integral, the strict
+quasiparticle limit produces a genuine pinch singularity. Such terms have no finite sharp-shell
+value and require either explicit finite-width broadening or Dyson resummation; see
+[Finite-width spectral models](@ref finite-width-theory).
 
-Not every causal structure has a finite strict-quasiparticle limit. Degenerate retarded/advanced poles can produce a genuine pinch singularity. Such terms remain explicit blockers; KeldyshContraction.jl does **not** assign them an arbitrary finite coefficient. Finite-width or resummed kinetics is a separate approximation.
+## Linearization, moment projection, and collective modes
 
-The package derives `C[n]`; it does not currently construct or solve the streaming equation on the left-hand side.
+Linearizing ``C[n]`` around a background occupation state ``\bar n`` gives the exact first
+Fréchet derivative,
 
-## Compiler chain
-
-The ordinary interface hides the mechanics without hiding the approximation:
-
-```text
-DressedPropagator sector G
-  ↓ collision_kernel
-C[n]
+```math
+\delta C\big|_{\bar n}
+= \sum_{s,a} c_{s,a}(\bar n)\,\delta n_a.
 ```
 
-For derivations and diagnostics, the same call can be unpacked into the certified compiler:
+Given a left basis of test observables ``\{\phi_i\}`` (such as particle number ``\phi = 1`` or
+quasiparticle energy ``\phi = \varepsilon_k``) and a right basis of perturbation amplitudes
+``\{\psi_j\}``, projecting the linearized operator produces the finite-dimensional collision
+matrix ``K_{ij}``. Combined with the streaming matrix ``M_{\mathrm{stream}}``, the secular
+equation ``\det(-i\Omega\,S + M(\Omega)) = 0`` determines the complex collective-mode poles
+``\Omega = \omega - i\gamma``.
 
-```text
-G
-  ↓ fourier_transform
-Fourier propagator
-  ↓ SelfEnergy
-Σᴿ,Σᴬ,Σᴷ
-  ↓ wigner_transform
-Wigner self-energy
-  ↓ kinetic_expression
-spectral/statistical self-energy
-  ↓ off_shell_collision
-Kadanoff--Baym collision expression
-  ↓ spectral_dispersive
-spectral/dispersive basis
-  ↓ reduce_frequencies
-shell / PV / blocked frequency support
-  ↓ reduce_occupations
-occupation polynomial
-  ↓ quotient_momenta
-canonical loop representation
-  ↓ collision_kernel
-C[n]
-```
-
-The [Kinetic reduction](../manual/kinetics.md) manual page documents the corresponding public functions, while the canonical examples execute each stage and render its physics directly.
+For the step-by-step compiler and linear-response API, see
+[Fourier and Wigner transforms](@ref transforms-manual) and
+[Kinetic reduction and linear response](@ref kinetics-manual).

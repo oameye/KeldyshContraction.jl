@@ -136,10 +136,18 @@ function linearize_collision_kernel(
     )
 end
 
-"""Marker for the particle-number moment, whose collision test function is one."""
+"""
+    NumberMoment()
+
+Marker for the particle-number moment, whose collision test function is one.
+"""
 struct NumberMoment end
 
-"""Marker for the single-particle-energy moment of the external kinetic leg."""
+"""
+    EnergyMoment()
+
+Marker for the single-particle-energy moment of the external kinetic leg.
+"""
 struct EnergyMoment end
 
 """

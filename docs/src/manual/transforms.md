@@ -1,77 +1,57 @@
-# Fourier and Wigner representations
-
-`fourier_transform` converts coordinate-space diagrams to an exact momentum-space representation. Momentum conservation is solved symbolically and coordinate derivatives become momentum polynomials.
-
-For a perturbative self-energy, Fourier routing must happen before amputation:
-
-```julia
-GF = fourier_transform(G)
-ΣF = SelfEnergy(GF)
+```@meta
+CurrentModule = KeldyshContraction
 ```
 
-A coordinate-space `SelfEnergy` has already removed its external propagators and therefore cannot prove that derivative momentum factors at those endpoints were retained. Direct `fourier_transform(::SelfEnergy)` is rejected for that reason.
+# [Fourier and Wigner transforms](@id transforms-manual)
 
-The 2PI route uses the same ordering. `twopi_fourier_self_energy` cuts the target full-propagator line while its interaction endpoints still exist, attaches the physical external propagator segments, routes and derivative-lowers the complete two-point graph, and only then amputates those segments.
+Coordinate-space diagrams are converted to momentum space with exact momentum conservation and
+derivative lowering before entering the Wigner and kinetic stages. For the Wigner–Moyal
+definitions, see [Quantum kinetic theory](@ref kinetics-theory).
 
-```julia
-ΣF = KeldyshContraction.twopi_fourier_self_energy(Γ2, ψ)
+## Fourier and Wigner transformation
+
+Always apply [`fourier_transform`](@ref) to a [`DressedPropagator`](@ref) before extracting
+[`SelfEnergy`](@ref): coordinate-space amputation discards external propagators before
+endpoint derivatives are lowered to momentum polynomials, so `fourier_transform(::SelfEnergy)`
+is intentionally rejected. For 2PI effective actions, call `fourier_transform(Γ2, target)`
+directly.
+
+Pass `gradient_order=Val(0)` to [`wigner_transform`](@ref) for homogeneous kinetics (used by
+[`collision_kernel`](@ref)) or `gradient_order=Val(1)` to retain an
+[`InhomogeneousWignerContext`](@ref). Inspect routed line momenta with [`momentum`](@ref).
+
+```@example transforms
+using KeldyshContraction
+
+@qfields ϕ::Boson
+c, q = ϕ[Classical], ϕ[Quantum]
+elastic = -((1 // 2) * (c^2 + q^2) * bar(c) * bar(q) + (1 // 2) * c * q * (bar(c)^2 + bar(q)^2))
+L = InteractionLagrangian(elastic, :g)
+
+G1 = DressedPropagator(L, Val(1), Val(3))
+ΣF = SelfEnergy(fourier_transform(G1))
+ΣW = wigner_transform(ΣF; gradient_order=Val(0))
 ```
 
 ```@docs
 fourier_transform
-KeldyshContraction.twopi_fourier_self_energy
-KeldyshContraction.evaluate_kinematic_factor
-```
-
-## Non-local and momentum-dependent vertices
-
-For non-local interactions such as `V(x - y) ψ̄(x) ψ(x) ψ̄(y) ψ(y)` or general `n`-leg
-momentum-dependent kernels `V(p_1, ..., p_n)`, construct a [`KeldyshContraction.VertexKernel`](@ref)
-(or [`KeldyshContraction.transfer_kernel`](@ref)) and attach it to ordered field legs with
-[`KeldyshContraction.nonlocal_vertex`](@ref) or [`KeldyshContraction.NonLocalVertex`](@ref).
-[`KeldyshContraction.fourier_dressed_propagator`](@ref) supports arbitrary perturbation order
-`Val(O)` and tracks the exact routed momentum entering each vertex slot at every bulk vertex
-(returned via [`KeldyshContraction.vertex_factors`](@ref)), so Hartree (`V(0)`) and Fock
-(`V(k - q)`) contractions at one loop and direct RPA bubble (`V(q)^2`) versus exchange sunset
-(`V(q_1) V(q_2)`) diagrams at two loops remain distinct after amputation with `SelfEnergy`.
-Equal-time `advanced_to_retarded` simplification is not applied (matching
-`DressedPropagator(...; simplify=false)`), while causal loop filtering treats each bulk vertex
-as an instantaneous spatial interaction `V(x - y) δ(t_x - t_y)`.
-
-```@docs
-KeldyshContraction.VertexKernel
-KeldyshContraction.VertexFactor
-KeldyshContraction.NonLocalVertex
-KeldyshContraction.NonLocalFourierContribution
-KeldyshContraction.transfer_kernel
-KeldyshContraction.nonlocal_vertex
-KeldyshContraction.vertex_kernel
-KeldyshContraction.vertex_factors
-KeldyshContraction.vertex_arguments
-KeldyshContraction.fourier_dressed_propagator
-KeldyshContraction.evaluate_vertex_factor
-KeldyshContraction.evaluate_nonlocal_contribution
-```
-
-`wigner_transform` then separates centre and relative coordinates. The gradient order is explicit: `Val(0)` produces a homogeneous Wigner representation (used by the kinetic compiler) and `Val(1)` produces an inhomogeneous Wigner representation with [`KeldyshContraction.InhomogeneousWignerContext`](@ref), alongside first-gradient Moyal star-product helpers.
-
-```julia
-ΣW0 = wigner_transform(ΣF; gradient_order=Val(0))
-ΣW1 = wigner_transform(ΣF; gradient_order=Val(1))
-```
-
-```@docs
 wigner_transform
-KeldyshContraction.InhomogeneousWignerContext
-KeldyshContraction.WignerPhaseSpaceJet
-KeldyshContraction.moyal_poisson_bracket
-KeldyshContraction.moyal_star_product
-KeldyshContraction.vlasov_drift_term
-KeldyshContraction.kadanoff_baym_gradient_lhs
+momentum
 ```
 
-Both transformations preserve the semantic retarded, advanced, and Keldysh components and the physical target-field provenance. Finite equal-time regularisation is also preserved until the kinetic reduction resolves it.
+## First-gradient Moyal and Vlasov calculus
 
-Users normally do not need to construct or dispatch on the Fourier/Wigner intermediate types. Pass the returned object directly to the next stage of the workflow.
+For spatially or temporally inhomogeneous systems, encode the local value and phase-space
+gradients of a two-point function in a [`WignerPhaseSpaceJet`](@ref). Combine jets using
+[`moyal_poisson_bracket`](@ref) and [`moyal_star_product`](@ref), or assemble the Vlasov drift
+and Kadanoff–Baym left-hand side directly with [`vlasov_drift_term`](@ref) and
+[`kadanoff_baym_gradient_lhs`](@ref).
 
-See [Quantum kinetic theory](../theory/kinetics.md) for the approximation made after the Wigner representation is formed.
+```@docs
+InhomogeneousWignerContext
+WignerPhaseSpaceJet
+moyal_poisson_bracket
+moyal_star_product
+vlasov_drift_term
+kadanoff_baym_gradient_lhs
+```

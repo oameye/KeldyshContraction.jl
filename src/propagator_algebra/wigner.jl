@@ -22,6 +22,8 @@ function Base.hash(context::HomogeneousWignerContext, h::UInt)
 end
 
 """
+    InhomogeneousWignerContext(center_coordinate=:X)
+
 Center-coordinate context for inhomogeneous Wigner representations (`gradient_order = Val(1)`).
 
 Records the symbolic center-coordinate label `center_coordinate::Symbol` (default `:X`).
@@ -401,8 +403,9 @@ function wigner_transform(
 end
 
 """
-First-order Wigner phase-space jet `(value, dX, dp)` of a function `A(X, p)` at one center
-coordinate `X` and relative momentum `p`.
+    WignerPhaseSpaceJet(value, dX, dp)
+
+First-order Wigner phase-space jet `(value, dX, dp)` of a function `A(X, p)`.
 
 `dX` and `dp` may be scalars (1D) or tuples/vectors of matching phase-space dimension.
 """
@@ -554,9 +557,10 @@ end
         G_re::WignerPhaseSpaceJet,
     )
 
-Evaluate the first-order Wigner gradient left-hand side of the Kadanoff-Baym kinetic equation
-from evaluated [`WignerPhaseSpaceJet`](@ref) objects `(G0_inv, Re Σ^R, G^K, Σ^K, Re G^R)` at
-a phase-space point `(X, p)`:
+Evaluate the first-order Wigner gradient left-hand side of the Kadanoff-Baym equation.
+
+Takes evaluated [`WignerPhaseSpaceJet`](@ref) objects `(G0_inv, Re Σ^R, G^K, Σ^K, Re G^R)` at
+a phase-space point `(X, p)` and returns:
 
 ```math
 \\{G_0^{-1} - \\mathrm{Re}\\,\\Sigma^R, G^K\\}_{PB} - \\{\\Sigma^K, \\mathrm{Re}\\,G^R\\}_{PB}.

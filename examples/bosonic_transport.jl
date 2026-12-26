@@ -1,8 +1,9 @@
-# # Bosonic scattering and two-body loss
+# # [Bosonic scattering and two-body loss](@id bosonic-transport-example)
 #
 # Consider one complex bosonic field with coherent contact scattering and Markovian
-# two-body loss. We first ask for the physical collision kernel directly, then follow
-# the same calculation through the objects that carry the derivation.
+# two-body loss [Sieberer2016, Thompson2023, Gerbino2025](@cite). We first compile the
+# physical collision kernel directly, unpack the exact compiler stages, and finally show
+# linear-response projection and finite-width Lorentzian evaluation.
 
 using KeldyshContraction
 import KeldyshContraction as KC
@@ -13,16 +14,17 @@ c, q = ϕ[Classical], ϕ[Quantum]
 
 # ## Microscopic interaction
 #
-# For the coherent contact interaction we use the standard bosonic Keldysh vertex,
-# with the coupling kept outside the field polynomial.
+# For the coherent contact interaction we use the standard bosonic RAK vertex, keeping
+# the coupling outside the field polynomial:
 
 elastic = -(
     (1 // 2) * (c^2 + q^2) * bar(c) * bar(q) + (1 // 2) * c * q * (bar(c)^2 + bar(q)^2)
 )
 
-# The dissipative vertex retains its finite Trotter ordering. The `+` and `-` labels
-# distinguish the two sides of an equal-time contraction until the causal reduction
-# removes the regulator structurally.
+# The dissipative two-body loss vertex retains its finite Trotter ordering
+# [Thompson2023](@cite). The `Plus` and `Minus` regulators distinguish the two sides of
+# an equal-time contraction until causal frequency reduction removes the regulator
+# structurally:
 
 plus = Regularisation.Plus
 minus = Regularisation.Minus
@@ -39,139 +41,101 @@ Lg = InteractionLagrangian(elastic, :g)
 Lγ = InteractionLagrangian(loss, :γ)
 L = Lg + Lγ
 
-# The full action `L` keeps the perturbative sectors `g`, `γ`, `g^2`, `gγ`, ...
-# distinct. If only one sector is needed, constructing from the corresponding process
-# avoids generating unrelated diagrams.
+# ## First-order two-body loss kernel
 #
-# ## The physical loss kernel
-#
-# For the first-order loss problem the ordinary user-facing calculation is just the
-# perturbative propagator followed by `collision_kernel`.
+# For the first-order loss problem, the direct workflow constructs the dressed propagator
+# and compiles it with `collision_kernel`:
 
 Gγ = DressedPropagator(Lγ, Val(1), Val(3))
 Cγ = collision_kernel(Gγ)
 Cγ
 
-# In the normalization used here the result is
+# In this normalization the first-order loss kernel is
 #
 # ```math
-# C_n^{(\gamma)}(k)=-4\gamma\int_q n_k n_q.
+# C_n^{(\gamma)}(k) = -4\gamma \int_q n_k n_q.
 # ```
 #
-# The compact call is the endpoint. To see where that kernel comes from, we now expose
-# the same derivation without changing the calculation.
+# ## Step-by-step derivation
 #
-# ## From diagrams to the kinetic equation
+# To inspect each physical approximation along the compiler chain, unpack
+# `collision_kernel(Gγ)` stage by stage.
 #
-# Fourier transformation assigns exact momentum variables to the coordinate-space
-# contractions. The resulting object already shows the routed propagator expression.
+# First, `fourier_transform` solves momentum conservation symbolically, and `SelfEnergy`
+# amputates external legs and removes reducible diagrams:
 
 GF = fourier_transform(Gγ)
-GF
-
-# The 1PI self-energy is then obtained by amputating the external propagators and
-# removing reducible two-point diagrams. This is a fixed-order perturbative
-# self-energy, not a self-consistent Dyson solution.
-
 ΣF = SelfEnergy(GF)
 ΣF
 
-# Passing to Wigner variables separates centre and relative coordinates. For the
-# homogeneous collision problem we keep the zeroth-gradient contribution.
+# Next, `wigner_transform` at zeroth gradient order separates centre and relative
+# coordinates, `kinetic_expression` substitutes ``G^K = -iFA``, and `off_shell_collision`
+# assembles the Kadanoff–Baym combination ``I_{\mathrm{coll}} = i\Sigma^K - F_k A_\Sigma``:
 
 ΣW = wigner_transform(ΣF; gradient_order=Val(0))
-ΣW
-
-# The kinetic representation replaces internal Keldysh propagators by spectral and
-# statistical objects. At this order,
-#
-# ```math
-# G^K=-iFA.
-# ```
-
 KΣ = KC.kinetic_expression(ΣW)
-KΣ
-
-# The full Kadanoff--Baym collision combination is formed before any shell projection,
-#
-# ```math
-# I_{\rm coll}=i\Sigma^K-F_k A_\Sigma,
-# \qquad
-# A_\Sigma=i(\Sigma^R-\Sigma^A).
-# ```
-#
-# This ordering matters: cancellations between the self-energy components belong to
-# the collision identity itself and must occur before frequency reduction.
-
 I = KC.off_shell_collision(KΣ)
 I
 
-# ## Resolving the causal structure
-#
-# Retarded and advanced propagators are decomposed into spectral and dispersive parts,
-#
-# ```math
-# G^R=D-\frac{i}{2}A,
-# \qquad
-# G^A=D+\frac{i}{2}A.
-# ```
-#
-# The displayed object below is the resulting concrete `A/D/F` integrand, not merely a
-# label for this transformation.
+# Separating retarded and advanced propagators into spectral (``A``) and dispersive
+# (``D``) pieces prepares exact internal-frequency integration:
 
 SD = KC.spectral_dispersive(I)
-SD
-
-# Internal frequencies can now be integrated exactly. Regular terms retain their
-# physical shell or principal-value support, while genuine pinches remain explicit
-# blockers rather than being assigned a finite value.
-
 R = KC.reduce_frequencies(SD)
 R
 
-# Only after this causal reduction do we replace the bosonic statistical function by
-# occupations, `F=1+2n`. The displayed polynomial is therefore already the physical
-# Bose gain/loss structure carried by each reduced sector.
+# Finally, converting ``F = 1 + 2n`` and quotienting equivalent dummy-loop relabelings
+# reproduces the exact same `CollisionKernel`:
 
 N = KC.reduce_occupations(R)
-N
-
-# Dummy loop variables related by signed permutations describe the same momentum
-# integral. Quotienting them here gives a canonical representative without changing
-# the physical occupation or kinematic factors.
-
 Q = KC.quotient_momenta(N)
-Q
-
-# Lowering the canonical sectors produces the same physical kernel as the direct call
-# with which we started.
-
 Cγ_explicit = collision_kernel(Q)
-Cγ_explicit
+Cγ == Cγ_explicit
 
-@assert Cγ == Cγ_explicit
-
-# ## Coherent two-body scattering
+# ## Second-order coherent scattering
 #
-# The same compiler applies at second order in the coherent coupling. Two quartic
-# vertices plus the external two-point legs give five propagator edges.
+# At second order in the coherent coupling `g`, two quartic vertices and the external
+# two-point legs yield five propagator edges:
 
 Gg2 = DressedPropagator(Lg, Val(2), Val(5))
 Cg2 = collision_kernel(Gg2)
 Cg2
 
-# The displayed kernel is an unsymmetrised representative. After symmetrising under
-# exchange of the two loop momenta it has the Bose-enhanced gain/loss structure,
+# After symmetrizing under exchange of loop momenta, this is the Bose-enhanced Boltzmann
+# scattering integral,
 #
 # ```math
-# C_n^{(g^2)}(k)\propto
-# 2\!\left[(1+n_k)(1+n_p)n_qn_r
-# -n_kn_p(1+n_q)(1+n_r)\right]\delta(\Delta E),
+# C_n^{(g^2)}(k) \propto
+# 2\left[(1 + n_k)(1 + n_p)n_q n_r - n_k n_p(1 + n_q)(1 + n_r)\right]\delta(\Delta E).
 # ```
 #
-# with the exact routing and phase-space factors retained by the symbolic kernel. In a
-# full multi-process expansion, mixed `g\gamma` sectors may also carry principal-value
-# contributions. If a selected sector contains a genuine pinch,
-# `collision_kernel(G)` refuses to hide it: stop at `R`, inspect
-# `reduced_regular_terms(R)` and `reduced_blocked_terms(R)`, and make that approximation
-# choice explicitly.
+# ## Linear response and finite-width broadening
+#
+# Any compiled collision kernel can be linearized around a background occupation state
+# and projected onto moments or finite-dimensional matrices:
+
+bg = KC.OccupationBackground(1.0)
+lin_bg = KC.linearize(Cg2, bg)
+num_proj = KC.project(Cg2, KC.NumberMoment())
+K_mat = KC.project(
+    lin_bg, (:n,), (:n,), (mode, atom) -> 1.0, (mode, sector, atom, resp) -> real(resp)
+)
+KC.matrix(K_mat)
+
+# To broaden quasiparticle lines analytically instead of taking the sharp-shell limit,
+# branch off `spectral_dispersive` into the Lorentzian finite-width backend:
+
+ΣW_g2 = wigner_transform(SelfEnergy(fourier_transform(Gg2)); gradient_order=Val(0))
+sd_g2 = KC.spectral_dispersive(KC.off_shell_collision(KC.kinetic_expression(ΣW_g2)))
+fw = KC.reduce_frequencies(sd_g2, KC.LorentzianSpectralModel)
+
+model = KC.LorentzianSpectralModel(KC.LorentzianSpectralData(1.0, 0.25, 1.0), fw)
+ev_ext = KC.evaluate(fw, model, KC.IntegrateExternal())
+
+# Self-consistent linearization propagates both occupation variations and line-resolved
+# spectral variations ``(\delta E, \delta\Gamma, \delta Z)``:
+
+lin_fw = KC.linearize(
+    fw, model, bg, (atom, line) -> (0.0, 0.1, 0.0), KC.IntegrateExternal()
+)
+(length(KC.component(lin_fw, :occupation)), length(KC.component(lin_fw, :spectral)))

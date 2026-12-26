@@ -245,7 +245,12 @@ function _canonical_fourier_source(
     return routed, kinematic_factor(lowered), lowered
 end
 
-"""Transform one coordinate-space diagram to its exact routed/lowered Fourier form."""
+"""
+    fourier_transform(x)
+
+Transform a coordinate-space diagram, diagram collection, [`DressedPropagator`](@ref), or
+[`TwoPIEffectiveAction`](@ref) into its exact momentum-routed Fourier representation.
+"""
 function fourier_transform(diagram::Diagram{S,E1,E2}) where {S<:Statistics,E1,E2}
     _, _, lowered = _canonical_fourier_source(diagram)
     return lowered

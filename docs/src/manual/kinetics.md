@@ -1,273 +1,98 @@
-# Kinetic reduction
+```@meta
+CurrentModule = KeldyshContraction
+```
 
-For a selected perturbative dressed-propagator sector `G`, the ordinary user API is one operation:
+# [Kinetic reduction and linear response](@id kinetics-manual)
 
-```julia
-C = collision_kernel(G)
+The kinetic compiler turns a perturbative two-point function into a canonical Boltzmann-type
+collision kernel, linearizes it around a supplied occupation background, and projects the
+linearized operator onto moments or collective-mode matrices. For the underlying Kadanoff–Baym
+derivation, see [Quantum kinetic theory](@ref kinetics-theory).
+
+## Direct collision compilation
+
+For a selected perturbative [`DressedPropagator`](@ref) sector `G`, [`collision_kernel`](@ref)
+runs the full homogeneous zeroth-gradient compiler and returns a [`CollisionKernel`](@ref).
+
+```@example kinetics
+using KeldyshContraction
+
+@qfields ϕ::Boson
+c, q = ϕ[Classical], ϕ[Quantum]
+elastic = -((1 // 2) * (c^2 + q^2) * bar(c) * bar(q) + (1 // 2) * c * q * (bar(c)^2 + bar(q)^2))
+L = InteractionLagrangian(elastic, :g)
+
+G2 = DressedPropagator(L, Val(2), Val(5))
+C = collision_kernel(G2)
 ```
 
 ```@docs
 collision_kernel
+CollisionKernel
 ```
 
-`collision_kernel(G)` runs the homogeneous zeroth-gradient kinetic compiler and returns the final strict-quasiparticle `CollisionKernel`. It is intentionally strict: genuine causal-frequency blockers and unresolved finite-Trotter states are reported rather than assigned an arbitrary finite value.
+## Inspecting intermediate stages
 
-## Inspecting the derivation
+The high-level call is the exact composition of the public compiler stages below. Stepping
+through them exposes the off-shell Kadanoff–Baym expression, spectral/dispersive integrand,
+and frequency-reduction diagnostics. If a sector contains genuine causal-frequency pinches or
+unresolved finite-Trotter terms, [`collision_kernel`](@ref) refuses to hide them; call
+[`resolved_only`](@ref) explicitly when you intend to retain only the regular branch.
 
-The high-level call is exactly the composition below. These transformations remain public because they are useful for derivations, diagnostics, and research on intermediate approximations:
-
-```julia
-GF = fourier_transform(G)
-ΣF = SelfEnergy(GF)
-ΣW = wigner_transform(ΣF; gradient_order=Val(0))
+```@example kinetics
+ΣW = wigner_transform(SelfEnergy(fourier_transform(G2)); gradient_order=Val(0))
 KΣ = KeldyshContraction.kinetic_expression(ΣW)
 I = KeldyshContraction.off_shell_collision(KΣ)
 SD = KeldyshContraction.spectral_dispersive(I)
 R = KeldyshContraction.reduce_frequencies(SD)
-N = KeldyshContraction.reduce_occupations(R)
-Q = KeldyshContraction.quotient_momenta(N)
-C = collision_kernel(Q)
+C_explicit = collision_kernel(KeldyshContraction.quotient_momenta(KeldyshContraction.reduce_occupations(R)))
+C == C_explicit
 ```
-
-The canonical examples execute this chain one stage at a time. Each intermediate object has compact `text/plain` and `text/latex` displays so Documenter shows the represented physics rather than the implementation fields.
-
-## Off-shell collision functional
-
-`OffShellCollisionExpression` is the stable physical boundary before the strict-quasiparticle approximation. It stores the exact homogeneous Kadanoff--Baym collision functional affinely in the external statistical distribution,
-
-```math
-I_{\mathrm{coll}} = I_0 + F_{\mathrm{target}}(k) I_1,
-\qquad I_0=i\Sigma^K,
-\qquad I_1=-A_\Sigma.
-```
-
-No shell delta function, occupation substitution, principal-value reduction, or finite-width prescription has been applied at this stage. The semantic accessors expose the two affine pieces and the retained Wigner context without exposing internal term dictionaries.
 
 ```@docs
-KeldyshContraction.OffShellCollisionExpression
+kinetic_expression
+off_shell_collision
+spectral_dispersive
+reduce_frequencies
+reduce_occupations
+quotient_momenta
+resolved_only
 ```
 
-## Finite-width spectral data
+## Background evaluation, linearization, and projection
 
-Finite-width analysis is a separate branch from the strict-quasiparticle reduction. The first analytic model is the normalized Lorentzian/Breit--Wigner line
+Linearize a [`CollisionKernel`](@ref) (or finite-width collision) with [`linearize`](@ref),
+evaluate symbolic kernels, non-local vertices, flavor polynomials, or backgrounds with
+[`evaluate`](@ref), and project onto moments or finite-dimensional matrices with
+[`project`](@ref).
 
-```math
-A(\omega)=\frac{Z\Gamma}{(\omega-E)^2+\Gamma^2/4}.
+Use `OccupationBackground(f, V)` for pointwise backgrounds and
+`OccupationBackground(f, V, Val(:momentum))` to preserve loop-momentum dependence for
+downstream quadrature. Built-in moment descriptors [`NumberMoment`](@ref) and
+[`EnergyMoment`](@ref) represent ``\dot N = \int C`` and ``\dot E = \int \varepsilon_k C``.
+
+```@example kinetics
+bg = KeldyshContraction.OccupationBackground(_ -> 1.0, Float64)
+lin = KeldyshContraction.linearize(C, bg)
+num_proj = KeldyshContraction.project(C, KeldyshContraction.NumberMoment())
 ```
-
-The line center, linewidth, and residue are explicit data. No global broadening convention is hidden in the compiler. For an on-shell retarded self-energy the package uses the explicit convention
-
-```math
-E_k=\varepsilon_k+\operatorname{Re}\Sigma^R_k,
-\qquad
-\Gamma_k=-2\operatorname{Im}\Sigma^R_k,
-```
-
-while the quasiparticle residue `Z` remains an independently supplied datum. Frequency-dependent self-consistency and derivative corrections to `Z` are deliberately outside this algebraic conversion.
-
-### Generated linewidth kernel
-
-The linewidth can also be generated from the same microscopic self-energy. `spectral_self_energy_kernel` starts from a `KineticSelfEnergy`, forms
-
-```math
-A_\Sigma=i(\Sigma^R-\Sigma^A),
-```
-
-runs that expression through the same exact Trotter/frequency reduction used by the collision compiler, and substitutes `F = 1 + 2σn`. The important normalization distinction is explicit: this path uses `occupation_substitute` directly and never applies the collision conversion `C_n=σ I/2`.
-
-The resulting `SpectralSelfEnergyKernel` therefore represents the quasiparticle linewidth object itself. Finite shell/PV sectors are stored as occupation polynomials, while causal blockers and unresolved finite-Trotter states remain inspectable. No background distribution, momentum quadrature, trap model, or finite-width prescription is inserted by this step.
-
-For bosonic two-body loss, the first-order generated oracle is
-
-```math
-A_{\Sigma,\gamma}(k)=\Gamma_\gamma(k)
-=4\gamma\int_q n_q,
-```
-
-with the vacuum contribution cancelled by the equal-time regularisation.
 
 ```@docs
-KeldyshContraction.SpectralSelfEnergySector
-KeldyshContraction.SpectralSelfEnergyKernel
-KeldyshContraction.spectral_self_energy_terms
-KeldyshContraction.spectral_self_energy_blocked_terms
-KeldyshContraction.spectral_self_energy_trotter_terms
-KeldyshContraction.spectral_self_energy_kernel
+OccupationBackground
+evaluate
+linearize
+project
+NumberMoment
+EnergyMoment
 ```
 
-### Background-evaluated linewidth integrands
+## Collective-mode poles
 
-A generated linewidth kernel can be evaluated on a supplied occupation state without choosing a momentum-integration prescription. `BackgroundSpectralSelfEnergyKernel` replaces only the exact occupation-polynomial factors by their background values while retaining the routed momentum basis, kinematic and shell/PV support, perturbative parameter, target/Wigner context, and unresolved causal/Trotter provenance.
-
-For example,
-
-```math
-4n_q\;\longrightarrow\;4\bar n_q
-```
-
-is still the coefficient of the explicit loop integral when the background is momentum independent. For a momentum-dependent background, a pointwise `OccupationBackground` evaluates the integrand at one fixed phase-space point; to preserve loop-momentum dependence for downstream integration, pass `OccupationBackground(f, V, Val(:momentum))` (see the projection manual). The scalar linewidth
-
-```math
-\Gamma_\gamma(k)=4\gamma\int_q\bar n_q
-```
-
-requires a separate user-supplied integration or closure. Background evaluation therefore does not hide a trap model, quadrature, or local-density approximation.
+Combine a projected collision matrix with a streaming operator and overlap matrix to solve the
+secular problem for complex collective-mode poles ``\Omega = \omega - i\gamma`` via
+[`collective_mode_poles`](@ref).
 
 ```@docs
-KeldyshContraction.BackgroundSpectralSelfEnergyKernel
-KeldyshContraction.background_spectral_self_energy_terms
-KeldyshContraction.evaluate_spectral_self_energy_background
+CollectiveModePole
+collective_mode_poles
 ```
-
-For integer multiplicity `m`, the analytic line integral is
-
-```math
-\int\frac{d\omega}{2\pi}A(\omega)^m
-=
-\binom{2m-2}{m-1}\frac{Z^m}{\Gamma^{m-1}}.
-```
-
-In particular,
-
-```math
-\int\frac{d\omega}{2\pi}A(\omega)=Z,
-\qquad
-\int\frac{d\omega}{2\pi}A(\omega)^2=\frac{2Z^2}{\Gamma}.
-```
-
-The repeated-line weight `2Z^2/\Gamma` is the exact integral of a squared line, i.e. a Dyson iterate of that line. It must not be added on top of dressed Lorentzian lines: the width `\Gamma` already resums the self-energy insertions, so the extra term would count them twice.
-
-`reduce_frequencies(collision, LorentzianSpectralModel)` applies this identity via `LorentzianSpectralReduction` only when an all-spectral term factorizes into independent full-rank line-frequency coordinates. Repeated lines are identified by exact physical `(field family, routed momentum)` identity. Resolved terms are tagged `LorentzianResolved`, while dispersive factors, finite Trotter shifts, rank-deficient routing, and nonfactorized structures are tagged `LorentzianUnsupported`. The analytic backend does not assign unsupported structures a cutoff value.
-
-The regular `L + 1`-line / `L`-loop case is handled separately as a `LorentzianConvolutionReduction`. The same exact frequency-routing matrix used by the strict quasiparticle reducer chooses a full-rank set of pivot lines and expresses the remaining line as
-
-```math
-\omega_d=\beta\,\omega_{\mathrm{ext}}+\sum_j c_j\omega_j.
-```
-
-Cauchy stability then gives an exact residual Lorentzian with
-
-```math
-\Gamma_{\mathrm{eff}}=\Gamma_d+\sum_j |c_j|\Gamma_j.
-```
-
-The stored residual `EnergyForm` is the same mismatch that becomes the strict energy shell. Consequently the zero-width limit recovers the strict `EnergyShell` with the same exact affine Jacobian and shell-normalization factor; no numerical limiting procedure is needed to certify this correspondence.
-
-The resulting linewidth powers for repeated lines are stored separately from the perturbative `ParameterMonomial`. A nominal `γ²` term containing one repeated line therefore remains `γ²` with an explicit `Γ(q)^(-1)` factor until a linewidth scaling law is supplied.
-
-```@docs
-KeldyshContraction.SpectralLineIdentity
-KeldyshContraction.LorentzianSpectralData
-KeldyshContraction.LorentzianSpectralModel
-KeldyshContraction.LorentzianSpectralFactor
-KeldyshContraction.LorentzianSpectralWeight
-KeldyshContraction.LorentzianSpectralReductionKind
-KeldyshContraction.LorentzianResolved
-KeldyshContraction.LorentzianUnsupported
-KeldyshContraction.LorentzianSpectralReduction
-KeldyshContraction.LorentzianConvolutionReductionKind
-KeldyshContraction.LorentzianConvolutionResolved
-KeldyshContraction.LorentzianConvolutionUnsupported
-KeldyshContraction.LorentzianConvolutionReduction
-KeldyshContraction.LinewidthPower
-KeldyshContraction.WidthAwarePowerCounting
-KeldyshContraction.convolution_effective_linewidth
-KeldyshContraction.width_aware_power_counting
-KeldyshContraction.lorentzian_spectral_data_from_retarded_self_energy
-KeldyshContraction.lorentzian_spectral_value
-KeldyshContraction.lorentzian_integrated_power
-KeldyshContraction.evaluate_spectral_weight
-KeldyshContraction.evaluate_spectral_convolution
-```
-
-## Spectral/statistical lowering
-
-```@docs
-KeldyshContraction.kinetic_expression
-KeldyshContraction.off_shell_collision
-KeldyshContraction.spectral_dispersive
-```
-
-`off_shell_collision` forms the complete Kadanoff--Baym collision identity before an on-shell approximation. `spectral_dispersive` then separates spectral and causal/dispersive factors without discarding principal-value terms.
-
-## Frequency and occupation reduction
-
-```@docs
-KeldyshContraction.reduce_frequencies
-KeldyshContraction.reduce_occupations
-KeldyshContraction.quotient_momenta
-KeldyshContraction.resolved_only
-```
-
-The reduced frequency result separates finite shell/principal-value terms from unresolved equal-time or causal structures. A blocked causal term is not silently assigned a finite strict-quasiparticle value. If a research calculation intentionally wants only the finite regular branch, that choice is explicit:
-
-```julia
-N = reduce_occupations(R)
-C_regular = collision_kernel(N)
-```
-
-## Final collision kernel
-
-```@docs
-CollisionKernel
-```
-
-The kernel stores the occupation polynomial together with its exact kinematic and frequency support. Use `pairs(C)` or iteration to inspect terms, and `frequency_support` for shell/PV support:
-
-```@docs
-KeldyshContraction.frequency_support
-```
-
-## Moment and linear-response projection
-
-The collision kernel can be linearized exactly before any phase-space closure. If
-
-```math
-C[n]=\sum_m c_m\prod_a n_a^{p_{ma}},
-```
-
-then `occupation_linearization` constructs the canonical first Fréchet derivative
-
-```math
-\delta C
-=
-\sum_a \delta n_a\,\frac{\partial C}{\partial n_a},
-```
-
-with exact integer multiplicities and exact polynomial coefficients. `linearize` applies this operation sector by sector while leaving perturbative provenance, routed momenta, derivative kinematics, shell/PV support, gradient order and Wigner context unchanged.
-
-A supplied background is a separate operation. `OccupationBackground(f, V)` declares the evaluator and its value type in an order compatible with Julia `do` blocks. Evaluating the symbolic derivative at `\bar n` gives
-
-```math
-\delta C\big|_{\bar n}
-=
-\sum_a \delta n_a
-\left.\frac{\partial C}{\partial n_a}\right|_{\bar n},
-```
-
-while retaining the exact variation atom and collision sector. Vanishing channels and sectors are removed canonically. The background evaluator may return numerical or symbolic numbers; it does not choose a phase-space measure, closure, or trap model.
-
-The pointwise evaluator replaces each occupation atom by one scalar, so the momentum dependence of the background is lost before any phase-space integration. The result is therefore exact only for a momentum-independent background, or as a pointwise evaluation of the integrand at one fixed phase-space point. For momentum-dependent backgrounds integrated over loop momenta, use `OccupationBackground(f, V, Val(:momentum))` (see the projection manual).
-
-Moment projection remains separate from phase-space integration. `CollisionMomentProjection` attaches an explicit test-function descriptor to nonlinear, symbolic-linearized, or background-evaluated collision data. The package provides exact built-in descriptors for
-
-```math
-\dot N = \int C,
-\qquad
-\dot E = \int \varepsilon_k C,
-```
-
-through `NumberMoment` and `EnergyMoment`. Arbitrary concrete user descriptors can be attached with `project`; downstream trap, measure, closure or quadrature code may interpret them without forcing that physics into the collision compiler. In particular, the later breathing-mode basis can use the same projection boundary without hard-coding `r²`, `r\!\cdot\!k`, or `k²` into the core IR.
-
-```@docs
-KeldyshContraction.evaluate
-KeldyshContraction.linearize
-KeldyshContraction.project
-KeldyshContraction.NumberMoment
-KeldyshContraction.EnergyMoment
-KeldyshContraction.OccupationBackground
-```
-
-This layer now supplies the exact linearized response at a user-provided background. It still does not evaluate phase-space integrals, close a moment basis, construct the projected matrix, or solve the collective-mode pole equation; those are the next #342 stages.
-
-For the underlying equations and approximation boundaries, see [Quantum kinetic theory](../theory/kinetics.md).
