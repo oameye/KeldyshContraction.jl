@@ -30,87 +30,9 @@ function Base.hash(term::ResponseAwareKineticTerm, h::UInt)
 end
 
 """Exact physical-line kinetic expression with an unresolved nested `Dreg[Ω[G]]` factor."""
-struct ResponseAwareKineticExpression{
-    C<:Number,S<:Statistics,E1,E2,Ctx<:AbstractWignerContext
+const ResponseAwareKineticExpression{C,S,E1,E2,Ctx} = ContextExpression{
+    ResponseAwareKineticTerm{S,E1,E2},C,S,0,Ctx,:response_aware_kinetic
 }
-    terms::Dict{ResponseAwareKineticTerm{S,E1,E2},C}
-    context::Ctx
-end
-
-function ResponseAwareKineticExpression{C,S,E1,E2,Ctx}(
-    context::Ctx
-) where {C<:Number,S<:Statistics,E1,E2,Ctx<:AbstractWignerContext}
-    K = ResponseAwareKineticTerm{S,E1,E2}
-    return ResponseAwareKineticExpression{C,S,E1,E2,Ctx}(Dict{K,C}(), context)
-end
-
-statistics(::ResponseAwareKineticExpression{C,S}) where {C,S} = S
-gradient_order(::ResponseAwareKineticExpression) = Val(0)
-wigner_context(expression::ResponseAwareKineticExpression) = expression.context
-Base.length(expression::ResponseAwareKineticExpression) = length(expression.terms)
-Base.isempty(expression::ResponseAwareKineticExpression) = isempty(expression.terms)
-Base.iszero(expression::ResponseAwareKineticExpression) = isempty(expression.terms)
-Base.iterate(expression::ResponseAwareKineticExpression) = iterate(expression.terms)
-function Base.iterate(expression::ResponseAwareKineticExpression, state)
-    return iterate(expression.terms, state)
-end
-
-function Base.push!(
-    expression::ResponseAwareKineticExpression{C,S,E1,E2,Ctx},
-    term::ResponseAwareKineticTerm{S,E1,E2},
-    coefficient::Number,
-) where {C<:Number,S<:Statistics,E1,E2,Ctx<:AbstractWignerContext}
-    value = _simplify(convert(C, coefficient))
-    iszero(value) && return expression
-    if haskey(expression.terms, term)
-        combined = _simplify(expression.terms[term] + value)
-        if iszero(combined)
-            delete!(expression.terms, term)
-        else
-            expression.terms[term] = combined
-        end
-    else
-        expression.terms[term] = value
-    end
-    return expression
-end
-
-function Base.:+(
-    a::ResponseAwareKineticExpression{C1,S,E1,E2,Ctx},
-    b::ResponseAwareKineticExpression{C2,S,E1,E2,Ctx},
-) where {C1<:Number,C2<:Number,S<:Statistics,E1,E2,Ctx<:AbstractWignerContext}
-    isequal(a.context, b.context) || throw(
-        ArgumentError("cannot add response-aware expressions with different contexts")
-    )
-    D = promote_type(C1, C2)
-    out = ResponseAwareKineticExpression{D,S,E1,E2,Ctx}(a.context)
-    for (term, coefficient) in a
-        push!(out, term, convert(D, coefficient))
-    end
-    for (term, coefficient) in b
-        push!(out, term, convert(D, coefficient))
-    end
-    return out
-end
-
-function Base.:*(
-    prefactor::P, expression::ResponseAwareKineticExpression{C,S,E1,E2,Ctx}
-) where {P<:Number,C<:Number,S<:Statistics,E1,E2,Ctx<:AbstractWignerContext}
-    D = promote_type(P, C)
-    out = ResponseAwareKineticExpression{D,S,E1,E2,Ctx}(expression.context)
-    p = convert(D, prefactor)
-    for (term, coefficient) in expression
-        push!(out, term, p * convert(D, coefficient))
-    end
-    return out
-end
-function Base.:*(expression::ResponseAwareKineticExpression, prefactor::Number)
-    return prefactor * expression
-end
-function Base.:-(expression::ResponseAwareKineticExpression{C}) where {C<:Number}
-    return -one(C) * expression
-end
-Base.:-(a::ResponseAwareKineticExpression, b::ResponseAwareKineticExpression) = a + (-b)
 
 function _lower_response_aware_kinetic_term(
     graph::ResponseAwareWignerDiagram{S,E1,E2,Ctx},
@@ -174,33 +96,9 @@ Response-aware physical ψ self-energy after spectral/statistical lowering of ph
 `ResponseAwareKineticPolarization` that records only the physical ψ family. It is retained as a
 nested response input and is never interpreted as a χ distribution or χ quasiparticle collision.
 """
-struct ResponseAwareKineticSelfEnergy{
-    C<:Number,S<:Statistics,O,E1,E2,R,P,Ctx<:AbstractWignerContext
-} <: AbstractTwoPointFunction{S}
-    keldysh::ResponseAwareKineticExpression{C,S,E1,E2,Ctx}
-    retarded::ResponseAwareKineticExpression{C,S,E1,E2,Ctx}
-    advanced::ResponseAwareKineticExpression{C,S,E1,E2,Ctx}
-    response::R
-    polarization::P
-    target::FieldFamily{S}
-    context::Ctx
-end
-
-order(::ResponseAwareKineticSelfEnergy{C,S,O}) where {C,S,O} = O
-function response_family(self_energy::ResponseAwareKineticSelfEnergy)
-    return response_family(self_energy.response)
-end
-function response_polarization(self_energy::ResponseAwareKineticSelfEnergy)
-    return self_energy.polarization
-end
-function response_coherent_parameter(self_energy::ResponseAwareKineticSelfEnergy)
-    return response_coherent_parameter(self_energy.response)
-end
-function response_loss_parameter(self_energy::ResponseAwareKineticSelfEnergy)
-    return response_loss_parameter(self_energy.response)
-end
-gradient_order(::ResponseAwareKineticSelfEnergy) = Val(0)
-wigner_context(self_energy::ResponseAwareKineticSelfEnergy) = self_energy.context
+const ResponseAwareKineticSelfEnergy{C,S,O,E1,E2,R,P,Ctx} = ResponseSelfEnergy{
+    ResponseAwareKineticExpression{C,S,E1,E2,Ctx},S,O,R,P,Ctx
+}
 
 """
 Pure-ψ pair polarization after spectral/statistical lowering of its physical lines.

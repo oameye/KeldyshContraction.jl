@@ -108,27 +108,17 @@ basis momenta.
 All momentum routing, kinematic factors, frequency supports, perturbative parameters, and
 unresolved causal/Trotter branches are preserved unchanged.
 """
-struct SpectralSelfEnergyIntegrandKernel{
-    V<:Number,C<:Number,S<:Statistics,F,O,E1,E2,G,Ctx<:AbstractWignerContext
+const SpectralSelfEnergyIntegrandKernel{V,C,S,F,O,E1,E2,G,Ctx} = RegularBlockedKernel{
+    SpectralSelfEnergySector{S},
+    OccupationPolynomialIntegrand{C,S,V,F},
+    Dict{TrotterFrequencyGroupKey{S},TrotterFrequencyBlockedContribution{C,S}},
+    Vector{TrotterFrequencyState{C,S,E1,E2}},
+    S,
+    O,
+    G,
+    Ctx,
+    :integrand_spectral_self_energy,
 }
-    regular::Dict{SpectralSelfEnergySector{S},OccupationPolynomialIntegrand{C,S,V,F}}
-    blocked::Dict{TrotterFrequencyGroupKey{S},TrotterFrequencyBlockedContribution{C,S}}
-    unresolved::Vector{TrotterFrequencyState{C,S,E1,E2}}
-    target::FieldFamily{S}
-    parameter::ParameterMonomial
-    context::Ctx
-end
-
-order(::SpectralSelfEnergyIntegrandKernel{V,C,S,F,O}) where {V,C,S,F,O} = O
-statistics(::SpectralSelfEnergyIntegrandKernel{V,C,S}) where {V,C,S} = S
-target_family(kernel::SpectralSelfEnergyIntegrandKernel) = kernel.target
-parameters(kernel::SpectralSelfEnergyIntegrandKernel) = kernel.parameter
-function gradient_order(
-    ::SpectralSelfEnergyIntegrandKernel{V,C,S,F,O,E1,E2,G}
-) where {V,C,S,F,O,E1,E2,G}
-    return Val(G)
-end
-wigner_context(kernel::SpectralSelfEnergyIntegrandKernel) = kernel.context
 
 function background_spectral_self_energy_terms(kernel::SpectralSelfEnergyIntegrandKernel)
     return kernel.regular
@@ -138,39 +128,6 @@ function spectral_self_energy_blocked_terms(kernel::SpectralSelfEnergyIntegrandK
 end
 function spectral_self_energy_trotter_terms(kernel::SpectralSelfEnergyIntegrandKernel)
     return kernel.unresolved
-end
-function Base.isempty(kernel::SpectralSelfEnergyIntegrandKernel)
-    return isempty(kernel.regular) && isempty(kernel.blocked) && isempty(kernel.unresolved)
-end
-
-function Base.isequal(
-    a::SpectralSelfEnergyIntegrandKernel{V1,C1,S,F1,O1,E1a,E2a,G1,Ctx1},
-    b::SpectralSelfEnergyIntegrandKernel{V2,C2,S,F2,O2,E1b,E2b,G2,Ctx2},
-) where {V1,V2,C1,C2,S,F1,F2,O1,O2,E1a,E1b,E2a,E2b,G1,G2,Ctx1,Ctx2}
-    return O1 == O2 &&
-           G1 == G2 &&
-           isequal(a.regular, b.regular) &&
-           isequal(a.blocked, b.blocked) &&
-           isequal(a.unresolved, b.unresolved) &&
-           isequal(a.target, b.target) &&
-           isequal(a.parameter, b.parameter) &&
-           isequal(a.context, b.context)
-end
-function Base.:(==)(
-    a::SpectralSelfEnergyIntegrandKernel{V1,C1,S},
-    b::SpectralSelfEnergyIntegrandKernel{V2,C2,S},
-) where {V1,V2,C1,C2,S}
-    return isequal(a, b)
-end
-function Base.hash(
-    k::SpectralSelfEnergyIntegrandKernel{V,C,S,F,O,E1,E2,G}, h::UInt
-) where {V,C,S,F,O,E1,E2,G}
-    return hash(
-        SpectralSelfEnergyIntegrandKernel,
-        hash(
-            (O, G, k.regular, k.blocked, k.unresolved, k.target, k.parameter, k.context), h
-        ),
-    )
 end
 
 function evaluate_spectral_self_energy_background(
@@ -195,57 +152,18 @@ end
 Linearized collision kernel whose sectors carry callable integrands over numeric basis
 momenta for a momentum-dependent occupation background.
 """
-struct LinearizedCollisionIntegrandKernel{
-    V<:Number,C<:Number,S<:Statistics,F,O,G,Ctx<:AbstractWignerContext
+const LinearizedCollisionIntegrandKernel{V,C,S,F,O,G,Ctx} = CollisionKernelData{
+    CollisionKernelSector{S},
+    OccupationLinearizationIntegrand{C,S,V,F},
+    S,
+    O,
+    G,
+    Ctx,
+    :integrand_linearized,
 }
-    terms::Dict{CollisionKernelSector{S},OccupationLinearizationIntegrand{C,S,V,F}}
-    target::FieldFamily{S}
-    parameter::ParameterMonomial
-    context::Ctx
-end
-
-order(::LinearizedCollisionIntegrandKernel{V,C,S,F,O}) where {V,C,S,F,O} = O
-statistics(::LinearizedCollisionIntegrandKernel{V,C,S}) where {V,C,S} = S
-target_family(kernel::LinearizedCollisionIntegrandKernel) = kernel.target
-parameters(kernel::LinearizedCollisionIntegrandKernel) = kernel.parameter
-function gradient_order(
-    ::LinearizedCollisionIntegrandKernel{V,C,S,F,O,G}
-) where {V,C,S,F,O,G}
-    return Val(G)
-end
-wigner_context(kernel::LinearizedCollisionIntegrandKernel) = kernel.context
 
 function background_linearized_collision_terms(kernel::LinearizedCollisionIntegrandKernel)
     return kernel.terms
-end
-
-Base.length(kernel::LinearizedCollisionIntegrandKernel) = length(kernel.terms)
-Base.isempty(kernel::LinearizedCollisionIntegrandKernel) = isempty(kernel.terms)
-
-function Base.isequal(
-    a::LinearizedCollisionIntegrandKernel{V1,C1,S,F1,O1,G1,Ctx1},
-    b::LinearizedCollisionIntegrandKernel{V2,C2,S,F2,O2,G2,Ctx2},
-) where {V1,V2,C1,C2,S,F1,F2,O1,O2,G1,G2,Ctx1,Ctx2}
-    return O1 == O2 &&
-           G1 == G2 &&
-           isequal(a.terms, b.terms) &&
-           isequal(a.target, b.target) &&
-           isequal(a.parameter, b.parameter) &&
-           isequal(a.context, b.context)
-end
-function Base.:(==)(
-    a::LinearizedCollisionIntegrandKernel{V1,C1,S},
-    b::LinearizedCollisionIntegrandKernel{V2,C2,S},
-) where {V1,V2,C1,C2,S}
-    return isequal(a, b)
-end
-function Base.hash(
-    k::LinearizedCollisionIntegrandKernel{V,C,S,F,O,G}, h::UInt
-) where {V,C,S,F,O,G}
-    return hash(
-        LinearizedCollisionIntegrandKernel,
-        hash((O, G, k.terms, k.target, k.parameter, k.context), h),
-    )
 end
 
 function evaluate_collision_background(

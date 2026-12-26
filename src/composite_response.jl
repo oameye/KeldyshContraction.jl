@@ -142,33 +142,57 @@ function _push_composite_fourier!(
 end
 
 """
+Two-point self-energy carrying an opaque composite/resummed pair response.
+
+`polarization` is `nothing` before kinetic lowering of the nested polarization; `context` is
+`nothing` before Wigner transformation.
+"""
+struct ResponseSelfEnergy{Comp,S<:Statistics,O,R,P,Ctx} <: AbstractTwoPointFunction{S}
+    keldysh::Comp
+    retarded::Comp
+    advanced::Comp
+    response::R
+    polarization::P
+    target::FieldFamily{S}
+    context::Ctx
+end
+
+order(::ResponseSelfEnergy{Comp,S,O}) where {Comp,S,O} = O
+response_family(self_energy::ResponseSelfEnergy) = response_family(self_energy.response)
+function response_polarization(self_energy::ResponseSelfEnergy)
+    return if self_energy.polarization === nothing
+        response_polarization(self_energy.response)
+    else
+        self_energy.polarization
+    end
+end
+function response_coherent_parameter(self_energy::ResponseSelfEnergy)
+    return response_coherent_parameter(self_energy.response)
+end
+function response_loss_parameter(self_energy::ResponseSelfEnergy)
+    return response_loss_parameter(self_energy.response)
+end
+function gradient_order(
+    ::ResponseSelfEnergy{Comp,S,O,R,P,Ctx}
+) where {Comp,S,O,R,P,Ctx<:AbstractWignerContext}
+    return Val(0)
+end
+function wigner_context(
+    self_energy::ResponseSelfEnergy{Comp,S,O,R,P,Ctx}
+) where {Comp,S,O,R,P,Ctx<:AbstractWignerContext}
+    return self_energy.context
+end
+
+"""
 Fourier-side self-energy whose regular HS line is an opaque composite response.
 
 Unlike `FourierSelfEnergy`, this object is deliberately not a valid input to the ordinary Wigner
 compiler. The response edge still carries χ routing provenance, and a dedicated physical lowering
 must eliminate that placeholder into ψ response content before statistical atoms are constructed.
 """
-struct CompositeFourierSelfEnergy{C<:Number,S<:Statistics,O,E1,E2,R} <:
-       AbstractTwoPointFunction{S}
-    keldysh::CompositeFourierDiagrams{C,S,E1,E2}
-    retarded::CompositeFourierDiagrams{C,S,E1,E2}
-    advanced::CompositeFourierDiagrams{C,S,E1,E2}
-    response::R
-    target::FieldFamily{S}
-end
-
-function response_family(self_energy::CompositeFourierSelfEnergy)
-    return response_family(self_energy.response)
-end
-function response_polarization(self_energy::CompositeFourierSelfEnergy)
-    return response_polarization(self_energy.response)
-end
-function response_coherent_parameter(self_energy::CompositeFourierSelfEnergy)
-    return response_coherent_parameter(self_energy.response)
-end
-function response_loss_parameter(self_energy::CompositeFourierSelfEnergy)
-    return response_loss_parameter(self_energy.response)
-end
+const CompositeFourierSelfEnergy{C,S,O,E1,E2,R} = ResponseSelfEnergy{
+    CompositeFourierDiagrams{C,S,E1,E2},S,O,R,Nothing,Nothing
+}
 
 function _composite_response_edge_index(
     graph::FourierDiagram{S,E1,E2,Nothing}, family::FieldFamily{S}
@@ -255,7 +279,9 @@ function twopi_composite_fourier_self_energy(
         components[PropagatorType.Retarded],
         components[PropagatorType.Advanced],
         response,
+        nothing,
         target,
+        nothing,
     )
 end
 

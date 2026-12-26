@@ -208,94 +208,9 @@ function Base.hash(term::KineticTerm{S,E1,E2}, h::UInt) where {S,E1,E2}
 end
 
 """Concrete spectral/statistical polynomial at fixed statistics, graph shape, and Wigner order."""
-struct KineticExpression{C<:Number,S<:Statistics,E1,E2,G,Ctx<:AbstractWignerContext}
-    terms::Dict{KineticTerm{S,E1,E2},C}
-    context::Ctx
-end
-
-function KineticExpression{C,S,E1,E2,G,Ctx}(
-    context::Ctx
-) where {C<:Number,S<:Statistics,E1,E2,G,Ctx<:AbstractWignerContext}
-    K = KineticTerm{S,E1,E2}
-    return KineticExpression{C,S,E1,E2,G,Ctx}(Dict{K,C}(), context)
-end
-
-statistics(::KineticExpression{C,S}) where {C,S} = S
-gradient_order(::KineticExpression{C,S,E1,E2,G}) where {C,S,E1,E2,G} = Val(G)
-wigner_context(expression::KineticExpression) = expression.context
-Base.length(expression::KineticExpression) = length(expression.terms)
-Base.isempty(expression::KineticExpression) = isempty(expression.terms)
-Base.iszero(expression::KineticExpression) = isempty(expression.terms)
-Base.iterate(expression::KineticExpression) = iterate(expression.terms)
-Base.iterate(expression::KineticExpression, state) = iterate(expression.terms, state)
-Base.pairs(expression::KineticExpression) = pairs(expression.terms)
-function Base.eltype(::Type{KineticExpression{C,S,E1,E2,G,Ctx}}) where {C,S,E1,E2,G,Ctx}
-    return Pair{KineticTerm{S,E1,E2},C}
-end
-
-function Base.isequal(
-    a::KineticExpression{C,S,E1,E2,G,Ctx}, b::KineticExpression{C,S,E1,E2,G,Ctx}
-) where {C,S,E1,E2,G,Ctx}
-    return isequal(a.terms, b.terms) && isequal(a.context, b.context)
-end
-Base.:(==)(a::KineticExpression, b::KineticExpression) = isequal(a, b)
-function Base.hash(expression::KineticExpression, h::UInt)
-    return hash(expression.context, hash(expression.terms, hash(KineticExpression, h)))
-end
-
-function Base.push!(
-    expression::KineticExpression{C,S,E1,E2,G,Ctx},
-    term::KineticTerm{S,E1,E2},
-    coefficient::Number,
-) where {C<:Number,S<:Statistics,E1,E2,G,Ctx<:AbstractWignerContext}
-    value = _simplify(convert(C, coefficient))
-    iszero(value) && return expression
-    if haskey(expression.terms, term)
-        combined = _simplify(expression.terms[term] + value)
-        if iszero(combined)
-            delete!(expression.terms, term)
-        else
-            expression.terms[term] = combined
-        end
-    else
-        expression.terms[term] = value
-    end
-    return expression
-end
-
-function Base.:+(
-    a::KineticExpression{C1,S,E1,E2,G,Ctx}, b::KineticExpression{C2,S,E1,E2,G,Ctx}
-) where {C1<:Number,C2<:Number,S<:Statistics,E1,E2,G,Ctx<:AbstractWignerContext}
-    isequal(a.context, b.context) || throw(
-        ArgumentError("cannot add kinetic expressions with different Wigner contexts")
-    )
-    D = promote_type(C1, C2)
-    out = KineticExpression{D,S,E1,E2,G,Ctx}(a.context)
-    for (term, coefficient) in a
-        push!(out, term, convert(D, coefficient))
-    end
-    for (term, coefficient) in b
-        push!(out, term, convert(D, coefficient))
-    end
-    return out
-end
-
-function Base.:*(
-    prefactor::P, expression::KineticExpression{C,S,E1,E2,G,Ctx}
-) where {P<:Number,C<:Number,S<:Statistics,E1,E2,G,Ctx<:AbstractWignerContext}
-    D = promote_type(P, C)
-    out = KineticExpression{D,S,E1,E2,G,Ctx}(expression.context)
-    p = convert(D, prefactor)
-    for (term, coefficient) in expression
-        push!(out, term, p * convert(D, coefficient))
-    end
-    return out
-end
-Base.:*(expression::KineticExpression, prefactor::Number) = prefactor * expression
-function Base.:-(expression::KineticExpression{C}) where {C<:Number}
-    return -one(C) * expression
-end
-Base.:-(a::KineticExpression, b::KineticExpression) = a + (-b)
+const KineticExpression{C,S,E1,E2,G,Ctx} = ContextExpression{
+    KineticTerm{S,E1,E2},C,S,G,Ctx,:kinetic
+}
 
 kinetic_coefficient_type(::Type{C}) where {C<:Number} = promote_type(C, ComplexRationals)
 

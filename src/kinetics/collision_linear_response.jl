@@ -114,51 +114,12 @@ The phase-space sector, shell/PV support, derivative kinematics, perturbative pr
 Wigner context are unchanged. Only each nonlinear occupation polynomial is replaced by its exact
 Fréchet derivative.
 """
-struct LinearizedCollisionKernel{C<:Number,S<:Statistics,O,G,Ctx<:AbstractWignerContext}
-    terms::Dict{CollisionKernelSector{S},OccupationLinearization{C,S}}
-    target::FieldFamily{S}
-    parameter::ParameterMonomial
-    context::Ctx
-end
-
-order(::LinearizedCollisionKernel{C,S,O}) where {C,S,O} = O
-statistics(::LinearizedCollisionKernel{C,S}) where {C,S} = S
-target_family(kernel::LinearizedCollisionKernel) = kernel.target
-parameters(kernel::LinearizedCollisionKernel) = kernel.parameter
-gradient_order(::LinearizedCollisionKernel{C,S,O,G}) where {C,S,O,G} = Val(G)
-wigner_context(kernel::LinearizedCollisionKernel) = kernel.context
+const LinearizedCollisionKernel{C,S,O,G,Ctx} = CollisionKernelData{
+    CollisionKernelSector{S},OccupationLinearization{C,S},S,O,G,Ctx,:linearized
+}
 
 """Return the canonical sector-to-Fréchet-derivative mapping of a linearized collision kernel."""
 linearized_collision_terms(kernel::LinearizedCollisionKernel) = kernel.terms
-
-Base.length(kernel::LinearizedCollisionKernel) = length(kernel.terms)
-Base.isempty(kernel::LinearizedCollisionKernel) = isempty(kernel.terms)
-Base.pairs(kernel::LinearizedCollisionKernel) = pairs(kernel.terms)
-Base.iterate(kernel::LinearizedCollisionKernel) = iterate(kernel.terms)
-Base.iterate(kernel::LinearizedCollisionKernel, state) = iterate(kernel.terms, state)
-
-function Base.isequal(
-    a::LinearizedCollisionKernel{C1,S,O1,G1,Ctx1},
-    b::LinearizedCollisionKernel{C2,S,O2,G2,Ctx2},
-) where {C1,C2,S,O1,O2,G1,G2,Ctx1,Ctx2}
-    return O1 == O2 &&
-           G1 == G2 &&
-           isequal(a.terms, b.terms) &&
-           isequal(a.target, b.target) &&
-           isequal(a.parameter, b.parameter) &&
-           isequal(a.context, b.context)
-end
-function Base.:(==)(
-    a::LinearizedCollisionKernel{C1,S}, b::LinearizedCollisionKernel{C2,S}
-) where {C1,C2,S}
-    return isequal(a, b)
-end
-function Base.hash(k::LinearizedCollisionKernel{C,S,O,G}, h::UInt) where {C,S,O,G}
-    return hash(
-        LinearizedCollisionKernel,
-        hash((O, G, k.terms, k.target, k.parameter, k.context), h),
-    )
-end
 
 """Construct the exact occupation-space Fréchet derivative of a `CollisionKernel`."""
 function linearize_collision_kernel(

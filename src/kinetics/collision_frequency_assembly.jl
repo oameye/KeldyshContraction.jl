@@ -5,36 +5,17 @@ Topology is deliberately absent from this identity. Terms with the same perturba
 momentum basis, external momentum, derivative kinematics, and canonical shell/PV support share one
 statistical polynomial and can therefore cancel across diagram labels.
 """
-struct ReducedCollisionSector{S<:Statistics}
-    parameter::ParameterMonomial
-    basis::MomentumBasis
-    external_momentum::MomentumVariable
-    kinematic::MomentumPolynomial{ComplexRationals}
-    support::FrequencySupport{S}
-end
-
-statistics(::ReducedCollisionSector{S}) where {S<:Statistics} = S
-parameters(sector::ReducedCollisionSector) = sector.parameter
-momentum_basis(sector::ReducedCollisionSector) = sector.basis
-external_wigner_momentum(sector::ReducedCollisionSector) = sector.external_momentum
-kinematic_factor(sector::ReducedCollisionSector) = sector.kinematic
-frequency_support(sector::ReducedCollisionSector) = sector.support
-
-function Base.isequal(a::ReducedCollisionSector{S}, b::ReducedCollisionSector{S}) where {S}
-    return isequal(a.parameter, b.parameter) &&
-           isequal(a.basis, b.basis) &&
-           isequal(a.external_momentum, b.external_momentum) &&
-           isequal(a.kinematic, b.kinematic) &&
-           isequal(a.support, b.support)
-end
-Base.:(==)(a::ReducedCollisionSector, b::ReducedCollisionSector) = isequal(a, b)
-function Base.hash(sector::ReducedCollisionSector, h::UInt)
-    h = hash(ReducedCollisionSector, h)
-    h = hash(sector.parameter, h)
-    h = hash(sector.basis, h)
-    h = hash(sector.external_momentum, h)
-    h = hash(sector.kinematic, h)
-    return hash(sector.support, h)
+const ReducedCollisionSector{S} = PhaseSpaceSector{S,FrequencySupport{S},:reduced}
+function ReducedCollisionSector(
+    parameter::ParameterMonomial,
+    basis::MomentumBasis,
+    external_momentum::MomentumVariable,
+    kinematic::MomentumPolynomial{ComplexRationals},
+    support::FrequencySupport{S},
+) where {S<:Statistics}
+    return ReducedCollisionSector{S}(
+        parameter, basis, external_momentum, kinematic, support
+    )
 end
 
 """
@@ -45,32 +26,21 @@ Complete collision-level result after canonical Trotter/frequency reduction and 
 that did not admit a structural local equal-time reduction. No finite-width or pinch prescription
 is introduced here.
 """
-struct ReducedFrequencyCollision{
-    C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext
+const ReducedFrequencyCollision{C,S,O,E1,E2,G,Ctx} = RegularBlockedKernel{
+    ReducedCollisionSector{S},
+    StatisticalPolynomial{C,S},
+    Dict{TrotterFrequencyGroupKey{S},TrotterFrequencyBlockedContribution{C,S}},
+    Vector{TrotterFrequencyState{C,S,E1,E2}},
+    S,
+    O,
+    G,
+    Ctx,
+    :reduced_collision,
 }
-    regular::Dict{ReducedCollisionSector{S},StatisticalPolynomial{C,S}}
-    blocked::Dict{TrotterFrequencyGroupKey{S},TrotterFrequencyBlockedContribution{C,S}}
-    unresolved::Vector{TrotterFrequencyState{C,S,E1,E2}}
-    target::FieldFamily{S}
-    parameter::ParameterMonomial
-    context::Ctx
-end
 
-order(::ReducedFrequencyCollision{C,S,O}) where {C,S,O} = O
-statistics(::ReducedFrequencyCollision{C,S}) where {C,S} = S
-target_family(collision::ReducedFrequencyCollision) = collision.target
-parameters(collision::ReducedFrequencyCollision) = collision.parameter
-gradient_order(::ReducedFrequencyCollision{C,S,O,E1,E2,G}) where {C,S,O,E1,E2,G} = Val(G)
-wigner_context(collision::ReducedFrequencyCollision) = collision.context
 reduced_regular_terms(collision::ReducedFrequencyCollision) = collision.regular
 reduced_blocked_terms(collision::ReducedFrequencyCollision) = collision.blocked
 reduced_trotter_terms(collision::ReducedFrequencyCollision) = collision.unresolved
-
-function Base.isempty(collision::ReducedFrequencyCollision)
-    return isempty(collision.regular) &&
-           isempty(collision.blocked) &&
-           isempty(collision.unresolved)
-end
 
 """
     resolved_only(x)
@@ -88,35 +58,6 @@ function resolved_only(
         result.target,
         result.parameter,
         result.context,
-    )
-end
-
-function Base.isequal(
-    a::ReducedFrequencyCollision{C1,S,O1,E1a,E2a,G1,Ctx1},
-    b::ReducedFrequencyCollision{C2,S,O2,E1b,E2b,G2,Ctx2},
-) where {C1,C2,S,O1,O2,E1a,E1b,E2a,E2b,G1,G2,Ctx1,Ctx2}
-    return O1 == O2 &&
-           G1 == G2 &&
-           isequal(a.regular, b.regular) &&
-           isequal(a.blocked, b.blocked) &&
-           isequal(a.unresolved, b.unresolved) &&
-           isequal(a.target, b.target) &&
-           isequal(a.parameter, b.parameter) &&
-           isequal(a.context, b.context)
-end
-function Base.:(==)(
-    a::ReducedFrequencyCollision{C1,S}, b::ReducedFrequencyCollision{C2,S}
-) where {C1,C2,S}
-    return isequal(a, b)
-end
-function Base.hash(
-    c::ReducedFrequencyCollision{C,S,O,E1,E2,G}, h::UInt
-) where {C,S,O,E1,E2,G}
-    return hash(
-        ReducedFrequencyCollision,
-        hash(
-            (O, G, c.regular, c.blocked, c.unresolved, c.target, c.parameter, c.context), h
-        ),
     )
 end
 
