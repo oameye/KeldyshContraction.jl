@@ -309,24 +309,9 @@ function resolved_only(
 end
 
 function resolved_only(
-    response::FiniteWidthCollisionLinearization{C,S,O,E1,E2,G,Ctx}
-) where {C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext}
-    return FiniteWidthCollisionLinearization{C,S,O,E1,E2,G,Ctx}(
-        copy(response.terms),
-        copy(response.occupation),
-        copy(response.spectral),
-        Dict{FiniteWidthFrequencyTerm{S,E1,E2},C}(),
-        Dict{FiniteWidthFrequencyTerm{S,E1,E2},C}(),
-        response.target,
-        response.parameter,
-        response.context,
-    )
-end
-
-function resolved_only(
-    response::ExternalSpectralCollisionLinearization{C,S,O,E1,E2,G,Ctx}
-) where {C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext}
-    return ExternalSpectralCollisionLinearization{C,S,O,E1,E2,G,Ctx}(
+    response::FiniteWidthLinearization{C,S,O,E1,E2,G,Ctx,Mode}
+) where {C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext,Mode}
+    return FiniteWidthLinearization{C,S,O,E1,E2,G,Ctx,Mode}(
         copy(response.terms),
         copy(response.occupation),
         copy(response.spectral),
@@ -632,11 +617,7 @@ project(kernel::CollisionKernel, ::NumberMoment) = number_moment_projection(kern
 project(kernel::CollisionKernel, ::EnergyMoment) = energy_moment_projection(kernel)
 project(kernel::CollisionKernel, descriptor) = project_collision_moment(kernel, descriptor)
 function project(
-    kernel_or_response::Union{
-        BackgroundLinearizedCollisionKernel,
-        FiniteWidthCollisionLinearization,
-        ExternalSpectralCollisionLinearization,
-    },
+    kernel_or_response::Union{BackgroundLinearizedCollisionKernel,FiniteWidthLinearization},
     basis::CollisionProjectionBasis,
     closure::CollisionPerturbationClosure,
     functional::CollisionProjectionFunctional,
@@ -652,11 +633,7 @@ function project(
     return projected_collision_matrix(kernel, basis, closure, functional)
 end
 function project(
-    kernel_or_response::Union{
-        BackgroundLinearizedCollisionKernel,
-        FiniteWidthCollisionLinearization,
-        ExternalSpectralCollisionLinearization,
-    },
+    kernel_or_response::Union{BackgroundLinearizedCollisionKernel,FiniteWidthLinearization},
     left::Tuple,
     right::Tuple,
     closure_fn::F1,

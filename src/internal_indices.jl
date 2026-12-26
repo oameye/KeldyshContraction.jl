@@ -36,20 +36,17 @@ end
 #    FlavorPolynomial
 #########################
 
+@inline _to_complex_rational(x::ComplexRationals)::ComplexRationals = x
+@inline function _to_complex_rational(x::Union{Integer,Rational})::ComplexRationals
+    return ComplexRationals(Rational{Int64}(x), Rational{Int64}(0))
+end
+@inline function _to_complex_rational(
+    x::Union{Complex{<:Integer},Complex{<:Rational}}
+)::ComplexRationals
+    return ComplexRationals(Rational{Int64}(real(x)), Rational{Int64}(imag(x)))
+end
 @inline function _to_complex_rational(x::Number)::ComplexRationals
-    if x isa ComplexRationals
-        return x
-    elseif x isa Integer
-        return ComplexRationals(Rational{Int64}(x), Rational{Int64}(0))
-    elseif x isa Rational
-        return ComplexRationals(Rational{Int64}(x), Rational{Int64}(0))
-    elseif x isa Complex{<:Integer}
-        return ComplexRationals(Rational{Int64}(real(x)), Rational{Int64}(imag(x)))
-    elseif x isa Complex{<:Rational}
-        return ComplexRationals(Rational{Int64}(real(x)), Rational{Int64}(imag(x)))
-    else
-        return ComplexRationals(rationalize(Int64, real(x)), rationalize(Int64, imag(x)))
-    end
+    return ComplexRationals(rationalize(Int64, real(x)), rationalize(Int64, imag(x)))
 end
 
 function _normalize_flavor_terms(
@@ -898,6 +895,234 @@ function _levi_contains(e::LeviCivita, target::InternalIndex)::Bool
     return isequal(e.first, target) || isequal(e.second, target) || isequal(e.third, target)
 end
 
+function _canonicalize_monomial_epsilons(
+    epsilons::Vector{LeviCivita}
+)::Tuple{Int8,Vector{LeviCivita}}
+    eps_sign = Int8(1)
+    canon_eps = LeviCivita[]
+    sizehint!(canon_eps, length(epsilons))
+    for e in epsilons
+        s, ce = _canonical_levi_civita(e.first, e.second, e.third)
+        iszero(s) && return (Int8(0), canon_eps)
+        eps_sign *= s
+        push!(canon_eps, ce)
+    end
+    return (eps_sign, canon_eps)
+end
+
+function _try_contract_delta!(
+    worklist::Vector{Tuple{IndexMonomial,FlavorPolynomial}},
+    deltas::Vector{KroneckerDelta},
+    canon_eps::Vector{LeviCivita},
+    paulis::Vector{PauliMatrix},
+    c::FlavorPolynomial,
+    contracted_set::Set{InternalIndex},
+    dimension::Symbol,
+    dimension_value::Int,
+)::Bool
+    for i in eachindex(deltas)
+        d = deltas[i]
+        if isequal(d.first, d.second)
+            d.first in contracted_set || continue
+            rem_deltas = KroneckerDelta[deltas[j] for j in eachindex(deltas) if j != i]
+            dim_factor = _space_dimension(d.first.space, dimension, dimension_value)
+            push!(worklist, (IndexMonomial(rem_deltas, canon_eps, paulis), c * dim_factor))
+            return true
+        end
+        in_first = d.first in contracted_set
+        in_second = d.second in contracted_set
+        (in_first || in_second) || continue
+        src, dst = in_second ? (d.second, d.first) : (d.first, d.second)
+        rem_deltas = KroneckerDelta[deltas[j] for j in eachindex(deltas) if j != i]
+        s, sub_m = _substitute_monomial(rem_deltas, canon_eps, paulis, src, dst)
+        if !iszero(s)
+            push!(worklist, (sub_m, s == 1 ? c : -c))
+        end
+        return true
+    end
+    return false
+end
+
+function _try_contract_pauli_fierz!(
+    worklist::Vector{Tuple{IndexMonomial,FlavorPolynomial}},
+    deltas::Vector{KroneckerDelta},
+    canon_eps::Vector{LeviCivita},
+    paulis::Vector{PauliMatrix},
+    c::FlavorPolynomial,
+    contracted_set::Set{InternalIndex},
+)::Bool
+    for i in 1:(length(paulis) - 1)
+        pi = paulis[i]
+        pi.axis in contracted_set || continue
+        for j in (i + 1):length(paulis)
+            pj = paulis[j]
+            isequal(pi.axis, pj.axis) || continue
+            rem_paulis = PauliMatrix[
+                paulis[k] for k in eachindex(paulis) if k != i && k != j
+            ]
+            d1 = vcat(
+                deltas,
+                KroneckerDelta[
+                    KroneckerDelta(pi.row, pj.col), KroneckerDelta(pi.col, pj.row)
+                ],
+            )
+            d2 = vcat(
+                deltas,
+                KroneckerDelta[
+                    KroneckerDelta(pi.row, pi.col), KroneckerDelta(pj.row, pj.col)
+                ],
+            )
+            push!(worklist, (IndexMonomial(d1, canon_eps, rem_paulis), 2 * c))
+            push!(worklist, (IndexMonomial(d2, canon_eps, rem_paulis), -c))
+            return true
+        end
+    end
+    return false
+end
+
+function _try_contract_pauli_3cycle!(
+    worklist::Vector{Tuple{IndexMonomial,FlavorPolynomial}},
+    deltas::Vector{KroneckerDelta},
+    canon_eps::Vector{LeviCivita},
+    paulis::Vector{PauliMatrix},
+    i::Int,
+    j::Int,
+    c::FlavorPolynomial,
+    contracted_set::Set{InternalIndex},
+)::Bool
+    pi, pj = paulis[i], paulis[j]
+    (pj.col in contracted_set && pi.row in contracted_set) || return false
+    for k in eachindex(paulis)
+        (k == i || k == j) && continue
+        pk = paulis[k]
+        (isequal(pj.col, pk.row) && isequal(pk.col, pi.row)) || continue
+        rem_paulis = PauliMatrix[
+            paulis[r] for r in eachindex(paulis) if r != i && r != j && r != k
+        ]
+        s, ce = _canonical_levi_civita(pi.axis, pj.axis, pk.axis)
+        if !iszero(s)
+            new_eps = vcat(canon_eps, LeviCivita[ce])
+            factor = ComplexRationals(0, Int64(2 * s))
+            push!(worklist, (IndexMonomial(deltas, new_eps, rem_paulis), factor * c))
+        end
+        return true
+    end
+    return false
+end
+
+function _try_contract_pauli_spin!(
+    worklist::Vector{Tuple{IndexMonomial,FlavorPolynomial}},
+    deltas::Vector{KroneckerDelta},
+    canon_eps::Vector{LeviCivita},
+    paulis::Vector{PauliMatrix},
+    c::FlavorPolynomial,
+    contracted_set::Set{InternalIndex},
+    fresh_id::Base.RefValue{Int},
+)::Bool
+    # 4a. Single-matrix trace Tr(sigma^a) = 0.
+    for p in paulis
+        if isequal(p.row, p.col) && (p.row in contracted_set)
+            return true
+        end
+    end
+    # 4b. Connected pair sigma^a_{ab} sigma^b_{bc}.
+    for i in eachindex(paulis)
+        pi = paulis[i]
+        pi.col in contracted_set || continue
+        for j in eachindex(paulis)
+            i == j && continue
+            pj = paulis[j]
+            isequal(pi.col, pj.row) || continue
+            # Closed 2-cycle: Tr(sigma^a sigma^b) = 2 delta^{ab}.
+            if isequal(pj.col, pi.row) && (pi.row in contracted_set)
+                rem_paulis = PauliMatrix[
+                    paulis[k] for k in eachindex(paulis) if k != i && k != j
+                ]
+                new_deltas = vcat(deltas, KroneckerDelta[KroneckerDelta(pi.axis, pj.axis)])
+                push!(worklist, (IndexMonomial(new_deltas, canon_eps, rem_paulis), 2 * c))
+                return true
+            end
+            # Closed 3-cycle: Tr(sigma^a sigma^b sigma^c) = 2i eps^{abc}.
+            _try_contract_pauli_3cycle!(
+                worklist, deltas, canon_eps, paulis, i, j, c, contracted_set
+            ) && return true
+
+            # General product: sigma^a_{ab} sigma^b_{bg} = delta^{ab} delta_{ag} + i eps^{abk} sigma^k_{ag}.
+            rem_paulis = PauliMatrix[
+                paulis[k] for k in eachindex(paulis) if k != i && k != j
+            ]
+            d_branch = vcat(
+                deltas,
+                KroneckerDelta[
+                    KroneckerDelta(pi.axis, pj.axis), KroneckerDelta(pi.row, pj.col)
+                ],
+            )
+            push!(worklist, (IndexMonomial(d_branch, canon_eps, rem_paulis), c))
+
+            fresh_id[] += 1
+            fresh_axis = InternalIndex(Symbol(:_pauli_dummy_, fresh_id[]), :pauli)
+            push!(contracted_set, fresh_axis)
+            s, ce = _canonical_levi_civita(pi.axis, pj.axis, fresh_axis)
+            if !iszero(s)
+                new_eps = vcat(canon_eps, LeviCivita[ce])
+                new_paulis = vcat(
+                    rem_paulis, PauliMatrix[PauliMatrix(fresh_axis, pi.row, pj.col)]
+                )
+                factor = ComplexRationals(0, Int64(s))
+                push!(worklist, (IndexMonomial(deltas, new_eps, new_paulis), factor * c))
+            end
+            return true
+        end
+    end
+    return false
+end
+
+function _find_shared_levi_index(
+    ei::LeviCivita, ej::LeviCivita, contracted_set::Set{InternalIndex}
+)::Tuple{Bool,InternalIndex}
+    for candidate in (ei.first, ei.second, ei.third)
+        if (candidate in contracted_set) && _levi_contains(ej, candidate)
+            return (true, candidate)
+        end
+    end
+    return (false, InternalIndex(:_, :_))
+end
+
+function _try_contract_levi_civita!(
+    worklist::Vector{Tuple{IndexMonomial,FlavorPolynomial}},
+    deltas::Vector{KroneckerDelta},
+    canon_eps::Vector{LeviCivita},
+    paulis::Vector{PauliMatrix},
+    c::FlavorPolynomial,
+    contracted_set::Set{InternalIndex},
+)::Bool
+    for i in 1:(length(canon_eps) - 1)
+        ei = canon_eps[i]
+        ei.first.space === :pauli || continue
+        for j in (i + 1):length(canon_eps)
+            ej = canon_eps[j]
+            ej.first.space === :pauli || continue
+            found_shared, shared = _find_shared_levi_index(ei, ej, contracted_set)
+            found_shared || continue
+            a1, a2 = _cyclic_levi_to_third(ei, shared)
+            b1, b2 = _cyclic_levi_to_third(ej, shared)
+            rem_eps = LeviCivita[
+                canon_eps[k] for k in eachindex(canon_eps) if k != i && k != j
+            ]
+            d1 = vcat(
+                deltas, KroneckerDelta[KroneckerDelta(a1, b1), KroneckerDelta(a2, b2)]
+            )
+            d2 = vcat(
+                deltas, KroneckerDelta[KroneckerDelta(a1, b2), KroneckerDelta(a2, b1)]
+            )
+            push!(worklist, (IndexMonomial(d1, rem_eps, paulis), c))
+            push!(worklist, (IndexMonomial(d2, rem_eps, paulis), -c))
+            return true
+        end
+    end
+    return false
+end
+
 function _contract_monomial!(
     acc::Dict{IndexMonomial,FlavorPolynomial},
     init_m::IndexMonomial,
@@ -907,244 +1132,37 @@ function _contract_monomial!(
     dimension_value::Int,
 )::Nothing
     worklist = Tuple{IndexMonomial,FlavorPolynomial}[(init_m, init_c)]
-    fresh_id = 0
+    fresh_id = Ref(0)
 
     while !isempty(worklist)
         m, c = pop!(worklist)
         iszero(c) && continue
 
-        # 1. Canonicalize Levi-Civita factors and discard vanishing terms.
-        eps_sign = Int8(1)
-        canon_eps = LeviCivita[]
-        sizehint!(canon_eps, length(m.epsilons))
-        vanished = false
-        for e in m.epsilons
-            s, ce = _canonical_levi_civita(e.first, e.second, e.third)
-            if iszero(s)
-                vanished = true
-                break
-            end
-            eps_sign *= s
-            push!(canon_eps, ce)
-        end
-        vanished && continue
-        if eps_sign != 1
-            c = -c
-        end
-        deltas = m.deltas
-        paulis = m.paulis
+        eps_sign, canon_eps = _canonicalize_monomial_epsilons(m.epsilons)
+        iszero(eps_sign) && continue
+        eps_sign != 1 && (c = -c)
+        deltas, paulis = m.deltas, m.paulis
 
-        # 2. Contract Kronecker deltas (self-loops and dummy substitutions).
-        delta_handled = false
-        for i in eachindex(deltas)
-            d = deltas[i]
-            if isequal(d.first, d.second)
-                if d.first in contracted_set
-                    rem_deltas = KroneckerDelta[
-                        deltas[j] for j in eachindex(deltas) if j != i
-                    ]
-                    dim_factor = _space_dimension(d.first.space, dimension, dimension_value)
-                    push!(
-                        worklist,
-                        (IndexMonomial(rem_deltas, canon_eps, paulis), c * dim_factor),
-                    )
-                    delta_handled = true
-                    break
-                end
-            else
-                in_first = d.first in contracted_set
-                in_second = d.second in contracted_set
-                if in_first || in_second
-                    src, dst = in_second ? (d.second, d.first) : (d.first, d.second)
-                    rem_deltas = KroneckerDelta[
-                        deltas[j] for j in eachindex(deltas) if j != i
-                    ]
-                    s, sub_m = _substitute_monomial(rem_deltas, canon_eps, paulis, src, dst)
-                    if !iszero(s)
-                        push!(worklist, (sub_m, s == 1 ? c : -c))
-                    end
-                    delta_handled = true
-                    break
-                end
-            end
-        end
-        delta_handled && continue
+        _try_contract_delta!(
+            worklist,
+            deltas,
+            canon_eps,
+            paulis,
+            c,
+            contracted_set,
+            dimension,
+            dimension_value,
+        ) && continue
+        _try_contract_pauli_fierz!(
+            worklist, deltas, canon_eps, paulis, c, contracted_set
+        ) && continue
+        _try_contract_pauli_spin!(
+            worklist, deltas, canon_eps, paulis, c, contracted_set, fresh_id
+        ) && continue
+        _try_contract_levi_civita!(
+            worklist, deltas, canon_eps, paulis, c, contracted_set
+        ) && continue
 
-        # 3. Pauli Fierz identity: sigma^k_{ab} sigma^k_{cd} = 2 delta_{ad} delta_{bc} - delta_{ab} delta_{cd}.
-        fierz_handled = false
-        for i in 1:(length(paulis) - 1)
-            pi = paulis[i]
-            pi.axis in contracted_set || continue
-            for j in (i + 1):length(paulis)
-                pj = paulis[j]
-                if isequal(pi.axis, pj.axis)
-                    rem_paulis = PauliMatrix[
-                        paulis[k] for k in eachindex(paulis) if k != i && k != j
-                    ]
-                    d1 = vcat(
-                        deltas,
-                        KroneckerDelta[
-                            KroneckerDelta(pi.row, pj.col), KroneckerDelta(pi.col, pj.row)
-                        ],
-                    )
-                    d2 = vcat(
-                        deltas,
-                        KroneckerDelta[
-                            KroneckerDelta(pi.row, pi.col), KroneckerDelta(pj.row, pj.col)
-                        ],
-                    )
-                    push!(worklist, (IndexMonomial(d1, canon_eps, rem_paulis), 2 * c))
-                    push!(worklist, (IndexMonomial(d2, canon_eps, rem_paulis), -c))
-                    fierz_handled = true
-                    break
-                end
-            end
-            fierz_handled && break
-        end
-        fierz_handled && continue
-
-        # 4. Pauli traces and spin-index contractions.
-        pauli_handled = false
-        # 4a. Single-matrix trace Tr(sigma^a) = 0.
-        for p in paulis
-            if isequal(p.row, p.col) && (p.row in contracted_set)
-                pauli_handled = true
-                vanished = true
-                break
-            end
-        end
-        if vanished
-            continue
-        end
-        # 4b. Connected pair sigma^a_{ab} sigma^b_{bc}.
-        for i in eachindex(paulis)
-            pi = paulis[i]
-            pi.col in contracted_set || continue
-            for j in eachindex(paulis)
-                i == j && continue
-                pj = paulis[j]
-                if isequal(pi.col, pj.row)
-                    # Closed 2-cycle: Tr(sigma^a sigma^b) = 2 delta^{ab}.
-                    if isequal(pj.col, pi.row) && (pi.row in contracted_set)
-                        rem_paulis = PauliMatrix[
-                            paulis[k] for k in eachindex(paulis) if k != i && k != j
-                        ]
-                        new_deltas = vcat(
-                            deltas, KroneckerDelta[KroneckerDelta(pi.axis, pj.axis)]
-                        )
-                        push!(
-                            worklist,
-                            (IndexMonomial(new_deltas, canon_eps, rem_paulis), 2 * c),
-                        )
-                        pauli_handled = true
-                        break
-                    end
-                    # Closed 3-cycle: Tr(sigma^a sigma^b sigma^c) = 2i eps^{abc}.
-                    found_3cycle = false
-                    if pj.col in contracted_set && pi.row in contracted_set
-                        for k in eachindex(paulis)
-                            (k == i || k == j) && continue
-                            pk = paulis[k]
-                            if isequal(pj.col, pk.row) && isequal(pk.col, pi.row)
-                                rem_paulis = PauliMatrix[
-                                    paulis[r] for
-                                    r in eachindex(paulis) if r != i && r != j && r != k
-                                ]
-                                s, ce = _canonical_levi_civita(pi.axis, pj.axis, pk.axis)
-                                if !iszero(s)
-                                    new_eps = vcat(canon_eps, LeviCivita[ce])
-                                    factor = ComplexRationals(0, Int64(2 * s))
-                                    push!(
-                                        worklist,
-                                        (
-                                            IndexMonomial(deltas, new_eps, rem_paulis),
-                                            factor * c,
-                                        ),
-                                    )
-                                end
-                                found_3cycle = true
-                                pauli_handled = true
-                                break
-                            end
-                        end
-                    end
-                    found_3cycle && break
-
-                    # General product: sigma^a_{ab} sigma^b_{bg} = delta^{ab} delta_{ag} + i eps^{abk} sigma^k_{ag}.
-                    rem_paulis = PauliMatrix[
-                        paulis[k] for k in eachindex(paulis) if k != i && k != j
-                    ]
-                    d_branch = vcat(
-                        deltas,
-                        KroneckerDelta[
-                            KroneckerDelta(pi.axis, pj.axis), KroneckerDelta(pi.row, pj.col)
-                        ],
-                    )
-                    push!(worklist, (IndexMonomial(d_branch, canon_eps, rem_paulis), c))
-
-                    fresh_id += 1
-                    fresh_axis = InternalIndex(Symbol(:_pauli_dummy_, fresh_id), :pauli)
-                    push!(contracted_set, fresh_axis)
-                    s, ce = _canonical_levi_civita(pi.axis, pj.axis, fresh_axis)
-                    if !iszero(s)
-                        new_eps = vcat(canon_eps, LeviCivita[ce])
-                        new_paulis = vcat(
-                            rem_paulis, PauliMatrix[PauliMatrix(fresh_axis, pi.row, pj.col)]
-                        )
-                        factor = ComplexRationals(0, Int64(s))
-                        push!(
-                            worklist,
-                            (IndexMonomial(deltas, new_eps, new_paulis), factor * c),
-                        )
-                    end
-                    pauli_handled = true
-                    break
-                end
-            end
-            pauli_handled && break
-        end
-        pauli_handled && continue
-
-        # 5. 3D Levi-Civita pair contraction (restricted to 3D :pauli space):
-        # eps^{ijk} eps^{mnk} = delta^{im} delta^{jn} - delta^{in} delta^{jm}.
-        eps_handled = false
-        for i in 1:(length(canon_eps) - 1)
-            ei = canon_eps[i]
-            ei.first.space === :pauli || continue
-            for j in (i + 1):length(canon_eps)
-                ej = canon_eps[j]
-                ej.first.space === :pauli || continue
-                shared = InternalIndex(:_, :_)
-                found_shared = false
-                for candidate in (ei.first, ei.second, ei.third)
-                    if (candidate in contracted_set) && _levi_contains(ej, candidate)
-                        shared = candidate
-                        found_shared = true
-                        break
-                    end
-                end
-                found_shared || continue
-                a1, a2 = _cyclic_levi_to_third(ei, shared)
-                b1, b2 = _cyclic_levi_to_third(ej, shared)
-                rem_eps = LeviCivita[
-                    canon_eps[k] for k in eachindex(canon_eps) if k != i && k != j
-                ]
-                d1 = vcat(
-                    deltas, KroneckerDelta[KroneckerDelta(a1, b1), KroneckerDelta(a2, b2)]
-                )
-                d2 = vcat(
-                    deltas, KroneckerDelta[KroneckerDelta(a1, b2), KroneckerDelta(a2, b1)]
-                )
-                push!(worklist, (IndexMonomial(d1, rem_eps, paulis), c))
-                push!(worklist, (IndexMonomial(d2, rem_eps, paulis), -c))
-                eps_handled = true
-                break
-            end
-            eps_handled && break
-        end
-        eps_handled && continue
-
-        # Fixed point reached.
         _add_tensor_term!(acc, IndexMonomial(deltas, canon_eps, paulis), c)
     end
     return nothing

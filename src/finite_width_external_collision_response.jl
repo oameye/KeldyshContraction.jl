@@ -58,43 +58,6 @@ function _external_projected_finite_width_weight_variation(
     )
 end
 
-"""
-Self-consistent collision response after integrating the microscopic external spectral line.
-
-For every analytically resolved finite-width term, `terms` stores the complete product-rule
-response, `occupation` stores the fixed-spectral occupation contribution, and `spectral` stores
-the response of the full spectral measure including the external line. Unsupported frequency
-structures remain explicit.
-
-This representation is intentionally distinct from [`FiniteWidthCollisionLinearization`](@ref),
-which is evaluated at a fixed microscopic external frequency.
-"""
-struct ExternalSpectralCollisionLinearization{
-    C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext
-}
-    terms::Dict{FiniteWidthFrequencyTerm{S,E1,E2},BackgroundOccupationLinearization{C,S}}
-    occupation::Dict{
-        FiniteWidthFrequencyTerm{S,E1,E2},BackgroundOccupationLinearization{C,S}
-    }
-    spectral::Dict{FiniteWidthFrequencyTerm{S,E1,E2},BackgroundOccupationLinearization{C,S}}
-    unsupported_offset::Dict{FiniteWidthFrequencyTerm{S,E1,E2},C}
-    unsupported_distribution::Dict{FiniteWidthFrequencyTerm{S,E1,E2},C}
-    target::FieldFamily{S}
-    parameter::ParameterMonomial
-    context::Ctx
-end
-
-order(::ExternalSpectralCollisionLinearization{C,S,O}) where {C,S,O} = O
-statistics(::ExternalSpectralCollisionLinearization{C,S}) where {C,S} = S
-parameters(response::ExternalSpectralCollisionLinearization) = response.parameter
-target_family(response::ExternalSpectralCollisionLinearization) = response.target
-function gradient_order(
-    ::ExternalSpectralCollisionLinearization{C,S,O,E1,E2,G}
-) where {C,S,O,E1,E2,G}
-    return Val(G)
-end
-wigner_context(response::ExternalSpectralCollisionLinearization) = response.context
-
 """Return the complete response after microscopic external spectral projection."""
 function external_spectral_linearized_terms(
     response::ExternalSpectralCollisionLinearization
@@ -114,23 +77,6 @@ function external_spectral_model_response_terms(
     response::ExternalSpectralCollisionLinearization
 )
     return response.spectral
-end
-
-function finite_width_unsupported_offset_terms(
-    response::ExternalSpectralCollisionLinearization
-)
-    return response.unsupported_offset
-end
-function finite_width_unsupported_distribution_terms(
-    response::ExternalSpectralCollisionLinearization
-)
-    return response.unsupported_distribution
-end
-
-function Base.isempty(response::ExternalSpectralCollisionLinearization)
-    return isempty(response.terms) &&
-           isempty(response.unsupported_offset) &&
-           isempty(response.unsupported_distribution)
 end
 
 """

@@ -332,36 +332,16 @@ function _projected_integrand_entry(
     return entry
 end
 
-function _projected_integrand_row(
-    kernel::LinearizedCollisionIntegrandKernel,
-    left,
-    right::Tuple,
-    closure::MomentumPerturbationClosure,
-    functional::MomentumProjectionFunctional,
-)
-    return map(
-        descriptor ->
-            _projected_integrand_entry(kernel, left, descriptor, closure, functional),
-        right,
-    )
-end
-
 function projected_collision_matrix(
     kernel::LinearizedCollisionIntegrandKernel,
-    basis::CollisionProjectionBasis{L,R},
-    closure::MomentumPerturbationClosure{A},
+    basis::CollisionProjectionBasis,
+    closure::MomentumPerturbationClosure,
     functional::MomentumProjectionFunctional{V},
-) where {L<:Tuple,R<:Tuple,A<:Number,V<:Number}
-    left = left_projection_basis(basis)
-    right = right_perturbation_basis(basis)
-    rows = map(
-        descriptor ->
-            _projected_integrand_row(kernel, descriptor, right, closure, functional),
-        left,
+) where {V<:Number}
+    return _assemble_projected_matrix(
+        (left, right) ->
+            _projected_integrand_entry(kernel, left, right, closure, functional),
+        basis,
+        V,
     )
-    values = Matrix{V}(undef, length(left), length(right))
-    for i in eachindex(rows), j in eachindex(right)
-        values[i, j] = rows[i][j]
-    end
-    return ProjectedCollisionMatrix{V,L,R}(left, right, values)
 end

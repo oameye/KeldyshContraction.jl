@@ -258,50 +258,20 @@ function twopi_composite_fourier_self_energy(
         PropagatorType.Retarded => D(),
         PropagatorType.Keldysh => D(),
     ))
-    derivative_factor = _twopi_derivative_factor(S, target, C)
-    bosonic_target = is_bosonic(target)
-    self_conj = is_self_conjugate(target)
-    swap_sign = bosonic_target ? Int8(1) : Int8(-1)
-
-    for (vacuum, coefficient) in Γ
-        contractions_source = twopi_contractions(vacuum)
-        for cut_index in eachindex(contractions_source)
-            cut = contractions_source[cut_index]
-            isequal(field_family(cut.out), target) || continue
-
-            internal = Contraction{S}[
-                contractions_source[index] for
-                index in eachindex(contractions_source) if index != cut_index
-            ]
-            _twopi_nambu_internal_is_physical(internal) || continue
-
-            base = _simplify(derivative_factor * coefficient)
-            _accumulate_composite_twopi_cut!(
-                components,
-                contractions_source,
-                cut_index,
-                cut,
-                base,
-                target,
-                response_family_field,
-                Val(SE),
-                Val(ST),
-            )
-            if self_conj
-                rev_cut = Contraction(cut.in, cut.out)
-                _accumulate_composite_twopi_cut!(
-                    components,
-                    contractions_source,
-                    cut_index,
-                    rev_cut,
-                    _simplify(base * swap_sign),
-                    target,
-                    response_family_field,
-                    Val(SE),
-                    Val(ST),
-                )
-            end
-        end
+    _foreach_physical_twopi_fourier_cut!(
+        Γ, target, Val(SE), Val(ST)
+    ) do destination_type, amputated, coeff, kinematic
+        response_index = _composite_response_edge_index(amputated, response_family_field)
+        graph = CompositeFourierDiagram(amputated, response_index)
+        all(
+            edge -> !isequal(field_family(edge.out), response_family_field),
+            physical_contractions(graph),
+        ) || throw(
+            ArgumentError("composite outer graph contains a nonphysical field family")
+        )
+        return _push_composite_fourier!(
+            components[destination_type], graph, coeff, kinematic
+        )
     end
 
     return CompositeFourierSelfEnergy{C,S,O,SE,ST,typeof(response)}(
@@ -311,44 +281,6 @@ function twopi_composite_fourier_self_energy(
         response,
         target,
     )
-end
-
-function _accumulate_composite_twopi_cut!(
-    components::SmallCollections.SmallDict{
-        3,PropagatorType.T,CompositeFourierDiagrams{C,S,SE,ST}
-    },
-    contractions_source::FixedVector{E,Contraction{S}},
-    cut_index::Int,
-    cut::Contraction{S},
-    prefactor::C,
-    target::FieldFamily{S},
-    response_family_field::FieldFamily{S},
-    ::Val{SE},
-    ::Val{ST},
-) where {C<:Number,S<:Statistics,E,SE,ST}
-    component = self_energy_physical_component(
-        target, keldysh_index(cut.in), keldysh_index(cut.out)
-    )
-    component === PhysicalComponent.Zero && return nothing
-
-    source, endpoint_sign = _twopi_fourier_anchored_diagram(
-        contractions_source, cut_index, cut, target, component, Val(ST)
-    )
-    routed, kinematic, _ = _canonical_fourier_source(source)
-    amputated = _amputate_fourier_graph(routed, Val(SE), Val(ST))
-    response_index = _composite_response_edge_index(amputated, response_family_field)
-    graph = CompositeFourierDiagram(amputated, response_index)
-
-    all(
-        edge -> !isequal(field_family(edge.out), response_family_field),
-        physical_contractions(graph),
-    ) || throw(ArgumentError("composite outer graph contains a nonphysical field family"))
-
-    _, _, destination_type = twopi_external_propagator_types(component)
-    _push_composite_fourier!(
-        components[destination_type], graph, _simplify(prefactor * endpoint_sign), kinematic
-    )
-    return nothing
 end
 
 function wigner_transform(::CompositeFourierSelfEnergy; gradient_order::Val=Val(0))
