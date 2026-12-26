@@ -127,6 +127,22 @@ IR and the quasiparticle reduction remains a downstream operation.
 """ collision_distribution_coefficient
 
 @doc """
+    momentum_basis(x)
+
+Return the exact `MomentumBasis` on which the routed momenta of a diagram, kinetic term, or
+collision/self-energy sector are expressed. The external Wigner momentum and every loop momentum
+are coordinates of this basis.
+""" momentum_basis
+
+@doc """
+    external_wigner_momentum(x)
+
+Return the external Wigner momentum `k` of a diagram, kinetic term, or collision/self-energy
+sector, as one variable of its [`momentum_basis`](@ref). The remaining basis variables are the
+integrated loop momenta.
+""" external_wigner_momentum
+
+@doc """
     kinematic_factor(sector)
 
 Return the exact momentum polynomial multiplying a reduced collision sector.

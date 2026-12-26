@@ -83,6 +83,7 @@ const ComplexRationals = Complex{Rational{Int64}}
     include("trotter_frequency_reduction.jl")
     include("trotter_frequency_collision.jl")
     include("collision_frequency_assembly.jl")
+    include("spectral_self_energy_kernel.jl")
     include("collision_momentum_quotient.jl")
     include("collision_momentum_projective.jl")
     include("collision_kernel_api.jl")
@@ -138,6 +139,8 @@ const ComplexRationals = Complex{Rational{Int64}}
     CollisionPerturbationClosure,
     CollisionProjectionFunctional,
     ProjectedCollisionMatrix,
+    SpectralSelfEnergySector,
+    SpectralSelfEnergyKernel,
     field_families,
     target_family,
     parameters,
@@ -151,6 +154,8 @@ const ComplexRationals = Complex{Rational{Int64}}
     advanced_component,
     collision_offset,
     collision_distribution_coefficient,
+    momentum_basis,
+    external_wigner_momentum,
     kinematic_factor,
     frequency_support,
     reduced_regular_terms,
@@ -172,6 +177,9 @@ const ComplexRationals = Complex{Rational{Int64}}
     perturbation_amplitude,
     project_collision_channel,
     projected_collision_matrix,
+    spectral_self_energy_terms,
+    spectral_self_energy_blocked_terms,
+    spectral_self_energy_trotter_terms,
     spectral_line_family,
     spectral_line_momentum,
     spectral_data,
@@ -223,7 +231,8 @@ const ComplexRationals = Complex{Rational{Int64}}
     number_moment_projection,
     energy_moment_projection,
     moment_weight,
-    linearize_collision_moment
+    linearize_collision_moment,
+    spectral_self_energy_kernel
 
     # Small workflow surface intended for ordinary unqualified use.
     export @qfields,
