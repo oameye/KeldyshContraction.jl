@@ -89,6 +89,7 @@ end
         )
     oracle_expression = typeof(occupation)(
         Dict(occupation_sector => carleman_oracle),
+        KC.order(occupation),
         target_family(occupation),
         parameters(occupation),
         wigner_context(occupation),

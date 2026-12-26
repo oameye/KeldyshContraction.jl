@@ -77,6 +77,7 @@ end
 function generated_expected_kernel(occupation, sector, polynomial)
     expression = typeof(occupation)(
         Dict(sector => polynomial),
+        KC.order(occupation),
         target_family(occupation),
         parameters(occupation),
         wigner_context(occupation),

@@ -83,6 +83,7 @@ end
     reversed_collision = typeof(collision)(
         copy(KC.canonical_frequency_expressions(collision)),
         reverse(shifted),
+        KC.order(collision),
         target_family(collision),
         parameters(collision),
         KC.wigner_context(collision),
