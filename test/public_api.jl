@@ -198,6 +198,18 @@ end
         :large_n_factor,
         :large_n_order,
         :filter_large_n,
+        :VertexKernel,
+        :VertexFactor,
+        :NonLocalVertex,
+        :NonLocalFourierContribution,
+        :transfer_kernel,
+        :nonlocal_vertex,
+        :vertex_kernel,
+        :vertex_arguments,
+        :fourier_dressed_propagator,
+        :evaluate_kinematic_factor,
+        :evaluate_vertex_factor,
+        :evaluate_nonlocal_contribution,
     )
         @test !is_exported(name)
         VERSION >= v"1.11" && @test Base.ispublic(KC, name)

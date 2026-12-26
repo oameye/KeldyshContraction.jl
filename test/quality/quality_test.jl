@@ -282,6 +282,46 @@ using ExplicitImports
             1,
         },
     )
+    all_concrete(KeldyshContraction.VertexKernel{typeof(identity),Val{:transfer}})
+    all_concrete(KeldyshContraction.VertexKernel{typeof(identity),Val{4}})
+    all_concrete(KeldyshContraction.VertexKernel{typeof(identity),Val{:vector}})
+    all_concrete(KeldyshContraction.VertexFactor)
+    all_concrete(KeldyshContraction.NonLocalTerm{Rational{Int64},KeldyshContraction.Boson})
+    all_concrete(
+        KeldyshContraction.NonLocalVertex{
+            Rational{Int64},KeldyshContraction.Boson,typeof(identity),Val{:transfer}
+        },
+    )
+    all_concrete(
+        KeldyshContraction.NonLocalFourierContribution{KeldyshContraction.ComplexRationals}
+    )
+    all_concrete(
+        KeldyshContraction.NonLocalFourierDiagrams{
+            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson,3,0
+        },
+    )
+    all_concrete(
+        KeldyshContraction.NonLocalFourierDressedPropagator{
+            KeldyshContraction.ComplexRationals,
+            KeldyshContraction.Boson,
+            1,
+            3,
+            0,
+            typeof(identity),
+            Val{:transfer},
+        },
+    )
+    all_concrete(
+        KeldyshContraction.NonLocalFourierSelfEnergy{
+            KeldyshContraction.ComplexRationals,
+            KeldyshContraction.Boson,
+            1,
+            1,
+            0,
+            typeof(identity),
+            Val{:transfer},
+        },
+    )
 end
 
 @testset "No DispatchDoctor exemptions" begin
