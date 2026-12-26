@@ -19,10 +19,14 @@ pages = [
         "Matsubara–Keldysh contour" => "theory/matsubara.md",
     ],
     "Examples" => [
+        "Viscous hydrodynamics from correlated losses" => "examples/viscous_lossy_fluid.md",
         "Bosonic scattering and two-body loss" => "examples/bosonic_transport.md",
         "Fermionic p-wave scattering and loss" => "examples/fermionic_transport.md",
+        "Real ϕ⁴ sunset kinetics and O(N) thermalization" => "examples/phi4_thermalization_on.md",
+        "Electron–phonon 2PI Migdal and RPA scaling" => "examples/yukawa_migdal_rpa.md",
         "2PI effective action and BEC condensate" => "examples/twopi_and_condensate.md",
         "Non-local Hartree–Fock and large-N" => "examples/large_n_and_nonlocal.md",
+        "Matsubara initial correlations and gradient expansion" => "examples/matsubara_and_inhomogeneous.md",
     ],
     "Literature" => "literature.md",
 ]
