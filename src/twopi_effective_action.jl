@@ -56,7 +56,11 @@ function Base.isequal(
            isequal(a.parameter, b.parameter) &&
            isequal(a.families, b.families)
 end
-Base.:(==)(a::TwoPIEffectiveAction, b::TwoPIEffectiveAction) = isequal(a, b)
+function Base.:(==)(
+    a::TwoPIEffectiveAction{C1,S,O1,E,E2}, b::TwoPIEffectiveAction{C2,S,O2,E,E2}
+) where {C1<:Number,C2<:Number,S<:Statistics,O1,O2,E,E2}
+    return isequal(a, b)
+end
 function Base.hash(Γ::TwoPIEffectiveAction{C,S,O}, h::UInt) where {C,S,O}
     return hash(
         TwoPIEffectiveAction,

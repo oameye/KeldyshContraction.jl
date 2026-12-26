@@ -353,12 +353,6 @@ end
 # Mixed DressedPropagator & SelfEnergy
 ########################
 
-function structural_zero(
-    ::Type{Mixed}, ::Type{Diagrams{C,Mixed,E1,E2}}
-) where {C<:Number,E1,E2}
-    return Diagrams{C,Mixed,E1,E2}()
-end
-
 function propagator_fields(
     L::Union{InteractionLagrangian{C,Mixed},LagrangianSum{C,Mixed}}, target::FieldFamily{S}
 ) where {C<:Number,S<:Statistics}

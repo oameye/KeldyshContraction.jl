@@ -53,14 +53,22 @@ Base.IteratorSize(::Type{<:OccupationSpectralResponse}) = Base.HasLength()
 spectral_occupation_response_terms(response::OccupationSpectralResponse) = response.terms
 
 function _finite_width_weight(
-    term::FiniteWidthFrequencyTerm{S}, model::LorentzianSpectralModel{M,S}, ω_external::A
-) where {S<:Statistics,M<:Real,A<:Real}
+    term::FiniteWidthFrequencyTerm{S},
+    model::LorentzianSpectralModel{M,S},
+    ω_external::A,
+    ::Type{D},
+)::D where {S<:Statistics,M<:Real,A<:Real,D<:Number}
     kind = finite_width_reduction_kind(term)
     if kind === FiniteWidthFactorized
-        return evaluate_spectral_weight(finite_width_spectral_reduction(term), model)
+        return convert(
+            D, evaluate_spectral_weight(finite_width_spectral_reduction(term), model)
+        )
     elseif kind === FiniteWidthConvolution
-        return evaluate_spectral_convolution(
-            finite_width_convolution_reduction(term), model, ω_external
+        return convert(
+            D,
+            evaluate_spectral_convolution(
+                finite_width_convolution_reduction(term), model, ω_external
+            ),
         )
     end
     return throw(ArgumentError("unsupported finite-width term has no spectral weight"))
@@ -71,15 +79,22 @@ function _finite_width_weight_variation(
     model::LorentzianSpectralModel{M,S},
     variation::LorentzianSpectralModelVariation{V,S},
     ω_external::A,
-) where {S<:Statistics,M<:Real,V<:Real,A<:Real}
+    ::Type{D},
+)::D where {S<:Statistics,M<:Real,V<:Real,A<:Real,D<:Number}
     kind = finite_width_reduction_kind(term)
     if kind === FiniteWidthFactorized
-        return evaluate_spectral_weight_variation(
-            finite_width_spectral_reduction(term), model, variation
+        return convert(
+            D,
+            evaluate_spectral_weight_variation(
+                finite_width_spectral_reduction(term), model, variation
+            ),
         )
     elseif kind === FiniteWidthConvolution
-        return evaluate_spectral_convolution_variation(
-            finite_width_convolution_reduction(term), model, variation, ω_external
+        return convert(
+            D,
+            evaluate_spectral_convolution_variation(
+                finite_width_convolution_reduction(term), model, variation, ω_external
+            ),
         )
     end
     return throw(
@@ -385,9 +400,9 @@ function linearize_finite_width_collision(
         collision,
         background,
         response,
-        term -> _finite_width_weight(term, model, ω_external),
+        term -> _finite_width_weight(term, model, ω_external, D),
         (term, variation) ->
-            _finite_width_weight_variation(term, model, variation, ω_external),
+            _finite_width_weight_variation(term, model, variation, ω_external, D),
         D,
     )
     return FiniteWidthCollisionLinearization{D,S,O,E1,E2,G,Ctx}(

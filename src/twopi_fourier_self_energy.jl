@@ -1,10 +1,9 @@
 function _twopi_fourier_out_anchor(
     cut::Contraction{S}, target::FieldFamily{S}, desired::PropagatorType.T
 ) where {S<:Statistics}
-    indices = is_bosonic(target) ? (Classical, Quantum) : (One, Two)
-    for index in indices
+    for index in basis_indices(keldysh_basis(target))
         candidate = Contraction(target[index](Out()), cut.in)
-        _twopi_anchor_is_zero(S, candidate) && continue
+        _nambu_structural_zero(candidate) && continue
         propagator_type(candidate) === desired && return candidate
     end
     return error("could not construct the requested outgoing 2PI Fourier anchor")
@@ -13,21 +12,12 @@ end
 function _twopi_fourier_in_anchor(
     cut::Contraction{S}, target::FieldFamily{S}, desired::PropagatorType.T
 ) where {S<:Statistics}
-    indices = is_bosonic(target) ? (Classical, Quantum) : (One, Two)
-    for index in indices
+    for index in basis_indices(keldysh_basis(target))
         candidate = Contraction(cut.out, bar(target[index])(In()))
-        _twopi_anchor_is_zero(S, candidate) && continue
+        _nambu_structural_zero(candidate) && continue
         propagator_type(candidate) === desired && return candidate
     end
     return error("could not construct the requested incoming 2PI Fourier anchor")
-end
-
-_twopi_anchor_is_zero(::Type{Boson}, c::Contraction{Boson}) = is_qq_contraction(c)
-function _twopi_anchor_is_zero(::Type{Fermion}, c::Contraction{Fermion})
-    return fermionic_structural_zero(c.out, c.in)
-end
-function _twopi_anchor_is_zero(::Type{Mixed}, c::Contraction{Mixed})
-    return mixed_structural_zero(c.out, c.in)
 end
 
 function _twopi_fourier_anchored_diagram(
@@ -59,16 +49,12 @@ function _emit_physical_twopi_fourier_cut!(
     contractions::FixedVector{E,Contraction{S}},
     cut_index::Int,
     cut::Contraction{S},
+    component::PhysicalComponent.T,
     prefactor::C,
     target::FieldFamily{S},
     ::Val{SE},
     ::Val{ST},
 )::Nothing where {F,C<:Number,S<:Statistics,E,SE,ST}
-    component = self_energy_physical_component(
-        target, keldysh_index(cut.in), keldysh_index(cut.out)
-    )
-    component === PhysicalComponent.Zero && return nothing
-
     source, endpoint_sign = _twopi_fourier_anchored_diagram(
         contractions, cut_index, cut, target, component, Val(ST)
     )
@@ -85,31 +71,52 @@ function _foreach_physical_twopi_fourier_cut!(
     derivative_factor = _twopi_derivative_factor(S, target, C)
     self_conj = is_self_conjugate(target)
     swap_sign = is_bosonic(target) ? Int8(1) : Int8(-1)
+    internal = Vector{Contraction{S}}(undef, E - 1)
 
     for (vacuum, coefficient) in Γ
         contractions = twopi_contractions(vacuum)
+        base = _simplify(derivative_factor * coefficient)
+        rev_base = self_conj ? _simplify(base * swap_sign) : base
+
         for cut_index in eachindex(contractions)
             cut = contractions[cut_index]
             isequal(field_family(cut.out), target) || continue
 
-            internal = Contraction{S}[
-                contractions[index] for
-                index in eachindex(contractions) if index != cut_index
-            ]
+            comp = self_energy_physical_component(
+                target, keldysh_index(cut.in), keldysh_index(cut.out)
+            )
+            rev_comp = if self_conj
+                self_energy_physical_component(
+                    target, keldysh_index(cut.out), keldysh_index(cut.in)
+                )
+            else
+                PhysicalComponent.Zero
+            end
+            (comp === PhysicalComponent.Zero && rev_comp === PhysicalComponent.Zero) &&
+                continue
+
+            pos = 0
+            @inbounds for index in eachindex(contractions)
+                index == cut_index && continue
+                pos += 1
+                internal[pos] = contractions[index]
+            end
             _twopi_nambu_internal_is_physical(internal) || continue
 
-            base = _simplify(derivative_factor * coefficient)
-            _emit_physical_twopi_fourier_cut!(
-                f, contractions, cut_index, cut, base, target, Val(SE), Val(ST)
-            )
-            if self_conj
+            if comp !== PhysicalComponent.Zero
+                _emit_physical_twopi_fourier_cut!(
+                    f, contractions, cut_index, cut, comp, base, target, Val(SE), Val(ST)
+                )
+            end
+            if rev_comp !== PhysicalComponent.Zero
                 rev_cut = Contraction(cut.in, cut.out)
                 _emit_physical_twopi_fourier_cut!(
                     f,
                     contractions,
                     cut_index,
                     rev_cut,
-                    _simplify(base * swap_sign),
+                    rev_comp,
+                    rev_base,
                     target,
                     Val(SE),
                     Val(ST),

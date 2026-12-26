@@ -174,7 +174,7 @@ balanced_orientation(c::Contraction)::Bool = balanced_orientation(fields(c))
 has_external_legs(d::Diagram) = any(e -> is_in(Contraction(fields(e))), contractions(d))
 
 function _infer_oriented_imbalance(
-    verts::Vector{Int}, outgoing::Vector{Int}, incoming::Vector{Int}
+    verts::AbstractVector{Int}, outgoing::Vector{Int}, incoming::Vector{Int}
 )::Tuple{Int,Int}
     out_leg = 0
     in_leg = 0
@@ -192,7 +192,7 @@ function _infer_oriented_imbalance(
 end
 
 function _infer_directed_valence(
-    verts::Vector{Int}, outgoing::Vector{Int}, incoming::Vector{Int}, n_edges::Int
+    verts::AbstractVector{Int}, outgoing::Vector{Int}, incoming::Vector{Int}, n_edges::Int
 )::Tuple{Int,Int}
     n_verts = length(verts)
     n_verts == 0 && return (0, 0)
@@ -216,7 +216,7 @@ function _infer_directed_valence(
 end
 
 function _infer_undirected_deficit(
-    verts::Vector{Int}, outgoing::Vector{Int}, incoming::Vector{Int}, n_edges::Int
+    verts::AbstractVector{Int}, outgoing::Vector{Int}, incoming::Vector{Int}, n_edges::Int
 )::Tuple{Int,Int}
     n_verts = length(verts)
     n_verts == 0 && return (0, 0)
@@ -254,7 +254,7 @@ vertex missing an outgoing half-edge (anchored to `In`). Returns `(0, 0)` when n
 pair can be inferred.
 """
 function _infer_endpoints_from_degrees(
-    verts::Vector{Int},
+    verts::AbstractVector{Int},
     outgoing::Vector{Int},
     incoming::Vector{Int},
     n_edges::Int;

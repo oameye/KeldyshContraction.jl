@@ -108,7 +108,11 @@ function Base.isequal(
            isequal(a.target, b.target) &&
            isequal(a.meta, b.meta)
 end
-Base.:(==)(a::DressedPropagator, b::DressedPropagator) = isequal(a, b)
+function Base.:(==)(
+    a::DressedPropagator{R1,S}, b::DressedPropagator{R2,S}
+) where {R1,R2,S<:Statistics}
+    return isequal(a, b)
+end
 function Base.hash(d::DressedPropagator{R,S,O}, h::UInt) where {R,S,O}
     return hash(
         DressedPropagator,
@@ -127,18 +131,14 @@ function Base.isequal(
            isequal(a.target, b.target) &&
            isequal(a.meta, b.meta)
 end
-Base.:(==)(a::SelfEnergy, b::SelfEnergy) = isequal(a, b)
+function Base.:(==)(a::SelfEnergy{R1,S}, b::SelfEnergy{R2,S}) where {R1,R2,S<:Statistics}
+    return isequal(a, b)
+end
 function Base.hash(Σ::SelfEnergy{R,S,O}, h::UInt) where {R,S,O}
     return hash(
         SelfEnergy,
         hash((O, Σ.keldysh, Σ.retarded, Σ.advanced, Σ.parameter, Σ.target, Σ.meta), h),
     )
-end
-
-function structural_zero(
-    ::Type{S}, ::Type{Diagrams{C,S,E1,E2}}
-) where {S<:Statistics,C<:Number,E1,E2}
-    return Diagrams{C,S,E1,E2}()
 end
 
 _empty_two_point_component(::Type{R}, ::Any) where {R} = R()

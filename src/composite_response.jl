@@ -137,25 +137,7 @@ function _push_composite_fourier!(
     coefficient::D,
     kinematic::MomentumPolynomial{ComplexRationals},
 ) where {C<:Number,D<:Number,S<:Statistics,E1,E2}
-    value = _simplify(convert(C, coefficient))
-    iszero(value) && return collection
-
-    contributions = get!(collection.diagrams, graph) do
-        return FourierContribution{C}[]
-    end
-    for i in eachindex(contributions)
-        existing = contributions[i]
-        isequal(existing.kinematic, kinematic) || continue
-        combined = _simplify(existing.coefficient + value)
-        if iszero(combined)
-            deleteat!(contributions, i)
-            isempty(contributions) && delete!(collection.diagrams, graph)
-        else
-            contributions[i] = FourierContribution{C}(combined, kinematic)
-        end
-        return collection
-    end
-    push!(contributions, FourierContribution{C}(value, kinematic))
+    _push_fourier_contribution!(collection.diagrams, graph, coefficient, kinematic)
     return collection
 end
 
@@ -263,12 +245,6 @@ function twopi_composite_fourier_self_energy(
     ) do destination_type, amputated, coeff, kinematic
         response_index = _composite_response_edge_index(amputated, response_family_field)
         graph = CompositeFourierDiagram(amputated, response_index)
-        all(
-            edge -> !isequal(field_family(edge.out), response_family_field),
-            physical_contractions(graph),
-        ) || throw(
-            ArgumentError("composite outer graph contains a nonphysical field family")
-        )
         return _push_composite_fourier!(
             components[destination_type], graph, coeff, kinematic
         )

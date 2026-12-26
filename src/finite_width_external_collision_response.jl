@@ -12,15 +12,19 @@ function _external_projected_finite_width_weight(
     term::FiniteWidthFrequencyTerm{S},
     model::LorentzianSpectralModel{M,S},
     target::FieldFamily{S},
-) where {S<:Statistics,M<:Real}
+    ::Type{D},
+)::D where {S<:Statistics,M<:Real,D<:Number}
     kind = finite_width_reduction_kind(term)
     external_line = _finite_width_external_spectral_line(term, target)
     if kind === FiniteWidthFactorized
         internal = evaluate_spectral_weight(finite_width_spectral_reduction(term), model)
-        return spectral_residue(model, external_line) * internal
+        return convert(D, spectral_residue(model, external_line) * internal)
     elseif kind === FiniteWidthConvolution
-        return evaluate_external_spectral_projection(
-            finite_width_convolution_reduction(term), model
+        return convert(
+            D,
+            evaluate_external_spectral_projection(
+                finite_width_convolution_reduction(term), model
+            ),
         )
     end
     return throw(
@@ -33,7 +37,8 @@ function _external_projected_finite_width_weight_variation(
     model::LorentzianSpectralModel{M,S},
     variation::LorentzianSpectralModelVariation{V,S},
     target::FieldFamily{S},
-) where {S<:Statistics,M<:Real,V<:Real}
+    ::Type{D},
+)::D where {S<:Statistics,M<:Real,V<:Real,D<:Number}
     kind = finite_width_reduction_kind(term)
     external_line = _finite_width_external_spectral_line(term, target)
     if kind === FiniteWidthFactorized
@@ -45,10 +50,13 @@ function _external_projected_finite_width_weight_variation(
         external_variation = spectral_data_variation(variation, external_line)
         Z = spectral_residue(external_data)
         δZ = spectral_residue_variation(external_variation)
-        return δZ * internal + Z * δinternal
+        return convert(D, δZ * internal + Z * δinternal)
     elseif kind === FiniteWidthConvolution
-        return evaluate_external_spectral_projection_variation(
-            finite_width_convolution_reduction(term), model, variation
+        return convert(
+            D,
+            evaluate_external_spectral_projection_variation(
+                finite_width_convolution_reduction(term), model, variation
+            ),
         )
     end
     return throw(
@@ -108,9 +116,9 @@ function linearize_external_spectral_collision(
         collision,
         background,
         response,
-        term -> _external_projected_finite_width_weight(term, model, target),
+        term -> _external_projected_finite_width_weight(term, model, target, D),
         (term, variation) -> _external_projected_finite_width_weight_variation(
-            term, model, variation, target
+            term, model, variation, target, D
         ),
         D,
     )

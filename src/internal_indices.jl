@@ -828,11 +828,20 @@ function _substitute_monomial(
     paulis::Vector{PauliMatrix},
     src::InternalIndex,
     dst::InternalIndex,
+    skip_delta::Int=0,
 )::Tuple{Int8,IndexMonomial}
-    new_deltas = KroneckerDelta[
-        KroneckerDelta(_subst_index(d.first, src, dst), _subst_index(d.second, src, dst))
-        for d in deltas
-    ]
+    new_deltas = KroneckerDelta[]
+    sizehint!(new_deltas, max(0, length(deltas) - (skip_delta > 0 ? 1 : 0)))
+    @inbounds for j in eachindex(deltas)
+        j == skip_delta && continue
+        d = deltas[j]
+        push!(
+            new_deltas,
+            KroneckerDelta(
+                _subst_index(d.first, src, dst), _subst_index(d.second, src, dst)
+            ),
+        )
+    end
     sign = Int8(1)
     new_epsilons = LeviCivita[]
     sizehint!(new_epsilons, length(epsilons))
@@ -898,6 +907,7 @@ end
 function _canonicalize_monomial_epsilons(
     epsilons::Vector{LeviCivita}
 )::Tuple{Int8,Vector{LeviCivita}}
+    isempty(epsilons) && return (Int8(1), epsilons)
     eps_sign = Int8(1)
     canon_eps = LeviCivita[]
     sizehint!(canon_eps, length(epsilons))
@@ -933,8 +943,7 @@ function _try_contract_delta!(
         in_second = d.second in contracted_set
         (in_first || in_second) || continue
         src, dst = in_second ? (d.second, d.first) : (d.first, d.second)
-        rem_deltas = KroneckerDelta[deltas[j] for j in eachindex(deltas) if j != i]
-        s, sub_m = _substitute_monomial(rem_deltas, canon_eps, paulis, src, dst)
+        s, sub_m = _substitute_monomial(deltas, canon_eps, paulis, src, dst, i)
         if !iszero(s)
             push!(worklist, (sub_m, s == 1 ? c : -c))
         end
@@ -1163,7 +1172,8 @@ function _contract_monomial!(
             worklist, deltas, canon_eps, paulis, c, contracted_set
         ) && continue
 
-        _add_tensor_term!(acc, IndexMonomial(deltas, canon_eps, paulis), c)
+        final_m = isempty(m.epsilons) ? m : IndexMonomial(deltas, canon_eps, paulis)
+        _add_tensor_term!(acc, final_m, c)
     end
     return nothing
 end

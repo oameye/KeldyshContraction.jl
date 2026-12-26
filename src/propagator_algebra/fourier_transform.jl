@@ -56,16 +56,16 @@ end
 Base.:(==)(a::FourierDiagrams, b::FourierDiagrams) = isequal(a, b)
 Base.hash(collection::FourierDiagrams, h::UInt) = hash(collection.diagrams, h)
 
-function _push_fourier!(
-    collection::FourierDiagrams{C,S,E1,E2},
-    graph::FourierDiagram{S,E1,E2,Nothing},
+function _push_fourier_contribution!(
+    diagrams::Dict{K,Vector{FourierContribution{C}}},
+    graph::K,
     coefficient::D,
     kinematic::MomentumPolynomial{ComplexRationals},
-) where {C<:Number,D<:Number,S<:Statistics,E1,E2}
+) where {K,C<:Number,D<:Number}
     value = _simplify(convert(C, coefficient))
-    iszero(value) && return collection
+    iszero(value) && return diagrams
 
-    contributions = get!(collection.diagrams, graph) do
+    contributions = get!(diagrams, graph) do
         return FourierContribution{C}[]
     end
     for i in eachindex(contributions)
@@ -74,13 +74,23 @@ function _push_fourier!(
         combined = _simplify(existing.coefficient + value)
         if iszero(combined)
             deleteat!(contributions, i)
-            isempty(contributions) && delete!(collection.diagrams, graph)
+            isempty(contributions) && delete!(diagrams, graph)
         else
             contributions[i] = FourierContribution{C}(combined, kinematic)
         end
-        return collection
+        return diagrams
     end
     push!(contributions, FourierContribution{C}(value, kinematic))
+    return diagrams
+end
+
+function _push_fourier!(
+    collection::FourierDiagrams{C,S,E1,E2},
+    graph::FourierDiagram{S,E1,E2,Nothing},
+    coefficient::D,
+    kinematic::MomentumPolynomial{ComplexRationals},
+) where {C<:Number,D<:Number,S<:Statistics,E1,E2}
+    _push_fourier_contribution!(collection.diagrams, graph, coefficient, kinematic)
     return collection
 end
 

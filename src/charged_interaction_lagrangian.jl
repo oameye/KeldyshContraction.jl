@@ -137,7 +137,9 @@ function Base.isequal(
            isequal(a.position, b.position) &&
            isequal(a.parameter, b.parameter)
 end
-function Base.:(==)(a::ChargedInteractionLagrangian, b::ChargedInteractionLagrangian)
+function Base.:(==)(
+    a::ChargedInteractionLagrangian{C1,S,N}, b::ChargedInteractionLagrangian{C2,S,N}
+) where {C1<:Number,C2<:Number,S<:Statistics,N}
     return isequal(a, b)
 end
 function Base.hash(L::ChargedInteractionLagrangian, h::UInt)

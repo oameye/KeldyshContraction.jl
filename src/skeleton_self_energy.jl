@@ -10,13 +10,13 @@ function _skeleton_fourier_diagrams(
     return out
 end
 
-function skeleton_self_energy(G::FourierDressedPropagator)
+function skeleton_self_energy(G::FourierDressedPropagator{C,S,O}) where {C,S,O}
     Σ = SelfEnergy(G)
     return SelfEnergy(
         _skeleton_fourier_diagrams(Σ.keldysh),
         _skeleton_fourier_diagrams(Σ.retarded),
         _skeleton_fourier_diagrams(Σ.advanced),
-        Val(order(Σ)),
+        Val(O),
         Σ.parameter,
         Σ.target,
     )
