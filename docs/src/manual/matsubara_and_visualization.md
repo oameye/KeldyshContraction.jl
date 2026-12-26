@@ -24,6 +24,8 @@ KeldyshContraction.greater_component
 KeldyshContraction.matsubara_component
 KeldyshContraction.right_mixing_component
 KeldyshContraction.left_mixing_component
+KeldyshContraction.branch_component
+KeldyshContraction.keldysh_matrix
 ```
 
 ### Generalized Langreth rules and KMS boundary conditions
