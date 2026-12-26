@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: kinetic_expression
 import KeldyshContraction as KC
 
 function recursively_concrete(@nospecialize(T::Type), seen=Set{Type}())

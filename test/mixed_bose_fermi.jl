@@ -1,4 +1,6 @@
 using KeldyshContraction, Test
+using KeldyshContraction: kinetic_expression, off_shell_collision
+using SymbolicUtils: arguments
 import KeldyshContraction as KC
 
 @qfields mbf_ψ::Fermion mbf_ψ_up::Fermion mbf_ψ_dn::Fermion mbf_φ::Boson mbf_χ::Boson
@@ -223,7 +225,7 @@ end
     @test KC.statistics(composite) === Mixed
     wigner_resp = KC.response_aware_wigner_transform(composite)
     kinetic_resp = kinetic_expression(wigner_resp)
-    collision_resp = off_shell_collision_expression(kinetic_resp)
+    collision_resp = off_shell_collision(kinetic_resp)
     @test KC.statistics(collision_resp) === Mixed
 
     # Swapping arguments (fermionic response family) is rejected cleanly.

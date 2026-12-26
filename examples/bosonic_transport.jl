@@ -5,6 +5,7 @@
 # the same calculation through the objects that carry the derivation.
 
 using KeldyshContraction
+import KeldyshContraction as KC
 using KeldyshContraction: Regularisation
 
 @qfields ϕ::Boson
@@ -34,9 +35,8 @@ loss =
         2 * bar(c) * bar(q) * (c(plus) * q(plus) + c(minus) * q(minus))
     )
 
-@syms g γ
-Lg = InteractionLagrangian(elastic, g)
-Lγ = InteractionLagrangian(loss, γ)
+Lg = InteractionLagrangian(elastic, :g)
+Lγ = InteractionLagrangian(loss, :γ)
 L = Lg + Lγ
 
 # The full action `L` keeps the perturbative sectors `g`, `γ`, `g^2`, `gγ`, ...
@@ -48,7 +48,7 @@ L = Lg + Lγ
 # For the first-order loss problem the ordinary user-facing calculation is just the
 # perturbative propagator followed by `collision_kernel`.
 
-Gγ = DressedPropagator(Lγ, Val(1), Val(3); preserve_regularisation=true)
+Gγ = DressedPropagator(Lγ, Val(1), Val(3))
 Cγ = collision_kernel(Gγ)
 Cγ
 
@@ -89,7 +89,7 @@ GF
 # G^K=-iFA.
 # ```
 
-KΣ = kinetic_expression(ΣW)
+KΣ = KC.kinetic_expression(ΣW)
 KΣ
 
 # The full Kadanoff--Baym collision combination is formed before any shell projection,
@@ -103,7 +103,7 @@ KΣ
 # This ordering matters: cancellations between the self-energy components belong to
 # the collision identity itself and must occur before frequency reduction.
 
-I = off_shell_collision_expression(KΣ)
+I = KC.off_shell_collision(KΣ)
 I
 
 # ## Resolving the causal structure
@@ -119,28 +119,28 @@ I
 # The displayed object below is the resulting concrete `A/D/F` integrand, not merely a
 # label for this transformation.
 
-SD = spectral_dispersive_collision(I)
+SD = KC.spectral_dispersive(I)
 SD
 
 # Internal frequencies can now be integrated exactly. Regular terms retain their
 # physical shell or principal-value support, while genuine pinches remain explicit
 # blockers rather than being assigned a finite value.
 
-R = reduce_frequency_collision(SD)
+R = KC.reduce_frequencies(SD)
 R
 
 # Only after this causal reduction do we replace the bosonic statistical function by
 # occupations, `F=1+2n`. The displayed polynomial is therefore already the physical
 # Bose gain/loss structure carried by each reduced sector.
 
-N = occupation_reduced_expression(R)
+N = KC.reduce_occupations(R)
 N
 
 # Dummy loop variables related by signed permutations describe the same momentum
 # integral. Quotienting them here gives a canonical representative without changing
 # the physical occupation or kinematic factors.
 
-Q = quotient_loop_momenta(N)
+Q = KC.quotient_momenta(N)
 Q
 
 # Lowering the canonical sectors produces the same physical kernel as the direct call
@@ -149,15 +149,14 @@ Q
 Cγ_explicit = collision_kernel(Q)
 Cγ_explicit
 
-@assert KeldyshContraction.collision_kernel_terms(Cγ) ==
-    KeldyshContraction.collision_kernel_terms(Cγ_explicit)
+@assert Cγ == Cγ_explicit
 
 # ## Coherent two-body scattering
 #
 # The same compiler applies at second order in the coherent coupling. Two quartic
 # vertices plus the external two-point legs give five propagator edges.
 
-Gg2 = DressedPropagator(Lg, Val(2), Val(5); preserve_regularisation=true)
+Gg2 = DressedPropagator(Lg, Val(2), Val(5))
 Cg2 = collision_kernel(Gg2)
 Cg2
 

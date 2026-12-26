@@ -1,4 +1,5 @@
 using KeldyshContraction
+using KeldyshContraction: derivatives, kinetic_expression
 using KeldyshContraction:
     Bulk,
     Contraction,

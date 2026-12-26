@@ -47,7 +47,10 @@ end
     Second = 1
 end
 
+"""Quantum bosonic Keldysh component."""
 const Quantum = KeldyshIndex.First
+
+"""Classical bosonic Keldysh component."""
 const Classical = KeldyshIndex.Second
 
 """First fermionic Larkin-Ovchinnikov component."""

@@ -685,7 +685,7 @@ end
 
 """
     effective_vertex(L, external_fields::NTuple{N,Field}, ::Val{order}, ::Val{edges};
-        simplify=true, preserve_regularisation=false)
+        simplify=true, preserve_regularisation=true)
 
 Compute the fixed-order one-particle-irreducible `N`-point effective vertex ``\\Gamma^{(N)}``
 for the explicit ordered external leg tuple `external_fields` at interaction order `order` with
@@ -701,7 +701,7 @@ function effective_vertex(
     ::Val{O},
     ::Val{E};
     simplify::Bool=true,
-    preserve_regularisation::Bool=false,
+    preserve_regularisation::Bool=true,
 ) where {C<:Number,S<:Statistics,O,N,E}
     O > 0 || throw(ArgumentError("effective vertex interaction order must be positive"))
     N >= 2 || throw(ArgumentError("effective vertex requires at least 2 external legs"))
@@ -741,7 +741,7 @@ end
 
 """
     effective_vertex(L, ::Val{order}, ::Val{n_legs}, ::Val{edges};
-        simplify=true, preserve_regularisation=false)
+        simplify=true, preserve_regularisation=true)
 
 Compute all non-vanishing Keldysh and field-species components of the fixed-order
 one-particle-irreducible `n_legs`-point effective vertex ``\\Gamma^{(n_{\\mathrm{legs}})}`` at
@@ -758,7 +758,7 @@ function effective_vertex(
     ::Val{N},
     ::Val{E};
     simplify::Bool=true,
-    preserve_regularisation::Bool=false,
+    preserve_regularisation::Bool=true,
 ) where {C<:Number,S<:Statistics,O,N,E}
     O > 0 || throw(ArgumentError("effective vertex interaction order must be positive"))
     N >= 2 || throw(ArgumentError("effective vertex requires at least 2 external legs"))
@@ -876,7 +876,7 @@ function EffectiveVertex(
     order_val::Val{O},
     edges_val::Val{E};
     simplify::Bool=true,
-    preserve_regularisation::Bool=false,
+    preserve_regularisation::Bool=true,
 ) where {N,O,E}
     return effective_vertex(
         L, external_fields, order_val, edges_val; simplify, preserve_regularisation
@@ -889,7 +889,7 @@ function EffectiveVertex(
     n_legs::Val{N},
     edges_val::Val{E};
     simplify::Bool=true,
-    preserve_regularisation::Bool=false,
+    preserve_regularisation::Bool=true,
 ) where {O,N,E}
     return effective_vertex(
         L, order_val, n_legs, edges_val; simplify, preserve_regularisation

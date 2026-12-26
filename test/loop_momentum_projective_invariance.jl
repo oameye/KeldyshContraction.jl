@@ -74,14 +74,14 @@ end
 
 @testset "projective derivative quotient is invariant under all signed loop permutations" begin
     expression = projective_four_loop_fixture()
-    reference = KC.loop_quotient_terms(KC.quotient_loop_momenta(expression))
+    reference = KC.loop_quotient_terms(KC.quotient_momenta(expression))
     checked = 0
 
     for permutation in Combinatorics.permutations(collect(1:4))
         for mask in 0:15
             signs = Int[isodd(mask >> (slot - 1)) ? -1 : 1 for slot in 1:4]
             transformed = signed_permutation_expression(expression, permutation, signs)
-            quotient = KC.loop_quotient_terms(KC.quotient_loop_momenta(transformed))
+            quotient = KC.loop_quotient_terms(KC.quotient_momenta(transformed))
             @test quotient == reference
             checked += 1
         end
@@ -121,11 +121,11 @@ end
 # single loop reflection.
 @testset "atoms odd under a combined exchange and reflection vanish" begin
     expression = projective_odd_three_loop_fixture()
-    @test isempty(KC.loop_quotient_terms(KC.quotient_loop_momenta(expression)))
+    @test isempty(KC.loop_quotient_terms(KC.quotient_momenta(expression)))
 
     for permutation in Combinatorics.permutations(collect(1:3)), mask in 0:7
         signs = Int[isodd(mask >> (slot - 1)) ? -1 : 1 for slot in 1:3]
         transformed = signed_permutation_expression(expression, permutation, signs)
-        @test isempty(KC.loop_quotient_terms(KC.quotient_loop_momenta(transformed)))
+        @test isempty(KC.loop_quotient_terms(KC.quotient_momenta(transformed)))
     end
 end

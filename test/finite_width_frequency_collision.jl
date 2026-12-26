@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: kinetic_expression, off_shell_collision, spectral_dispersive
 import KeldyshContraction as KC
 
 @qfields finite_width_collision_ϕ::Boson
@@ -24,8 +25,8 @@ function generated_second_order_finite_width_collision()
     ΣF = @inferred SelfEnergy(fourier_transform(G))
     ΣW = @inferred wigner_transform(ΣF; gradient_order=Val(0))
     KΣ = @inferred kinetic_expression(ΣW)
-    offshell = @inferred off_shell_collision_expression(KΣ)
-    return @inferred spectral_dispersive_collision(offshell)
+    offshell = @inferred off_shell_collision(KΣ)
+    return @inferred spectral_dispersive(offshell)
 end
 
 function source_terms(expression)
@@ -140,11 +141,7 @@ end
         :finite_width_frequency_collision,
     )
     for name in names
-        if VERSION >= v"1.11"
-            @test !Base.isexported(KC, name)
-            @test Base.ispublic(KC, name)
-        else
-            @test !(name in Base.names(KC; all=false, imported=false))
-        end
+        @test !Base.isexported(KC, name)
+        @test !Base.ispublic(KC, name)
     end
 end

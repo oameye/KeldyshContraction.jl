@@ -1,4 +1,6 @@
 using KeldyshContraction, Test
+using KeldyshContraction: derivatives
+using SymbolicUtils: @syms
 using KeldyshContraction: In, Out, Edge, Bulk, write_latex
 using KeldyshContraction: Regularisation.Plus as Plus
 using KeldyshContraction: Regularisation.Minus as Minus

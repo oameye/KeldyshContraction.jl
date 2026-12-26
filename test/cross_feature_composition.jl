@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: topologies
 import KeldyshContraction as KC
 
 @qfields cf_ϕ::Boson cf_ψ::Fermion cf_χ::Boson

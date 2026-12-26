@@ -20,12 +20,12 @@ The high-level call is exactly the composition below. These transformations rema
 GF = fourier_transform(G)
 ΣF = SelfEnergy(GF)
 ΣW = wigner_transform(ΣF; gradient_order=Val(0))
-KΣ = kinetic_expression(ΣW)
-I = off_shell_collision_expression(KΣ)
-SD = spectral_dispersive_collision(I)
-R = reduce_frequency_collision(SD)
-N = occupation_reduced_expression(R)
-Q = quotient_loop_momenta(N)
+KΣ = KeldyshContraction.kinetic_expression(ΣW)
+I = KeldyshContraction.off_shell_collision(KΣ)
+SD = KeldyshContraction.spectral_dispersive(I)
+R = KeldyshContraction.reduce_frequencies(SD)
+N = KeldyshContraction.reduce_occupations(R)
+Q = KeldyshContraction.quotient_momenta(N)
 C = collision_kernel(Q)
 ```
 
@@ -45,12 +45,6 @@ No shell delta function, occupation substitution, principal-value reduction, or 
 
 ```@docs
 KeldyshContraction.OffShellCollisionExpression
-KeldyshContraction.collision_offset
-KeldyshContraction.collision_distribution_coefficient
-KeldyshContraction.momentum_basis
-KeldyshContraction.external_wigner_momentum
-KeldyshContraction.gradient_order
-KeldyshContraction.wigner_context
 ```
 
 ## Finite-width spectral data
@@ -177,30 +171,7 @@ KeldyshContraction.LorentzianConvolutionUnsupported
 KeldyshContraction.LorentzianConvolutionReduction
 KeldyshContraction.LinewidthPower
 KeldyshContraction.WidthAwarePowerCounting
-KeldyshContraction.spectral_line_family
-KeldyshContraction.spectral_line_momentum
-KeldyshContraction.spectral_data
-KeldyshContraction.spectral_energy
-KeldyshContraction.spectral_linewidth
-KeldyshContraction.spectral_residue
-KeldyshContraction.spectral_normalization
-KeldyshContraction.spectral_squared_weight
-KeldyshContraction.spectral_jacobian
-KeldyshContraction.spectral_factors
-KeldyshContraction.spectral_reduction_kind
-KeldyshContraction.spectral_reduction_resolved
-KeldyshContraction.convolution_reduction_kind
-KeldyshContraction.convolution_reduction_resolved
-KeldyshContraction.convolution_jacobian
-KeldyshContraction.convolution_pivot_lines
-KeldyshContraction.convolution_dependent_line
-KeldyshContraction.convolution_coefficients
-KeldyshContraction.convolution_external_coefficient
 KeldyshContraction.convolution_effective_linewidth
-KeldyshContraction.spectral_line
-KeldyshContraction.spectral_multiplicity
-KeldyshContraction.linewidth_exponent
-KeldyshContraction.linewidth_powers
 KeldyshContraction.width_aware_power_counting
 KeldyshContraction.lorentzian_spectral_data_from_retarded_self_energy
 KeldyshContraction.lorentzian_spectral_value
@@ -212,33 +183,26 @@ KeldyshContraction.evaluate_spectral_convolution
 ## Spectral/statistical lowering
 
 ```@docs
-kinetic_expression
-off_shell_collision_expression
-spectral_dispersive_collision
+KeldyshContraction.kinetic_expression
+KeldyshContraction.off_shell_collision
+KeldyshContraction.spectral_dispersive
 ```
 
-`off_shell_collision_expression` forms the complete Kadanoff--Baym collision identity before an on-shell approximation. `spectral_dispersive_collision` then separates spectral and causal/dispersive factors without discarding principal-value terms.
+`off_shell_collision` forms the complete Kadanoff--Baym collision identity before an on-shell approximation. `spectral_dispersive` then separates spectral and causal/dispersive factors without discarding principal-value terms.
 
 ## Frequency and occupation reduction
 
 ```@docs
-reduce_frequency_collision
-occupation_reduced_expression
-quotient_loop_momenta
+KeldyshContraction.reduce_frequencies
+KeldyshContraction.reduce_occupations
+KeldyshContraction.quotient_momenta
+KeldyshContraction.resolved_only
 ```
 
-The reduced frequency result separates finite shell/principal-value terms from unresolved equal-time or causal structures:
-
-```@docs
-KeldyshContraction.reduced_regular_terms
-KeldyshContraction.reduced_blocked_terms
-KeldyshContraction.reduced_trotter_terms
-```
-
-A blocked causal term is not silently assigned a finite strict-quasiparticle value. If a research calculation intentionally wants only the finite regular branch, that choice is explicit:
+The reduced frequency result separates finite shell/principal-value terms from unresolved equal-time or causal structures. A blocked causal term is not silently assigned a finite strict-quasiparticle value. If a research calculation intentionally wants only the finite regular branch, that choice is explicit:
 
 ```julia
-N = occupation_reduced_expression(R)
+N = reduce_occupations(R)
 C_regular = collision_kernel(N)
 ```
 
@@ -246,13 +210,11 @@ C_regular = collision_kernel(N)
 
 ```@docs
 CollisionKernel
-KeldyshContraction.collision_kernel_terms
 ```
 
-The kernel stores the occupation polynomial together with its exact kinematic and frequency support. For programmatic inspection use semantic accessors rather than internal representation types:
+The kernel stores the occupation polynomial together with its exact kinematic and frequency support. Use `pairs(C)` or iteration to inspect terms, and `frequency_support` for shell/PV support:
 
 ```@docs
-KeldyshContraction.kinematic_factor
 KeldyshContraction.frequency_support
 ```
 
@@ -272,7 +234,7 @@ then `occupation_linearization` constructs the canonical first Fréchet derivati
 \sum_a \delta n_a\,\frac{\partial C}{\partial n_a},
 ```
 
-with exact integer multiplicities and exact polynomial coefficients. `linearize_collision_kernel` applies this operation sector by sector while leaving perturbative provenance, routed momenta, derivative kinematics, shell/PV support, gradient order and Wigner context unchanged.
+with exact integer multiplicities and exact polynomial coefficients. `linearize` applies this operation sector by sector while leaving perturbative provenance, routed momenta, derivative kinematics, shell/PV support, gradient order and Wigner context unchanged.
 
 A supplied background is a separate operation. `OccupationBackground(f, V)` declares the evaluator and its value type in an order compatible with Julia `do` blocks. Evaluating the symbolic derivative at `\bar n` gives
 
@@ -295,34 +257,15 @@ Moment projection remains separate from phase-space integration. `CollisionMomen
 \dot E = \int \varepsilon_k C,
 ```
 
-through `NumberMoment` and `EnergyMoment`. Arbitrary concrete user descriptors can be attached with `project_collision_moment`; downstream trap, measure, closure or quadrature code may interpret them without forcing that physics into the collision compiler. In particular, the later breathing-mode basis can use the same projection boundary without hard-coding `r²`, `r\!\cdot\!k`, or `k²` into the core IR.
+through `NumberMoment` and `EnergyMoment`. Arbitrary concrete user descriptors can be attached with `project`; downstream trap, measure, closure or quadrature code may interpret them without forcing that physics into the collision compiler. In particular, the later breathing-mode basis can use the same projection boundary without hard-coding `r²`, `r\!\cdot\!k`, or `k²` into the core IR.
 
 ```@docs
-KeldyshContraction.OccupationLinearization
-KeldyshContraction.LinearizedCollisionKernel
-KeldyshContraction.CollisionMomentProjection
+KeldyshContraction.evaluate
+KeldyshContraction.linearize
+KeldyshContraction.project
 KeldyshContraction.NumberMoment
 KeldyshContraction.EnergyMoment
 KeldyshContraction.OccupationBackground
-KeldyshContraction.BackgroundOccupationLinearization
-KeldyshContraction.BackgroundLinearizedCollisionKernel
-KeldyshContraction.occupation_linearization
-KeldyshContraction.occupation_linearization_terms
-KeldyshContraction.linearize_collision_kernel
-KeldyshContraction.linearized_collision_terms
-KeldyshContraction.occupation_background_value
-KeldyshContraction.evaluate_occupation_polynomial
-KeldyshContraction.evaluate_occupation_linearization
-KeldyshContraction.background_occupation_linearization_terms
-KeldyshContraction.evaluate_collision_background
-KeldyshContraction.background_linearized_collision_terms
-KeldyshContraction.project_collision_moment
-KeldyshContraction.number_moment_projection
-KeldyshContraction.energy_moment_projection
-KeldyshContraction.moment_test_function
-KeldyshContraction.projected_collision
-KeldyshContraction.moment_weight
-KeldyshContraction.linearize_collision_moment
 ```
 
 This layer now supplies the exact linearized response at a user-provided background. It still does not evaluate phase-space integrals, close a moment basis, construct the projected matrix, or solve the collective-mode pole equation; those are the next #342 stages.

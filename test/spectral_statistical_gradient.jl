@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: kinetic_expression
 import KeldyshContraction as KC
 
 @testset "spectral/statistical lowering rejects nonzero Wigner gradient order" begin

@@ -1,4 +1,6 @@
 using KeldyshContraction, Test
+using KeldyshContraction:
+    kinetic_expression, off_shell_collision, spectral_dispersive, reduce_frequencies
 import KeldyshContraction as KC
 
 @qfields integrand_test_ϕ::Boson
@@ -49,11 +51,9 @@ end
 
 function _integrand_loss_collision(order::Val{O}, edges::Val{E}) where {O,E}
     kinetic = _integrand_loss_kinetic(order, edges)
-    reduced = reduce_frequency_collision(
-        spectral_dispersive_collision(off_shell_collision_expression(kinetic))
-    )
-    occupation = KC.occupation_reduced_expression(reduced)
-    return collision_kernel(KC.quotient_loop_momenta(occupation))
+    reduced = reduce_frequencies(spectral_dispersive(off_shell_collision(kinetic)))
+    occupation = KC.reduce_occupations(reduced)
+    return collision_kernel(KC.quotient_momenta(occupation))
 end
 
 @testset "evaluate_linear_momentum" begin

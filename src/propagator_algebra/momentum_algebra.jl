@@ -42,7 +42,7 @@ const MomentumCoefficient = Rational{Int}
 
 Exact rational linear combination of the canonical basis momenta of a routed kinetic sector.
 
-Returned by [`spectral_line_momentum`](@ref) and evaluated on numeric basis momenta with
+Carried by spectral line descriptors and evaluated on numeric basis momenta with
 [`evaluate_linear_momentum`](@ref). Supports `length`, integer indexing `m[i]`, `iszero`,
 `zero`, addition/subtraction, and scalar multiplication by integers or rationals.
 """

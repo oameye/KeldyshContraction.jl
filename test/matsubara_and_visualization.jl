@@ -1,4 +1,5 @@
 using KeldyshContraction
+using KeldyshContraction: topologies
 using Test
 using SymbolicUtils: SymbolicUtils, @syms, expand
 import KeldyshContraction as KC

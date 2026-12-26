@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using SymbolicUtils: @syms
 import KeldyshContraction as KC
 
 @testset "native perturbation parameters" begin

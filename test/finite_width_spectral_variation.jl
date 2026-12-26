@@ -179,7 +179,7 @@ end
     )
 end
 
-@testset "spectral variation API is qualified-public" begin
+@testset "spectral variation internals remain non-public" begin
     for name in (
         :LorentzianSpectralDataVariation,
         :LorentzianSpectralModelVariation,
@@ -191,11 +191,7 @@ end
         :evaluate_spectral_weight_variation,
         :evaluate_spectral_convolution_variation,
     )
-        if VERSION >= v"1.11"
-            @test !Base.isexported(KC, name)
-            @test Base.ispublic(KC, name)
-        else
-            @test !(name in Base.names(KC; all=false, imported=false))
-        end
+        @test !Base.isexported(KC, name)
+        @test !Base.ispublic(KC, name)
     end
 end

@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using SymbolicUtils: @syms
 import KeldyshContraction as KC
 
 @testset "Kronecker delta and flavor polynomial algebra" begin

@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using SymbolicUtils: @syms
 using KeldyshContraction: In, Out, _wick_contraction
 using OrderedCollections
 using Random

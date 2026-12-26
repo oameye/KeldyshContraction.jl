@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: field_family, derivatives
 import KeldyshContraction as KC
 
 @qfields derivative_ϕ::Boson derivative_ψ::Fermion

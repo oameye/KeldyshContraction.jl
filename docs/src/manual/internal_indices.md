@@ -41,8 +41,10 @@ Spin-1/2 Pauli traces and Fierz completeness relations are evaluated symbolicall
 and `:pauli` index spaces:
 
 ```julia
-KC.pauli_trace(:i, :j)
-KC.pauli_trace(:i, :j, :k)
+using LinearAlgebra: tr
+
+tr((KC.PauliMatrix(:i), KC.PauliMatrix(:j)))
+tr((KC.PauliMatrix(:i), KC.PauliMatrix(:j), KC.PauliMatrix(:k)))
 KC.fierz_pauli(:α, :β, :γ, :δ)
 KC.sun_fierz(:i, :j, :k, :l)
 ```
@@ -57,7 +59,7 @@ KeldyshContraction.sun_fierz
 
 Attach an internal symmetry model (`ONModel`, `SUNModel`, or `PauliSpinModel`) to any
 `DressedPropagator`, `SelfEnergy`, or `TwoPIEffectiveAction` using
-`contract_internal_indices`. `ONModel` uses the normalized totally symmetric quartic tensor
+`contract_indices`. `ONModel` uses the normalized totally symmetric quartic tensor
 (dividing by `3` so `N = 1` reduces to `1`), whereas `SUNModel` uses the unnormalized
 `direct + sgn * exchange` convention (`N + 1` for bosons and `N - 1` for fermions at
 1-loop). With `coupling_power = -1` (for the standard `1/N` coupling normalization),
@@ -75,7 +77,7 @@ L = InteractionLagrangian(
     :λ,
 )
 Σ1 = SelfEnergy(DressedPropagator(L, Val(1), Val(3)))
-iΣ1 = KC.contract_internal_indices(Σ1, KC.ONModel(:N; coupling_power=-1))
+iΣ1 = KC.contract_indices(Σ1, KC.ONModel(:N; coupling_power=-1))
 lo_Σ1 = KC.filter_large_n(iΣ1; max_subleading=0)
 ```
 

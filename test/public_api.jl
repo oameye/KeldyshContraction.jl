@@ -1,245 +1,113 @@
-using KeldyshContraction, Test
+using KeldyshContraction, LinearAlgebra, Test
 import KeldyshContraction as KC
 
-function is_exported(name)
-    return if VERSION >= v"1.11"
-        Base.isexported(KC, name)
-    else
-        name in names(KC; all=false, imported=false)
-    end
-end
+const EXPECTED_EXPORTS = Set{Symbol}([
+    Symbol("@qfields"),
+    :FieldFamily,
+    :Field,
+    :Boson,
+    :Fermion,
+    :Mixed,
+    :Classical,
+    :Quantum,
+    :One,
+    :Two,
+    :bar,
+    :partial,
+    :InteractionLagrangian,
+    :ChargedInteractionLagrangian,
+    :NonLocalVertex,
+    :DressedPropagator,
+    :SelfEnergy,
+    :TwoPIEffectiveAction,
+    :EffectiveVertex,
+    :BetheSalpeterKernel,
+    :wick_contraction,
+    :fourier_transform,
+    :wigner_transform,
+    :CollisionKernel,
+    :collision_kernel,
+])
 
-@testset "declared public API" begin
-    # Ordinary workflow names are imported by `using KeldyshContraction`.
-    for name in (
-        :InteractionLagrangian,
-        :ChargedInteractionLagrangian,
-        :TwoPIEffectiveAction,
-        :Mixed,
-        :DressedPropagator,
-        :SelfEnergy,
-        :fourier_transform,
-        :wigner_transform,
-        :kinetic_expression,
-        :off_shell_collision_expression,
-        :spectral_dispersive_collision,
-        :reduce_frequency_collision,
-        :occupation_reduced_expression,
-        :quotient_loop_momenta,
-        :collision_kernel,
-    )
-        @test is_exported(name)
-    end
+const EXPECTED_PUBLIC = Set{Symbol}([
+    :Regularisation,
+    :real_field,
+    :is_self_conjugate,
+    :field_family,
+    :field_families,
+    :field_charge,
+    :derivatives,
+    :convert_coefficients,
+    :target_family,
+    :parameters,
+    :order,
+    :statistics,
+    :matrix,
+    :component,
+    :topologies,
+    :render,
+    :NambuSelfEnergy,
+    :differentiate,
+    :physical_project,
+    :skeleton_self_energy,
+    :BackgroundField,
+    :shift_field,
+    :classical_lagrangian,
+    :fluctuation_sector,
+    :set_quantum_background_zero,
+    :one_point_eom,
+    :VertexKernel,
+    :transfer_kernel,
+    :InhomogeneousWignerContext,
+    :WignerPhaseSpaceJet,
+    :moyal_star_product,
+    :moyal_poisson_bracket,
+    :vlasov_drift_term,
+    :kadanoff_baym_gradient_lhs,
+    :kinetic_expression,
+    :off_shell_collision,
+    :spectral_dispersive,
+    :reduce_frequencies,
+    :reduce_occupations,
+    :quotient_momenta,
+    :evaluate,
+    :linearize,
+    :project,
+    :NumberMoment,
+    :EnergyMoment,
+    :OccupationBackground,
+    :LorentzianSpectralData,
+    :LorentzianSpectralModel,
+    :FixedFrequency,
+    :IntegrateExternal,
+    :resolved_only,
+    :collective_mode_poles,
+    :ONModel,
+    :SUNModel,
+    :PauliSpinModel,
+    :KroneckerDelta,
+    :LeviCivita,
+    :PauliMatrix,
+    :contract_indices,
+    :filter_large_n,
+    :ContourBranch,
+    :MatsubaraKeldyshBlock,
+    :langreth_product,
+    :langreth_convolution,
+])
 
-    # Qualified public names are semantic inspection used by the manual and canonical examples.
-    for name in (
-        :Regularisation,
-        :LinearMomentum,
-        :OffShellCollisionExpression,
-        :OccupationLinearization,
-        :LinearizedCollisionKernel,
-        :CollisionMomentProjection,
-        :NumberMoment,
-        :EnergyMoment,
-        :OccupationBackground,
-        :MomentumOccupationBackground,
-        :OccupationPolynomialIntegrand,
-        :OccupationLinearizationIntegrand,
-        :BackgroundOccupationLinearization,
-        :BackgroundLinearizedCollisionKernel,
-        :LinearizedCollisionIntegrandKernel,
-        :SpectralSelfEnergyIntegrandKernel,
-        :field_families,
-        :field_charge,
-        :target_family,
-        :parameters,
-        :matrix,
-        :order,
-        :statistics,
-        :gradient_order,
-        :wigner_context,
-        :keldysh_component,
-        :retarded_component,
-        :advanced_component,
-        :collision_offset,
-        :collision_distribution_coefficient,
-        :evaluate_linear_momentum,
-        :kinematic_factor,
-        :frequency_support,
-        :reduced_regular_terms,
-        :reduced_blocked_terms,
-        :reduced_trotter_terms,
-        :collision_kernel_terms,
-        :occupation_linearization_terms,
-        :linearized_collision_terms,
-        :moment_test_function,
-        :projected_collision,
-        :occupation_background_value,
-        :evaluate_occupation_polynomial,
-        :background_occupation_linearization_terms,
-        :evaluate_occupation_linearization,
-        :background_linearized_collision_terms,
-        :evaluate_collision_background,
-        :occupation_linearization,
-        :linearize_collision_kernel,
-        :project_collision_moment,
-        :number_moment_projection,
-        :energy_moment_projection,
-        :moment_weight,
-        :linearize_collision_moment,
-        :CollisionProjectionBasis,
-        :CollisionPerturbationClosure,
-        :MomentumPerturbationClosure,
-        :ClosedCollisionResponseIntegrand,
-        :CollisionProjectionFunctional,
-        :MomentumProjectionFunctional,
-        :ProjectedCollisionMatrix,
-        :CollectiveModePole,
-        :FrequencyDependentProjectedOperator,
-        :left_projection_basis,
-        :right_perturbation_basis,
-        :perturbation_amplitude,
-        :project_collision_channel,
-        :project_collision_integrand,
-        :projected_collision_matrix,
-        :mode_frequency,
-        :mode_damping,
-        :complex_pole,
-        :pole_residual,
-        :is_stable_mode,
-        :collective_mode_poles,
-        :solve_collective_mode_pole,
-        :write_latex,
-        :write_typst,
-        :latex_string,
-        :typst_string,
-        :InhomogeneousWignerContext,
-        :WignerPhaseSpaceJet,
-        :moyal_poisson_bracket,
-        :moyal_star_product,
-        :vlasov_drift_term,
-        :kadanoff_baym_gradient_lhs,
-        :twopi_terms,
-        :twopi_self_energy,
-        :twopi_self_energy_terms,
-        :physical_self_energy,
-        :EffectiveVertex,
-        :effective_vertex,
-        :external_legs,
-        :vertex_terms,
-        :vertex_component,
-        :BetheSalpeterKernel,
-        :bethe_salpeter_kernel,
-        :bethe_salpeter_terms,
-        :bethe_salpeter_component,
-        :physical_bethe_salpeter_kernel,
-        :target_families,
-        :ResummedPairResponseValue,
-        :PhysicalPropagatorData,
-        :PhysicalPropagatorModel,
-        :PairPolarizationIntegrand,
-        :PairPolarizationModel,
-        :ResummedResponseExpressionIntegrand,
-        :ResummedResponseCollisionIntegrand,
-        :evaluate_resummed_pair_response,
-        :evaluate_full_pair_response,
-        :pair_polarization_integrand,
-        :resummed_response_collision_integrand,
-        :twopi_fourier_self_energy,
-        :twopi_composite_fourier_self_energy,
-        :response_aware_wigner_transform,
-        :response_polarization,
-        :BackgroundField,
-        :BackgroundPolynomial,
-        :ShiftedInteractionLagrangian,
-        :TadpoleKind,
-        :TadpoleTerm,
-        :OnePointEOM,
-        :TwoPIOnePointEOM,
-        :shift_field,
-        :classical_lagrangian,
-        :fluctuation_sector,
-        :differentiate_background,
-        :set_quantum_background_zero,
-        :substitute_background,
-        :one_point_eom,
-        :tree_level_eom,
-        :tadpole_terms,
-        :twopi_eom_terms,
-        :ContourBranch,
-        :MatsubaraKeldyshBlock,
-        :lesser_component,
-        :greater_component,
-        :matsubara_component,
-        :right_mixing_component,
-        :left_mixing_component,
-        :branch_component,
-        :keldysh_matrix,
-        :langreth_product,
-        :langreth_convolution,
-        :asymptotic_keldysh_block,
-        :kms_statistics_sign,
-        :check_kms_boundary,
-        :to_tikz,
-        :to_dot,
-        :to_svg,
-        :InternalIndex,
-        :FlavorPolynomial,
-        :KroneckerDelta,
-        :LeviCivita,
-        :PauliMatrix,
-        :IndexTensor,
-        :FlavorTrace,
-        :ONModel,
-        :SUNModel,
-        :PauliSpinModel,
-        :IndexedDiagramTerm,
-        :IndexedDiagrams,
-        :IndexedSelfEnergy,
-        :IndexedDressedPropagator,
-        :IndexedTwoPIEffectiveAction,
-        :IndexedNonLocalFourierContribution,
-        :IndexedNonLocalFourierDiagrams,
-        :IndexedNonLocalFourierDressedPropagator,
-        :IndexedNonLocalFourierSelfEnergy,
-        :indexed_terms,
-        :contract_indices,
-        :contract_internal_indices,
-        :pauli_trace,
-        :fierz_pauli,
-        :sun_fierz,
-        :evaluate_flavor,
-        :flavor_dimension,
-        :flavor_coefficient,
-        :leading_large_n,
-        :large_n_factor,
-        :large_n_order,
-        :filter_large_n,
-        :VertexKernel,
-        :VertexFactor,
-        :NonLocalVertex,
-        :NonLocalFourierContribution,
-        :transfer_kernel,
-        :nonlocal_vertex,
-        :vertex_kernel,
-        :vertex_factors,
-        :vertex_arguments,
-        :fourier_dressed_propagator,
-        :evaluate_kinematic_factor,
-        :evaluate_vertex_factor,
-        :evaluate_nonlocal_contribution,
-        :is_self_conjugate,
-        :real_field,
-        :NambuTwoPISelfEnergy,
-        :nambu_twopi_self_energy,
-    )
-        @test !is_exported(name)
-        VERSION >= v"1.11" && @test Base.ispublic(KC, name)
-    end
+@testset "exact public API manifest" begin
+    all_public = Set(names(KC; all=false))
+    delete!(all_public, :KeldyshContraction)
+    exported = Set(n for n in all_public if Base.isexported(KC, n))
+    qualified_public = setdiff(all_public, exported)
 
-    # Returned representation types and compiler machinery are implementation details unless
-    # explicitly promoted above as a stable physical compiler boundary.
-    for name in (
+    @test exported == EXPECTED_EXPORTS
+    @test qualified_public == EXPECTED_PUBLIC
+    @test length(all_public) == 89
+
+    # Internal IR types and legacy verbose names are strictly private.
+    for sym in (
         :QTerm,
         :QMul,
         :QAdd,
@@ -248,52 +116,39 @@ end
         :Diagrams,
         :DressedPropagatorSum,
         :SelfEnergySum,
-        :MomentumBasis,
         :FourierDressedPropagator,
         :FourierSelfEnergy,
         :WignerDressedPropagator,
         :WignerSelfEnergy,
         :KineticSelfEnergy,
+        :OffShellCollisionExpression,
         :SpectralDispersiveCollision,
-        :FrequencySupport,
         :ReducedFrequencyCollision,
         :OccupationReducedExpression,
         :LoopQuotientedExpression,
-        :CollisionKernelSector,
-        :KineticLine,
-        :KineticTerm,
-        :EnergyForm,
-        :convolution_energy_mismatch,
-        :lorentzian_spectral_reduction,
-        :lorentzian_convolution_reduction,
-        :FullRankFrequencyReduction,
-        :ExceptionalFrequencyClassification,
-        :StatisticalPolynomial,
-        :OccupationPolynomial,
-        :LoopMomentumTransform,
-        :CanonicalFrequencyCollision,
-        :CausalFrequencyExpression,
-        :TrotterFrequencyState,
+        :IndexedSelfEnergy,
+        :IndexedDressedPropagator,
+        :keldysh_component,
+        :retarded_component,
+        :advanced_component,
+        :keldysh_matrix,
+        :write_latex,
+        :to_tikz,
+        :to_svg,
+        :evaluate_collision_background,
+        :linearize_collision_kernel,
+        :projected_collision_matrix,
+        :contract_internal_indices,
+        :pauli_trace,
+        :rationalize_coefficients,
+        :twopi_self_energy,
+        :physical_self_energy,
     )
-        @test !is_exported(name)
-        VERSION >= v"1.11" && @test !Base.ispublic(KC, name)
+        @test !Base.ispublic(KC, sym)
     end
-
-    # The repaired reducer has one typed blocker branch, not the historical split API.
-    @test !isdefined(KC, :reduced_dependent_terms)
-    @test !isdefined(KC, :reduced_causal_terms)
-    @test !isdefined(KC, :Destroy)
-    @test !isdefined(KC, :Create)
 end
 
-function test_rak_accessors(result)
-    @test KC.keldysh_component(result) === result.keldysh
-    @test KC.retarded_component(result) === result.retarded
-    @test KC.advanced_component(result) === result.advanced
-    return nothing
-end
-
-@testset "stable RAK accessors" begin
+@testset "unified component, render, matrix, and pairs protocols" begin
     @qfields api_ϕ::Boson
     c, q = api_ϕ[Classical], api_ϕ[Quantum]
     interaction = -(
@@ -304,22 +159,121 @@ end
     Σ = SelfEnergy(G)
     GF = fourier_transform(G)
     ΣF = SelfEnergy(GF)
-    GW = wigner_transform(GF; gradient_order=Val(0))
     ΣW = wigner_transform(ΣF; gradient_order=Val(0))
-    kinetic = kinetic_expression(ΣW)
-    off_shell = off_shell_collision_expression(kinetic)
+    KΣ = KC.kinetic_expression(ΣW)
 
-    test_rak_accessors(G)
-    test_rak_accessors(Σ)
-    test_rak_accessors(GF)
-    test_rak_accessors(ΣF)
-    test_rak_accessors(GW)
-    test_rak_accessors(ΣW)
-    test_rak_accessors(kinetic)
+    for obj in (G, Σ, GF, ΣF, ΣW, KΣ)
+        @test @inferred(KC.component(obj, :keldysh)) === obj.keldysh
+        @test @inferred(KC.component(obj, :retarded)) === obj.retarded
+        @test @inferred(KC.component(obj, :advanced)) === obj.advanced
+        @test KC.component(obj, :K) === obj.keldysh
+        @test KC.component(obj, :R) === obj.retarded
+        @test KC.component(obj, :A) === obj.advanced
+    end
+    @test_throws ArgumentError KC.component(G, :bogus)
 
-    @test @inferred(KC.gradient_order(off_shell)) == Val(0)
-    @test @inferred(KC.wigner_context(off_shell)) == KC.wigner_context(kinetic)
-    @test @inferred(KC.collision_offset(off_shell)) === off_shell.offset
-    @test @inferred(KC.collision_distribution_coefficient(off_shell)) ===
-        off_shell.distribution_coefficient
+    # render unifies latex, typst, tikz, dot, svg
+    @test !isempty(KC.render(L, :latex))
+    @test !isempty(KC.render(L, :typst))
+    @test occursin("tikzpicture", KC.render(Σ, :tikz; component=:retarded))
+    @test occursin("digraph", KC.render(Σ, :dot; component=:retarded))
+    @test occursin("<svg", KC.render(Σ, :svg; component=:retarded))
+    @test_throws ArgumentError KC.render(Σ, :bogus)
+
+    # Base.rationalize and LinearAlgebra.tr
+    L_float = InteractionLagrangian(
+        -0.5 * ((c^2 + q^2) * bar(c) * bar(q) + c * q * (bar(c)^2 + bar(q)^2)), :g
+    )
+    @test rationalize(L_float) == L
+    σ = KC.PauliMatrix(:i, :a, :b)
+    @test iszero(tr(σ))
+
+    # MatsubaraKeldyshBlock component and matrix
+    blk = KC.MatsubaraKeldyshBlock(
+        Boson; retarded=1.0 + 0im, advanced=1.0 - 0im, lesser=0.5im
+    )
+    @test KC.component(blk, :retarded) == 1.0 + 0im
+    @test KC.component(blk, :lesser) == 0.5im
+    @test KC.matrix(blk)[1, 2] == 1.0 + 0im
+
+    # contract_indices absorbs contract_internal_indices
+    iΣ = KC.contract_indices(Σ, KC.ONModel(:N))
+    @test iΣ == KC.contract_internal_indices(Σ, KC.ONModel(:N))
+    @test !isempty(KC.component(iΣ, :retarded))
+end
+
+@testset "2PI physical-by-default constructors, differentiate, and physical_project" begin
+    @qfields api_b::Boson
+    c, q = api_b[Classical], api_b[Quantum]
+    L = InteractionLagrangian(c * q * bar(c) * bar(q), :λ)
+    Γ2 = TwoPIEffectiveAction(L, Val(1), Val(2))
+
+    # Physical by default
+    Σ_phys = SelfEnergy(Γ2)
+    @test Σ_phys isa SelfEnergy
+    Σ_formal = KC.differentiate(Γ2)
+    @test KC.physical_project(Σ_formal) == Σ_phys
+
+    N_phys = KC.NambuSelfEnergy(Γ2)
+    N_formal = KC.NambuSelfEnergy(Γ2; physical=false)
+    @test KC.physical_project(N_formal) == N_phys
+    @test KC.component(N_phys, :normal) === N_phys.normal
+
+    Λ_phys = BetheSalpeterKernel(Γ2)
+    Λ_formal = KC.differentiate(Σ_formal, api_b)
+    @test Λ_phys.is_physical
+    @test !Λ_formal.is_physical
+    @test KC.physical_project(Λ_formal) == Λ_phys
+end
+
+@testset "kinetic pipeline, evaluate, linearize, project, and resolved_only" begin
+    @qfields api_k::Boson
+    c, q = api_k[Classical], api_k[Quantum]
+    elastic = -(
+        (1 // 2) * (c^2 + q^2) * bar(c) * bar(q) + (1 // 2) * c * q * (bar(c)^2 + bar(q)^2)
+    )
+    L = InteractionLagrangian(elastic, :g)
+    G2 = DressedPropagator(L, Val(2), Val(5))
+    C = collision_kernel(G2)
+    @test length(collect(pairs(C))) == length(C)
+    @test length(collect(C)) == length(C)
+
+    # Explicit stage-by-stage path matches collision_kernel(G2)
+    ΣW = wigner_transform(SelfEnergy(fourier_transform(G2)); gradient_order=Val(0))
+    I = KC.off_shell_collision(KC.kinetic_expression(ΣW))
+    SD = KC.spectral_dispersive(I)
+    R = KC.reduce_frequencies(SD)
+    @test collision_kernel(KC.resolved_only(R)) == C
+    @test collision_kernel(KC.quotient_momenta(KC.reduce_occupations(R))) == C
+
+    # linearize, evaluate, and wrapper-free project
+    bg = KC.OccupationBackground(_ -> 1.0, Float64)
+    lin_bg = KC.linearize(C, bg)
+    @test lin_bg == KC.evaluate(KC.linearize(C), bg)
+    num_proj = KC.project(C, KC.NumberMoment())
+    @test num_proj == KC.number_moment_projection(C)
+    eng_proj = KC.project(C, KC.EnergyMoment())
+    @test eng_proj == KC.energy_moment_projection(C)
+
+    M = KC.project(
+        lin_bg, (:n,), (:n,), (mode, atom) -> 1.0, (mode, sector, atom, resp) -> real(resp)
+    )
+    @test size(KC.matrix(M)) == (1, 1)
+
+    # LorentzianSpectralModel do-block builder & FixedFrequency evaluation
+    fw = KC.finite_width_frequency_collision(SD)
+    model = KC.LorentzianSpectralModel(fw) do _
+        KC.LorentzianSpectralData(1.0, 0.25)
+    end
+    ev = KC.evaluate(fw, model, KC.FixedFrequency(1.0))
+    ev_res = KC.resolved_only(ev)
+    @test isempty(KC.finite_width_unsupported_terms(ev_res.offset))
+    @test isempty(KC.finite_width_unsupported_terms(ev_res.distribution_coefficient))
+
+    # NonLocalVertex unified constructors
+    V = KC.transfer_kernel(:V, p -> 1.0)
+    L_nl = InteractionLagrangian(V, bar(c) * q, bar(q) * c; parameter=:g)
+    @test L_nl isa NonLocalVertex
+    G_nl = DressedPropagator(L_nl, Val(1), Val(3))
+    @test G_nl == KC.fourier_dressed_propagator(L_nl, Val(1), Val(3))
 end

@@ -1,5 +1,6 @@
 # ## Elastic Two Body Scattering
 using KeldyshContraction
+import KeldyshContraction as KC
 
 # ## System
 
@@ -42,12 +43,12 @@ G2 = DressedPropagator(L_int, Val(2), Val(5))
 GF2 = fourier_transform(G2)
 ΣF2 = SelfEnergy(GF2)
 ΣW2 = wigner_transform(ΣF2; gradient_order=Val(0))
-kinetic2 = kinetic_expression(ΣW2)
-off_shell2 = off_shell_collision_expression(kinetic2)
-spectral2 = spectral_dispersive_collision(off_shell2)
-reduced2 = reduce_frequency_collision(spectral2)
-occupation2 = occupation_reduced_expression(reduced2)
-quotiented2 = quotient_loop_momenta(occupation2)
+kinetic2 = KC.kinetic_expression(ΣW2)
+off_shell2 = KC.off_shell_collision(kinetic2)
+spectral2 = KC.spectral_dispersive(off_shell2)
+reduced2 = KC.reduce_frequencies(spectral2)
+occupation2 = KC.reduce_occupations(reduced2)
+quotiented2 = KC.quotient_momenta(occupation2)
 kernel2 = collision_kernel(quotiented2)
 
 # `kernel2` is the canonical on-shell collision kernel after exact frequency reduction,

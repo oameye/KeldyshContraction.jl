@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: kinetic_expression, off_shell_collision, spectral_dispersive
 import KeldyshContraction as KC
 
 @qfields occupation_loss_ϕ::Boson
@@ -21,21 +22,19 @@ function generated_loss_occupation_collision()
     G = DressedPropagator(L, Val(2), Val(5); simplify=true, _set_reg_to_zero=false)
     GF = fourier_transform(G)
     ΣW = wigner_transform(SelfEnergy(GF); gradient_order=Val(0))
-    spectral = spectral_dispersive_collision(
-        off_shell_collision_expression(kinetic_expression(ΣW))
-    )
+    spectral = spectral_dispersive(off_shell_collision(kinetic_expression(ΣW)))
     return KC.canonical_frequency_collision(spectral)
 end
 
 @testset "generated γ² raw occupation reduction" begin
     canonical = generated_loss_occupation_collision()
-    reduced = @inferred KC.reduce_frequency_collision(canonical)
+    reduced = @inferred KC.reduce_frequencies(canonical)
 
     @test isempty(KC.reduced_trotter_terms(reduced))
     @test !isempty(KC.reduced_blocked_terms(reduced))
     @test length(KC.reduced_regular_terms(reduced)) == 1
 
-    occupation = @inferred KC.occupation_reduced_expression(reduced)
+    occupation = @inferred KC.reduce_occupations(reduced)
     @test length(KC.occupation_reduced_terms(occupation)) == 1
     sector, polynomial = only(KC.occupation_reduced_terms(occupation))
     @test parameters(sector) == KC.ParameterMonomial(:γ)^2

@@ -1,5 +1,6 @@
 # ## Fermionic p-wave Two-Body Loss
 using KeldyshContraction
+import KeldyshContraction as KC
 using KeldyshContraction: Regularisation
 
 # ## Contour interaction
@@ -51,16 +52,16 @@ L_int = InteractionLagrangian(loss, :γp)
 
 # ## End-to-end kinetic kernel
 
-G = DressedPropagator(L_int, Val(1), Val(3); simplify=true, preserve_regularisation=true)
+G = DressedPropagator(L_int, Val(1), Val(3); simplify=true)
 GF = fourier_transform(G)
 ΣF = SelfEnergy(GF)
 ΣW = wigner_transform(ΣF; gradient_order=Val(0))
-kinetic = kinetic_expression(ΣW)
-off_shell = off_shell_collision_expression(kinetic)
-spectral = spectral_dispersive_collision(off_shell)
-reduced = reduce_frequency_collision(spectral)
-occupation = occupation_reduced_expression(reduced)
-quotiented = quotient_loop_momenta(occupation)
+kinetic = KC.kinetic_expression(ΣW)
+off_shell = KC.off_shell_collision(kinetic)
+spectral = KC.spectral_dispersive(off_shell)
+reduced = KC.reduce_frequencies(spectral)
+occupation = KC.reduce_occupations(reduced)
+quotiented = KC.quotient_momenta(occupation)
 kernel = collision_kernel(quotiented)
 
 # Antisymmetry combines the ordered derivative pieces into the relative p-wave matrix

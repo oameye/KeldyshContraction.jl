@@ -1,4 +1,6 @@
 using KeldyshContraction, Test
+using KeldyshContraction:
+    kinetic_expression, off_shell_collision, spectral_dispersive, reduce_frequencies
 import KeldyshContraction as KC
 
 @qfields c5_weak_ψ::Boson c5_weak_χ::Boson
@@ -278,8 +280,8 @@ end
 function c5_weak_canonical_collision(ΣF)
     ΣW = wigner_transform(ΣF; gradient_order=Val(0))
     kinetic = kinetic_expression(ΣW)
-    off_shell = off_shell_collision_expression(kinetic)
-    return KC.canonical_frequency_collision(spectral_dispersive_collision(off_shell))
+    off_shell = off_shell_collision(kinetic)
+    return KC.canonical_frequency_collision(spectral_dispersive(off_shell))
 end
 
 function c5_weak_expand_kinetic_expression(
@@ -418,11 +420,11 @@ function c5_weak_expand_collision(
 end
 
 function c5_weak_collision_kernel(off_shell::KC.OffShellCollisionExpression)
-    reduced = reduce_frequency_collision(spectral_dispersive_collision(off_shell))
+    reduced = reduce_frequencies(spectral_dispersive(off_shell))
     @test isempty(KC.reduced_blocked_terms(reduced))
     @test isempty(KC.reduced_trotter_terms(reduced))
-    occupation = KC.occupation_reduced_expression(reduced)
-    return collision_kernel(KC.quotient_loop_momenta(occupation))
+    occupation = KC.reduce_occupations(reduced)
+    return collision_kernel(KC.quotient_momenta(occupation))
 end
 
 @testset "C5 weak response collapses to ordinary KC kinetics" begin
@@ -432,7 +434,7 @@ end
     )
     response_wigner = KC.response_aware_wigner_transform(composite)
     response_kinetic = kinetic_expression(response_wigner)
-    response_collision = off_shell_collision_expression(response_kinetic)
+    response_collision = off_shell_collision(response_kinetic)
 
     @test KC.response_polarization(response_kinetic) ===
         KC.response_polarization(response_collision)
@@ -446,7 +448,7 @@ end
     for (sector, parameter) in sectors
         expanded = c5_weak_expand_self_energy(Γ2, response_wigner, sector, parameter)
         direct = c5_weak_direct_skeleton(parameter)
-        direct_offshell = off_shell_collision_expression(
+        direct_offshell = off_shell_collision(
             kinetic_expression(wigner_transform(direct; gradient_order=Val(0)))
         )
 
@@ -456,7 +458,7 @@ end
         expanded_kinetic = c5_weak_expand_kinetic_self_energy(
             response_kinetic, sector, parameter
         )
-        expanded_offshell_from_kinetic = off_shell_collision_expression(expanded_kinetic)
+        expanded_offshell_from_kinetic = off_shell_collision(expanded_kinetic)
         expanded_offshell = c5_weak_expand_collision(response_collision, sector, parameter)
         @test expanded_offshell == expanded_offshell_from_kinetic
 

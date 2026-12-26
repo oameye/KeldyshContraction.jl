@@ -330,7 +330,7 @@ function collision_distribution_coefficient(
     return collision.distribution_coefficient
 end
 
-function off_shell_collision_expression(
+function off_shell_collision(
     self_energy::ResponseAwareKineticSelfEnergy{C,S,O,E1,E2,R,P,Ctx}
 ) where {C<:Number,S<:Statistics,O,E1,E2,R,P,Ctx<:AbstractWignerContext}
     D = promote_type(C, ComplexRationals)
@@ -347,7 +347,7 @@ function off_shell_collision_expression(
     )
 end
 
-function spectral_dispersive_collision(::ResponseAwareOffShellCollisionExpression)
+function spectral_dispersive(::ResponseAwareOffShellCollisionExpression)
     return throw(
         ArgumentError(
             "resummed pair response has no assumed quasiparticle shell; use a controlled weak-response expansion or a dedicated response spectral backend before ordinary frequency reduction",

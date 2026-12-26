@@ -223,17 +223,17 @@ end
 
 """
     DressedPropagator(L::InteractionLagrangian, ::Val{order}, ::Val{edges};
-        target=nothing, simplify=true, preserve_regularisation=false, kwargs...)
+        target=nothing, simplify=true, preserve_regularisation=true, kwargs...)
 
 For a single field family, the target propagator is inferred. Multi-family interactions
 require `target` to select the physical field family. The selected family is retained in the
 returned propagator. Statistics dispatch selects the external K/R/A field products; diagram
 generation then shares one implementation.
 
-All the same-coordinate advanced propagators are converted to retarded propagators when
-`simplify=true`. Set `preserve_regularisation=true` when equal-time/Trotter shifts must
-remain attached to the generated diagrams; the default removes those shifts after the Wick
-contraction, preserving the historical high-level behavior.
+All same-coordinate advanced propagators are converted to retarded propagators when
+`simplify=true`. Equal-time/Trotter regularisation shifts are preserved by default
+(`preserve_regularisation=true`); pass `preserve_regularisation=false` to strip them after
+the Wick contraction.
 """
 function DressedPropagator(
     L::InteractionLagrangian{C,Boson},
@@ -241,7 +241,7 @@ function DressedPropagator(
     edges::Val{E};
     target=nothing,
     simplify=true,
-    preserve_regularisation=false,
+    preserve_regularisation=true,
     kwargs...,
 ) where {C<:Number,O,E}
     fields = propagator_fields(L, target)
@@ -345,13 +345,13 @@ end
 
 """
     DressedPropagator(Ls::LagrangianSum, ::Val{order}, ::Val{edges};
-        target=nothing, simplify=true, preserve_regularisation=false, kwargs...)
+        target=nothing, simplify=true, preserve_regularisation=true, kwargs...)
 
 Construct a perturbative propagator for a sum of interactions with common field families.
 Statistics dispatch selects the R/A/K external products while diagram generation and
 parameter-monomial accumulation share one implementation. The selected external family is
-retained by every propagator in the sum. Set `preserve_regularisation=true` to retain
-finite equal-time/Trotter shifts in every generated component.
+retained by every propagator in the sum. Equal-time/Trotter shifts are preserved by default
+(`preserve_regularisation=true`).
 """
 function DressedPropagator(
     Ls::LagrangianSum{C,Boson},
@@ -359,7 +359,7 @@ function DressedPropagator(
     edges::Val{E};
     target=nothing,
     simplify=true,
-    preserve_regularisation=false,
+    preserve_regularisation=true,
     kwargs...,
 ) where {C<:Number,O,E}
     fields = propagator_fields(first(arguments(Ls)), target)

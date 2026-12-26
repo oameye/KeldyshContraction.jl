@@ -171,7 +171,7 @@ function _direct_self_energy(
     edges::Val{E};
     target=nothing,
     simplify=true,
-    preserve_regularisation=false,
+    preserve_regularisation=true,
 ) where {C<:Number,S<:Statistics,O,E}
     @assert _valid_propagator_edges(L, order, edges) "The supplied Val{edges} must satisfy 2*edges == order*fields_per_vertex + 2"
 
@@ -196,7 +196,7 @@ function _direct_self_energy(
     edges::Val{E};
     target=nothing,
     simplify=true,
-    preserve_regularisation=false,
+    preserve_regularisation=true,
 ) where {C<:Number,S<:Statistics,O,E}
     @assert all(L -> _valid_propagator_edges(L, order, edges), arguments(Ls)) "All LagrangianSum terms must produce the supplied number of propagator edges"
 
@@ -229,7 +229,7 @@ end
 
 """
     SelfEnergy(L::Union{InteractionLagrangian,LagrangianSum}, ::Val{order}, ::Val{edges};
-        target=nothing, simplify=true, preserve_regularisation=false)
+        target=nothing, simplify=true, preserve_regularisation=true)
 
 Construct the fixed-order bosonic or fermionic 1PI self-energy directly from an interaction
 or a sum of interactions without first materializing the reducible dressed two-point

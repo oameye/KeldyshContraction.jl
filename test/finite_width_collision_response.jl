@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: kinetic_expression, off_shell_collision, spectral_dispersive
 import KeldyshContraction as KC
 
 @qfields finite_width_response_ϕ::Boson
@@ -22,8 +23,8 @@ function generated_finite_width_response_problem()
     ΣF = SelfEnergy(fourier_transform(G))
     ΣW = wigner_transform(ΣF; gradient_order=Val(0))
     kinetic = kinetic_expression(ΣW)
-    offshell = off_shell_collision_expression(kinetic)
-    spectral = spectral_dispersive_collision(offshell)
+    offshell = off_shell_collision(kinetic)
+    spectral = spectral_dispersive(offshell)
     return KC.finite_width_frequency_collision(spectral)
 end
 
@@ -214,9 +215,12 @@ end
     @test combined_terms[atom] == occupation_terms[atom] + spectral_terms[atom]
 end
 
-@testset "finite-width response API is qualified-public" begin
+@testset "finite-width response API boundary" begin
+    for name in (:OccupationBackground, :linearize, :FixedFrequency, :IntegrateExternal)
+        @test !Base.isexported(KC, name)
+        @test Base.ispublic(KC, name)
+    end
     for name in (
-        :OccupationBackground,
         :OccupationLinearization,
         :BackgroundOccupationLinearization,
         :OccupationSpectralResponse,
@@ -231,11 +235,7 @@ end
         :finite_width_spectral_response_terms,
         :linearize_finite_width_collision,
     )
-        if VERSION >= v"1.11"
-            @test !Base.isexported(KC, name)
-            @test Base.ispublic(KC, name)
-        else
-            @test !(name in Base.names(KC; all=false, imported=false))
-        end
+        @test !Base.isexported(KC, name)
+        @test !Base.ispublic(KC, name)
     end
 end

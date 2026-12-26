@@ -414,6 +414,8 @@ using ExplicitImports
             Val{:transfer},
         },
     )
+    all_concrete(KeldyshContraction.FixedFrequency{Float64})
+    all_concrete(KeldyshContraction.IntegrateExternal)
 end
 
 @testset "No DispatchDoctor exemptions" begin

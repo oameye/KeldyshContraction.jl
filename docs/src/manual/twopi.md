@@ -26,10 +26,8 @@ deferred beyond this milestone.
 TwoPIEffectiveAction
 ChargedInteractionLagrangian
 KeldyshContraction.field_charge
-KeldyshContraction.twopi_terms
-KeldyshContraction.twopi_self_energy
-KeldyshContraction.twopi_self_energy_terms
-KeldyshContraction.physical_self_energy
+KeldyshContraction.differentiate
+KeldyshContraction.physical_project
 ```
 
 ## Formal full propagators
@@ -52,7 +50,7 @@ Wick parity, connectedness, and two-particle irreducibility.
 
 KC represents a complex bosonic propagator as one oriented line from an unbarred field to its
 barred partner. In this non-Nambu representation the stationary 2PI functional uses an `i Tr`
-propagator trace, and `twopi_self_energy` implements
+propagator trace, and `differentiate(Γ2, target)` implements
 
 ```math
 \Sigma_{a b}(x,x') = i\,\frac{\delta\Gamma_2}{\delta G_{b a}(x',x)}.
@@ -75,7 +73,7 @@ the two cut vertices remain distinguished during canonicalization, and equivalen
 with their exact multiplicity.
 
 The result remains a formal self-energy functional. Internal `qq` propagators are not removed at
-this stage. `physical_self_energy` performs the subsequent restriction to the physical bosonic
+this stage. `physical_project` performs the subsequent restriction to the physical bosonic
 Keldysh manifold and maps the surviving channels to the existing retarded, advanced, and Keldysh
 `SelfEnergy` representation.
 
@@ -124,7 +122,7 @@ The high-level 2PI route lowers to the same physical `SelfEnergy` compiler objec
 `SelfEnergy(Γ2, target)` is only a thin semantic lowering of
 
 ```julia
-physical_self_energy(twopi_self_energy(Γ2, target))
+physical_project(differentiate(Γ2, target))
 ```
 
 and does not introduce another graph derivative or physical projection path. The target-free form
@@ -196,14 +194,14 @@ KeldyshContraction.resummed_response_collision_integrand
 
 ## Higher-point 1PI effective vertices
 
-`EffectiveVertex` and `effective_vertex` generalize 1PI diagram extraction beyond two-point
+`EffectiveVertex` generalizes 1PI diagram extraction beyond two-point
 self-energies to arbitrary `N >= 2` amputated external legs (``\Gamma^{(3)}``, ``\Gamma^{(4)}``,
 and higher):
 
 ```julia
-Γ3 = KeldyshContraction.effective_vertex(L_phi3, (c, c, q), Val(3), Val(3))
-Γ4 = KeldyshContraction.effective_vertex(L_psi4, (c, c, bar(c), bar(q)), Val(2), Val(2))
-Γ2 = KeldyshContraction.effective_vertex(G)
+Γ3 = EffectiveVertex(L_phi3, (c, c, q), Val(3), Val(3))
+Γ4 = EffectiveVertex(L_psi4, (c, c, bar(c), bar(q)), Val(2), Val(2))
+Γ2 = EffectiveVertex(G)
 ```
 
 Each diagram carries the standard effective-action weight ``(-i)(i^O / O!) i^E`` times the
@@ -214,16 +212,12 @@ tree level `O = 1, E = 0` and to ``\Gamma^{(2)} = -\Sigma`` at `N = 2`). Externa
 ``|\psi|^4``) remain separated with their exact symmetry factors.
 
 ```@docs
-KeldyshContraction.EffectiveVertex
-KeldyshContraction.effective_vertex
-KeldyshContraction.external_legs
-KeldyshContraction.vertex_terms
-KeldyshContraction.vertex_component
+EffectiveVertex
 ```
 
 ## 2PI Bethe-Salpeter four-point kernel
 
-`BetheSalpeterKernel` and `bethe_salpeter_kernel` compute the 2PI four-point irreducible
+`BetheSalpeterKernel` computes the 2PI four-point irreducible
 kernel by functional differentiation of `TwoPIEffectiveAction` with respect to two full
 propagators (or by cutting one internal propagator line of a 2PI self-energy):
 
@@ -234,17 +228,11 @@ propagators (or by cutting one internal propagator line of a 2PI self-energy):
 ```
 
 where ``\eta_a = +i`` for a bosonic first target family `a` and ``\eta_a = -i`` for a fermionic
-first target family `a` (matching `twopi_self_energy`). Formal full-propagator components are
-retained by default; call `physical_bethe_salpeter_kernel` (or pass `physical=true`) to
-project onto the physical Keldysh propagator manifold.
+first target family `a` (matching `SelfEnergy(Γ2, a)`). Physical Keldysh projection is applied
+by default (`physical=true`); pass `physical=false` to retain formal full-propagator components.
 
 ```@docs
-KeldyshContraction.BetheSalpeterKernel
-KeldyshContraction.bethe_salpeter_kernel
-KeldyshContraction.bethe_salpeter_terms
-KeldyshContraction.bethe_salpeter_component
-KeldyshContraction.physical_bethe_salpeter_kernel
-KeldyshContraction.target_families
+BetheSalpeterKernel
 ```
 
 ## Nambu--Gor'kov anomalous propagators
@@ -255,17 +243,16 @@ include anomalous pairings `⟨ψ ψ⟩` (`F`) and `⟨bar(ψ) bar(ψ)⟩` (`F̄
 condensate interactions `ShiftedInteractionLagrangian`).
 
 Functional differentiation with respect to each block of the 2×2 Nambu--Gor'kov propagator
-matrix is available either per channel via `twopi_self_energy(Γ2, target; channel=..., physical=...)`
-(`:normal`, `:anomalous`, `:anomalous_bar`, `:normal_transpose`) or as a complete 2×2 block via
-`nambu_twopi_self_energy(Γ2, target; physical=...)`:
+matrix is available either per channel via `differentiate(Γ2, target; channel=...)`
+(`:normal`, `:anomalous`, `:anomalous_bar`, `:normal_transpose`) or as a complete physical 2×2 block via
+`NambuSelfEnergy(Γ2, target; physical=true)`:
 
 ```julia
 Γ2 = TwoPIEffectiveAction(L, Val(1), Val(2); anomalous=true)
-Σ_nambu = KeldyshContraction.nambu_twopi_self_energy(Γ2, ψ; physical=true)
+Σ_nambu = KeldyshContraction.NambuSelfEnergy(Γ2, ψ)
 Σ11, Σ12, Σ21, Σ22 = Σ_nambu.normal, Σ_nambu.anomalous, Σ_nambu.anomalous_bar, Σ_nambu.normal_transpose
 ```
 
 ```@docs
-KeldyshContraction.NambuTwoPISelfEnergy
-KeldyshContraction.nambu_twopi_self_energy
+KeldyshContraction.NambuSelfEnergy
 ```

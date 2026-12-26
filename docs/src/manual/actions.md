@@ -17,11 +17,10 @@ InteractionLagrangian
 The second argument labels the perturbative parameter. Distinct physical processes can be added directly,
 
 ```julia
-@syms g γ
-L = InteractionLagrangian(elastic, g) + InteractionLagrangian(loss, γ)
+L = InteractionLagrangian(elastic, :g) + InteractionLagrangian(loss, :γ)
 ```
 
-and remain separated into `g`, `γ`, `g^2`, `gγ`, and `γ^2` sectors at higher order. `@syms` and `arguments` are re-exported from SymbolicUtils for symbolic parameter expressions and generic symbolic-tree interoperability; ordinary package workflows should prefer the semantic accessors below over inspecting result storage through `arguments`.
+and remain separated into `g`, `γ`, `g^2`, `gγ`, and `γ^2` sectors at higher order. Symbolic `SymbolicUtils` parameter expressions are also accepted when `using SymbolicUtils: @syms` is loaded.
 
 For interactions involving several physical field families, select the external family with the `target` keyword when constructing a propagator. The stable provenance accessors are:
 

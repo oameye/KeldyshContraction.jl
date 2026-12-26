@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: quotient_momenta
 import KeldyshContraction as KC
 
 @qfields quotient_test_ϕ::Boson
@@ -94,7 +95,7 @@ end
     raw = n(q) + 3 * n(r)
     expression = quotient_expression(sector, raw, quotient_test_ϕ, parameter)
 
-    quotient = @inferred quotient_loop_momenta(expression)
+    quotient = @inferred quotient_momenta(expression)
     kernel = @inferred collision_kernel(quotient)
     @test collision_kernel(expression).terms == kernel.terms
     @test length(loop_quotient_terms(quotient)) == 1

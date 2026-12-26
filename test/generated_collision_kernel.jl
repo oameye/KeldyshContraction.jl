@@ -1,4 +1,11 @@
 using KeldyshContraction, Test
+using KeldyshContraction:
+    kinetic_expression,
+    off_shell_collision,
+    spectral_dispersive,
+    reduce_frequencies,
+    reduce_occupations,
+    quotient_momenta
 import KeldyshContraction as KC
 
 @qfields generated_kernel_ϕ::Boson
@@ -12,9 +19,7 @@ function generated_kernel_elastic_collision()
     G = DressedPropagator(L, Val(2), Val(5); simplify=true)
     GF = fourier_transform(G)
     ΣW = wigner_transform(SelfEnergy(GF); gradient_order=Val(0))
-    return spectral_dispersive_collision(
-        off_shell_collision_expression(kinetic_expression(ΣW))
-    )
+    return spectral_dispersive(off_shell_collision(kinetic_expression(ΣW)))
 end
 
 function generated_kernel_loss_collision(order::Val{O}, edges::Val{E}) where {O,E}
@@ -34,9 +39,7 @@ function generated_kernel_loss_collision(order::Val{O}, edges::Val{E}) where {O,
     G = DressedPropagator(L, order, edges; simplify=true, _set_reg_to_zero=false)
     GF = fourier_transform(G)
     ΣW = wigner_transform(SelfEnergy(GF); gradient_order=Val(0))
-    return spectral_dispersive_collision(
-        off_shell_collision_expression(kinetic_expression(ΣW))
-    )
+    return spectral_dispersive(off_shell_collision(kinetic_expression(ΣW)))
 end
 
 function generated_kernel_mixed_collision()
@@ -60,15 +63,13 @@ function generated_kernel_mixed_collision()
     mixed_parameter = KC.ParameterMonomial(:g) * KC.ParameterMonomial(:γ)
     GF = fourier_transform(G[mixed_parameter])
     ΣW = wigner_transform(SelfEnergy(GF); gradient_order=Val(0))
-    return spectral_dispersive_collision(
-        off_shell_collision_expression(kinetic_expression(ΣW))
-    )
+    return spectral_dispersive(off_shell_collision(kinetic_expression(ΣW)))
 end
 
 function generated_regular_kernel(collision)
-    reduced = @inferred reduce_frequency_collision(collision)
-    occupation = @inferred occupation_reduced_expression(reduced)
-    quotient = @inferred quotient_loop_momenta(occupation)
+    reduced = @inferred reduce_frequencies(collision)
+    occupation = @inferred reduce_occupations(reduced)
+    quotient = @inferred quotient_momenta(occupation)
     kernel = @inferred collision_kernel(quotient)
     return reduced, occupation, quotient, kernel
 end

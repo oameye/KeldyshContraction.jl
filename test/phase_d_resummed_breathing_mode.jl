@@ -1,4 +1,6 @@
 using KeldyshContraction, LinearAlgebra, Test
+using KeldyshContraction:
+    kinetic_expression, off_shell_collision, spectral_dispersive, reduce_frequencies
 import KeldyshContraction as KC
 
 @qfields phase_d_ψ::Boson phase_d_χ::Boson
@@ -69,12 +71,8 @@ function _phase_d_collision_kernel(order::Val{O}, edges::Val{E}) where {O,E}
     G = DressedPropagator(L, order, edges; simplify=true, preserve_regularisation=true)
     ΣF = SelfEnergy(fourier_transform(G))
     kinetic = kinetic_expression(wigner_transform(ΣF; gradient_order=Val(0)))
-    reduced = reduce_frequency_collision(
-        spectral_dispersive_collision(off_shell_collision_expression(kinetic))
-    )
-    return collision_kernel(
-        KC.quotient_loop_momenta(KC.occupation_reduced_expression(reduced))
-    )
+    reduced = reduce_frequencies(spectral_dispersive(off_shell_collision(kinetic)))
+    return collision_kernel(KC.quotient_momenta(KC.reduce_occupations(reduced)))
 end
 
 # Smooth positive-energy Boltzmann factor equal to exp(-E) for E >= 1 (accurate to < 7e-5
@@ -285,7 +283,7 @@ end
     composite = KC.twopi_composite_fourier_self_energy(
         Γ2, phase_d_ψ, phase_d_χ; coherent_parameter=:g, loss_parameter=:γ
     )
-    response_collision = off_shell_collision_expression(
+    response_collision = off_shell_collision(
         kinetic_expression(KC.response_aware_wigner_transform(composite))
     )
     @test KC.target_family(response_collision) === phase_d_ψ

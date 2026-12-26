@@ -9,7 +9,7 @@ function spectral_self_energy_is_exported(name)
     end
 end
 
-@testset "spectral self-energy kernel public boundary" begin
+@testset "spectral self-energy kernel internal boundary" begin
     for name in (
         :SpectralSelfEnergySector,
         :SpectralSelfEnergyKernel,
@@ -24,6 +24,6 @@ end
         :evaluate_spectral_self_energy_background,
     )
         @test !spectral_self_energy_is_exported(name)
-        VERSION >= v"1.11" && @test Base.ispublic(KC, name)
+        @test !Base.ispublic(KC, name)
     end
 end

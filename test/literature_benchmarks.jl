@@ -1,4 +1,13 @@
 using KeldyshContraction
+using KeldyshContraction:
+    topologies,
+    kinetic_expression,
+    off_shell_collision,
+    spectral_dispersive,
+    reduce_frequencies,
+    reduce_occupations,
+    quotient_momenta
+using SymbolicUtils: @syms
 using SymbolicUtils: expand
 using Test
 import KeldyshContraction as KC
@@ -875,17 +884,15 @@ end
         #          [(1 + n_k)(1 + n_p) n_q n_r - n_k n_p (1 + n_q)(1 + n_r)], p = q + r - k.
         GF = fourier_transform(G_elastic)
         ΣW = wigner_transform(SelfEnergy(GF); gradient_order=Val(0))
-        reduced = reduce_frequency_collision(
-            spectral_dispersive_collision(
-                off_shell_collision_expression(kinetic_expression(ΣW))
-            ),
+        reduced = reduce_frequencies(
+            spectral_dispersive(off_shell_collision(kinetic_expression(ΣW)))
         )
         @test isempty(KC.reduced_blocked_terms(reduced))
         @test isempty(KC.reduced_trotter_terms(reduced))
 
-        occ = occupation_reduced_expression(reduced)
+        occ = reduce_occupations(reduced)
         @test KC.collision_kernel_terms(K_bose) ==
-            KC.collision_kernel_terms(collision_kernel(quotient_loop_momenta(occ)))
+            KC.collision_kernel_terms(collision_kernel(quotient_momenta(occ)))
 
         occ_sector, occ_poly = only(KC.occupation_reduced_terms(occ))
         basis = KC.momentum_basis(occ_sector)

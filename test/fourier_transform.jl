@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: derivatives
 import KeldyshContraction as KC
 using KeldyshContraction:
     Bulk,

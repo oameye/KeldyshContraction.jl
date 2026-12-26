@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: topologies
 
 function has_no_zero_loops(component)
     return all(component) do pair

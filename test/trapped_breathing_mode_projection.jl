@@ -1,4 +1,6 @@
 using KeldyshContraction, Test
+using KeldyshContraction:
+    kinetic_expression, off_shell_collision, spectral_dispersive, reduce_frequencies
 import KeldyshContraction as KC
 
 @qfields trapped_breathing_ϕ::Boson
@@ -62,11 +64,9 @@ end
 
 function _breathing_collision_kernel(order::Val{O}, edges::Val{E}) where {O,E}
     kinetic = _breathing_kinetic(order, edges)
-    reduced = reduce_frequency_collision(
-        spectral_dispersive_collision(off_shell_collision_expression(kinetic))
-    )
-    occupation = KC.occupation_reduced_expression(reduced)
-    return collision_kernel(KC.quotient_loop_momenta(occupation))
+    reduced = reduce_frequencies(spectral_dispersive(off_shell_collision(kinetic)))
+    occupation = KC.reduce_occupations(reduced)
+    return collision_kernel(KC.quotient_momenta(occupation))
 end
 
 # Extract the positive-frequency breathing pole Ω_B = ω_B - i Γ_B from -i Ω v = M v
@@ -272,10 +272,8 @@ end
     # four-line finite-width collision.
     Γ_kernel = KC.spectral_self_energy_kernel(_breathing_kinetic(Val(1), Val(3)))
     skel_collision = KC.finite_width_frequency_collision(
-        spectral_dispersive_collision(
-            off_shell_collision_expression(
-                _breathing_kinetic(Val(2), Val(5); skeleton=true)
-            ),
+        spectral_dispersive(
+            off_shell_collision(_breathing_kinetic(Val(2), Val(5); skeleton=true))
         ),
     )
 

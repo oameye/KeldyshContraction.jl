@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: kinetic_expression
 import KeldyshContraction as KC
 using KeldyshContraction:
     Bulk, Contraction, Diagram, In, LinearMomentum, MomentumVariable, Out

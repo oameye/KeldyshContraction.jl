@@ -212,17 +212,15 @@ function _lower_causal_frequency_expression(
 end
 
 """
-    reduce_frequency_collision(collision)
+    reduce_frequencies(collision)
 
-Compile one complete canonical collision through the already certified Trotter/frequency reducer.
-Scalar constants become regular contributions with empty frequency support. Terminal finite causal
-boundary expressions are lowered to exact shell/PV support only after all frequency-stage joins and
-canonical cancellations have occurred. Contributions carrying the statistical monomial embedded in
-their `CanonicalFrequencySector` are multiplied by the resulting exact frequency coefficient and
-assembled into canonical polynomials at collision level. Typed pinch/deferred branches remain
-explicit and are never assigned a finite strict-quasiparticle value.
+Compile one complete canonical collision through the certified Trotter/frequency reducer.
+Scalar constants become regular contributions with empty frequency support. Terminal finite
+causal boundary expressions are lowered to exact shell/PV support only after all
+frequency-stage joins and canonical cancellations have occurred. Typed pinch/deferred branches
+remain explicit and are never assigned a finite strict-quasiparticle value.
 """
-function reduce_frequency_collision(
+function reduce_frequencies(
     collision::CanonicalFrequencyCollision{C,S,O,E1,E2,G,Ctx}
 ) where {C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext}
     D = promote_type(C, ComplexRationals)
@@ -257,16 +255,16 @@ function reduce_frequency_collision(
     )
 end
 
-function reduce_frequency_collision(collision::SpectralDispersiveCollision)
-    return reduce_frequency_collision(canonical_frequency_collision(collision))
+function reduce_frequencies(collision::SpectralDispersiveCollision)
+    return reduce_frequencies(canonical_frequency_collision(collision))
 end
 
 """
 Regular strict-QP expression after exact `F -> n` substitution.
 
 `collision_normalized` records whether the collision-specific factor `C_n = σ I_package/2`
-was applied. Public [`occupation_reduced_expression`](@ref) sets `collision_normalized = true`;
-non-collision observables such as [`spectral_self_energy_kernel`](@ref) set
+was applied. Public [`reduce_occupations`](@ref) sets `collision_normalized = true`;
+non-collision observables such as `spectral_self_energy_kernel` set
 `collision_normalized = false`, and [`collision_kernel`](@ref) rejects unnormalized expressions.
 """
 struct OccupationReducedExpression{C<:Number,S<:Statistics,O,G,Ctx<:AbstractWignerContext}
@@ -317,12 +315,12 @@ function _occupation_reduced_expression(
 end
 
 """
-    occupation_reduced_expression(collision)
+    reduce_occupations(collision)
 
 Project only the finite regular branch to occupation variables using `F_S = 1 + 2σ_S n_S` and
 `C_n = σ_S I_package/2`. Typed causal blockers and unresolved Trotter states remain in the input
 `ReducedFrequencyCollision` and are deliberately absent from this regular occupation expression.
 """
-function occupation_reduced_expression(collision::ReducedFrequencyCollision)
+function reduce_occupations(collision::ReducedFrequencyCollision)
     return _occupation_reduced_expression(collision, occupation_collision_polynomial)
 end

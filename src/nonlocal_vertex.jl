@@ -845,9 +845,9 @@ function _external_endpoints(ext_mul::QMul{C,S}) where {C<:Number,S<:Statistics}
 end
 
 """
-    fourier_dressed_propagator(L::NonLocalVertex, ::Val{O}, ::Val{E}; target=nothing, preserve_regularisation=false)
-    fourier_dressed_propagator(L::NonLocalVertex, ::Val{E}; target=nothing, preserve_regularisation=false)
-    fourier_dressed_propagator(L::NonLocalVertex; target=nothing, preserve_regularisation=false)
+    fourier_dressed_propagator(L::NonLocalVertex, ::Val{O}, ::Val{E}; target=nothing, preserve_regularisation=true)
+    fourier_dressed_propagator(L::NonLocalVertex, ::Val{E}; target=nothing, preserve_regularisation=true)
+    fourier_dressed_propagator(L::NonLocalVertex; target=nothing, preserve_regularisation=true)
 
 Compute the order-`O` Fourier-space dressed propagator for a [`NonLocalVertex`](@ref),
 retaining exact routed momentum arguments in each diagram's canonically ordered
@@ -864,7 +864,7 @@ function fourier_dressed_propagator(
     ::Val{O},
     ::Val{E};
     target=nothing,
-    preserve_regularisation::Bool=false,
+    preserve_regularisation::Bool=true,
 ) where {C<:Number,S<:Statistics,F,A,O,E}
     O isa Int && O >= 1 || throw(ArgumentError("perturbation order must be a positive Int"))
     expected_E = number_of_propagators(L) * O + 1
@@ -909,13 +909,13 @@ function fourier_dressed_propagator(
 end
 
 function fourier_dressed_propagator(
-    L::NonLocalVertex, ::Val{E}; target=nothing, preserve_regularisation::Bool=false
+    L::NonLocalVertex, ::Val{E}; target=nothing, preserve_regularisation::Bool=true
 ) where {E}
     return fourier_dressed_propagator(L, Val(1), Val(E); target, preserve_regularisation)
 end
 
 function fourier_dressed_propagator(
-    L::NonLocalVertex; target=nothing, preserve_regularisation::Bool=false
+    L::NonLocalVertex; target=nothing, preserve_regularisation::Bool=true
 )
     return fourier_dressed_propagator(
         L, Val(1), Val(number_of_propagators(L) + 1); target, preserve_regularisation

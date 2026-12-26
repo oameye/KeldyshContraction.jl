@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: kinetic_expression, off_shell_collision, spectral_dispersive
 import KeldyshContraction as KC
 
 @qfields finite_width_occupation_ϕ::Boson
@@ -24,8 +25,8 @@ function generated_finite_width_occupation_problem()
     ΣF = @inferred SelfEnergy(fourier_transform(G))
     ΣW = @inferred wigner_transform(ΣF; gradient_order=Val(0))
     KΣ = @inferred kinetic_expression(ΣW)
-    offshell = @inferred off_shell_collision_expression(KΣ)
-    spectral = @inferred spectral_dispersive_collision(offshell)
+    offshell = @inferred off_shell_collision(KΣ)
+    spectral = @inferred spectral_dispersive(offshell)
     return @inferred KC.finite_width_frequency_collision(spectral)
 end
 

@@ -1,4 +1,6 @@
 using KeldyshContraction, Test
+using KeldyshContraction:
+    kinetic_expression, off_shell_collision, spectral_dispersive, reduce_frequencies
 import KeldyshContraction as KC
 
 @qfields spectral_width_ϕ::Boson
@@ -59,11 +61,9 @@ end
     Σ = generated_first_order_loss_self_energy()
     Γsector, Γ = only(KC.spectral_self_energy_terms(KC.spectral_self_energy_kernel(Σ)))
 
-    reduced = reduce_frequency_collision(
-        spectral_dispersive_collision(off_shell_collision_expression(Σ))
-    )
-    occupation = KC.occupation_reduced_expression(reduced)
-    collision = collision_kernel(KC.quotient_loop_momenta(occupation))
+    reduced = reduce_frequencies(spectral_dispersive(off_shell_collision(Σ)))
+    occupation = KC.reduce_occupations(reduced)
+    collision = collision_kernel(KC.quotient_momenta(occupation))
     sector, Cn = only(KC.collision_kernel_terms(collision))
     @test KC.momentum_basis(sector) == KC.momentum_basis(Γsector)
     @test KC.external_wigner_momentum(sector) == KC.external_wigner_momentum(Γsector)
@@ -111,11 +111,11 @@ end
 
 @testset "collision_kernel rejects unnormalized occupation expressions" begin
     Σ = generated_first_order_loss_self_energy()
-    reduced = reduce_frequency_collision(KC._spectral_self_energy_frequency_problem(Σ))
+    reduced = reduce_frequencies(KC._spectral_self_energy_frequency_problem(Σ))
     unnormalized = KC._occupation_reduced_expression(
         reduced, KC.occupation_substitute; collision_normalized=false
     )
-    quotient = KC.quotient_loop_momenta(unnormalized)
+    quotient = KC.quotient_momenta(unnormalized)
     @test !unnormalized.collision_normalized
     @test !quotient.collision_normalized
     @test_throws ArgumentError collision_kernel(unnormalized)

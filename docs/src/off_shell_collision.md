@@ -77,7 +77,7 @@ The statistics dependence therefore enters through the statistical convention ra
 
 ## Target provenance
 
-The physical external family is selected at `DressedPropagator(...; target=...)` for a multi-family theory and is preserved through self-energy amputation, Fourier transformation, Wigner transformation, and kinetic lowering. [`off_shell_collision_expression`](@ref) therefore takes only the `KineticSelfEnergy`; `target_family(KΣ)` is the authoritative external family used for `F_target(k)`.
+The physical external family is selected at `DressedPropagator(...; target=...)` for a multi-family theory and is preserved through self-energy amputation, Fourier transformation, Wigner transformation, and kinetic lowering. [`KeldyshContraction.off_shell_collision`](@ref) therefore takes only the `KineticSelfEnergy`; `target_family(KΣ)` is the authoritative external family used for `F_target(k)`.
 
 This is important for same-statistics multi-family theories and for local self-energy sectors where the external family cannot be inferred reliably from the remaining internal lines.
 

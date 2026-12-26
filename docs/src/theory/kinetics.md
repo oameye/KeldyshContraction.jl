@@ -115,15 +115,15 @@ Fourier propagator
 Wigner self-energy
   ↓ kinetic_expression
 spectral/statistical self-energy
-  ↓ off_shell_collision_expression
+  ↓ off_shell_collision
 Kadanoff--Baym collision expression
-  ↓ spectral_dispersive_collision
+  ↓ spectral_dispersive
 spectral/dispersive basis
-  ↓ reduce_frequency_collision
+  ↓ reduce_frequencies
 shell / PV / blocked frequency support
-  ↓ occupation_reduced_expression
+  ↓ reduce_occupations
 occupation polynomial
-  ↓ quotient_loop_momenta
+  ↓ quotient_momenta
 canonical loop representation
   ↓ collision_kernel
 C[n]

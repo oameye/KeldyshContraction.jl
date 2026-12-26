@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: kinetic_expression, off_shell_collision, spectral_dispersive
 import KeldyshContraction as KC
 
 @qfields finite_width_eval_ϕ::Boson
@@ -24,8 +25,8 @@ function generated_finite_width_evaluation_problem()
     ΣF = @inferred SelfEnergy(fourier_transform(G))
     ΣW = @inferred wigner_transform(ΣF; gradient_order=Val(0))
     KΣ = @inferred kinetic_expression(ΣW)
-    offshell = @inferred off_shell_collision_expression(KΣ)
-    spectral = @inferred spectral_dispersive_collision(offshell)
+    offshell = @inferred off_shell_collision(KΣ)
+    spectral = @inferred spectral_dispersive(offshell)
     return @inferred KC.finite_width_frequency_collision(spectral)
 end
 
@@ -154,7 +155,7 @@ end
     )
 end
 
-@testset "finite-width evaluated collision public boundary" begin
+@testset "finite-width evaluated collision internal boundary" begin
     for name in (
         :FiniteWidthEvaluatedExpression,
         :FiniteWidthEvaluatedCollision,
@@ -162,11 +163,11 @@ end
         :finite_width_unsupported_terms,
         :evaluate_finite_width_collision,
     )
-        if VERSION >= v"1.11"
-            @test !Base.isexported(KC, name)
-            @test Base.ispublic(KC, name)
-        else
-            @test !(name in Base.names(KC; all=false, imported=false))
-        end
+        @test !Base.isexported(KC, name)
+        @test !Base.ispublic(KC, name)
+    end
+    for name in (:evaluate, :FixedFrequency, :resolved_only)
+        @test !Base.isexported(KC, name)
+        @test Base.ispublic(KC, name)
     end
 end
