@@ -71,6 +71,39 @@ using KeldyshContraction: is_connected, is_irreducible
         @test is_irreducible(vs_k4)
     end
 
+    @testset "External legs on a vertex without other bulk legs" begin
+        # A chain of two quadratic insertions: cutting the middle line separates In from Out.
+        vs_chain = Contraction[
+            (c(Out()), bar(q)(Bulk(1))),
+            (c(Bulk(1)), bar(q)(Bulk(2))),
+            (c(Bulk(2)), bar(q)(In())),
+        ]
+        @test is_connected(vs_chain)
+        @test !is_irreducible(vs_chain)
+
+        # Both external legs on one quartic vertex, joined by two lines to a vertex with a loop.
+        vs_tadpole = Contraction[
+            (c(Out()), bar(q)(Bulk(1))),
+            (c(Bulk(1)), bar(q)(Bulk(2))),
+            (c(Bulk(2)), bar(q)(Bulk(1))),
+            (c(Bulk(2)), bar(q)(Bulk(2))),
+            (c(Bulk(1)), bar(q)(In())),
+        ]
+        @test is_irreducible(vs_tadpole)
+    end
+
+    @testset "Self-energy of a quadratic interaction is first order only" begin
+        L = InteractionLagrangian(-(c * bar(q) + q * bar(c)))
+        for (order, edges) in ((2, 3), (3, 4))
+            Σ = SelfEnergy(DressedPropagator(L, Val(order), Val(edges)))
+            @test isempty(Σ.keldysh) && isempty(Σ.retarded) && isempty(Σ.advanced)
+            Σ_direct = SelfEnergy(L, Val(order), Val(edges))
+            @test isempty(Σ_direct.keldysh) &&
+                isempty(Σ_direct.retarded) &&
+                isempty(Σ_direct.advanced)
+        end
+    end
+
     @testset "Edge cases" begin
         vs_self = Contraction[(c(Out()), bar(c)(In()))]
         @test is_irreducible(vs_self) == true
