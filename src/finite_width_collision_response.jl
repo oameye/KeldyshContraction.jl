@@ -209,11 +209,11 @@ function _append_finite_width_linearization_component!(
     unsupported::Dict{FiniteWidthFrequencyTerm{S,E1,E2},D},
     expression::FiniteWidthFrequencyExpression{C,S,E1,E2,G,Ctx},
     target::FieldFamily{S},
-    model::LorentzianSpectralModel{M,S},
     background::OccupationBackground{B},
     response::OccupationSpectralResponse{R,S},
-    ω_external::A,
     include_external::Bool,
+    weight_fn::FW,
+    variation_fn::FV,
     ::Type{D},
 ) where {
     C<:Number,
@@ -222,10 +222,10 @@ function _append_finite_width_linearization_component!(
     E2,
     G,
     Ctx<:AbstractWignerContext,
-    M<:Real,
     B<:Number,
     R<:Real,
-    A<:Real,
+    FW,
+    FV,
     D<:Number,
 }
     for (term, coefficient) in expression
@@ -237,7 +237,7 @@ function _append_finite_width_linearization_component!(
         polynomial = _finite_width_occupation_polynomial(
             term, coefficient, target, include_external
         )
-        weight = _finite_width_weight(term, model, ω_external)
+        weight = weight_fn(term)
         linearization = evaluate_occupation_linearization(
             occupation_linearization(polynomial), background
         )
@@ -249,7 +249,7 @@ function _append_finite_width_linearization_component!(
         spectral_terms = Pair{OccupationAtom{S},D}[]
         sizehint!(spectral_terms, length(response))
         for (atom, variation) in response
-            δweight = _finite_width_weight_variation(term, model, variation, ω_external)
+            δweight = variation_fn(term, variation)
             push!(spectral_terms, atom => background_polynomial * convert(D, δweight))
         end
         spectral_part = BackgroundOccupationLinearization{D,S}(spectral_terms)
@@ -262,6 +262,77 @@ function _append_finite_width_linearization_component!(
         _push_background_linearization!(combined, term, combined_part, D)
     end
     return nothing
+end
+
+function _assemble_finite_width_linearization(
+    collision::FiniteWidthFrequencyCollision{C,S,O,E1,E2,G,Ctx},
+    background::OccupationBackground{B},
+    response::OccupationSpectralResponse{R,S},
+    weight_fn::FW,
+    variation_fn::FV,
+    ::Type{D},
+) where {
+    C<:Number,
+    S<:Statistics,
+    O,
+    E1,
+    E2,
+    G,
+    Ctx<:AbstractWignerContext,
+    B<:Number,
+    R<:Real,
+    FW,
+    FV,
+    D<:Number,
+}
+    combined = Dict{
+        FiniteWidthFrequencyTerm{S,E1,E2},BackgroundOccupationLinearization{D,S}
+    }()
+    occupation_response = Dict{
+        FiniteWidthFrequencyTerm{S,E1,E2},BackgroundOccupationLinearization{D,S}
+    }()
+    spectral_response = Dict{
+        FiniteWidthFrequencyTerm{S,E1,E2},BackgroundOccupationLinearization{D,S}
+    }()
+    unsupported_offset = Dict{FiniteWidthFrequencyTerm{S,E1,E2},D}()
+    unsupported_distribution = Dict{FiniteWidthFrequencyTerm{S,E1,E2},D}()
+    target = target_family(collision)
+
+    _append_finite_width_linearization_component!(
+        combined,
+        occupation_response,
+        spectral_response,
+        unsupported_offset,
+        collision_offset(collision),
+        target,
+        background,
+        response,
+        false,
+        weight_fn,
+        variation_fn,
+        D,
+    )
+    _append_finite_width_linearization_component!(
+        combined,
+        occupation_response,
+        spectral_response,
+        unsupported_distribution,
+        collision_distribution_coefficient(collision),
+        target,
+        background,
+        response,
+        true,
+        weight_fn,
+        variation_fn,
+        D,
+    )
+    return (
+        combined,
+        occupation_response,
+        spectral_response,
+        unsupported_offset,
+        unsupported_distribution,
+    )
 end
 
 """
@@ -299,55 +370,22 @@ function linearize_finite_width_collision(
     A<:Real,
 }
     D = promote_type(C, M, B, R, A, Rational{Int})
-    combined = Dict{
-        FiniteWidthFrequencyTerm{S,E1,E2},BackgroundOccupationLinearization{D,S}
-    }()
-    occupation_response = Dict{
-        FiniteWidthFrequencyTerm{S,E1,E2},BackgroundOccupationLinearization{D,S}
-    }()
-    spectral_response = Dict{
-        FiniteWidthFrequencyTerm{S,E1,E2},BackgroundOccupationLinearization{D,S}
-    }()
-    unsupported_offset = Dict{FiniteWidthFrequencyTerm{S,E1,E2},D}()
-    unsupported_distribution = Dict{FiniteWidthFrequencyTerm{S,E1,E2},D}()
-    target = target_family(collision)
-
-    _append_finite_width_linearization_component!(
-        combined,
-        occupation_response,
-        spectral_response,
-        unsupported_offset,
-        collision_offset(collision),
-        target,
-        model,
+    combined, occupation_response, spectral_response, unsupported_offset, unsupported_distribution = _assemble_finite_width_linearization(
+        collision,
         background,
         response,
-        ω_external,
-        false,
+        term -> _finite_width_weight(term, model, ω_external),
+        (term, variation) ->
+            _finite_width_weight_variation(term, model, variation, ω_external),
         D,
     )
-    _append_finite_width_linearization_component!(
-        combined,
-        occupation_response,
-        spectral_response,
-        unsupported_distribution,
-        collision_distribution_coefficient(collision),
-        target,
-        model,
-        background,
-        response,
-        ω_external,
-        true,
-        D,
-    )
-
     return FiniteWidthCollisionLinearization{D,S,O,E1,E2,G,Ctx}(
         combined,
         occupation_response,
         spectral_response,
         unsupported_offset,
         unsupported_distribution,
-        target,
+        target_family(collision),
         parameters(collision),
         wigner_context(collision),
     )
