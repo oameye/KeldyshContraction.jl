@@ -120,6 +120,7 @@ Base.isempty(collection::WignerDiagrams) = isempty(collection.diagrams)
 Base.iszero(collection::WignerDiagrams) = isempty(collection.diagrams)
 Base.iterate(collection::WignerDiagrams) = iterate(collection.diagrams)
 Base.iterate(collection::WignerDiagrams, state) = iterate(collection.diagrams, state)
+Base.pairs(collection::WignerDiagrams) = pairs(collection.diagrams)
 wigner_context(collection::WignerDiagrams) = collection.context
 function Base.eltype(::Type{WignerDiagrams{C,S,E1,E2,G,Ctx}}) where {C,S,E1,E2,G,Ctx}
     return Pair{WignerDiagram{S,E1,E2,G,Nothing,Ctx},Vector{WignerContribution{C}}}

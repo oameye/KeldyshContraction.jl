@@ -63,6 +63,7 @@ Base.iterate(expression::SpectralDispersiveExpression) = iterate(expression.term
 function Base.iterate(expression::SpectralDispersiveExpression, state)
     return iterate(expression.terms, state)
 end
+Base.pairs(expression::SpectralDispersiveExpression) = pairs(expression.terms)
 function Base.eltype(
     ::Type{SpectralDispersiveExpression{C,S,E1,E2,G,Ctx}}
 ) where {C,S,E1,E2,G,Ctx}

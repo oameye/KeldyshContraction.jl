@@ -21,7 +21,7 @@ function contraction_filter(v::Contraction{S}) where {S<:Statistics}
     elseif !is_physical_propagator(v)
         return false
     else
-        return !is_qq_contraction(v)
+        return !is_structural_zero(v)
     end
 end
 function contraction_filter(v::Tuple{Field{S},Field{S}}) where {S<:Statistics}

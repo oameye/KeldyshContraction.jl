@@ -47,6 +47,7 @@ Base.length(Γ::TwoPIEffectiveAction) = length(Γ.diagrams)
 Base.iszero(Γ::TwoPIEffectiveAction) = isempty(Γ.diagrams)
 Base.iterate(Γ::TwoPIEffectiveAction) = iterate(Γ.diagrams)
 Base.iterate(Γ::TwoPIEffectiveAction, state) = iterate(Γ.diagrams, state)
+Base.pairs(Γ::TwoPIEffectiveAction) = pairs(Γ.diagrams)
 
 function Base.isequal(
     a::TwoPIEffectiveAction{C1,S,O1,E,E2}, b::TwoPIEffectiveAction{C2,S,O2,E,E2}

@@ -1341,3 +1341,8 @@ function sun_fierz(
         dimension,
     )
 end
+
+LinearAlgebra.tr(p::PauliMatrix) = pauli_trace(p.axis)
+function LinearAlgebra.tr(ps::Tuple{Vararg{PauliMatrix}})
+    return pauli_trace(map(p -> p.axis, ps)...)
+end

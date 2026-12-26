@@ -90,6 +90,7 @@ Base.isempty(Λ::BetheSalpeterKernel) = isempty(Λ.diagrams)
 Base.iszero(Λ::BetheSalpeterKernel) = isempty(Λ.diagrams)
 Base.iterate(Λ::BetheSalpeterKernel) = iterate(Λ.diagrams)
 Base.iterate(Λ::BetheSalpeterKernel, state) = iterate(Λ.diagrams, state)
+Base.pairs(Λ::BetheSalpeterKernel) = pairs(Λ.diagrams)
 
 function Base.isequal(
     a::BetheSalpeterKernel{C,S,O,E,E2}, b::BetheSalpeterKernel{C,S,O,E,E2}
@@ -216,14 +217,7 @@ end
     target2::FieldFamily, row2::KeldyshIndex.T, col2::KeldyshIndex.T
 )::Bool
     # row2 = keldysh_index(cut2.in), col2 = keldysh_index(cut2.out), so cut is G_{col2, row2}.
-    basis = keldysh_basis(target2)
-    if basis === KeldyshBasis.BosonRAK
-        return !(col2 === Quantum && row2 === Quantum)
-    elseif basis === KeldyshBasis.MajoranaRAK
-        return !(col2 === Two && row2 === Two)
-    else
-        return !(col2 === Two && row2 === One)
-    end
+    return !is_structural_zero(keldysh_basis(target2), PairingKind.Normal, col2, row2)
 end
 
 """
@@ -602,35 +596,10 @@ function bethe_salpeter_kernel(
     return physical ? physical_bethe_salpeter_kernel(kernel) : kernel
 end
 
-function _se_component_keldysh(
+@inline function _se_component_keldysh(
     ::Type{S}, target::FieldFamily{S}, prop_type::PropagatorType.T
 )::Tuple{KeldyshIndex.T,KeldyshIndex.T} where {S<:Statistics}
-    basis = keldysh_basis(target)
-    if basis === KeldyshBasis.BosonRAK
-        if prop_type === PropagatorType.Retarded
-            return (Quantum, Classical)
-        elseif prop_type === PropagatorType.Advanced
-            return (Classical, Quantum)
-        else
-            return (Quantum, Quantum)
-        end
-    elseif basis === KeldyshBasis.MajoranaRAK
-        if prop_type === PropagatorType.Retarded
-            return (Two, One)
-        elseif prop_type === PropagatorType.Advanced
-            return (One, Two)
-        else
-            return (Two, Two)
-        end
-    else
-        if prop_type === PropagatorType.Retarded
-            return (One, One)
-        elseif prop_type === PropagatorType.Advanced
-            return (Two, Two)
-        else
-            return (One, Two)
-        end
-    end
+    return self_energy_keldysh_indices(keldysh_basis(target), prop_type)
 end
 
 """

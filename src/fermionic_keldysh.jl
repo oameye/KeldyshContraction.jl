@@ -49,69 +49,6 @@ function pairing_sign(::Type{Fermion}, permutation)::Int8
     return sign
 end
 
-function contraction_compatible(::Type{Fermion}, out::Field{Fermion}, in::Field{Fermion})
-    return same_field_family(out, in)
-end
-
-@inline function fermionic_structural_zero(out::Field{Fermion}, in::Field{Fermion})
-    if is_self_conjugate(out)
-        return is_two(out) && is_two(in)
-    end
-    return is_two(out) && is_one(in)
-end
-
-function contraction_filter(v::Contraction{Fermion})
-    out, in = v
-    contraction_compatible(Fermion, out, in) || return false
-    balanced_orientation(v) || return false
-    is_physical_propagator(v) || return false
-    return !fermionic_structural_zero(out, in)
-end
-
-function propagator_checks(
-    ::Type{Fermion}, out::Field{Fermion}, in::Field{Fermion}
-)::Nothing
-    if !is_self_conjugate(out)
-        @assert is_barred(in) "The incoming fermionic field must be barred"
-        @assert is_unbarred(out) "The outgoing fermionic field must be unbarred"
-    end
-    @assert contraction_compatible(Fermion, out, in) "Contracted fermionic fields must belong to the same field family"
-
-    v = Contraction(out, in)
-    ps = position.(v)
-    @assert !is_in(first(ps)) "The outgoing field cannot be at In()"
-    @assert !is_out(last(ps)) "The incoming field cannot be at Out()"
-    @assert !(has_in(ps) && has_out(ps)) "Cannot contract In() directly with Out()"
-    @assert !fermionic_structural_zero(out, in) "The fermionic (Two, One) propagator is zero"
-    return nothing
-end
-function propagator_checks(out::Field{Fermion}, in::Field{Fermion})
-    return propagator_checks(Fermion, out, in)
-end
-
-"""Determine the fermionic propagator type (LO for Dirac, symmetric Keldysh for Majorana)."""
-function propagator_type(
-    ::Type{Fermion}, out::Field{Fermion}, in::Field{Fermion}
-)::PropagatorType.T
-    if is_self_conjugate(out)
-        if is_one(out)
-            return is_one(in) ? PropagatorType.Keldysh : PropagatorType.Retarded
-        elseif is_one(in)
-            return PropagatorType.Advanced
-        else
-            throw(ArgumentError("the Majorana (Two, Two) propagator is structurally zero"))
-        end
-    end
-    if is_one(out)
-        return is_one(in) ? PropagatorType.Retarded : PropagatorType.Keldysh
-    elseif is_two(in)
-        return PropagatorType.Advanced
-    else
-        throw(ArgumentError("the fermionic (Two, One) propagator is structurally zero"))
-    end
-end
-propagator_type(out::Field{Fermion}, in::Field{Fermion}) = propagator_type(Fermion, out, in)
-
 @inline fermionic_dual_index(index::KeldyshIndex.T) = index === One ? Two : One
 
 function fermionic_adjoint_field(field::Field{Fermion}, position::Position)
@@ -131,10 +68,6 @@ end
 function Base.adjoint(e::Edge{Fermion})
     c = adjoint(Contraction(e.out, e.in))
     return Edge{Fermion}(c.out, c.in, propagator_type(Fermion, c.out, c.in))
-end
-
-@inline function _propagator_color_type(c::Contraction{Fermion})
-    return fermionic_structural_zero(c.out, c.in) ? -1 : Int(propagator_type(c...))
 end
 
 function propagator_fields(L::InteractionLagrangian{C,Fermion}, ::Nothing) where {C<:Number}

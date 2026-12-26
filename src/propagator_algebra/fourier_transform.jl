@@ -45,6 +45,7 @@ Base.isempty(collection::FourierDiagrams) = isempty(collection.diagrams)
 Base.iszero(collection::FourierDiagrams) = isempty(collection.diagrams)
 Base.iterate(collection::FourierDiagrams) = iterate(collection.diagrams)
 Base.iterate(collection::FourierDiagrams, state) = iterate(collection.diagrams, state)
+Base.pairs(collection::FourierDiagrams) = pairs(collection.diagrams)
 function Base.eltype(::Type{FourierDiagrams{C,S,E1,E2}}) where {C,S,E1,E2}
     return Pair{FourierDiagram{S,E1,E2,Nothing},Vector{FourierContribution{C}}}
 end

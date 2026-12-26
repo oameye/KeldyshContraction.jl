@@ -184,88 +184,6 @@ function pairing_sign(::Type{Mixed}, destroys::Vector{Field{Mixed}}, permutation
     return sign
 end
 
-function contraction_compatible(::Type{Mixed}, out::Field{Mixed}, in::Field{Mixed})
-    return same_field_family(out, in)
-end
-
-@inline function mixed_structural_zero(out::Field{Mixed}, in::Field{Mixed})::Bool
-    if is_bosonic(out)
-        return keldysh_index(out) === Quantum && keldysh_index(in) === Quantum
-    elseif is_self_conjugate(out)
-        return keldysh_index(out) === Two && keldysh_index(in) === Two
-    else
-        return keldysh_index(out) === Two && keldysh_index(in) === One
-    end
-end
-
-function contraction_filter(v::Contraction{Mixed})
-    out, in = v
-    contraction_compatible(Mixed, out, in) || return false
-    balanced_orientation(v) || return false
-    is_physical_propagator(v) || return false
-    return !mixed_structural_zero(out, in)
-end
-
-function propagator_checks(::Type{Mixed}, out::Field{Mixed}, in::Field{Mixed})::Nothing
-    if !is_self_conjugate(out)
-        @assert is_barred(in) "The incoming field must be barred"
-        @assert is_unbarred(out) "The outgoing field must be unbarred"
-    end
-    @assert contraction_compatible(Mixed, out, in) "Contracted fields must belong to the same field family"
-
-    v = Contraction(out, in)
-    ps = position.(v)
-    @assert !is_in(first(ps)) "The outgoing field cannot be at In()"
-    @assert !is_out(last(ps)) "The incoming field cannot be at Out()"
-    @assert !(has_in(ps) && has_out(ps)) "Cannot contract In() directly with Out()"
-    @assert !mixed_structural_zero(out, in) "Structurally zero Keldysh propagator component"
-    return nothing
-end
-propagator_checks(out::Field{Mixed}, in::Field{Mixed}) = propagator_checks(Mixed, out, in)
-
-function propagator_type(
-    ::Type{Mixed}, out::Field{Mixed}, in::Field{Mixed}
-)::PropagatorType.T
-    if is_bosonic(out)
-        if keldysh_index(out) === Classical
-            return if keldysh_index(in) === Classical
-                PropagatorType.Keldysh
-            else
-                PropagatorType.Retarded
-            end
-        elseif keldysh_index(in) === Classical
-            return PropagatorType.Advanced
-        else
-            throw(ArgumentError("the bosonic (Quantum, Quantum) propagator is zero"))
-        end
-    elseif is_self_conjugate(out)
-        if keldysh_index(out) === One
-            return if keldysh_index(in) === One
-                PropagatorType.Keldysh
-            else
-                PropagatorType.Retarded
-            end
-        elseif keldysh_index(in) === One
-            return PropagatorType.Advanced
-        else
-            throw(ArgumentError("the Majorana (Two, Two) propagator is zero"))
-        end
-    else
-        if keldysh_index(out) === One
-            return if keldysh_index(in) === One
-                PropagatorType.Retarded
-            else
-                PropagatorType.Keldysh
-            end
-        elseif keldysh_index(in) === Two
-            return PropagatorType.Advanced
-        else
-            throw(ArgumentError("the fermionic (Two, One) propagator is zero"))
-        end
-    end
-end
-propagator_type(out::Field{Mixed}, in::Field{Mixed}) = propagator_type(Mixed, out, in)
-
 function Base.adjoint(c::Contraction{Mixed})
     if is_bosonic(c.out) || is_self_conjugate(c.out)
         return Contraction(bar(c.in)(position(c.out)), bar(c.out)(position(c.in)))
@@ -278,9 +196,6 @@ function Base.adjoint(c::Contraction{Mixed})
         )
         return Contraction(out_adj, in_adj)
     end
-end
-@inline function _propagator_color_type(c::Contraction{Mixed})
-    return mixed_structural_zero(c.out, c.in) ? -1 : Int(propagator_type(c...))
 end
 
 statistics(::InteractionLagrangian{C,S}) where {C,S} = S

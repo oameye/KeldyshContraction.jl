@@ -38,8 +38,8 @@ function sort_by_position_and_type(p::Contraction)::Float64
         return Inf
     else
         i, j = integer_positions(p)
-        type = Int(propagator_type(p...))
-        return float(pairing(i, j) * 4 + type)
+        type = _propagator_color_type(p)
+        return float(pairing(i, j) * 5 + (type + 1))
     end
 end
 function sort_by_position_and_type(
@@ -54,7 +54,7 @@ function sort_by_position_and_type(p::Edge)::Float64
         return Inf
     else
         i, j = integer_positions(p)
-        return float(pairing(i, j) * 4 + Int(propagator_type(p)))
+        return float(pairing(i, j) * 5 + (Int(propagator_type(p)) + 1))
     end
 end
 
@@ -73,8 +73,10 @@ end
     return (name(f), slots(field_indices(f)), field_state_color(f))
 end
 
-@inline _propagator_color_type(c::Contraction) = Int(propagator_type(c...))
-@inline _propagator_color_type(e::Edge) = Int(propagator_type(e))
+@inline function _propagator_color_type(c::Contraction)::Int
+    return is_structural_zero(c) ? -1 : Int(propagator_type(c))
+end
+@inline _propagator_color_type(e::Edge)::Int = Int(propagator_type(e))
 
 @inline function propagator_color(c::Contraction)
     return (field_color(c.out), field_color(c.in), _propagator_color_type(c))
@@ -357,6 +359,56 @@ function relabel_bulk_positions(e::Edge{S}, mapping::Dict{Position,Position}) wh
         relabel_bulk_position(e.in, mapping),
         e.edgetype,
     )
+end
+
+max_edges(n::Integer)::Integer = n * (n - 1) ÷ 2
+
+function is_not_equal_time_bulk_edge(edge)
+    return !(typemin(Int8) ∈ edge) && !(typemax(Int8) ∈ edge) && !isequal(edge[1], edge[2])
+end
+
+"""
+Compute multiplicity of the edges between two different vertices in the bulk.
+The resulting vector is a signature for the topology of the diagram.
+"""
+function bulk_multiplicity(edges::AbstractArray{Tuple{Int8,Int8}})
+    edges = filter(is_not_equal_time_bulk_edge, edges)
+
+    vert = vertices(edges)
+    m = max_edges(length(vert))
+
+    mult = zeros(Int, m)
+    for edge in edges
+        idx = edge_to_index(edge[1], edge[2], length(vert))
+        mult[idx] += 1
+    end
+    return mult
+end
+function bulk_multiplicity(vs::AbstractArray{<:Edge})
+    return bulk_multiplicity(map(integer_positions, vs))
+end
+
+function bulk_multiplicity(edges::AbstractArray{Tuple{Int8,Int8}}, ::Val{E2}) where {E2}
+    edges = filter(is_not_equal_time_bulk_edge, edges)
+
+    vert = vertices(edges)
+    m = max_edges(length(vert))
+    @assert m == E2 "The supplied Val{topology} must match the topology size"
+
+    if iszero(E2)
+        mult = SmallCollections.MutableFixedVector{0,Int}(undef)
+    else
+        mult = SmallCollections.MutableFixedVector{E2,Int}(0 for _ in 1:E2)
+    end
+    for edge in edges
+        idx = edge_to_index(edge[1], edge[2], length(vert))
+        mult[idx] += 1
+    end
+    return SmallCollections.FixedVector(mult)
+end
+
+function bulk_multiplicity(vs::AbstractArray{<:Edge}, ::Val{E2}) where {E2}
+    return bulk_multiplicity(map(integer_positions, vs), Val(E2))
 end
 
 """

@@ -67,6 +67,25 @@ function Base.isempty(collision::FiniteWidthOccupationCollision)
            isempty(collision.unsupported_offset) &&
            isempty(collision.unsupported_distribution)
 end
+Base.length(collision::FiniteWidthOccupationCollision) = length(collision.terms)
+Base.pairs(collision::FiniteWidthOccupationCollision) = pairs(collision.terms)
+Base.iterate(collision::FiniteWidthOccupationCollision) = iterate(collision.terms)
+function Base.iterate(collision::FiniteWidthOccupationCollision, state)
+    return iterate(collision.terms, state)
+end
+
+function resolved_only(
+    collision::FiniteWidthOccupationCollision{C,S,O,E1,E2,G,Ctx}
+) where {C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext}
+    return FiniteWidthOccupationCollision{C,S,O,E1,E2,G,Ctx}(
+        copy(collision.terms),
+        Dict{FiniteWidthFrequencyTerm{S,E1,E2},C}(),
+        Dict{FiniteWidthFrequencyTerm{S,E1,E2},C}(),
+        collision.target,
+        collision.parameter,
+        collision.context,
+    )
+end
 
 function Base.isequal(
     a::FiniteWidthOccupationCollision{C1,S,O1,E1a,E2a,G1,Ctx1},

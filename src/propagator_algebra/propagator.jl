@@ -47,21 +47,15 @@ end
 function same_field_family(a::Field{S}, b::Field{S}) where {S<:Statistics}
     return isequal(field_family(a), field_family(b))
 end
-function contraction_compatible(::Type{Boson}, out::Field{Boson}, in::Field{Boson})
+function contraction_compatible(
+    ::Type{S}, out::Field{S}, in::Field{S}
+) where {S<:Statistics}
     return same_field_family(out, in)
 end
 
 #########################
 #         Edge
 #########################
-
-# Internal propagator tag used by R/A/K/spectral edges.
-@enumx PropagatorType begin
-    Keldysh
-    Advanced
-    Retarded
-    Spectral
-end
 
 """Two-point propagator edge with statistics `S`."""
 struct Edge{S<:Statistics}
@@ -83,6 +77,8 @@ function is_qq_contraction(v::Tuple{Field{S},Field{S}}) where {S<:Statistics}
     return is_qq_contraction(Contraction(v))
 end
 
+@inline is_structural_zero(c::Contraction)::Bool = is_structural_zero(c.out, c.in)
+
 @inline function _twopi_contraction_kind(c::Contraction)::Symbol
     if is_self_conjugate(c.out)
         return :self_conjugate
@@ -95,66 +91,6 @@ end
     end
 end
 
-@inline function _nambu_structural_zero(c::Contraction)::Bool
-    if is_bosonic(c.out)
-        return keldysh_index(c.out) === Quantum && keldysh_index(c.in) === Quantum
-    end
-    kind = _twopi_contraction_kind(c)
-    k1, k2 = keldysh_index(c.out), keldysh_index(c.in)
-    if kind === :normal
-        return k1 === Two && k2 === One
-    elseif kind === :anomalous || kind === :self_conjugate
-        return k1 === Two && k2 === Two
-    else
-        return k1 === One && k2 === One
-    end
-end
-
-@inline function _nambu_propagator_type(c::Contraction)::PropagatorType.T
-    if is_bosonic(c.out)
-        k1, k2 = keldysh_index(c.out), keldysh_index(c.in)
-        if k1 === Classical
-            return k2 === Classical ? PropagatorType.Keldysh : PropagatorType.Retarded
-        else
-            return PropagatorType.Advanced
-        end
-    end
-    kind = _twopi_contraction_kind(c)
-    k1, k2 = keldysh_index(c.out), keldysh_index(c.in)
-    if kind === :normal
-        if k1 === One
-            return k2 === One ? PropagatorType.Retarded : PropagatorType.Keldysh
-        else
-            return PropagatorType.Advanced
-        end
-    elseif kind === :anomalous || kind === :self_conjugate
-        if k1 === One
-            return k2 === One ? PropagatorType.Keldysh : PropagatorType.Retarded
-        else
-            return PropagatorType.Advanced
-        end
-    else
-        if k1 === Two
-            return k2 === Two ? PropagatorType.Keldysh : PropagatorType.Retarded
-        else
-            return PropagatorType.Advanced
-        end
-    end
-end
-
-function twopi_external_propagator_types(component::PhysicalComponent.T)
-    if component === PhysicalComponent.Retarded
-        return PropagatorType.Retarded, PropagatorType.Keldysh, PropagatorType.Retarded
-    elseif component === PhysicalComponent.Advanced
-        return PropagatorType.Keldysh, PropagatorType.Advanced, PropagatorType.Advanced
-    elseif component === PhysicalComponent.Keldysh
-        return PropagatorType.Retarded, PropagatorType.Advanced, PropagatorType.Keldysh
-    end
-    return throw(
-        ArgumentError("structural zero self-energy component has no physical external legs")
-    )
-end
-
 function Base.isequal(e1::Edge{S}, e2::Edge{S}) where {S<:Statistics}
     return isequal(e1.out, e2.out) &&
            isequal(e1.in, e2.in) &&
@@ -164,38 +100,38 @@ Base.:(==)(e1::Edge{S}, e2::Edge{S}) where {S<:Statistics} = isequal(e1, e2)
 Base.hash(q::Edge, h::UInt) = hash(Edge, hash(q.in, hash(q.edgetype, hash(q.out, h))))
 
 """Check the rules for a physical propagator with statistics `S`."""
-function propagator_checks(::Type{Boson}, out::Field{Boson}, in::Field{Boson})::Nothing
+function propagator_checks(
+    ::Type{S}, out::Field{S}, in::Field{S}
+)::Nothing where {S<:Statistics}
     if !is_self_conjugate(out)
         @assert is_barred(in) "The incoming field must be barred"
         @assert is_unbarred(out) "The outgoing field must be unbarred"
     end
-    @assert contraction_compatible(Boson, out, in) "Contracted fields must belong to the same field family"
+    @assert contraction_compatible(S, out, in) "Contracted fields must belong to the same field family"
 
     v = Contraction(out, in)
     ps = position.(v)
     @assert !is_in(first(ps)) "The outgoing field cannot be at In()"
     @assert !is_out(last(ps)) "The incoming field cannot be at Out()"
     @assert !(has_in(ps) && has_out(ps)) "Cannot contract In() directly with Out()"
-    @assert !is_qq_contraction(v) "The quantum-quantum propagator is zero"
+    @assert !is_structural_zero(out, in) "Structurally zero Keldysh propagator component"
     return nothing
 end
-propagator_checks(out::Field{Boson}, in::Field{Boson}) = propagator_checks(Boson, out, in)
-
-"""Determine the bosonic propagator type from the Keldysh indices of two fields."""
-function propagator_type(
-    ::Type{Boson}, out::Field{Boson}, in::Field{Boson}
-)::PropagatorType.T
-    contours = Int.(keldysh_index.((out, in)))
-    diff_contour = first(-(contours...))
-    if iszero(diff_contour)
-        return PropagatorType.Keldysh
-    elseif isone(diff_contour)
-        return PropagatorType.Retarded
-    else
-        return PropagatorType.Advanced
-    end
+function propagator_checks(out::Field{S}, in::Field{S}) where {S<:Statistics}
+    return propagator_checks(S, out, in)
 end
-propagator_type(out::Field{Boson}, in::Field{Boson}) = propagator_type(Boson, out, in)
+
+"""Determine the propagator type from the Keldysh basis, pairing kind, and Keldysh indices."""
+function propagator_type(
+    ::Type{S}, out::Field{S}, in::Field{S}
+)::PropagatorType.T where {S<:Statistics}
+    return keldysh_propagator_type(
+        keldysh_basis(out), pairing_kind(out, in), keldysh_index(out), keldysh_index(in)
+    )
+end
+function propagator_type(out::Field{S}, in::Field{S}) where {S<:Statistics}
+    return propagator_type(S, out, in)
+end
 propagator_type(c::Contraction{S}) where {S<:Statistics} = propagator_type(S, c.out, c.in)
 
 propagator_type(e::Edge) = e.edgetype

@@ -258,3 +258,137 @@ function _production_wick_pairings(
     end
     return _wick_contraction(args_nc, Val(E), Val(E2); kwargs...)
 end
+
+function make_diagram_pair(
+    pairing::WickPairing{S,E},
+    topology::FixedVector{E2,Int},
+    multiplicity::Int,
+    arg_c,
+    imag_factor,
+    ::Val{E},
+    ::Val{E2},
+) where {S<:Statistics,E,E2}
+    contractions = Contraction{S}[contraction for contraction in pairing.contractions]
+    sort!(contractions; by=sort_by_position_and_type)
+    edges = FixedVector{E,Edge{S}}(Edge(contraction) for contraction in contractions)
+    prefactor = arg_c * pairing.sign * multiplicity
+    return Diagram{S,E,E2}(edges, topology) => imag_factor * prefactor
+end
+
+function make_diagram!(
+    diagrams::Diagrams{C,S,E1,E2},
+    pairings::Vector{Tuple{WickPairing{S,E1},FixedVector{E2,Int},Int}},
+    arg_c,
+) where {C<:Number,S<:Statistics,E1,E2}
+    isempty(pairings) && return nothing
+    imag_factor = convert(C, im^E1)
+    for (pairing, topology, multiplicity) in pairings
+        diagram, prefactor = make_diagram_pair(
+            pairing, topology, multiplicity, arg_c, imag_factor, Val(E1), Val(E2)
+        )
+        push!(diagrams, diagram, prefactor)
+    end
+    return nothing
+end
+
+function wick_contraction!(
+    diagrams::Diagrams{C,S,E1,E2},
+    a::QMul{A,S};
+    regularise=true,
+    simplify=false,
+    _set_reg_to_zero=false,
+) where {C<:Number,A<:Number,S<:Statistics,E1,E2}
+    @assert is_conserved(a)
+    @assert is_physical(a)
+
+    pairings = _production_wick_pairings(
+        a.args_nc, Val(E1), Val(E2); regularise, _set_reg_to_zero, simplify
+    )
+    make_diagram!(diagrams, pairings, a.arg_c)
+    return nothing
+end
+
+@inline function _wick_contraction(
+    in_out::QMul{CI,S}, a::QAdd{CA,S}, ::Val{E}, ::Val{O}; kwargs...
+) where {CI<:Number,CA<:Number,S<:Statistics,E,O}
+    C = diagram_coefficient_type(CI, CA)
+    diagrams = Diagrams{C,S,E,max_edges(O)}()
+    prefactor = wick_prefactor(C, Val(O))
+
+    regularise = should_regularise(a)
+    for arg in terms(a)
+        wick_contraction!(diagrams, prefactor * in_out * arg; regularise, kwargs...)
+    end
+    return diagrams
+end
+
+@inline function _wick_contraction(
+    in_out::QMul{CI,S}, L::InteractionLagrangian{CL,S}, ::Val{E}, ::Val{O}; kwargs...
+) where {CI<:Number,CL<:Number,S<:Statistics,E,O}
+    l = length(L.lagrangian)
+    C = diagram_coefficient_type(CI, CL)
+    diagrams = Diagrams{C,S,E,max_edges(O)}()
+    prefactor = wick_prefactor(C, Val(O))
+
+    regularise = should_regularise(L.lagrangian)
+    for coefficients in Combinatorics.multiexponents(l, O)
+        idxs = indices_from_counts(coefficients)
+        mult = Combinatorics.multinomial(coefficients...)
+        qmul = mult * prod(L(i).lagrangian.arguments[j] for (i, j) in pairs(idxs))
+        term = prefactor * in_out * qmul
+        wick_contraction!(diagrams, term; regularise, kwargs...)
+    end
+    return diagrams
+end
+
+"""
+    wick_contraction(in_out, L, ::Val{order}, ::Val{edges}; kwargs...)
+
+Compute Wick-contracted diagrams of an interaction with the supplied external fields.
+"""
+function wick_contraction(
+    in_out::QMul{CI,S}, L::InteractionLagrangian{CL,S}, ::Val{O}, ::Val{E}; kwargs...
+) where {CI<:Number,CL<:Number,S<:Statistics,O,E}
+    _valid_propagator_edges(L, Val(O), Val(E)) || throw(
+        ArgumentError(
+            "The supplied Val{edges} must satisfy 2*edges == order*fields_per_vertex + 2",
+        ),
+    )
+    return _wick_contraction(in_out, L, Val(E), Val(O); kwargs...)
+end
+
+function wick_contraction(
+    in_out::QMul{CI,S},
+    Ls::LagrangianSum{CL,S},
+    ::Val{O},
+    ::Val{E};
+    simplify::Vector{Bool},
+    kwargs...,
+) where {CI<:Number,CL<:Number,S<:Statistics,O,E}
+    all(L -> _valid_propagator_edges(L, Val(O), Val(E)), arguments(Ls)) || throw(
+        ArgumentError(
+            "All LagrangianSum terms must produce the supplied number of propagator edges",
+        ),
+    )
+    ps = parameters(Ls)
+    exponents = Combinatorics.multiexponents(length(Ls), O)
+    L_args = arguments(Ls)
+
+    pairs = map(exponents) do coefficients
+        idxs = indices_from_counts(coefficients)
+        diagrams = if allequal(idxs)
+            idx = first(idxs)
+            wick_contraction(
+                in_out, L_args[idx], Val(O), Val(E); simplify=simplify[idx], kwargs...
+            )
+        else
+            mult = Combinatorics.multinomial(coefficients...)
+            qadd = mult * prod(L_args[j](i).lagrangian for (i, j) in enumerate(idxs))
+            _simplify = prod(simplify[i] for i in idxs)
+
+            _wick_contraction(in_out, qadd, Val(E), Val(O); simplify=_simplify, kwargs...)
+        end
+        return (prod(ps[idx] for idx in idxs), diagrams)
+    end
+    return pairs
+end

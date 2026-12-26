@@ -72,6 +72,10 @@ spectral_self_energy_trotter_terms(kernel::SpectralSelfEnergyKernel) = kernel.un
 function Base.isempty(kernel::SpectralSelfEnergyKernel)
     return isempty(kernel.regular) && isempty(kernel.blocked) && isempty(kernel.unresolved)
 end
+Base.length(kernel::SpectralSelfEnergyKernel) = length(kernel.regular)
+Base.pairs(kernel::SpectralSelfEnergyKernel) = pairs(kernel.regular)
+Base.iterate(kernel::SpectralSelfEnergyKernel) = iterate(kernel.regular)
+Base.iterate(kernel::SpectralSelfEnergyKernel, state) = iterate(kernel.regular, state)
 
 function Base.isequal(
     a::SpectralSelfEnergyKernel{C1,S,O1,E1a,E2a,G1,Ctx1},

@@ -57,6 +57,7 @@ const ComplexRationals = Complex{Rational{Int64}}
 
     # Propagators
     include("propagator_algebra/propagator.jl")
+    include("filters.jl")
     include("propagator_algebra/momentum_algebra.jl")
     include("propagator_algebra/momentum_routing.jl")
     include("propagator_algebra/momentum_affine_routing.jl")
@@ -65,17 +66,17 @@ const ComplexRationals = Complex{Rational{Int64}}
     include("equal_time_regularisation.jl")
     include("propagator_algebra/fourier_diagram.jl")
     include("propagator_algebra/momentum_polynomial.jl")
-    include("dressed_propagator.jl")
 
-    include("filters.jl")
+    # Wick contraction and pruning engines
     include("wick_contractions.jl")
-    include("twopi_effective_action.jl")
-    include("self_energy.jl")
-
-    # Statistics extensions
     include("fermionic_keldysh.jl")
     include("gc_wick_backend.jl")
     include("gc_self_energy_pruning.jl")
+    include("dressed_propagator.jl")
+    include("twopi_effective_action.jl")
+    include("self_energy.jl")
+
+    # Statistics extensions and higher-point vertices
     include("direct_self_energy.jl")
     include("fermionic_propagator_dispatch.jl")
     include("twopi_self_energy.jl")
@@ -87,9 +88,9 @@ const ComplexRationals = Complex{Rational{Int64}}
     include("propagator_algebra/fourier_transform.jl")
     include("nonlocal_vertex.jl")
     include("twopi_fourier_self_energy.jl")
+    include("propagator_algebra/wigner.jl")
     include("composite_response.jl")
     include("skeleton_self_energy.jl")
-    include("propagator_algebra/wigner.jl")
     include("propagator_algebra/spectral_statistical.jl")
     include("response_aware_kinetics.jl")
     include("response_aware_collision.jl")

@@ -1353,6 +1353,7 @@ tadpole_terms(eom::OnePointEOM) = copy(eom.tadpoles)
 
 parameters(eom::OnePointEOM) = eom.parameter
 statistics(::OnePointEOM{C,S}) where {C,S} = S
+Base.pairs(eom::OnePointEOM) = pairs(eom.tadpoles)
 
 function Base.isequal(
     a::OnePointEOM{C1,S}, b::OnePointEOM{C2,S}
@@ -1404,6 +1405,7 @@ parameters(eom::TwoPIOnePointEOM) = eom.parameter
 field_families(eom::TwoPIOnePointEOM) = copy(eom.families)
 Base.length(eom::TwoPIOnePointEOM) = length(eom.diagrams)
 Base.iszero(eom::TwoPIOnePointEOM) = isempty(eom.diagrams)
+Base.pairs(eom::TwoPIOnePointEOM) = pairs(eom.diagrams)
 
 function Base.isequal(
     a::TwoPIOnePointEOM{C1,S,O1,E,E2}, b::TwoPIOnePointEOM{C2,S,O2,E,E2}

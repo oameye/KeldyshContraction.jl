@@ -354,3 +354,11 @@ function rationalize_coefficients(q::QAdd{C,S}) where {C<:Number,S<:Statistics}
     converted = map(rationalize_coefficients, q.arguments)
     return QAdd(converted)
 end
+
+Base.rationalize(x::Union{QMul,QAdd}) = rationalize_coefficients(x)
+function Base.rationalize(L::InteractionLagrangian)
+    return InteractionLagrangian(rationalize_coefficients(L.lagrangian), L.parameter)
+end
+function Base.rationalize(Ls::LagrangianSum)
+    return LagrangianSum([rationalize(L) for L in arguments(Ls)])
+end

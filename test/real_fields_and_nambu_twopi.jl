@@ -200,8 +200,8 @@ end
         @test KC.propagator_type(a1, a1) === KC.PropagatorType.Keldysh
         @test KC.propagator_type(a1, a2) === KC.PropagatorType.Retarded
         @test KC.propagator_type(a2, a1) === KC.PropagatorType.Advanced
-        @test KC.fermionic_structural_zero(a2, a2)
-        @test !KC.fermionic_structural_zero(a2, a1)
+        @test KC.is_structural_zero(a2, a2)
+        @test !KC.is_structural_zero(a2, a1)
         @test_throws ArgumentError KC.propagator_type(a2, a2)
 
         # Quartic two-species Majorana interaction (a1 a2 b1 b2)
@@ -494,6 +494,10 @@ end
         @test !iszero(Σ_pw_phys.normal)
         @test !iszero(Σ_pw_phys.anomalous)
         @test !iszero(Σ_pw_phys.anomalous_bar)
+        @test Σ_pw_phys.anomalous.channel === :anomalous
+        @test Σ_pw_phys.anomalous_bar.channel === :anomalous_bar
+        @test KC.physical_project(KC.differentiate(Γ2_pw; channel=:anomalous)) isa
+            SelfEnergy
     end
 
     @testset "Nambu causal cycle DFS detection" begin
@@ -504,8 +508,8 @@ end
         e23 = KC.Contraction(q(KC.Bulk(2)), bar(c)(KC.Bulk(3)))
         e12 = KC.Contraction(q(KC.Bulk(1)), bar(c)(KC.Bulk(2)))
         e21 = KC.Contraction(q(KC.Bulk(2)), bar(c)(KC.Bulk(1)))
-        @test KC._nambu_has_zero_loop([e13, e23, e12, e21])
-        @test !KC._nambu_has_zero_loop([e13, e23, e12])
+        @test KC.has_zero_loop([e13, e23, e12, e21])
+        @test !KC.has_zero_loop([e13, e23, e12])
     end
 
     @testset "Mixed Boson-Fermion Nambu 2PI self-energy" begin

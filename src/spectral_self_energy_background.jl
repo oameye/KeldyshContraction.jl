@@ -49,6 +49,12 @@ end
 function Base.isempty(kernel::BackgroundSpectralSelfEnergyKernel)
     return isempty(kernel.regular) && isempty(kernel.blocked) && isempty(kernel.unresolved)
 end
+Base.length(kernel::BackgroundSpectralSelfEnergyKernel) = length(kernel.regular)
+Base.pairs(kernel::BackgroundSpectralSelfEnergyKernel) = pairs(kernel.regular)
+Base.iterate(kernel::BackgroundSpectralSelfEnergyKernel) = iterate(kernel.regular)
+function Base.iterate(kernel::BackgroundSpectralSelfEnergyKernel, state)
+    return iterate(kernel.regular, state)
+end
 
 function Base.isequal(
     a::BackgroundSpectralSelfEnergyKernel{V1,C1,S,O1,E1a,E2a,G1,Ctx1},
