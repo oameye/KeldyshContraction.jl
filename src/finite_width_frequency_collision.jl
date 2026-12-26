@@ -91,6 +91,16 @@ function finite_width_convolution_reduction(term::FiniteWidthFrequencyTerm)
     return term.convolution
 end
 
+function Base.NamedTuple(term::FiniteWidthFrequencyTerm)
+    return (
+        target=term.target,
+        kind=term.kind,
+        basis=momentum_basis(term.source),
+        external_momentum=external_wigner_momentum(term.source),
+        kinematic=kinematic_factor(term.source),
+    )
+end
+
 function Base.isequal(
     a::FiniteWidthFrequencyTerm{S,E1,E2}, b::FiniteWidthFrequencyTerm{S,E1,E2}
 ) where {S,E1,E2}
@@ -142,6 +152,23 @@ function Base.eltype(
     return Pair{FiniteWidthFrequencyTerm{S,E1,E2},C}
 end
 
+function Base.isequal(
+    a::FiniteWidthFrequencyExpression{C1,S,E1a,E2a,G1,Ctx1},
+    b::FiniteWidthFrequencyExpression{C2,S,E1b,E2b,G2,Ctx2},
+) where {C1,C2,S,E1a,E1b,E2a,E2b,G1,G2,Ctx1,Ctx2}
+    return G1 == G2 && isequal(a.terms, b.terms) && isequal(a.context, b.context)
+end
+function Base.:(==)(
+    a::FiniteWidthFrequencyExpression{C1,S}, b::FiniteWidthFrequencyExpression{C2,S}
+) where {C1,C2,S}
+    return isequal(a, b)
+end
+function Base.hash(
+    expr::FiniteWidthFrequencyExpression{C,S,E1,E2,G}, h::UInt
+) where {C,S,E1,E2,G}
+    return hash(FiniteWidthFrequencyExpression, hash((G, expr.terms, expr.context), h))
+end
+
 function _finite_width_frequency_expression(
     expression::SpectralDispersiveExpression{C,S,E1,E2,G,Ctx}, target::FieldFamily{S}
 ) where {C<:Number,S<:Statistics,E1,E2,G,Ctx<:AbstractWignerContext}
@@ -190,6 +217,35 @@ target_family(collision::FiniteWidthFrequencyCollision) = collision.target
 collision_offset(collision::FiniteWidthFrequencyCollision) = collision.offset
 function collision_distribution_coefficient(collision::FiniteWidthFrequencyCollision)
     return collision.distribution_coefficient
+end
+
+function Base.isequal(
+    a::FiniteWidthFrequencyCollision{C1,S,O1,E1a,E2a,G1,Ctx1},
+    b::FiniteWidthFrequencyCollision{C2,S,O2,E1b,E2b,G2,Ctx2},
+) where {C1,C2,S,O1,O2,E1a,E1b,E2a,E2b,G1,G2,Ctx1,Ctx2}
+    return O1 == O2 &&
+           G1 == G2 &&
+           isequal(a.offset, b.offset) &&
+           isequal(a.distribution_coefficient, b.distribution_coefficient) &&
+           isequal(a.target, b.target) &&
+           isequal(a.parameter, b.parameter) &&
+           isequal(a.context, b.context)
+end
+function Base.:(==)(
+    a::FiniteWidthFrequencyCollision{C1,S}, b::FiniteWidthFrequencyCollision{C2,S}
+) where {C1,C2,S}
+    return isequal(a, b)
+end
+function Base.hash(
+    c::FiniteWidthFrequencyCollision{C,S,O,E1,E2,G}, h::UInt
+) where {C,S,O,E1,E2,G}
+    return hash(
+        FiniteWidthFrequencyCollision,
+        hash(
+            (O, G, c.offset, c.distribution_coefficient, c.target, c.parameter, c.context),
+            h,
+        ),
+    )
 end
 
 """

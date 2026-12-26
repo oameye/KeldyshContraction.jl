@@ -13,6 +13,13 @@ Return the physical field families carried by an interaction or 2PI effective ac
 """ field_families
 
 @doc """
+    momentum(x)
+
+Return the routed [`LinearMomentum`](@ref) carried by a kinetic line, occupation atom,
+dispersion atom, statistical atom, spectral line identity, or momentum component.
+""" momentum
+
+@doc """
     target_family(x)
 
 Return the physical field family selected for an external two-point function or kinetic
@@ -328,7 +335,9 @@ end
 #########################
 
 function _collect_finite_width_lines!(
-    seen::Set{SpectralLineIdentity{S}}, expr::FiniteWidthFrequencyExpression{C,S}
+    seen::Set{SpectralLineIdentity{S}},
+    expr::FiniteWidthFrequencyExpression{C,S},
+    target::FieldFamily{S},
 ) where {C<:Number,S<:Statistics}
     for (term, _) in expr
         kind = finite_width_reduction_kind(term)
@@ -336,6 +345,7 @@ function _collect_finite_width_lines!(
             for factor in spectral_factors(finite_width_spectral_reduction(term))
                 push!(seen, spectral_line(factor))
             end
+            push!(seen, _finite_width_external_spectral_line(term, target))
         elseif kind === FiniteWidthConvolution
             conv = finite_width_convolution_reduction(term)
             for line in convolution_pivot_lines(conv)
@@ -348,18 +358,83 @@ function _collect_finite_width_lines!(
     return seen
 end
 
+function _collect_finite_width_atoms!(
+    seen::Set{OccupationAtom{S}},
+    expr::FiniteWidthFrequencyExpression{C,S},
+    target::FieldFamily{S},
+    include_external::Bool,
+) where {C<:Number,S<:Statistics}
+    for (term, _) in expr
+        finite_width_reduction_kind(term) === FiniteWidthUnsupported && continue
+        stat = _collision_statistical_monomial(
+            finite_width_source_term(term), target, include_external
+        )
+        for atom in stat
+            push!(seen, OccupationAtom{S}(atom.family, atom.momentum))
+        end
+    end
+    return seen
+end
+
+@inline function _to_spectral_variation(::Type{R}, v::NTuple{3,<:Real}) where {R<:Real}
+    return LorentzianSpectralDataVariation{R}(
+        convert(R, v[1]), convert(R, v[2]), convert(R, v[3])
+    )
+end
+@inline function _to_spectral_variation(
+    ::Type{R}, v::LorentzianSpectralDataVariation
+) where {R<:Real}
+    return LorentzianSpectralDataVariation{R}(
+        convert(R, v.energy), convert(R, v.linewidth), convert(R, v.residue)
+    )
+end
+
+function _build_occupation_spectral_response(
+    collision::FiniteWidthFrequencyCollision{C,S}, response_fn::F, ::Type{R}
+)::OccupationSpectralResponse{R,S} where {C<:Number,S<:Statistics,F,R<:Real}
+    target = target_family(collision)
+    lines = Set{SpectralLineIdentity{S}}()
+    _collect_finite_width_lines!(lines, collision_offset(collision), target)
+    _collect_finite_width_lines!(
+        lines, collision_distribution_coefficient(collision), target
+    )
+    atoms = Set{OccupationAtom{S}}()
+    _collect_finite_width_atoms!(atoms, collision_offset(collision), target, false)
+    _collect_finite_width_atoms!(
+        atoms, collision_distribution_coefficient(collision), target, true
+    )
+
+    entries = Pair{OccupationAtom{S},LorentzianSpectralModelVariation{R,S}}[]
+    sizehint!(entries, length(atoms))
+    for atom in atoms
+        line_map = Dict{SpectralLineIdentity{S},LorentzianSpectralDataVariation{R}}()
+        sizehint!(line_map, length(lines))
+        for line in lines
+            line_map[line] = _to_spectral_variation(R, response_fn(atom, line))
+        end
+        push!(entries, atom => LorentzianSpectralModelVariation{R,S}(line_map))
+    end
+    return OccupationSpectralResponse{R,S}(entries)
+end
+
 """
     LorentzianSpectralModel(f, collision::FiniteWidthFrequencyCollision)
+    LorentzianSpectralModel(data::LorentzianSpectralData, collision::FiniteWidthFrequencyCollision)
 
-Construct a [`LorentzianSpectralModel`](@ref) by applying `f(line) -> LorentzianSpectralData`
-to every resolved spectral line appearing in `collision` (compatible with Julia `do` blocks).
+Construct a [`LorentzianSpectralModel`](@ref) for every resolved spectral line appearing in
+`collision` (including the external line), either via a callback
+`f(line) -> LorentzianSpectralData` (compatible with Julia `do` blocks) or by assigning a
+uniform `LorentzianSpectralData` to every line.
 """
 function LorentzianSpectralModel(
     f::F, collision::FiniteWidthFrequencyCollision{C,S}
 ) where {F,C<:Number,S<:Statistics}
+    target = target_family(collision)
     seen = Set{SpectralLineIdentity{S}}()
-    _collect_finite_width_lines!(seen, collision_offset(collision))
-    _collect_finite_width_lines!(seen, collision_distribution_coefficient(collision))
+    _collect_finite_width_lines!(seen, collision_offset(collision), target)
+    _collect_finite_width_lines!(
+        seen, collision_distribution_coefficient(collision), target
+    )
     isempty(seen) && throw(
         ArgumentError(
             "cannot build LorentzianSpectralModel from a FiniteWidthFrequencyCollision with no resolved spectral lines",
@@ -381,6 +456,35 @@ function LorentzianSpectralModel(
         data[line] = f(line)
     end
     return LorentzianSpectralModel(data)
+end
+
+function LorentzianSpectralModel(
+    data::LorentzianSpectralData, collision::FiniteWidthFrequencyCollision
+)
+    return LorentzianSpectralModel(_ -> data, collision)
+end
+
+"""
+    reduce_frequencies(collision::SpectralDispersiveCollision, ::Type{LorentzianSpectralModel})
+
+Classify every term of `collision` for analytic finite-width Lorentzian frequency reduction
+(factorized repeated/independent lines or one-residual-shell Cauchy convolutions), returning
+a finite-width frequency collision ready for [`evaluate`](@ref) or [`linearize`](@ref).
+"""
+function reduce_frequencies(
+    collision::SpectralDispersiveCollision, ::Type{LorentzianSpectralModel}
+)
+    return finite_width_frequency_collision(collision)
+end
+
+"""
+    reduce_occupations(collision::FiniteWidthEvaluatedCollision)
+
+Lower the analytically resolved branch of an evaluated finite-width collision to occupation
+variables using `F_S = 1 + 2σ_S n_S` and `C_n = σ_S I_package/2`.
+"""
+function reduce_occupations(collision::FiniteWidthEvaluatedCollision)
+    return finite_width_occupation_collision(collision)
 end
 
 #########################
@@ -505,7 +609,7 @@ function evaluate(
         kernel, contribution, basis_momenta, flavor_value; vertex_momenta
     )
 end
-function evaluate(poly::OccupationPolynomial, bg::OccupationBackground)
+function evaluate(poly::OccupationPolynomial, bg::PointwiseOccupationBackground)
     return evaluate_occupation_polynomial(poly, bg)
 end
 function evaluate(
@@ -513,7 +617,7 @@ function evaluate(
 )
     return evaluate_occupation_polynomial(poly, bg, basis_momenta)
 end
-function evaluate(lin::OccupationLinearization, bg::OccupationBackground)
+function evaluate(lin::OccupationLinearization, bg::PointwiseOccupationBackground)
     return evaluate_occupation_linearization(lin, bg)
 end
 function evaluate(
@@ -521,16 +625,10 @@ function evaluate(
 )
     return evaluate_occupation_linearization(lin, bg, basis_momenta)
 end
-function evaluate(
-    kernel::LinearizedCollisionKernel,
-    bg::Union{OccupationBackground,MomentumOccupationBackground},
-)
+function evaluate(kernel::LinearizedCollisionKernel, bg::OccupationBackground)
     return evaluate_collision_background(kernel, bg)
 end
-function evaluate(
-    kernel::SpectralSelfEnergyKernel,
-    bg::Union{OccupationBackground,MomentumOccupationBackground},
-)
+function evaluate(kernel::SpectralSelfEnergyKernel, bg::OccupationBackground)
     return evaluate_spectral_self_energy_background(kernel, bg)
 end
 function evaluate(
@@ -547,6 +645,13 @@ function evaluate(
 )
     return evaluate_finite_width_collision(collision, model, ω_external)
 end
+function evaluate(
+    collision::FiniteWidthFrequencyCollision,
+    model::LorentzianSpectralModel,
+    ::IntegrateExternal,
+)
+    return evaluate_external_finite_width_collision(collision, model)
+end
 evaluate(data::LorentzianSpectralData, ω::Real) = lorentzian_spectral_value(data, ω)
 evaluate(p::Union{FlavorPolynomial,IndexTensor}, value) = evaluate_flavor(p, value)
 evaluate(poly::BackgroundPolynomial, values) = substitute_background(poly, values)
@@ -558,23 +663,62 @@ Linearize an occupation polynomial, collision kernel, collision moment projectio
 finite-width collision expression around a background state:
 - `linearize(kernel)` / `linearize(kernel, bg)`: symbolic or background-evaluated Fréchet
   derivative of a strict-QP `CollisionKernel`.
-- `linearize(fw, model, bg, response, FixedFrequency(ω))`: finite-width linearization at
-  fixed microscopic external frequency `ω`.
-- `linearize(fw, model, bg, response, IntegrateExternal())`: finite-width linearization
-  integrating over the external spectral line.
+- `linearize(fw, model, bg, FixedFrequency(ω))` / `linearize(fw, model, bg, IntegrateExternal())`:
+  fixed-model finite-width linearization (zero spectral-model response).
+- `linearize(fw, model, bg, response_fn, FixedFrequency(ω); response_type=M)` /
+  `linearize(fw, model, bg, response_fn, IntegrateExternal(); response_type=M)`:
+  self-consistent finite-width linearization where `response_fn(atom, line) -> (δE, δΓ, δZ)`
+  supplies the spectral response per occupation channel.
 """
 linearize(poly::OccupationPolynomial) = occupation_linearization(poly)
 linearize(kernel::CollisionKernel) = linearize_collision_kernel(kernel)
-function linearize(
-    kernel::CollisionKernel, bg::Union{OccupationBackground,MomentumOccupationBackground}
-)
+function linearize(kernel::CollisionKernel, bg::OccupationBackground)
     return linearize_collision_kernel(kernel, bg)
 end
 linearize(projection::CollisionMomentProjection) = linearize_collision_moment(projection)
 function linearize(
     collision::FiniteWidthFrequencyCollision,
+    model::LorentzianSpectralModel{M,S},
+    background::PointwiseOccupationBackground,
+    freq::FixedFrequency,
+) where {M<:Real,S<:Statistics}
+    empty_response = OccupationSpectralResponse{M,S}(
+        Pair{OccupationAtom{S},LorentzianSpectralModelVariation{M,S}}[], Val(:raw)
+    )
+    return linearize_finite_width_collision(
+        collision, model, background, empty_response, freq.ω
+    )
+end
+function linearize(
+    collision::FiniteWidthFrequencyCollision,
+    model::LorentzianSpectralModel{M,S},
+    background::PointwiseOccupationBackground,
+    ω_external::Real,
+) where {M<:Real,S<:Statistics}
+    empty_response = OccupationSpectralResponse{M,S}(
+        Pair{OccupationAtom{S},LorentzianSpectralModelVariation{M,S}}[], Val(:raw)
+    )
+    return linearize_finite_width_collision(
+        collision, model, background, empty_response, ω_external
+    )
+end
+function linearize(
+    collision::FiniteWidthFrequencyCollision,
+    model::LorentzianSpectralModel{M,S},
+    background::PointwiseOccupationBackground,
+    ::IntegrateExternal,
+) where {M<:Real,S<:Statistics}
+    empty_response = OccupationSpectralResponse{M,S}(
+        Pair{OccupationAtom{S},LorentzianSpectralModelVariation{M,S}}[], Val(:raw)
+    )
+    return linearize_external_spectral_collision(
+        collision, model, background, empty_response
+    )
+end
+function linearize(
+    collision::FiniteWidthFrequencyCollision,
     model::LorentzianSpectralModel,
-    background::OccupationBackground,
+    background::PointwiseOccupationBackground,
     response::OccupationSpectralResponse,
     freq::FixedFrequency,
 )
@@ -583,7 +727,7 @@ end
 function linearize(
     collision::FiniteWidthFrequencyCollision,
     model::LorentzianSpectralModel,
-    background::OccupationBackground,
+    background::PointwiseOccupationBackground,
     response::OccupationSpectralResponse,
     ω_external::Real,
 )
@@ -594,10 +738,45 @@ end
 function linearize(
     collision::FiniteWidthFrequencyCollision,
     model::LorentzianSpectralModel,
-    background::OccupationBackground,
+    background::PointwiseOccupationBackground,
     response::OccupationSpectralResponse,
     ::IntegrateExternal,
 )
+    return linearize_external_spectral_collision(collision, model, background, response)
+end
+function linearize(
+    collision::FiniteWidthFrequencyCollision{C,S},
+    model::LorentzianSpectralModel{M,S},
+    background::PointwiseOccupationBackground,
+    response_fn::F,
+    freq::FixedFrequency;
+    response_type::Type{R}=M,
+) where {C<:Number,S<:Statistics,M<:Real,F,R<:Real}
+    response = _build_occupation_spectral_response(collision, response_fn, R)
+    return linearize_finite_width_collision(collision, model, background, response, freq.ω)
+end
+function linearize(
+    collision::FiniteWidthFrequencyCollision{C,S},
+    model::LorentzianSpectralModel{M,S},
+    background::PointwiseOccupationBackground,
+    response_fn::F,
+    ω_external::Real;
+    response_type::Type{R}=M,
+) where {C<:Number,S<:Statistics,M<:Real,F,R<:Real}
+    response = _build_occupation_spectral_response(collision, response_fn, R)
+    return linearize_finite_width_collision(
+        collision, model, background, response, ω_external
+    )
+end
+function linearize(
+    collision::FiniteWidthFrequencyCollision{C,S},
+    model::LorentzianSpectralModel{M,S},
+    background::PointwiseOccupationBackground,
+    response_fn::F,
+    ::IntegrateExternal;
+    response_type::Type{R}=M,
+) where {C<:Number,S<:Statistics,M<:Real,F,R<:Real}
+    response = _build_occupation_spectral_response(collision, response_fn, R)
     return linearize_external_spectral_collision(collision, model, background, response)
 end
 
@@ -719,20 +898,6 @@ function DressedPropagator(
     L::NonLocalVertex; target=nothing, preserve_regularisation::Bool=true
 )
     return fourier_dressed_propagator(L; target, preserve_regularisation)
-end
-
-function InteractionLagrangian(
-    kernel::VertexKernel,
-    left_op::QField,
-    right_op::QField;
-    coefficient::CC=1,
-    parameter=DEFAULT_PARAMETER,
-) where {CC<:Number}
-    return nonlocal_vertex(kernel, left_op, right_op; coefficient, parameter)
-end
-
-function OccupationBackground(evaluator::F, ::Type{V}, ::Val{:momentum}) where {V<:Number,F}
-    return MomentumOccupationBackground(evaluator, V)
 end
 
 #########################

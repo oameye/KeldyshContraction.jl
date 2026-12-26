@@ -118,7 +118,6 @@ const ComplexRationals = Complex{Rational{Int64}}
     include("finite_width_occupation_reduction.jl")
     include("collision_momentum_quotient.jl")
     include("spectral_self_energy_kernel.jl")
-    include("collision_momentum_projective.jl")
     include("collision_kernel_api.jl")
     include("collision_linear_response.jl")
     include("collision_background_response.jl")
@@ -174,7 +173,7 @@ export @qfields,
     CollisionKernel,
     collision_kernel
 
-# Qualified public API (64 native Julia 1.12 public symbols; 89 total public symbols).
+# Qualified public API (66 native Julia 1.12 public symbols; 91 total public symbols).
 public Regularisation,
     real_field,
     is_self_conjugate,
@@ -182,6 +181,7 @@ public Regularisation,
     field_families,
     field_charge,
     derivatives,
+    momentum,
     convert_coefficients,
     target_family,
     parameters,
@@ -226,6 +226,7 @@ public Regularisation,
     FixedFrequency,
     IntegrateExternal,
     resolved_only,
+    CollectiveModePole,
     collective_mode_poles,
     ONModel,
     SUNModel,

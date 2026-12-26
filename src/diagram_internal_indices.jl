@@ -1402,7 +1402,7 @@ function _collect_nonlocal_half_legs(
 
     half_id = 0
     for i in 1:E1
-        e = edges[i]
+        e = edges[i]::Edge{S}
         p = momenta[i]
         fam = field_family(e.out)
         is_fermionic(fam) && (has_fermionic_leg = true)

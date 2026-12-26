@@ -5,6 +5,8 @@ struct SpectralLineIdentity{S<:Statistics}
 end
 
 statistics(::SpectralLineIdentity{S}) where {S<:Statistics} = S
+field_family(line::SpectralLineIdentity) = line.family
+momentum(line::SpectralLineIdentity) = line.momentum
 spectral_line_family(line::SpectralLineIdentity) = line.family
 spectral_line_momentum(line::SpectralLineIdentity) = line.momentum
 
@@ -83,6 +85,18 @@ spectral_energy(data::LorentzianSpectralData) = data.energy
 spectral_linewidth(data::LorentzianSpectralData) = data.linewidth
 spectral_residue(data::LorentzianSpectralData) = data.residue
 
+function Base.isequal(a::LorentzianSpectralData, b::LorentzianSpectralData)
+    return isequal(a.energy, b.energy) &&
+           isequal(a.linewidth, b.linewidth) &&
+           isequal(a.residue, b.residue)
+end
+Base.:(==)(a::LorentzianSpectralData, b::LorentzianSpectralData) = isequal(a, b)
+function Base.hash(data::LorentzianSpectralData, h::UInt)
+    return hash(
+        LorentzianSpectralData, hash((data.energy, data.linewidth, data.residue), h)
+    )
+end
+
 """Explicit line-by-line Lorentzian spectral prescription."""
 struct LorentzianSpectralModel{C<:Real,S<:Statistics}
     data::Dict{SpectralLineIdentity{S},LorentzianSpectralData{C}}
@@ -92,6 +106,20 @@ function LorentzianSpectralModel(
     data::AbstractDict{SpectralLineIdentity{S},LorentzianSpectralData{C}}
 ) where {C<:Real,S<:Statistics}
     return LorentzianSpectralModel{C,S}(Dict(data))
+end
+
+function Base.isequal(
+    a::LorentzianSpectralModel{C1,S}, b::LorentzianSpectralModel{C2,S}
+) where {C1<:Real,C2<:Real,S<:Statistics}
+    return isequal(a.data, b.data)
+end
+function Base.:(==)(
+    a::LorentzianSpectralModel{C1,S}, b::LorentzianSpectralModel{C2,S}
+) where {C1<:Real,C2<:Real,S<:Statistics}
+    return isequal(a, b)
+end
+function Base.hash(model::LorentzianSpectralModel, h::UInt)
+    return hash(LorentzianSpectralModel, hash(model.data, h))
 end
 
 function spectral_data(

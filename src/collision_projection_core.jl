@@ -94,3 +94,13 @@ Return the values `K_ij` of a projected collision matrix. Rows are indexed by
 `left_projection_basis(projected)` and columns by `right_perturbation_basis(projected)`.
 """
 matrix(projected::ProjectedCollisionMatrix) = projected.values
+
+function Base.isequal(a::ProjectedCollisionMatrix, b::ProjectedCollisionMatrix)
+    return isequal(a.left, b.left) &&
+           isequal(a.right, b.right) &&
+           isequal(a.values, b.values)
+end
+Base.:(==)(a::ProjectedCollisionMatrix, b::ProjectedCollisionMatrix) = isequal(a, b)
+function Base.hash(p::ProjectedCollisionMatrix, h::UInt)
+    return hash(ProjectedCollisionMatrix, hash((p.left, p.right, p.values), h))
+end

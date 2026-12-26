@@ -664,7 +664,7 @@ end
 
 function Base.show(
     io::IO, ::MIME"text/plain", result::ReducedFrequencyCollision{C,S,O,E1,E2,G,Ctx}
-) where {C<:Number,S<:_PhysicalDisplayStatistics,O,E1,E2,G,Ctx<:AbstractWignerContext}
+) where {C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext}
     _show_stage_plain(io, "Reduced causal-frequency collision", result)
     write(
         io,
@@ -677,7 +677,7 @@ end
 
 function Base.show(
     io::IO, ::MIME"text/latex", result::ReducedFrequencyCollision{C,S,O,E1,E2,G,Ctx}
-) where {C<:Number,S<:_PhysicalDisplayStatistics,O,E1,E2,G,Ctx<:AbstractWignerContext}
+) where {C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext}
     return _latex_display(io) do
         write(
             io,
@@ -693,7 +693,7 @@ end
 
 function Base.show(
     io::IO, ::MIME"text/plain", result::OccupationReducedExpression{C,S,O,G,Ctx}
-) where {C<:Number,S<:_PhysicalDisplayStatistics,O,G,Ctx<:AbstractWignerContext}
+) where {C<:Number,S<:Statistics,O,G,Ctx<:AbstractWignerContext}
     _show_stage_plain(io, "Occupation-reduced regular collision", result)
     write(
         io,
@@ -705,7 +705,7 @@ end
 
 function Base.show(
     io::IO, ::MIME"text/latex", result::OccupationReducedExpression{C,S,O,G,Ctx}
-) where {C<:Number,S<:_PhysicalDisplayStatistics,O,G,Ctx<:AbstractWignerContext}
+) where {C<:Number,S<:Statistics,O,G,Ctx<:AbstractWignerContext}
     return _latex_display(io) do
         write(
             io,
@@ -719,7 +719,7 @@ end
 
 function Base.show(
     io::IO, ::MIME"text/plain", result::LoopQuotientedExpression{C,S,O,G,Ctx}
-) where {C<:Number,S<:_PhysicalDisplayStatistics,O,G,Ctx<:AbstractWignerContext}
+) where {C<:Number,S<:Statistics,O,G,Ctx<:AbstractWignerContext}
     _show_stage_plain(io, "Loop-quotiented regular collision", result)
     write(
         io,
@@ -731,7 +731,7 @@ end
 
 function Base.show(
     io::IO, ::MIME"text/latex", result::LoopQuotientedExpression{C,S,O,G,Ctx}
-) where {C<:Number,S<:_PhysicalDisplayStatistics,O,G,Ctx<:AbstractWignerContext}
+) where {C<:Number,S<:Statistics,O,G,Ctx<:AbstractWignerContext}
     return _latex_display(io) do
         write(
             io,
@@ -745,7 +745,7 @@ end
 
 function Base.show(
     io::IO, ::MIME"text/plain", kernel::CollisionKernel{C,S,O,G,Ctx}
-) where {C<:Number,S<:_PhysicalDisplayStatistics,O,G,Ctx<:AbstractWignerContext}
+) where {C<:Number,S<:Statistics,O,G,Ctx<:AbstractWignerContext}
     _show_stage_plain(io, "Collision kernel", kernel)
     write(
         io,
@@ -757,7 +757,7 @@ end
 
 function Base.show(
     io::IO, ::MIME"text/latex", kernel::CollisionKernel{C,S,O,G,Ctx}
-) where {C<:Number,S<:_PhysicalDisplayStatistics,O,G,Ctx<:AbstractWignerContext}
+) where {C<:Number,S<:Statistics,O,G,Ctx<:AbstractWignerContext}
     return _latex_display(io) do
         write(
             io,

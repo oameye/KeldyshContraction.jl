@@ -124,12 +124,35 @@ function MomentumPolynomial{C}(terms::Vector{Pair{MomentumMonomial,C}}) where {C
     return _canonical_momentum_polynomial(copy(terms))
 end
 
-function MomentumPolynomial(monomial::MomentumMonomial, coefficient::C) where {C<:Number}
-    return if iszero(coefficient)
-        MomentumPolynomial{C}()
-    else
-        MomentumPolynomial{C}([monomial => coefficient])
+function _projective_kinematic_monomial(monomial::MomentumMonomial)
+    components = MomentumComponent[]
+    sizehint!(components, length(monomial))
+    factor = one(MomentumCoefficient)
+
+    for component in monomial
+        pivot = zero(MomentumCoefficient)
+        for coefficient in component.momentum.coefficients
+            if !iszero(coefficient)
+                pivot = coefficient
+                break
+            end
+        end
+        iszero(pivot) && return MomentumMonomial(), zero(MomentumCoefficient), false
+
+        normalized_momentum = inv(pivot) * component.momentum
+        push!(components, MomentumComponent(normalized_momentum, component.axis))
+        factor *= pivot
     end
+
+    return MomentumMonomial(components), factor, true
+end
+
+function MomentumPolynomial(monomial::MomentumMonomial, coefficient::C) where {C<:Number}
+    D = promote_type(C, MomentumCoefficient)
+    normalized, factor, nonzero = _projective_kinematic_monomial(monomial)
+    (nonzero && !iszero(coefficient)) || return MomentumPolynomial{D}()
+    normalized_coefficient = convert(D, coefficient) * convert(D, factor)
+    return MomentumPolynomial{D}([normalized => normalized_coefficient])
 end
 
 Base.length(polynomial::MomentumPolynomial) = length(polynomial.terms)

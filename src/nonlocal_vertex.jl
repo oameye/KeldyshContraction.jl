@@ -263,6 +263,33 @@ function nonlocal_vertex(
     )
 end
 
+function NonLocalVertex(
+    kernel::VertexKernel{F,A},
+    left_op::QField,
+    right_op::QField;
+    coefficient::CC=1,
+    parameter=DEFAULT_PARAMETER,
+) where {F,A,CC<:Number}
+    return nonlocal_vertex(kernel, left_op, right_op; coefficient, parameter)
+end
+
+function convert_coefficients(
+    ::Type{C}, L::NonLocalVertex{D,S,F,A}
+) where {C<:Number,D<:Number,S<:Statistics,F,A}
+    terms = NonLocalTerm{C,S}[
+        NonLocalTerm{C,S}(convert(C, t.coefficient), copy(t.legs)) for t in L.terms
+    ]
+    return NonLocalVertex{C,S,F,A}(terms, L.kernel, copy(L.families), L.parameter)
+end
+
+function Base.rationalize(L::NonLocalVertex{D,S,F,A}) where {D<:Number,S<:Statistics,F,A}
+    R = typeof(_rationalize_scalar(zero(D)))
+    terms = NonLocalTerm{R,S}[
+        NonLocalTerm{R,S}(_rationalize_scalar(t.coefficient), copy(t.legs)) for t in L.terms
+    ]
+    return NonLocalVertex{R,S,F,A}(terms, L.kernel, copy(L.families), L.parameter)
+end
+
 function Base.:*(c::D, L::NonLocalVertex{C,S,F,A}) where {D<:Number,C<:Number,S,F,A}
     P = promote_type(C, D)
     scaled = NonLocalTerm{P,S}[

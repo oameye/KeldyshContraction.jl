@@ -222,6 +222,51 @@ function Base.isempty(response::FiniteWidthLinearization)
            isempty(response.unsupported_distribution)
 end
 
+function Base.isequal(
+    a::FiniteWidthLinearization{C1,S,O1,E1a,E2a,G1,Ctx1,M1},
+    b::FiniteWidthLinearization{C2,S,O2,E1b,E2b,G2,Ctx2,M2},
+) where {C1,C2,S,O1,O2,E1a,E1b,E2a,E2b,G1,G2,Ctx1,Ctx2,M1,M2}
+    return M1 === M2 &&
+           O1 == O2 &&
+           G1 == G2 &&
+           isequal(a.terms, b.terms) &&
+           isequal(a.occupation, b.occupation) &&
+           isequal(a.spectral, b.spectral) &&
+           isequal(a.unsupported_offset, b.unsupported_offset) &&
+           isequal(a.unsupported_distribution, b.unsupported_distribution) &&
+           isequal(a.target, b.target) &&
+           isequal(a.parameter, b.parameter) &&
+           isequal(a.context, b.context)
+end
+function Base.:(==)(
+    a::FiniteWidthLinearization{C1,S}, b::FiniteWidthLinearization{C2,S}
+) where {C1,C2,S}
+    return isequal(a, b)
+end
+function Base.hash(
+    r::FiniteWidthLinearization{C,S,O,E1,E2,G,Ctx,Mode}, h::UInt
+) where {C,S,O,E1,E2,G,Ctx,Mode}
+    return hash(
+        FiniteWidthLinearization,
+        hash(
+            (
+                Mode,
+                O,
+                G,
+                r.terms,
+                r.occupation,
+                r.spectral,
+                r.unsupported_offset,
+                r.unsupported_distribution,
+                r.target,
+                r.parameter,
+                r.context,
+            ),
+            h,
+        ),
+    )
+end
+
 function _append_finite_width_linearization_component!(
     combined::Dict{
         FiniteWidthFrequencyTerm{S,E1,E2},BackgroundOccupationLinearization{D,S}
@@ -235,7 +280,7 @@ function _append_finite_width_linearization_component!(
     unsupported::Dict{FiniteWidthFrequencyTerm{S,E1,E2},D},
     expression::FiniteWidthFrequencyExpression{C,S,E1,E2,G,Ctx},
     target::FieldFamily{S},
-    background::OccupationBackground{B},
+    background::PointwiseOccupationBackground{B},
     response::OccupationSpectralResponse{R,S},
     include_external::Bool,
     weight_fn::FW,
@@ -292,7 +337,7 @@ end
 
 function _assemble_finite_width_linearization(
     collision::FiniteWidthFrequencyCollision{C,S,O,E1,E2,G,Ctx},
-    background::OccupationBackground{B},
+    background::PointwiseOccupationBackground{B},
     response::OccupationSpectralResponse{R,S},
     weight_fn::FW,
     variation_fn::FV,
@@ -379,7 +424,7 @@ trap closure, moment projection, or Chapman--Enskog approximation.
 function linearize_finite_width_collision(
     collision::FiniteWidthFrequencyCollision{C,S,O,E1,E2,G,Ctx},
     model::LorentzianSpectralModel{M,S},
-    background::OccupationBackground{B},
+    background::PointwiseOccupationBackground{B},
     response::OccupationSpectralResponse{R,S},
     ω_external::A,
 ) where {

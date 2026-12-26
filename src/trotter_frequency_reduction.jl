@@ -64,6 +64,38 @@ kinematic_factor(state::TrotterFrequencyState) = kinematic_factor(state.source)
 active_trotter_lines(state::TrotterFrequencyState) = state.active_line_indices
 active_trotter_frequencies(state::TrotterFrequencyState) = state.active_frequency_indices
 
+function Base.isequal(
+    a::TrotterFrequencyState{C1,S,E1a,E2a}, b::TrotterFrequencyState{C2,S,E1b,E2b}
+) where {C1,C2,S,E1a,E1b,E2a,E2b}
+    return isequal(a.source, b.source) &&
+           isequal(a.coefficient, b.coefficient) &&
+           isequal(a.statistical, b.statistical) &&
+           isequal(a.parameter, b.parameter) &&
+           isequal(a.active_line_indices, b.active_line_indices) &&
+           isequal(a.active_frequency_indices, b.active_frequency_indices)
+end
+function Base.:(==)(
+    a::TrotterFrequencyState{C1,S}, b::TrotterFrequencyState{C2,S}
+) where {C1,C2,S}
+    return isequal(a, b)
+end
+function Base.hash(s::TrotterFrequencyState, h::UInt)
+    return hash(
+        TrotterFrequencyState,
+        hash(
+            (
+                s.source,
+                s.coefficient,
+                s.statistical,
+                s.parameter,
+                s.active_line_indices,
+                s.active_frequency_indices,
+            ),
+            h,
+        ),
+    )
+end
+
 function _trotter_loop_basis_index(state::TrotterFrequencyState, frequency_index::Int)
     loop_basis_indices = _loop_frequency_basis_indices(state.source)
     1 <= frequency_index <= length(loop_basis_indices) ||

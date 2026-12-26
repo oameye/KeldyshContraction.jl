@@ -7,6 +7,7 @@ struct DispersionAtom{S<:Statistics}
 end
 
 statistics(::DispersionAtom{S}) where {S} = S
+field_family(atom::DispersionAtom) = atom.family
 momentum(atom::DispersionAtom) = atom.momentum
 
 function Base.isequal(a::DispersionAtom{S}, b::DispersionAtom{S}) where {S<:Statistics}

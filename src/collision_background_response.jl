@@ -1,35 +1,63 @@
 """
-Typed occupation background used to evaluate a collision linearization.
+    OccupationBackground(f, V)
+    OccupationBackground(value::V)
+    OccupationBackground(f, V, Val(:momentum))
 
-The evaluator receives an `OccupationAtom` and must return a value convertible to `V`. Construct
-as `OccupationBackground(f, V)`; the evaluator-first order keeps the API compatible with Julia
-`do` blocks while declaring `V` explicitly for type-stable numerical or symbolic evaluation.
+Typed occupation background parameterized by value type `V`, evaluator `F`, and evaluation
+mode `Mode` (`:pointwise` or `:momentum`).
 
-!!! warning "Scope"
-    Each symbolic `OccupationAtom` is replaced by one scalar. The momentum dependence of the
-    background is therefore lost before any phase-space integration. The evaluation is exact
-    for a momentum-independent background `n̄`, or as a pointwise evaluation of the integrand
-    at one fixed phase-space point. For a momentum-dependent distribution integrated over
-    loop momenta, use [`MomentumOccupationBackground`](@ref).
+- Pointwise (`OccupationBackground(f, V)` or `OccupationBackground(value)`): `f(atom)` maps
+  each `OccupationAtom` to a scalar of type `V`. Exact for momentum-independent backgrounds
+  or pointwise evaluation at one phase-space point.
+- Momentum-dependent (`OccupationBackground(f, V, Val(:momentum))`): `f(family, p)` maps a
+  `FieldFamily` and evaluated numeric momentum `p` to a scalar of type `V`. Evaluating a
+  kernel returns callable integrands over `basis_momenta`.
 """
-struct OccupationBackground{V<:Number,F}
+struct OccupationBackground{V<:Number,F,Mode}
     evaluator::F
 end
 
+const PointwiseOccupationBackground{V,F} = OccupationBackground{V,F,:pointwise}
+"""Momentum-dependent alias `OccupationBackground{V,F,:momentum}`."""
+const MomentumOccupationBackground{V,F} = OccupationBackground{V,F,:momentum}
+
 function OccupationBackground(evaluator::F, ::Type{V}) where {V<:Number,F}
-    return OccupationBackground{V,F}(evaluator)
+    return OccupationBackground{V,F,:pointwise}(evaluator)
+end
+function OccupationBackground(evaluator::F, ::Type{V}, ::Val{:momentum}) where {V<:Number,F}
+    return OccupationBackground{V,F,:momentum}(evaluator)
+end
+function OccupationBackground(value::V) where {V<:Number}
+    return OccupationBackground(Returns(value), V)
+end
+function MomentumOccupationBackground(evaluator::F, ::Type{V}) where {V<:Number,F}
+    return OccupationBackground{V,F,:momentum}(evaluator)
+end
+
+function Base.isequal(
+    a::OccupationBackground{V1,F1,M1}, b::OccupationBackground{V2,F2,M2}
+) where {V1,V2,F1,F2,M1,M2}
+    return M1 === M2 && V1 === V2 && isequal(a.evaluator, b.evaluator)
+end
+function Base.:(==)(
+    a::OccupationBackground{V1,F1,M1}, b::OccupationBackground{V2,F2,M2}
+) where {V1,V2,F1,F2,M1,M2}
+    return isequal(a, b)
+end
+function Base.hash(bg::OccupationBackground{V,F,Mode}, h::UInt) where {V,F,Mode}
+    return hash(OccupationBackground, hash((V, Mode, bg.evaluator), h))
 end
 
 """Evaluate one occupation atom in a typed background state."""
 function occupation_background_value(
-    background::OccupationBackground{V}, atom::OccupationAtom
+    background::PointwiseOccupationBackground{V}, atom::OccupationAtom
 )::V where {V<:Number}
     return convert(V, background.evaluator(atom))
 end
 
 """Evaluate an exact occupation polynomial in a supplied typed background state."""
 function evaluate_occupation_polynomial(
-    polynomial::OccupationPolynomial{C,S}, background::OccupationBackground{V}
+    polynomial::OccupationPolynomial{C,S}, background::PointwiseOccupationBackground{V}
 ) where {C<:Number,S<:Statistics,V<:Number}
     D = promote_type(C, V)
     value = zero(D)
@@ -110,7 +138,8 @@ end
 
 """Evaluate an exact occupation-space Fréchet derivative at a supplied background state."""
 function evaluate_occupation_linearization(
-    linearization::OccupationLinearization{C,S}, background::OccupationBackground{V}
+    linearization::OccupationLinearization{C,S},
+    background::PointwiseOccupationBackground{V},
 ) where {C<:Number,S<:Statistics,V<:Number}
     D = promote_type(C, V)
     terms = Pair{OccupationAtom{S},D}[]
@@ -159,7 +188,8 @@ The same scope as [`OccupationBackground`](@ref) applies: the result is exact fo
 momentum-independent background or as a pointwise evaluation at one fixed phase-space point.
 """
 function evaluate_collision_background(
-    kernel::LinearizedCollisionKernel{C,S,O,G,Ctx}, background::OccupationBackground{V}
+    kernel::LinearizedCollisionKernel{C,S,O,G,Ctx},
+    background::PointwiseOccupationBackground{V},
 ) where {C<:Number,S<:Statistics,O,G,Ctx<:AbstractWignerContext,V<:Number}
     D = promote_type(C, V)
     out = Dict{CollisionKernelSector{S},BackgroundOccupationLinearization{D,S}}()
@@ -174,7 +204,7 @@ end
 
 """Linearize a collision kernel and evaluate its coefficients at a supplied background state."""
 function linearize_collision_kernel(
-    kernel::CollisionKernel, background::OccupationBackground
+    kernel::CollisionKernel, background::PointwiseOccupationBackground
 )
     return evaluate_collision_background(linearize_collision_kernel(kernel), background)
 end
@@ -205,7 +235,7 @@ end
 
 """Linearize and background-evaluate the collision carried by a formal moment projection."""
 function linearize_collision_moment(
-    projection::CollisionMomentProjection{M,K}, background::OccupationBackground
+    projection::CollisionMomentProjection{M,K}, background::PointwiseOccupationBackground
 ) where {M,K<:CollisionKernel}
     linearized = linearize_collision_kernel(projected_collision(projection), background)
     return CollisionMomentProjection{M,typeof(linearized)}(
@@ -215,7 +245,7 @@ end
 
 """Background-evaluate an already symbolic-linearized collision moment projection."""
 function linearize_collision_moment(
-    projection::CollisionMomentProjection{M,K}, background::OccupationBackground
+    projection::CollisionMomentProjection{M,K}, background::PointwiseOccupationBackground
 ) where {M,K<:LinearizedCollisionKernel}
     linearized = evaluate_collision_background(projected_collision(projection), background)
     return CollisionMomentProjection{M,typeof(linearized)}(

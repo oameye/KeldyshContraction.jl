@@ -57,6 +57,7 @@ future finite-width projected operator to be frequency independent; a later back
 
 ```@docs
 KeldyshContraction.LinearMomentum
+KeldyshContraction.momentum
 KeldyshContraction.evaluate_linear_momentum
 KeldyshContraction.MomentumOccupationBackground
 KeldyshContraction.OccupationPolynomialIntegrand

@@ -22,8 +22,8 @@ function benchmark_trotter_collision()
     ΣF = SelfEnergy(GF)
     ΣW = wigner_transform(ΣF; gradient_order=Val(0))
     KΣ = kinetic_expression(ΣW)
-    off_shell = off_shell_collision_expression(KΣ)
-    spectral = spectral_dispersive_collision(off_shell)
+    off_shell = off_shell_collision(KΣ)
+    spectral = spectral_dispersive(off_shell)
     return KC.canonical_frequency_collision(spectral)
 end
 

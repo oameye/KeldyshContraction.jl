@@ -1,6 +1,7 @@
 using KeldyshContraction, Test
 using Combinatorics: Combinatorics
 import KeldyshContraction as KC
+using KeldyshContraction: OccupationAtom, OccupationPolynomial
 
 @qfields projective_loop_ϕ::Boson
 
@@ -128,4 +129,40 @@ end
         transformed = signed_permutation_expression(expression, permutation, signs)
         @test isempty(KC.loop_quotient_terms(KC.quotient_momenta(transformed)))
     end
+end
+
+@testset "projective quotient handles Mixed statistics and Real coefficients" begin
+    @qfields projective_mix_b::Boson
+    b_mix = KC.promote_family(Mixed, projective_mix_b)
+    basis = KC.MomentumBasis(3)
+    external = basis[1]
+    q = KC.basis_momentum(basis, 2)
+    r = KC.basis_momentum(basis, 3)
+    qx = KC.MomentumComponent(q, :x)
+    neg_qx = KC.MomentumComponent(-q, :x)
+    rx = KC.MomentumComponent(r, :x)
+    support = KC.FrequencySupport(
+        KC.EnergyShell{Mixed}[], KC.PrincipalValueSupport{Mixed}[]
+    )
+    k1 = KC.MomentumPolynomial(KC.MomentumMonomial([qx, rx]), 1 // 1)
+    k2 = KC.MomentumPolynomial(KC.MomentumMonomial([neg_qx, rx]), 1 // 1)
+    @test k1 == -k2
+
+    sector = KC.ReducedCollisionSector{Mixed}(
+        KC.ParameterMonomial(:g),
+        basis,
+        external,
+        KC.MomentumPolynomial(KC.MomentumMonomial([qx, rx]), one(KC.ComplexRationals)),
+        support,
+    )
+    polynomial = OccupationPolynomial(OccupationAtom(b_mix, q), 1 // 1)
+    expression = KC.OccupationReducedExpression{
+        Rational{Int},Mixed,1,0,KC.HomogeneousWignerContext
+    }(
+        Dict(sector => polynomial),
+        b_mix,
+        KC.ParameterMonomial(:g),
+        KC.HomogeneousWignerContext(),
+    )
+    @test isempty(KC.loop_quotient_terms(KC.quotient_momenta(expression)))
 end

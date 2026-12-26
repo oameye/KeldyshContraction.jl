@@ -1,26 +1,3 @@
-"""
-    MomentumOccupationBackground(evaluator, V)
-
-Typed momentum-dependent occupation background for evaluating kinetic integrands over
-numeric basis momenta.
-
-The evaluator receives `(family::FieldFamily, p)` where `p` is the evaluated numeric
-momentum of an `OccupationAtom` (`evaluate_linear_momentum(momentum(atom), basis_momenta)`),
-and must return a value convertible to `V`.
-
-Unlike [`OccupationBackground`](@ref), this type does not collapse symbolic momentum
-dependence before loop integration. Evaluating a kernel with a `MomentumOccupationBackground`
-returns callable integrands over `basis_momenta`, so phase-space integration happens after
-evaluation.
-"""
-struct MomentumOccupationBackground{V<:Number,F}
-    evaluator::F
-end
-
-function MomentumOccupationBackground(evaluator::F, ::Type{V}) where {V<:Number,F}
-    return MomentumOccupationBackground{V,F}(evaluator)
-end
-
 function occupation_background_value(
     background::MomentumOccupationBackground{V}, atom::OccupationAtom, basis_momenta
 )::V where {V<:Number}
@@ -71,6 +48,22 @@ struct OccupationPolynomialIntegrand{C<:Number,S<:Statistics,V<:Number,F}
     background::MomentumOccupationBackground{V,F}
 end
 
+function Base.isequal(
+    a::OccupationPolynomialIntegrand{C1,S,V1,F1},
+    b::OccupationPolynomialIntegrand{C2,S,V2,F2},
+) where {C1,C2,S,V1,V2,F1,F2}
+    return isequal(a.polynomial, b.polynomial) && isequal(a.background, b.background)
+end
+function Base.:(==)(
+    a::OccupationPolynomialIntegrand{C1,S,V1,F1},
+    b::OccupationPolynomialIntegrand{C2,S,V2,F2},
+) where {C1,C2,S,V1,V2,F1,F2}
+    return isequal(a, b)
+end
+function Base.hash(x::OccupationPolynomialIntegrand, h::UInt)
+    return hash(OccupationPolynomialIntegrand, hash((x.polynomial, x.background), h))
+end
+
 function (integrand::OccupationPolynomialIntegrand)(basis_momenta)
     return evaluate_occupation_polynomial(
         integrand.polynomial, integrand.background, basis_momenta
@@ -84,6 +77,22 @@ at numeric `basis_momenta`.
 struct OccupationLinearizationIntegrand{C<:Number,S<:Statistics,V<:Number,F}
     linearization::OccupationLinearization{C,S}
     background::MomentumOccupationBackground{V,F}
+end
+
+function Base.isequal(
+    a::OccupationLinearizationIntegrand{C1,S,V1,F1},
+    b::OccupationLinearizationIntegrand{C2,S,V2,F2},
+) where {C1,C2,S,V1,V2,F1,F2}
+    return isequal(a.linearization, b.linearization) && isequal(a.background, b.background)
+end
+function Base.:(==)(
+    a::OccupationLinearizationIntegrand{C1,S,V1,F1},
+    b::OccupationLinearizationIntegrand{C2,S,V2,F2},
+) where {C1,C2,S,V1,V2,F1,F2}
+    return isequal(a, b)
+end
+function Base.hash(x::OccupationLinearizationIntegrand, h::UInt)
+    return hash(OccupationLinearizationIntegrand, hash((x.linearization, x.background), h))
 end
 
 function (integrand::OccupationLinearizationIntegrand)(basis_momenta)
@@ -134,6 +143,36 @@ function Base.isempty(kernel::SpectralSelfEnergyIntegrandKernel)
     return isempty(kernel.regular) && isempty(kernel.blocked) && isempty(kernel.unresolved)
 end
 
+function Base.isequal(
+    a::SpectralSelfEnergyIntegrandKernel{V1,C1,S,F1,O1,E1a,E2a,G1,Ctx1},
+    b::SpectralSelfEnergyIntegrandKernel{V2,C2,S,F2,O2,E1b,E2b,G2,Ctx2},
+) where {V1,V2,C1,C2,S,F1,F2,O1,O2,E1a,E1b,E2a,E2b,G1,G2,Ctx1,Ctx2}
+    return O1 == O2 &&
+           G1 == G2 &&
+           isequal(a.regular, b.regular) &&
+           isequal(a.blocked, b.blocked) &&
+           isequal(a.unresolved, b.unresolved) &&
+           isequal(a.target, b.target) &&
+           isequal(a.parameter, b.parameter) &&
+           isequal(a.context, b.context)
+end
+function Base.:(==)(
+    a::SpectralSelfEnergyIntegrandKernel{V1,C1,S},
+    b::SpectralSelfEnergyIntegrandKernel{V2,C2,S},
+) where {V1,V2,C1,C2,S}
+    return isequal(a, b)
+end
+function Base.hash(
+    k::SpectralSelfEnergyIntegrandKernel{V,C,S,F,O,E1,E2,G}, h::UInt
+) where {V,C,S,F,O,E1,E2,G}
+    return hash(
+        SpectralSelfEnergyIntegrandKernel,
+        hash(
+            (O, G, k.regular, k.blocked, k.unresolved, k.target, k.parameter, k.context), h
+        ),
+    )
+end
+
 function evaluate_spectral_self_energy_background(
     kernel::SpectralSelfEnergyKernel{C,S,O,E1,E2,G,Ctx},
     background::MomentumOccupationBackground{V,F},
@@ -182,6 +221,32 @@ end
 
 Base.length(kernel::LinearizedCollisionIntegrandKernel) = length(kernel.terms)
 Base.isempty(kernel::LinearizedCollisionIntegrandKernel) = isempty(kernel.terms)
+
+function Base.isequal(
+    a::LinearizedCollisionIntegrandKernel{V1,C1,S,F1,O1,G1,Ctx1},
+    b::LinearizedCollisionIntegrandKernel{V2,C2,S,F2,O2,G2,Ctx2},
+) where {V1,V2,C1,C2,S,F1,F2,O1,O2,G1,G2,Ctx1,Ctx2}
+    return O1 == O2 &&
+           G1 == G2 &&
+           isequal(a.terms, b.terms) &&
+           isequal(a.target, b.target) &&
+           isequal(a.parameter, b.parameter) &&
+           isequal(a.context, b.context)
+end
+function Base.:(==)(
+    a::LinearizedCollisionIntegrandKernel{V1,C1,S},
+    b::LinearizedCollisionIntegrandKernel{V2,C2,S},
+) where {V1,V2,C1,C2,S}
+    return isequal(a, b)
+end
+function Base.hash(
+    k::LinearizedCollisionIntegrandKernel{V,C,S,F,O,G}, h::UInt
+) where {V,C,S,F,O,G}
+    return hash(
+        LinearizedCollisionIntegrandKernel,
+        hash((O, G, k.terms, k.target, k.parameter, k.context), h),
+    )
+end
 
 function evaluate_collision_background(
     kernel::LinearizedCollisionKernel{C,S,O,G,Ctx},

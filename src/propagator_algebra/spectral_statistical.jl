@@ -32,6 +32,7 @@ statistics(::KineticLine{S}) where {S} = S
 kinetic_line_kind(line::KineticLine) = line.kind
 statistical_weight(line::KineticLine) = line.statistical
 regularisation_shift(line::KineticLine) = line.regularisation_shift
+field_family(line::KineticLine) = line.family
 momentum(line::KineticLine) = line.momentum
 
 function Base.isequal(a::KineticLine{S}, b::KineticLine{S}) where {S<:Statistics}
