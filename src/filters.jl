@@ -229,21 +229,21 @@ is_connected(edges::Vector{Tuple{Int8,Int8}}) = _is_connected_edges(edges)
 
 function _is_connected_edges(edges)
     all_vertices = vertices(edges)
-    if isempty(all_vertices)
-        return true
-    end
+    return _is_connected_edges(all_vertices, edges)
+end
 
-    components = connected_components(all_vertices, edges)
-    return length(components) == 1
+function _is_connected_edges(all_vertices, edges)
+    isempty(all_vertices) && return true
+    return length(connected_components(all_vertices, edges)) == 1
 end
 
 function vertices(ps)
-    vertices = Set{Int}()
+    result = Set{Int}()
     for edge in ps
-        push!(vertices, edge[1])
-        push!(vertices, edge[2])
+        push!(result, edge[1])
+        push!(result, edge[2])
     end
-    return vertices
+    return result
 end
 
 function connected_components(vertices, edges)
@@ -296,4 +296,44 @@ function is_irreducible(vs::AbstractVector)
     end
 
     return true
+end
+
+"""
+    is_two_particle_irreducible(vs)
+
+Return whether the two-point diagram `vs` stays connected after removal of any pair of bulk
+propagators, once the external points are joined by the closing `In`-`Out` line of the vacuum
+diagram. Equivalently, every component left by a two-line cut contains an external vertex, so a cut
+that separates `In` from `Out` (as in the one-loop bubble) does not make a skeleton reducible. The
+external legs are part of `vs`, as in `is_irreducible`; a bulk-only list is tested
+without the closing line. Vertices isolated by the cut are retained and signal reducibility.
+"""
+function is_two_particle_irreducible(vs::AbstractVector)
+    ps = Tuple{Int8,Int8}[integer_positions(edge) for edge in vs]
+    all_vertices = vertices(ps)
+    closing = (typemax(Int8), typemin(Int8))
+    if closing[1] in all_vertices && closing[2] in all_vertices
+        push!(ps, closing)
+    end
+    _is_connected_edges(all_vertices, ps) || return false
+
+    bulk = [index for index in eachindex(vs) if is_bulk(vs[index])]
+    kept = Vector{Tuple{Int8,Int8}}()
+    sizehint!(kept, length(ps) - 2)
+    for first_cut in 1:(length(bulk) - 1)
+        for second_cut in (first_cut + 1):length(bulk)
+            empty!(kept)
+            for index in eachindex(ps)
+                (index == bulk[first_cut] || index == bulk[second_cut]) && continue
+                push!(kept, ps[index])
+            end
+            _is_connected_edges(all_vertices, kept) || return false
+        end
+    end
+    return true
+end
+
+"""Return whether a two-point diagram is both 1PI and two-particle irreducible."""
+function is_self_energy_skeleton(vs::AbstractVector)
+    return is_irreducible(vs) && is_two_particle_irreducible(vs)
 end
