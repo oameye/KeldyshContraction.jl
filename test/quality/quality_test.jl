@@ -306,11 +306,41 @@ using ExplicitImports
         },
     )
     all_concrete(
-        KeldyshContraction.NonLocalFourierContribution{KeldyshContraction.ComplexRationals}
+        KeldyshContraction.NonLocalFourierContribution{KeldyshContraction.ComplexRationals,1}
+    )
+    all_concrete(
+        KeldyshContraction.NonLocalFourierContribution{KeldyshContraction.ComplexRationals,2}
     )
     all_concrete(
         KeldyshContraction.NonLocalFourierDiagrams{
-            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson,3,0
+            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson,1,3,0
+        },
+    )
+    all_concrete(
+        KeldyshContraction.NonLocalFourierDiagrams{
+            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson,2,5,1
+        },
+    )
+    all_concrete(
+        KeldyshContraction.NonLocalFourierDressedPropagator{
+            KeldyshContraction.ComplexRationals,
+            KeldyshContraction.Boson,
+            2,
+            5,
+            1,
+            typeof(identity),
+            Val{:transfer},
+        },
+    )
+    all_concrete(
+        KeldyshContraction.NonLocalFourierSelfEnergy{
+            KeldyshContraction.ComplexRationals,
+            KeldyshContraction.Boson,
+            2,
+            3,
+            1,
+            typeof(identity),
+            Val{:transfer},
         },
     )
     all_concrete(

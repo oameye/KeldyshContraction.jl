@@ -41,6 +41,8 @@ end
 
     hartree = only(filter(c -> KC.vertex_arguments(c.vertex_factor) == [zero_q], contribs))
     fock = only(filter(c -> KC.vertex_arguments(c.vertex_factor) == [exchange_q], contribs))
+    @test KC.vertex_arguments(hartree) == [zero_q]
+    @test KC.vertex_factors(hartree) == (hartree.vertex_factor,)
 
     # Bosons have equal (+1) relative sign between Hartree V(0) and Fock V(k - q).
     @test fock.coefficient == hartree.coefficient
@@ -150,6 +152,8 @@ end
 
     hartree = only(filter(c -> KC.vertex_arguments(c.vertex_factor) == [zero_q], contribs))
     fock = only(filter(c -> KC.vertex_arguments(c.vertex_factor) == [exchange_q], contribs))
+    @test KC.vertex_arguments(hartree) == [zero_q]
+    @test KC.vertex_factors(hartree) == (hartree.vertex_factor,)
 
     # Fermions have opposite (-1) relative sign between Hartree V(0) and Fock V(k - q).
     @test fock.coefficient == -hartree.coefficient
@@ -359,4 +363,270 @@ end
     comb_c = only(comb_contribs)
     comb_val = @inferred KC.evaluate_nonlocal_contribution(V_nl, comb_c, [k4, q4])
     @test isapprox(comb_val, comb_c.coefficient * (k4.x^2) * 1.0; rtol=1e-12)
+end
+
+@testset "2-loop (O=2) non-local local-limit oracle: Boson and Fermion" begin
+    @qfields nl2_ϕ::Boson nl2_ψu::Fermion nl2_ψd::Fermion
+
+    # --- Boson 2-loop local-limit oracle ---
+    c, q = nl2_ϕ[Classical], nl2_ϕ[Quantum]
+    ρ_cl = bar(c) * c + bar(q) * q
+    ρ_qu = bar(c) * q + bar(q) * c
+
+    V_const = KC.transfer_kernel(:V1, _ -> 1.0; transfer_slots=[1, 2], symmetric=true)
+    L_nl_b =
+        (-1 // 4) * KC.nonlocal_vertex(V_const, ρ_cl, ρ_qu) +
+        (-1 // 4) * KC.nonlocal_vertex(V_const, ρ_qu, ρ_cl)
+
+    GF2_b = @inferred KC.fourier_dressed_propagator(L_nl_b, Val(2), Val(5))
+    ΣF2_b = @inferred SelfEnergy(GF2_b)
+    @test KC.order(GF2_b) == 2
+    @test KC.order(ΣF2_b) == 2
+    @test KC.parameters(GF2_b) == KC.parameters(L_nl_b)^2
+    @test KC.parameters(ΣF2_b) == KC.parameters(L_nl_b)^2
+    @test size(KC.matrix(GF2_b)) == (2, 2)
+    @test size(KC.matrix(ΣF2_b)) == (2, 2)
+
+    # 1PR diagrams (such as double-tadpoles) are present in GF2_b but rejected by SelfEnergy.
+    @test any(
+        !KC.is_irreducible(KC.contractions(g.coordinate)) for (g, _) in GF2_b.keldysh
+    )
+
+    L_loc_b = InteractionLagrangian(
+        -((1 // 2) * (c^2 + q^2) * bar(c) * bar(q) + (1 // 2) * c * q * (bar(c)^2 + bar(q)^2)),
+        :g,
+    )
+    ΣF2_loc_b = SelfEnergy(
+        fourier_transform(DressedPropagator(L_loc_b, Val(2), Val(5); simplify=false))
+    )
+
+    basis_vals = [1.7, -0.4, 0.9]
+    for accessor in (KC.retarded_component, KC.advanced_component, KC.keldysh_component)
+        nl_comp = accessor(ΣF2_b)
+        loc_comp = accessor(ΣF2_loc_b)
+        @test length(nl_comp) == length(loc_comp)
+        @test !isempty(nl_comp)
+        for (g, loc_cs) in loc_comp
+            @test haskey(nl_comp.diagrams, g)
+            nl_cs = nl_comp.diagrams[g]
+            @test sum(x.coefficient for x in nl_cs) == sum(x.coefficient for x in loc_cs)
+            nl_num = sum(
+                @inferred(KC.evaluate_nonlocal_contribution(V_const, x, basis_vals)) for
+                x in nl_cs
+            )
+            loc_num = sum(ComplexF64(x.coefficient) for x in loc_cs)
+            @test isapprox(nl_num, loc_num; rtol=1e-12)
+        end
+    end
+
+    # --- Fermion 2-species (Hubbard-like) 2-loop local-limit oracle ---
+    u1, u2 = nl2_ψu[One], nl2_ψu[Two]
+    d1, d2 = nl2_ψd[One], nl2_ψd[Two]
+    ρu_cl = bar(u2) * u1 + bar(u1) * u2
+    ρu_qu = bar(u1) * u1 + bar(u2) * u2
+    ρd_cl = bar(d2) * d1 + bar(d1) * d2
+    ρd_qu = bar(d1) * d1 + bar(d2) * d2
+
+    L_nl_f =
+        (-1 // 2) * KC.nonlocal_vertex(V_const, ρu_cl, ρd_qu) +
+        (-1 // 2) * KC.nonlocal_vertex(V_const, ρu_qu, ρd_cl)
+    GF2_f = @inferred KC.fourier_dressed_propagator(L_nl_f, Val(2), Val(5); target=nl2_ψu)
+    ΣF2_f = @inferred SelfEnergy(GF2_f)
+    @test KC.order(ΣF2_f) == 2
+    @test KC.statistics(ΣF2_f) === Fermion
+
+    L_loc_f = InteractionLagrangian(
+        (-1 // 2) * (ρu_cl * ρd_qu + ρu_qu * ρd_cl), :g
+    )
+    ΣF2_loc_f = SelfEnergy(
+        fourier_transform(
+            DressedPropagator(L_loc_f, Val(2), Val(5); target=nl2_ψu, simplify=false)
+        ),
+    )
+
+    for accessor in (KC.retarded_component, KC.advanced_component, KC.keldysh_component)
+        nl_comp = accessor(ΣF2_f)
+        loc_comp = accessor(ΣF2_loc_f)
+        @test length(nl_comp) == length(loc_comp)
+        @test !isempty(nl_comp)
+        for (g, loc_cs) in loc_comp
+            @test haskey(nl_comp.diagrams, g)
+            nl_cs = nl_comp.diagrams[g]
+            @test sum(x.coefficient for x in nl_cs) == sum(x.coefficient for x in loc_cs)
+            nl_num = sum(
+                @inferred(KC.evaluate_nonlocal_contribution(V_const, x, basis_vals)) for
+                x in nl_cs
+            )
+            loc_num = sum(ComplexF64(x.coefficient) for x in loc_cs)
+            @test isapprox(nl_num, loc_num; rtol=1e-12)
+        end
+    end
+
+    # Input validation for order and edge count.
+    @test_throws ArgumentError KC.fourier_dressed_propagator(L_nl_b, Val(0), Val(1))
+    @test_throws ArgumentError KC.fourier_dressed_propagator(L_nl_b, Val(2), Val(3))
+end
+
+@testset "2-loop (O=2) GW/RPA bubble vs sunset exchange: Boson and Fermion" begin
+    c, q = nl_ϕ[Classical], nl_ϕ[Quantum]
+    ρb_cl = bar(c) * c + bar(q) * q
+    ρb_qu = bar(c) * q + bar(q) * c
+
+    ψ1, ψ2 = nl_ψ[One], nl_ψ[Two]
+    ρf_cl = bar(ψ2) * ψ1 + bar(ψ1) * ψ2
+    ρf_qu = bar(ψ1) * ψ1 + bar(ψ2) * ψ2
+
+    yukawa(p) = 1.0 / (p^2 + 0.8^2)
+    V = KC.transfer_kernel(:Vyuk, yukawa; transfer_slots=[1, 2], symmetric=true)
+
+    L_b =
+        (-1 // 4) * KC.nonlocal_vertex(V, ρb_cl, ρb_qu) +
+        (-1 // 4) * KC.nonlocal_vertex(V, ρb_qu, ρb_cl)
+    L_f =
+        (-1 // 4) * KC.nonlocal_vertex(V, ρf_cl, ρf_qu) +
+        (-1 // 4) * KC.nonlocal_vertex(V, ρf_qu, ρf_cl)
+
+    Σ2_b = @inferred SelfEnergy(@inferred KC.fourier_dressed_propagator(L_b, Val(2), Val(5)))
+    Σ2_f = @inferred SelfEnergy(@inferred KC.fourier_dressed_propagator(L_f, Val(2), Val(5)))
+
+    # Spinless Fermion 2-loop Pauli exclusion: constant V(q) = const cancels identically
+    # across all retarded, advanced, and Keldysh 1PI diagrams.
+    for accessor in (KC.retarded_component, KC.advanced_component, KC.keldysh_component)
+        comp = accessor(Σ2_f)
+        @test !isempty(comp)
+        for (_, cs) in comp
+            @test iszero(sum(x.coefficient for x in cs))
+        end
+    end
+
+    # Extract sunset-topology (topology == [3]) graphs in Σ^R for both Boson and Fermion.
+    b_sunsets = [(g, cs) for (g, cs) in Σ2_b.retarded if collect(g.coordinate.topology) == [3]]
+    f_sunsets = [(g, cs) for (g, cs) in Σ2_f.retarded if collect(g.coordinate.topology) == [3]]
+    @test !isempty(b_sunsets)
+    @test length(b_sunsets) == length(f_sunsets)
+
+    # Pick the RRA sunset graph present in both Boson and Fermion Σ^R.
+    target_types = [
+        KC.PropagatorType.Retarded, KC.PropagatorType.Retarded, KC.PropagatorType.Advanced
+    ]
+    _, b_cs = only(
+        filter(
+            p -> [KC.propagator_type(e) for e in KC.contractions(p[1].coordinate)] == target_types,
+            b_sunsets,
+        ),
+    )
+    _, f_cs = only(
+        filter(
+            p -> [KC.propagator_type(e) for e in KC.contractions(p[1].coordinate)] == target_types,
+            f_sunsets,
+        ),
+    )
+
+    @test length(b_cs) == 3
+    @test length(f_cs) == 3
+
+    # Separate direct RPA/ring bubble (q1 == q2, V(q)^2) from exchange sunset (q1 != q2, V(q1)V(q2)).
+    is_rpa(c) = begin
+        vf1, vf2 = KC.vertex_factors(c)
+        only(KC.vertex_arguments(vf1)) == only(KC.vertex_arguments(vf2))
+    end
+    b_rpa = filter(is_rpa, b_cs)
+    b_exch = filter(!is_rpa, b_cs)
+    f_rpa = filter(is_rpa, f_cs)
+    f_exch = filter(!is_rpa, f_cs)
+
+    @test length(b_rpa) == 2
+    @test length(b_exch) == 1
+    @test length(f_rpa) == 2
+    @test length(f_exch) == 1
+
+    # Closed fermion loop flips the sign of RPA bubble terms (+1/8 vs -1/8), while the
+    # exchange sunset has no closed fermion loop and retains the same sign (-1/4).
+    @test all(x.coefficient == -1 // 8 for x in b_rpa)
+    @test only(b_exch).coefficient == -1 // 4
+    @test all(x.coefficient == 1 // 8 for x in f_rpa)
+    @test only(f_exch).coefficient == -1 // 4
+
+    # Quantitative numeric verification of |V(k - q1) ± V(k - q2)|^2 structure.
+    k_val, q1_val, q2_val = 2.1, -0.7, 1.3
+    basis_vals = [k_val, q1_val, q2_val]
+    b_total = sum(@inferred(KC.evaluate_nonlocal_contribution(V, x, basis_vals)) for x in b_cs)
+    f_total = sum(@inferred(KC.evaluate_nonlocal_contribution(V, x, basis_vals)) for x in f_cs)
+
+    v1 = yukawa(k_val - q1_val)
+    v2 = yukawa(k_val - q2_val)
+    @test isapprox(b_total, (-1 // 8) * (v1 + v2)^2; rtol=1e-12)
+    @test isapprox(f_total, (1 // 8) * (v1 - v2)^2; rtol=1e-12)
+end
+
+@testset "2-loop (O=2) combined derivative + non-local vertex" begin
+    ψ1, ψ2 = nl_ψ[One], nl_ψ[Two]
+    χc, χq = nl_χ[Classical], nl_χ[Quantum]
+    ρ_χ_cl = bar(χc) * χc + bar(χq) * χq
+    ρ_χ_qu = bar(χc) * χq + bar(χq) * χc
+
+    V_nl = KC.transfer_kernel(
+        :Vderiv2, p -> 1.0 / (1.0 + p.x^2); transfer_slots=[1, 2], symmetric=true
+    )
+    L_comb =
+        (-1 // 2) * KC.nonlocal_vertex(
+            V_nl, partial(bar(ψ1), :x) * partial(ψ1, :x) + partial(bar(ψ2), :x) * partial(ψ2, :x), ρ_χ_cl
+        ) +
+        (-1 // 2) * KC.nonlocal_vertex(
+            V_nl, partial(bar(ψ2), :x) * partial(ψ1, :x) + partial(bar(ψ1), :x) * partial(ψ2, :x), ρ_χ_qu
+        )
+
+    GF2_comb = @inferred KC.fourier_dressed_propagator(L_comb, Val(2), Val(5); target=nl_ψ)
+    ΣF2_comb = @inferred SelfEnergy(GF2_comb)
+    @test KC.order(ΣF2_comb) == 2
+    @test !isempty(ΣF2_comb.retarded)
+
+    k4 = (t=1.3, x=2.5, y=0.0, z=0.0)
+    q1_4 = (t=0.7, x=-1.1, y=0.0, z=0.0)
+    q2_4 = (t=-0.3, x=0.6, y=0.0, z=0.0)
+    basis4 = [k4, q1_4, q2_4]
+
+    # Verify every 2-loop contribution evaluates with @inferred and carries 2 vertex factors.
+    for (_, cs) in ΣF2_comb.retarded
+        for contrib in cs
+            vfs = @inferred KC.vertex_factors(contrib)
+            @test length(vfs) == 2
+            val = @inferred KC.evaluate_nonlocal_contribution(V_nl, contrib, basis4)
+            @test val isa ComplexF64
+            @test isfinite(val)
+        end
+    end
+
+    # Local-limit oracle for the 2-loop derivative + non-local vertex when V(q) = 1.
+    V_one = KC.transfer_kernel(:Vone, _ -> 1.0; transfer_slots=[1, 2], symmetric=true)
+    L_loc_comb = InteractionLagrangian(
+        (-1 // 2) * (
+            (partial(bar(ψ1), :x) * partial(ψ1, :x) + partial(bar(ψ2), :x) * partial(ψ2, :x)) *
+            ρ_χ_cl +
+            (partial(bar(ψ2), :x) * partial(ψ1, :x) + partial(bar(ψ1), :x) * partial(ψ2, :x)) *
+            ρ_χ_qu
+        ),
+        :g,
+    )
+    ΣF2_loc_comb = SelfEnergy(
+        fourier_transform(
+            DressedPropagator(L_loc_comb, Val(2), Val(5); target=nl_ψ, simplify=false)
+        ),
+    )
+    for accessor in (KC.retarded_component, KC.advanced_component, KC.keldysh_component)
+        nl_comp = accessor(ΣF2_comb)
+        loc_comp = accessor(ΣF2_loc_comb)
+        @test length(nl_comp) == length(loc_comp)
+        for (g, loc_cs) in loc_comp
+            nl_cs = nl_comp.diagrams[g]
+            nl_eval = sum(
+                KC.evaluate_nonlocal_contribution(V_one, x, basis4) for x in nl_cs
+            )
+            loc_eval = sum(
+                x.coefficient * KC.evaluate_kinematic_factor(x.kinematic, basis4) for
+                x in loc_cs
+            )
+            @test isapprox(nl_eval, loc_eval; rtol=1e-12)
+        end
+    end
 end
