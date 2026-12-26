@@ -94,6 +94,7 @@ const ComplexRationals = Complex{Rational{Int64}}
     include("collision_background_response.jl")
     include("spectral_self_energy_background.jl")
     include("finite_width_collision_response.jl")
+    include("finite_width_external_collision_response.jl")
     include("collision_projection_core.jl")
     include("finite_width_projected_matrix.jl")
     include("collision_projected_matrix.jl")
@@ -161,6 +162,7 @@ const ComplexRationals = Complex{Rational{Int64}}
     FiniteWidthOccupationCollision,
     OccupationSpectralResponse,
     FiniteWidthCollisionLinearization,
+    ExternalSpectralCollisionLinearization,
     field_families,
     target_family,
     parameters,
@@ -252,6 +254,10 @@ const ComplexRationals = Complex{Rational{Int64}}
     finite_width_occupation_response_terms,
     finite_width_spectral_response_terms,
     linearize_finite_width_collision,
+    external_spectral_linearized_terms,
+    external_spectral_occupation_response_terms,
+    external_spectral_model_response_terms,
+    linearize_external_spectral_collision,
     lorentzian_spectral_data_from_retarded_self_energy,
     lorentzian_spectral_value,
     lorentzian_integrated_power,
