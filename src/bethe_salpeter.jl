@@ -16,34 +16,39 @@ two cut lines, and `keldysh` stores `(row1, col1, row2, col2)` corresponding to
 # Fields
 $(DocStringExtensions.FIELDS)
 """
-struct BetheSalpeterDiagram{S<:Statistics,E,E2}
+struct BetheSalpeterDiagram{S<:Statistics}
     "Canonical remaining internal propagator contractions."
-    contractions::FixedVector{E,Contraction{S}}
+    contractions::Vector{Contraction{S}}
     "Canonical bulk attachment vertices `(out1, in1, out2, in2)` of the two cut lines."
     attachments::NTuple{4,Position}
     "Keldysh indices `(row1, col1, row2, col2)` of the differentiated self-energy and propagator."
     keldysh::NTuple{4,KeldyshIndex.T}
     "Uncolored undirected bulk multigraph topology signature."
-    topology::FixedVector{E2,Int}
+    topology::Vector{Int}
+    "Cached hash."
+    cached_hash::UInt
 end
 
-function Base.isequal(
-    a::BetheSalpeterDiagram{S,E,E2}, b::BetheSalpeterDiagram{S,E,E2}
-) where {S,E,E2}
-    return a.keldysh === b.keldysh &&
+function BetheSalpeterDiagram(
+    contractions::Vector{Contraction{S}},
+    attachments::NTuple{4,Position},
+    keldysh::NTuple{4,KeldyshIndex.T},
+    topology::Vector{Int},
+) where {S<:Statistics}
+    h = hash(BetheSalpeterDiagram, hash(keldysh, hash(attachments, hash(contractions))))
+    return BetheSalpeterDiagram{S}(contractions, attachments, keldysh, topology, h)
+end
+
+function Base.isequal(a::BetheSalpeterDiagram{S}, b::BetheSalpeterDiagram{S}) where {S}
+    return a.cached_hash == b.cached_hash &&
+           a.keldysh === b.keldysh &&
            a.attachments == b.attachments &&
            isequal(a.contractions, b.contractions)
 end
-function Base.:(==)(
-    a::BetheSalpeterDiagram{S,E,E2}, b::BetheSalpeterDiagram{S,E,E2}
-) where {S,E,E2}
+function Base.:(==)(a::BetheSalpeterDiagram{S}, b::BetheSalpeterDiagram{S}) where {S}
     return isequal(a, b)
 end
-function Base.hash(d::BetheSalpeterDiagram, h::UInt)
-    return hash(
-        BetheSalpeterDiagram, hash(d.keldysh, hash(d.attachments, hash(d.contractions, h)))
-    )
-end
+Base.hash(d::BetheSalpeterDiagram, h::UInt) = hash(d.cached_hash, h)
 
 contractions(d::BetheSalpeterDiagram) = d.contractions
 topology(d::BetheSalpeterDiagram) = d.topology
@@ -65,9 +70,11 @@ fermionic first target family `a` (matching [`differentiate`](@ref)).
 # Fields
 $(DocStringExtensions.FIELDS)
 """
-struct BetheSalpeterKernel{C<:Number,S<:Statistics,O,E,E2}
+struct BetheSalpeterKernel{C<:Number,S<:Statistics}
     "Canonical 4-point kernel diagrams mapped to their exact coefficients."
-    diagrams::Dict{BetheSalpeterDiagram{S,E,E2},C}
+    diagrams::Dict{BetheSalpeterDiagram{S},C}
+    "Perturbation order."
+    order::Int
     "Canonical perturbation-parameter monomial."
     parameter::ParameterMonomial
     "First differentiated field family (self-energy target `a`)."
@@ -78,7 +85,7 @@ struct BetheSalpeterKernel{C<:Number,S<:Statistics,O,E,E2}
     is_physical::Bool
 end
 
-order(::BetheSalpeterKernel{C,S,O}) where {C,S,O} = O
+order(Λ::BetheSalpeterKernel) = Λ.order
 statistics(::BetheSalpeterKernel{C,S}) where {C,S} = S
 parameters(Λ::BetheSalpeterKernel) = Λ.parameter
 
@@ -92,26 +99,26 @@ Base.iterate(Λ::BetheSalpeterKernel) = iterate(Λ.diagrams)
 Base.iterate(Λ::BetheSalpeterKernel, state) = iterate(Λ.diagrams, state)
 Base.pairs(Λ::BetheSalpeterKernel) = pairs(Λ.diagrams)
 
-function Base.isequal(
-    a::BetheSalpeterKernel{C,S,O,E,E2}, b::BetheSalpeterKernel{C,S,O,E,E2}
-) where {C,S,O,E,E2}
-    return a.is_physical === b.is_physical &&
+function Base.isequal(a::BetheSalpeterKernel{C,S}, b::BetheSalpeterKernel{C,S}) where {C,S}
+    return a.order == b.order &&
+           a.is_physical === b.is_physical &&
            isequal(a.target1, b.target1) &&
            isequal(a.target2, b.target2) &&
            isequal(a.parameter, b.parameter) &&
            isequal(a.diagrams, b.diagrams)
 end
-function Base.:(==)(
-    a::BetheSalpeterKernel{C,S,O,E,E2}, b::BetheSalpeterKernel{C,S,O,E,E2}
-) where {C,S,O,E,E2}
+function Base.:(==)(a::BetheSalpeterKernel{C,S}, b::BetheSalpeterKernel{C,S}) where {C,S}
     return isequal(a, b)
 end
 function Base.hash(Λ::BetheSalpeterKernel, h::UInt)
     return hash(
         BetheSalpeterKernel,
         hash(
-            Λ.is_physical,
-            hash(Λ.target2, hash(Λ.target1, hash(Λ.parameter, hash(Λ.diagrams, h)))),
+            Λ.order,
+            hash(
+                Λ.is_physical,
+                hash(Λ.target2, hash(Λ.target1, hash(Λ.parameter, hash(Λ.diagrams, h)))),
+            ),
         ),
     )
 end
@@ -126,35 +133,29 @@ Return the sub-[`BetheSalpeterKernel`](@ref) containing only diagrams matching t
 Keldysh indices `(row1, col1, row2, col2)`.
 """
 function bethe_salpeter_component(
-    Λ::BetheSalpeterKernel{C,S,O,E,E2}, keldysh::NTuple{4,KeldyshIndex.T}
-) where {C<:Number,S<:Statistics,O,E,E2}
-    filtered = Dict{BetheSalpeterDiagram{S,E,E2},C}()
+    Λ::BetheSalpeterKernel{C,S}, keldysh::NTuple{4,KeldyshIndex.T}
+) where {C<:Number,S<:Statistics}
+    filtered = Dict{BetheSalpeterDiagram{S},C}()
     for (diagram, coeff) in Λ.diagrams
         if diagram.keldysh === keldysh
             filtered[diagram] = coeff
         end
     end
-    return BetheSalpeterKernel{C,S,O,E,E2}(
-        filtered, Λ.parameter, Λ.target1, Λ.target2, Λ.is_physical
+    return BetheSalpeterKernel{C,S}(
+        filtered, Λ.order, Λ.parameter, Λ.target1, Λ.target2, Λ.is_physical
     )
 end
 
-function topologies(
-    Λ::BetheSalpeterKernel{C,S,O,E,E2}
-) where {C<:Number,S<:Statistics,O,E,E2}
+function topologies(Λ::BetheSalpeterKernel{C,S}) where {C<:Number,S<:Statistics}
     terms_list = collect(keys(Λ.diagrams))
-    result = Dict{FixedVector{E2,Int},Vector{BetheSalpeterDiagram{S,E,E2}}}()
+    result = Dict{Vector{Int},Vector{BetheSalpeterDiagram{S}}}()
     isempty(terms_list) && return result
-    if E2 == 0
-        result[FixedVector{0,Int}(Int[])] = terms_list
-        return result
-    end
-    diagram_topologies = FixedVector{E2,Int}[d.topology for d in terms_list]
+    diagram_topologies = Vector{Int}[d.topology for d in terms_list]
     unique_topos = unique(diagram_topologies)
     for topo in unique_topos
-        matched = BetheSalpeterDiagram{S,E,E2}[]
+        matched = BetheSalpeterDiagram{S}[]
         for (d, t) in zip(terms_list, diagram_topologies)
-            if all(j -> t[j] == topo[j], 1:E2)
+            if t == topo
                 push!(matched, d)
             end
         end
@@ -163,15 +164,13 @@ function topologies(
     return result
 end
 
-function Base.show(io::IO, Λ::BetheSalpeterKernel{C,S,O,E,E2}) where {C,S,O,E,E2}
+function Base.show(io::IO, Λ::BetheSalpeterKernel{C,S}) where {C,S}
     return print(
         io,
         "BetheSalpeterKernel{",
         S,
         ", order=",
-        O,
-        ", internal_edges=",
-        E,
+        Λ.order,
         ", physical=",
         Λ.is_physical,
         "}(",
@@ -182,17 +181,13 @@ function Base.show(io::IO, Λ::BetheSalpeterKernel{C,S,O,E,E2}) where {C,S,O,E,E
     )
 end
 
-function Base.show(
-    io::IO, ::MIME"text/plain", Λ::BetheSalpeterKernel{C,S,O,E,E2}
-) where {C,S,O,E,E2}
+function Base.show(io::IO, ::MIME"text/plain", Λ::BetheSalpeterKernel{C,S}) where {C,S}
     println(
         io,
         "BetheSalpeterKernel{",
         S,
         "} (order=",
-        O,
-        ", internal_edges=",
-        E,
+        Λ.order,
         ", physical=",
         Λ.is_physical,
         ", parameter=",
@@ -229,21 +224,21 @@ quantum-quantum (or fermionic `(Two, One)` / Majorana `(Two, Two)`) propagators,
 zero loops are removed.
 """
 function physical_bethe_salpeter_kernel(
-    Λ::BetheSalpeterKernel{C,S,O,E,E2}
-) where {C<:Number,S<:Statistics,O,E,E2}
-    filtered = Dict{BetheSalpeterDiagram{S,E,E2},C}()
+    Λ::BetheSalpeterKernel{C,S}
+) where {C<:Number,S<:Statistics}
+    filtered = Dict{BetheSalpeterDiagram{S},C}()
     for (diagram, coeff) in Λ.diagrams
         row1, col1, row2, col2 = diagram.keldysh
         self_energy_physical_component(Λ.target1, row1, col1) !== PhysicalComponent.Zero ||
             continue
         _bs_prop_cut_is_physical(Λ.target2, row2, col2) || continue
-        if E > 0
+        if !isempty(diagram.contractions)
             _twopi_nambu_internal_is_physical(diagram.contractions) || continue
         end
         filtered[diagram] = coeff
     end
-    return BetheSalpeterKernel{C,S,O,E,E2}(
-        filtered, Λ.parameter, Λ.target1, Λ.target2, true
+    return BetheSalpeterKernel{C,S}(
+        filtered, Λ.order, Λ.parameter, Λ.target1, Λ.target2, true
     )
 end
 
@@ -270,37 +265,27 @@ function _canonical_bs_diagram_with_sign(
     rem::Vector{Contraction{S}},
     ext_positions::Vector{Position},
     keldysh::NTuple{4,KeldyshIndex.T},
-    ::Val{O},
-    ::Val{ER},
-    ::Val{E2},
-)::Tuple{BetheSalpeterDiagram{S,ER,E2},Int8} where {S<:Statistics,O,ER,E2}
-    canon_ext, canon_rem, _ = _canonicalize_open_graph(ext_positions, rem, Val(O))
+    O::Int,
+)::Tuple{BetheSalpeterDiagram{S},Int8} where {S<:Statistics}
+    canon_ext, canon_rem, _ = _canonicalize_open_graph(ext_positions, rem, O)
     endpoint_sign = _canonicalize_symmetric_endpoints!(canon_rem)
     sort!(canon_rem; lt=wick_contraction_isless)
-    fixed_rem = _fixed_vector(canon_rem, Val(ER))
-    topo = _safe_topology_signature(canon_rem, Val(O), Val(E2))
+    topo = _safe_topology_signature(canon_rem, O)
     attachments = (canon_ext[1], canon_ext[2], canon_ext[3], canon_ext[4])
-    return BetheSalpeterDiagram{S,ER,E2}(fixed_rem, attachments, keldysh, topo),
-    endpoint_sign
+    return BetheSalpeterDiagram(canon_rem, attachments, keldysh, topo), endpoint_sign
 end
 
 function _canonical_bs_diagram(
     rem::Vector{Contraction{S}},
     ext_positions::Vector{Position},
     keldysh::NTuple{4,KeldyshIndex.T},
-    ::Val{O},
-    ::Val{ER},
-    ::Val{E2},
-) where {S<:Statistics,O,ER,E2}
-    return first(
-        _canonical_bs_diagram_with_sign(
-            rem, ext_positions, keldysh, Val(O), Val(ER), Val(E2)
-        ),
-    )
+    O::Int,
+) where {S<:Statistics}
+    return first(_canonical_bs_diagram_with_sign(rem, ext_positions, keldysh, O))
 end
 
 function _accumulate_bs_diagram!(
-    diagrams::Dict{BetheSalpeterDiagram{S,ER,E2},C},
+    diagrams::Dict{BetheSalpeterDiagram{S},C},
     rem::Vector{Contraction{S}},
     out1::Position,
     in1::Position,
@@ -308,15 +293,13 @@ function _accumulate_bs_diagram!(
     col1::KeldyshIndex.T,
     cut2::Contraction{S},
     weight::C,
-    ::Val{O},
-    ::Val{ER},
-    ::Val{E2},
-) where {C<:Number,S<:Statistics,O,ER,E2}
+    O::Int,
+) where {C<:Number,S<:Statistics}
     out2, in2 = _bs_cut_endpoints(cut2)
     ext_positions = Position[out1, in1, out2, in2]
     keldysh = (row1, col1, keldysh_index(cut2.in), keldysh_index(cut2.out))
     bs_diag, endpoint_sign = _canonical_bs_diagram_with_sign(
-        rem, ext_positions, keldysh, Val(O), Val(ER), Val(E2)
+        rem, ext_positions, keldysh, O
     )
     contribution = _simplify(weight * Int(endpoint_sign))
     combined = _simplify(get(diagrams, bs_diag, zero(C)) + contribution)
@@ -329,7 +312,7 @@ function _accumulate_bs_diagram!(
 end
 
 function _accumulate_bs_cut2!(
-    diagrams::Dict{BetheSalpeterDiagram{S,ER,E2},C},
+    diagrams::Dict{BetheSalpeterDiagram{S},C},
     rem::Vector{Contraction{S}},
     out1::Position,
     in1::Position,
@@ -337,28 +320,14 @@ function _accumulate_bs_cut2!(
     col1::KeldyshIndex.T,
     cut2::Contraction{S},
     weight::C,
-    ::Val{O},
-    ::Val{ER},
-    ::Val{E2},
-) where {C<:Number,S<:Statistics,O,ER,E2}
-    _accumulate_bs_diagram!(
-        diagrams, rem, out1, in1, row1, col1, cut2, weight, Val(O), Val(ER), Val(E2)
-    )
+    O::Int,
+) where {C<:Number,S<:Statistics}
+    _accumulate_bs_diagram!(diagrams, rem, out1, in1, row1, col1, cut2, weight, O)
     if _bs_is_symmetric_line(cut2)
         rev_cut2 = Contraction(cut2.in, cut2.out)
         rev_weight = _simplify(weight * Int(_bs_swap_sign(cut2)))
         _accumulate_bs_diagram!(
-            diagrams,
-            rem,
-            out1,
-            in1,
-            row1,
-            col1,
-            rev_cut2,
-            rev_weight,
-            Val(O),
-            Val(ER),
-            Val(E2),
+            diagrams, rem, out1, in1, row1, col1, rev_cut2, rev_weight, O
         )
     end
     return nothing
@@ -387,16 +356,12 @@ When `physical=false` (the default), formal full-propagator components are retai
 Keldysh manifold.
 """
 function bethe_salpeter_kernel(
-    Γ::TwoPIEffectiveAction{C,S,O,E,E2},
+    Γ::TwoPIEffectiveAction{C,S},
     target1::FieldFamily,
     target2::FieldFamily;
     physical::Bool=false,
-) where {C<:Number,S<:Statistics,O,E,E2}
-    E >= 2 || throw(
-        ArgumentError(
-            "2PI Bethe-Salpeter kernel requires at least 2 vacuum propagator lines"
-        ),
-    )
+) where {C<:Number,S<:Statistics}
+    O = Γ.order
     t1 = promote_family(S, target1)
     t2 = promote_family(S, target2)
     fams = field_families(Γ)
@@ -404,11 +369,15 @@ function bethe_salpeter_kernel(
         throw(ArgumentError("target field family is absent from the 2PI effective action"))
 
     derivative_factor = _nambu_derivative_factor(t1, C)
-    ER = E - 2
-    diagrams = Dict{BetheSalpeterDiagram{S,ER,E2},C}()
+    diagrams = Dict{BetheSalpeterDiagram{S},C}()
 
     for (vacuum, coeff) in Γ
         cs = twopi_contractions(vacuum)
+        length(cs) >= 2 || throw(
+            ArgumentError(
+                "2PI Bethe-Salpeter kernel requires at least 2 vacuum propagator lines"
+            ),
+        )
         for i in eachindex(cs)
             cut1 = cs[i]
             isequal(field_family(cut1.out), t1) || continue
@@ -420,7 +389,7 @@ function bethe_salpeter_kernel(
                 isequal(field_family(cut2.out), t2) || continue
 
                 rem = Contraction{S}[]
-                sizehint!(rem, ER)
+                sizehint!(rem, length(cs) - 2)
                 for k in eachindex(cs)
                     (k == i || k == j) && continue
                     push!(rem, cs[k])
@@ -436,9 +405,7 @@ function bethe_salpeter_kernel(
                     keldysh_index(cut1.out),
                     cut2,
                     base_weight,
-                    Val(O),
-                    Val(ER),
-                    Val(E2),
+                    O,
                 )
                 if sym1
                     rev_cut1 = Contraction(cut1.in, cut1.out)
@@ -453,16 +420,14 @@ function bethe_salpeter_kernel(
                         keldysh_index(rev_cut1.out),
                         cut2,
                         rev_weight,
-                        Val(O),
-                        Val(ER),
-                        Val(E2),
+                        O,
                     )
                 end
             end
         end
     end
 
-    kernel = BetheSalpeterKernel{C,S,O,ER,E2}(diagrams, parameters(Γ), t1, t2, false)
+    kernel = BetheSalpeterKernel{C,S}(diagrams, O, parameters(Γ), t1, t2, false)
     return physical ? physical_bethe_salpeter_kernel(kernel) : kernel
 end
 
@@ -472,8 +437,8 @@ end
 Single-family shorthand for `bethe_salpeter_kernel(Γ₂, target, target; physical)`.
 """
 function bethe_salpeter_kernel(
-    Γ::TwoPIEffectiveAction{C,S,O,E,E2}; physical::Bool=false
-) where {C<:Number,S<:Statistics,O,E,E2}
+    Γ::TwoPIEffectiveAction{C,S}; physical::Bool=false
+) where {C<:Number,S<:Statistics}
     fams = field_families(Γ)
     length(fams) == 1 || throw(
         ArgumentError(
@@ -489,8 +454,8 @@ end
 ##########################################
 
 function _infer_self_energy_anchors(
-    cs::AbstractVector{Contraction{S}}, target::FieldFamily{S}, ::Val{O}
-)::Tuple{Position,Position} where {S<:Statistics,O}
+    cs::AbstractVector{Contraction{S}}, target::FieldFamily{S}, O::Int
+)::Tuple{Position,Position} where {S<:Statistics}
     O == 1 && return (Bulk(1), Bulk(1))
     verts = 1:O
 
@@ -549,20 +514,20 @@ cutting one internal propagator line matching `target2` from a formal 2PI self-e
 functional `Σ = twopi_self_energy(Γ₂, target1)`.
 """
 function bethe_salpeter_kernel(
-    Σ::TwoPISelfEnergyFunctional{C,S,O,E,E2}, target2::FieldFamily; physical::Bool=false
-) where {C<:Number,S<:Statistics,O,E,E2}
-    E >= 1 || throw(
-        ArgumentError(
-            "Bethe-Salpeter kernel requires at least 1 internal propagator line in the self-energy",
-        ),
-    )
+    Σ::TwoPISelfEnergyFunctional{C,S}, target2::FieldFamily; physical::Bool=false
+) where {C<:Number,S<:Statistics}
+    O = Σ.order
     t1 = target_family(Σ)
     t2 = promote_family(S, target2)
-    ER = E - 1
-    diagrams = Dict{BetheSalpeterDiagram{S,ER,E2},C}()
+    diagrams = Dict{BetheSalpeterDiagram{S},C}()
 
     for (se_diag, coeff) in Σ
         cs = se_diag.contractions
+        length(cs) >= 1 || throw(
+            ArgumentError(
+                "Bethe-Salpeter kernel requires at least 1 internal propagator line in the self-energy",
+            ),
+        )
         out1 = se_diag.out_position
         in1 = se_diag.in_position
         for j in eachindex(cs)
@@ -570,29 +535,19 @@ function bethe_salpeter_kernel(
             isequal(field_family(cut2.out), t2) || continue
 
             rem = Contraction{S}[]
-            sizehint!(rem, ER)
+            sizehint!(rem, length(cs) - 1)
             for k in eachindex(cs)
                 k == j && continue
                 push!(rem, cs[k])
             end
 
             _accumulate_bs_cut2!(
-                diagrams,
-                rem,
-                out1,
-                in1,
-                se_diag.row,
-                se_diag.column,
-                cut2,
-                coeff,
-                Val(O),
-                Val(ER),
-                Val(E2),
+                diagrams, rem, out1, in1, se_diag.row, se_diag.column, cut2, coeff, O
             )
         end
     end
 
-    kernel = BetheSalpeterKernel{C,S,O,ER,E2}(diagrams, parameters(Σ), t1, t2, false)
+    kernel = BetheSalpeterKernel{C,S}(diagrams, O, parameters(Σ), t1, t2, false)
     return physical ? physical_bethe_salpeter_kernel(kernel) : kernel
 end
 
@@ -627,17 +582,12 @@ bulk vertex degree deficits. For non-uniform or higher-order interactions where 
 be inferred uniquely, call [`differentiate`](@ref) on `Γ₂` directly.
 """
 function bethe_salpeter_kernel(
-    Σ::CoordinateSelfEnergy{C,S,O,E,E2}, target2::FieldFamily
-) where {C<:Number,S<:Statistics,O,E,E2}
-    E >= 1 || throw(
-        ArgumentError(
-            "Bethe-Salpeter kernel requires at least 1 internal propagator line in the self-energy",
-        ),
-    )
+    Σ::CoordinateSelfEnergy{C,S}, target2::FieldFamily
+) where {C<:Number,S<:Statistics}
+    O = Σ.order
     t1 = target_family(Σ)
     t2 = promote_family(S, target2)
-    ER = E - 1
-    diagrams = Dict{BetheSalpeterDiagram{S,ER,E2},C}()
+    diagrams = Dict{BetheSalpeterDiagram{S},C}()
 
     components = (
         (Σ.retarded, PropagatorType.Retarded),
@@ -648,36 +598,31 @@ function bethe_salpeter_kernel(
         row1, col1 = _se_component_keldysh(S, t1, prop_type)
         for (diag, coeff) in comp_diagrams
             cs = Contraction{S}[Contraction(fields(e)) for e in contractions(diag)]
-            out1, in1 = _infer_self_energy_anchors(cs, t1, Val(O))
+            length(cs) >= 1 || throw(
+                ArgumentError(
+                    "Bethe-Salpeter kernel requires at least 1 internal propagator line in the self-energy",
+                ),
+            )
+            out1, in1 = _infer_self_energy_anchors(cs, t1, O)
             for j in eachindex(cs)
                 cut2 = cs[j]
                 isequal(field_family(cut2.out), t2) || continue
 
                 rem = Contraction{S}[]
-                sizehint!(rem, ER)
+                sizehint!(rem, length(cs) - 1)
                 for k in eachindex(cs)
                     k == j && continue
                     push!(rem, cs[k])
                 end
 
                 _accumulate_bs_cut2!(
-                    diagrams,
-                    rem,
-                    out1,
-                    in1,
-                    row1,
-                    col1,
-                    cut2,
-                    coeff,
-                    Val(O),
-                    Val(ER),
-                    Val(E2),
+                    diagrams, rem, out1, in1, row1, col1, cut2, coeff, O
                 )
             end
         end
     end
 
-    return BetheSalpeterKernel{C,S,O,ER,E2}(diagrams, parameters(Σ), t1, t2, true)
+    return BetheSalpeterKernel{C,S}(diagrams, O, parameters(Σ), t1, t2, true)
 end
 
 """

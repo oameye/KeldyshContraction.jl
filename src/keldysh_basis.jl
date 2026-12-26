@@ -252,7 +252,7 @@ function twopi_external_propagator_types(component::PhysicalComponent.T)
 end
 
 "Compute the self-energy component from the external propagator types."
-function self_energy_type(::Type{<:Statistics}, dict::SmallCollections.SmallDict)
+function self_energy_type(::Type{<:Statistics}, dict::AbstractDict)
     out_t = dict[:out]
     in_t = dict[:in]
     if out_t === PropagatorType.Keldysh && in_t === PropagatorType.Advanced

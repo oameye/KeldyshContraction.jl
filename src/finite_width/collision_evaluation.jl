@@ -42,8 +42,8 @@ mismatch depends on it. `FiniteWidthFactorized` stores the repeated/independent-
 reduction, `FiniteWidthConvolution` stores the one-residual-shell Cauchy reduction, and
 `FiniteWidthUnsupported` keeps the source term without assigning a finite value.
 """
-struct FiniteWidthFrequencyTerm{S<:Statistics,E1,E2}
-    source::SpectralDispersiveTerm{S,E1,E2}
+struct FiniteWidthFrequencyTerm{S<:Statistics}
+    source::SpectralDispersiveTerm{S}
     target::FieldFamily{S}
     kind::FiniteWidthFrequencyReductionKind
     spectral::LorentzianSpectralReduction{S}
@@ -102,11 +102,9 @@ function Base.NamedTuple(term::FiniteWidthFrequencyTerm)
 end
 
 function Base.isequal(
-    a::FiniteWidthFrequencyTerm{S1,E1a,E2a}, b::FiniteWidthFrequencyTerm{S2,E1b,E2b}
-) where {S1<:Statistics,S2<:Statistics,E1a,E2a,E1b,E2b}
+    a::FiniteWidthFrequencyTerm{S1}, b::FiniteWidthFrequencyTerm{S2}
+) where {S1<:Statistics,S2<:Statistics}
     return S1 === S2 &&
-           E1a == E1b &&
-           E2a == E2b &&
            a.kind === b.kind &&
            isequal(a.target, b.target) &&
            isequal(a.source, b.source)
@@ -119,8 +117,8 @@ function Base.hash(term::FiniteWidthFrequencyTerm, h::UInt)
 end
 
 function _finite_width_frequency_term(
-    term::SpectralDispersiveTerm{S,E1,E2}, target::FieldFamily{S}
-) where {S<:Statistics,E1,E2}
+    term::SpectralDispersiveTerm{S}, target::FieldFamily{S}
+) where {S<:Statistics}
     spectral = lorentzian_spectral_reduction(term)
     convolution = lorentzian_convolution_reduction(term, target)
     kind = if spectral_reduction_resolved(spectral)
@@ -130,25 +128,23 @@ function _finite_width_frequency_term(
     else
         FiniteWidthUnsupported
     end
-    return FiniteWidthFrequencyTerm{S,E1,E2}(term, target, kind, spectral, convolution)
+    return FiniteWidthFrequencyTerm{S}(term, target, kind, spectral, convolution)
 end
 
 """Exact finite-width frequency classification of one affine collision component."""
-const FiniteWidthFrequencyExpression{C,S,E1,E2,G,Ctx} = ContextExpression{
-    FiniteWidthFrequencyTerm{S,E1,E2},C,S,G,Ctx,:finite_width_frequency
+const FiniteWidthFrequencyExpression{C,S,G,Ctx} = ContextExpression{
+    FiniteWidthFrequencyTerm{S},C,S,G,Ctx,:finite_width_frequency
 }
 
 function _finite_width_frequency_expression(
-    expression::SpectralDispersiveExpression{C,S,E1,E2,G,Ctx}, target::FieldFamily{S}
-) where {C<:Number,S<:Statistics,E1,E2,G,Ctx<:AbstractWignerContext}
-    terms = Dict{FiniteWidthFrequencyTerm{S,E1,E2},C}()
+    expression::SpectralDispersiveExpression{C,S,G,Ctx}, target::FieldFamily{S}
+) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
+    terms = Dict{FiniteWidthFrequencyTerm{S},C}()
     sizehint!(terms, length(expression))
     for (source, coefficient) in expression
         terms[_finite_width_frequency_term(source, target)] = coefficient
     end
-    return FiniteWidthFrequencyExpression{C,S,E1,E2,G,Ctx}(
-        terms, wigner_context(expression)
-    )
+    return FiniteWidthFrequencyExpression{C,S,G,Ctx}(terms, wigner_context(expression))
 end
 
 """
@@ -163,8 +159,8 @@ model evaluation, no external-frequency choice, no occupation substitution, and 
 integration. Unsupported/dispersive/Trotter structures remain attached to their original source
 terms through `FiniteWidthUnsupported`.
 """
-const FiniteWidthFrequencyCollision{C,S,O,E1,E2,G,Ctx} = AffineCollision{
-    FiniteWidthFrequencyExpression{C,S,E1,E2,G,Ctx},C,S,O,G,Ctx,:finite_width_frequency
+const FiniteWidthFrequencyCollision{C,S,G,Ctx} = AffineCollision{
+    FiniteWidthFrequencyExpression{C,S,G,Ctx},C,S,G,Ctx,:finite_width_frequency
 }
 
 """
@@ -180,15 +176,16 @@ evaluate a microscopic external spectral frequency, lower `F -> n`, or perform l
 integration.
 """
 function finite_width_frequency_collision(
-    collision::SpectralDispersiveCollision{C,S,O,E1,E2,G,Ctx}
-) where {C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext}
-    return FiniteWidthFrequencyCollision{C,S,O,E1,E2,G,Ctx}(
+    collision::SpectralDispersiveCollision{C,S,G,Ctx}
+) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
+    return FiniteWidthFrequencyCollision{C,S,G,Ctx}(
         _finite_width_frequency_expression(
             collision_offset(collision), target_family(collision)
         ),
         _finite_width_frequency_expression(
             collision_distribution_coefficient(collision), target_family(collision)
         ),
+        collision.order,
         target_family(collision),
         parameters(collision),
         wigner_context(collision),
@@ -203,16 +200,14 @@ multiplying by the exact factorized or residual-convolution spectral weight. `un
 terms for which the analytic finite-width backend has no value; their original collision
 coefficient is retained without an implicit cutoff or sharp-shell fallback.
 """
-struct FiniteWidthEvaluatedExpression{
-    C<:Number,S<:Statistics,E1,E2,G,Ctx<:AbstractWignerContext
-}
-    resolved::Dict{FiniteWidthFrequencyTerm{S,E1,E2},C}
-    unsupported::Dict{FiniteWidthFrequencyTerm{S,E1,E2},C}
+struct FiniteWidthEvaluatedExpression{C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
+    resolved::Dict{FiniteWidthFrequencyTerm{S},C}
+    unsupported::Dict{FiniteWidthFrequencyTerm{S},C}
     context::Ctx
 end
 
 statistics(::FiniteWidthEvaluatedExpression{C,S}) where {C,S} = S
-gradient_order(::FiniteWidthEvaluatedExpression{C,S,E1,E2,G}) where {C,S,E1,E2,G} = Val(G)
+gradient_order(::FiniteWidthEvaluatedExpression{C,S,G}) where {C,S,G} = Val(G)
 wigner_context(expression::FiniteWidthEvaluatedExpression) = expression.context
 
 """
@@ -246,17 +241,17 @@ function Base.iterate(expression::FiniteWidthEvaluatedExpression, state)
 end
 
 function resolved_only(
-    expr::FiniteWidthEvaluatedExpression{C,S,E1,E2,G,Ctx}
-) where {C<:Number,S<:Statistics,E1,E2,G,Ctx<:AbstractWignerContext}
-    return FiniteWidthEvaluatedExpression{C,S,E1,E2,G,Ctx}(
-        copy(expr.resolved), Dict{FiniteWidthFrequencyTerm{S,E1,E2},C}(), expr.context
+    expr::FiniteWidthEvaluatedExpression{C,S,G,Ctx}
+) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
+    return FiniteWidthEvaluatedExpression{C,S,G,Ctx}(
+        copy(expr.resolved), Dict{FiniteWidthFrequencyTerm{S},C}(), expr.context
     )
 end
 
 function Base.isequal(
-    a::FiniteWidthEvaluatedExpression{C1,S,E1a,E2a,G1,Ctx1},
-    b::FiniteWidthEvaluatedExpression{C2,S,E1b,E2b,G2,Ctx2},
-) where {C1,C2,S,E1a,E1b,E2a,E2b,G1,G2,Ctx1,Ctx2}
+    a::FiniteWidthEvaluatedExpression{C1,S,G1,Ctx1},
+    b::FiniteWidthEvaluatedExpression{C2,S,G2,Ctx2},
+) where {C1,C2,S,G1,G2,Ctx1,Ctx2}
     return G1 == G2 &&
            isequal(a.resolved, b.resolved) &&
            isequal(a.unsupported, b.unsupported) &&
@@ -267,9 +262,7 @@ function Base.:(==)(
 ) where {C1,C2,S}
     return isequal(a, b)
 end
-function Base.hash(
-    expr::FiniteWidthEvaluatedExpression{C,S,E1,E2,G}, h::UInt
-) where {C,S,E1,E2,G}
+function Base.hash(expr::FiniteWidthEvaluatedExpression{C,S,G}, h::UInt) where {C,S,G}
     return hash(
         FiniteWidthEvaluatedExpression,
         hash((G, expr.resolved, expr.unsupported, expr.context), h),
@@ -277,13 +270,13 @@ function Base.hash(
 end
 
 function _evaluate_finite_width_expression(
-    expression::FiniteWidthFrequencyExpression{C,S,E1,E2,G,Ctx},
+    expression::FiniteWidthFrequencyExpression{C,S,G,Ctx},
     model::LorentzianSpectralModel{M,S},
     ω_external::A,
-) where {C<:Number,S<:Statistics,E1,E2,G,Ctx<:AbstractWignerContext,M<:Real,A<:Real}
+) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext,M<:Real,A<:Real}
     D = promote_type(C, typeof(one(M) / one(M)), typeof(one(A) / one(A)))
-    resolved = Dict{FiniteWidthFrequencyTerm{S,E1,E2},D}()
-    unsupported = Dict{FiniteWidthFrequencyTerm{S,E1,E2},D}()
+    resolved = Dict{FiniteWidthFrequencyTerm{S},D}()
+    unsupported = Dict{FiniteWidthFrequencyTerm{S},D}()
     for (term, coefficient) in expression
         kind = finite_width_reduction_kind(term)
         if kind === FiniteWidthFactorized
@@ -298,7 +291,7 @@ function _evaluate_finite_width_expression(
             unsupported[term] = convert(D, coefficient)
         end
     end
-    return FiniteWidthEvaluatedExpression{D,S,E1,E2,G,Ctx}(
+    return FiniteWidthEvaluatedExpression{D,S,G,Ctx}(
         resolved, unsupported, wigner_context(expression)
     )
 end
@@ -311,16 +304,17 @@ The two Kadanoff--Baym components remain separate. This type still carries the o
 statistical-weight tags through its `FiniteWidthFrequencyTerm` keys; it does not perform
 `F -> n`, momentum integration, a trap closure, or collective-mode projection.
 """
-const FiniteWidthEvaluatedCollision{C,S,O,E1,E2,G,Ctx} = AffineCollision{
-    FiniteWidthEvaluatedExpression{C,S,E1,E2,G,Ctx},C,S,O,G,Ctx,:finite_width_evaluated
+const FiniteWidthEvaluatedCollision{C,S,G,Ctx} = AffineCollision{
+    FiniteWidthEvaluatedExpression{C,S,G,Ctx},C,S,G,Ctx,:finite_width_evaluated
 }
 
 function resolved_only(
-    collision::FiniteWidthEvaluatedCollision{C,S,O,E1,E2,G,Ctx}
-) where {C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext}
-    return FiniteWidthEvaluatedCollision{C,S,O,E1,E2,G,Ctx}(
+    collision::FiniteWidthEvaluatedCollision{C,S,G,Ctx}
+) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
+    return FiniteWidthEvaluatedCollision{C,S,G,Ctx}(
         resolved_only(collision.offset),
         resolved_only(collision.distribution_coefficient),
+        collision.order,
         collision.target,
         collision.parameter,
         collision.context,
@@ -340,10 +334,10 @@ underlying spectral model; this operation never inserts a cutoff, zero width, or
 The external spectral frequency here is not the center-time collective response frequency.
 """
 function evaluate_finite_width_collision(
-    collision::FiniteWidthFrequencyCollision{C,S,O,E1,E2,G,Ctx},
+    collision::FiniteWidthFrequencyCollision{C,S,G,Ctx},
     model::LorentzianSpectralModel{M,S},
     ω_external::A,
-) where {C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext,M<:Real,A<:Real}
+) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext,M<:Real,A<:Real}
     offset = _evaluate_finite_width_expression(
         collision_offset(collision), model, ω_external
     )
@@ -351,9 +345,10 @@ function evaluate_finite_width_collision(
         collision_distribution_coefficient(collision), model, ω_external
     )
     D = promote_type(C, typeof(one(M) / one(M)), typeof(one(A) / one(A)))
-    return FiniteWidthEvaluatedCollision{D,S,O,E1,E2,G,Ctx}(
+    return FiniteWidthEvaluatedCollision{D,S,G,Ctx}(
         offset,
         distribution,
+        collision.order,
         target_family(collision),
         parameters(collision),
         wigner_context(collision),
@@ -372,23 +367,20 @@ The supplied spectral model has already been evaluated before this stage and is 
 as fixed. In particular, this representation does not yet include the response of a
 state-dependent linewidth `Γ[n]`.
 """
-struct FiniteWidthOccupationCollision{
-    C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext
-}
-    terms::Dict{FiniteWidthFrequencyTerm{S,E1,E2},OccupationPolynomial{C,S}}
-    unsupported_offset::Dict{FiniteWidthFrequencyTerm{S,E1,E2},C}
-    unsupported_distribution::Dict{FiniteWidthFrequencyTerm{S,E1,E2},C}
+struct FiniteWidthOccupationCollision{C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
+    terms::Dict{FiniteWidthFrequencyTerm{S},OccupationPolynomial{C,S}}
+    unsupported_offset::Dict{FiniteWidthFrequencyTerm{S},C}
+    unsupported_distribution::Dict{FiniteWidthFrequencyTerm{S},C}
+    order::Int
     target::FieldFamily{S}
     parameter::ParameterMonomial
     context::Ctx
 end
 
-order(::FiniteWidthOccupationCollision{C,S,O}) where {C,S,O} = O
+order(collision::FiniteWidthOccupationCollision) = collision.order
 statistics(::FiniteWidthOccupationCollision{C,S}) where {C,S} = S
 parameters(collision::FiniteWidthOccupationCollision) = collision.parameter
-function gradient_order(
-    ::FiniteWidthOccupationCollision{C,S,O,E1,E2,G}
-) where {C,S,O,E1,E2,G}
+function gradient_order(::FiniteWidthOccupationCollision{C,S,G}) where {C,S,G}
     return Val(G)
 end
 wigner_context(collision::FiniteWidthOccupationCollision) = collision.context
@@ -437,12 +429,13 @@ function Base.iterate(collision::FiniteWidthOccupationCollision, state)
 end
 
 function resolved_only(
-    collision::FiniteWidthOccupationCollision{C,S,O,E1,E2,G,Ctx}
-) where {C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext}
-    return FiniteWidthOccupationCollision{C,S,O,E1,E2,G,Ctx}(
+    collision::FiniteWidthOccupationCollision{C,S,G,Ctx}
+) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
+    return FiniteWidthOccupationCollision{C,S,G,Ctx}(
         copy(collision.terms),
-        Dict{FiniteWidthFrequencyTerm{S,E1,E2},C}(),
-        Dict{FiniteWidthFrequencyTerm{S,E1,E2},C}(),
+        Dict{FiniteWidthFrequencyTerm{S},C}(),
+        Dict{FiniteWidthFrequencyTerm{S},C}(),
+        collision.order,
         collision.target,
         collision.parameter,
         collision.context,
@@ -450,10 +443,10 @@ function resolved_only(
 end
 
 function Base.isequal(
-    a::FiniteWidthOccupationCollision{C1,S,O1,E1a,E2a,G1,Ctx1},
-    b::FiniteWidthOccupationCollision{C2,S,O2,E1b,E2b,G2,Ctx2},
-) where {C1,C2,S,O1,O2,E1a,E1b,E2a,E2b,G1,G2,Ctx1,Ctx2}
-    return O1 == O2 &&
+    a::FiniteWidthOccupationCollision{C1,S,G1,Ctx1},
+    b::FiniteWidthOccupationCollision{C2,S,G2,Ctx2},
+) where {C1,C2,S,G1,G2,Ctx1,Ctx2}
+    return a.order == b.order &&
            G1 == G2 &&
            isequal(a.terms, b.terms) &&
            isequal(a.unsupported_offset, b.unsupported_offset) &&
@@ -467,14 +460,12 @@ function Base.:(==)(
 ) where {C1,C2,S}
     return isequal(a, b)
 end
-function Base.hash(
-    c::FiniteWidthOccupationCollision{C,S,O,E1,E2,G}, h::UInt
-) where {C,S,O,E1,E2,G}
+function Base.hash(c::FiniteWidthOccupationCollision{C,S,G}, h::UInt) where {C,S,G}
     return hash(
         FiniteWidthOccupationCollision,
         hash(
             (
-                O,
+                c.order,
                 G,
                 c.terms,
                 c.unsupported_offset,
@@ -489,10 +480,10 @@ function Base.hash(
 end
 
 function _push_finite_width_occupation!(
-    out::Dict{FiniteWidthFrequencyTerm{S,E1,E2},OccupationPolynomial{D,S}},
-    term::FiniteWidthFrequencyTerm{S,E1,E2},
+    out::Dict{FiniteWidthFrequencyTerm{S},OccupationPolynomial{D,S}},
+    term::FiniteWidthFrequencyTerm{S},
     occupation::OccupationPolynomial{D,S},
-) where {D<:Number,S<:Statistics,E1,E2}
+) where {D<:Number,S<:Statistics}
     iszero(occupation) && return out
     if haskey(out, term)
         combined = out[term] + occupation
@@ -521,11 +512,11 @@ function _finite_width_occupation_polynomial(
 end
 
 function _append_finite_width_occupation_component!(
-    out::Dict{FiniteWidthFrequencyTerm{S,E1,E2},OccupationPolynomial{D,S}},
-    expression::FiniteWidthEvaluatedExpression{C,S,E1,E2,G,Ctx},
+    out::Dict{FiniteWidthFrequencyTerm{S},OccupationPolynomial{D,S}},
+    expression::FiniteWidthEvaluatedExpression{C,S,G,Ctx},
     target::FieldFamily{S},
     include_external::Bool,
-) where {C<:Number,D<:Number,S<:Statistics,E1,E2,G,Ctx<:AbstractWignerContext}
+) where {C<:Number,D<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
     for (term, coefficient) in finite_width_resolved_terms(expression)
         occupation = _finite_width_occupation_polynomial(
             term, coefficient, target, include_external
@@ -559,10 +550,10 @@ linear response must additionally differentiate any state-dependent linewidth `�
 rule is deliberately outside this operation.
 """
 function finite_width_occupation_collision(
-    collision::FiniteWidthEvaluatedCollision{C,S,O,E1,E2,G,Ctx}
-) where {C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext}
+    collision::FiniteWidthEvaluatedCollision{C,S,G,Ctx}
+) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
     D = promote_type(C, Rational{Int})
-    terms = Dict{FiniteWidthFrequencyTerm{S,E1,E2},OccupationPolynomial{D,S}}()
+    terms = Dict{FiniteWidthFrequencyTerm{S},OccupationPolynomial{D,S}}()
     target = target_family(collision)
 
     _append_finite_width_occupation_component!(
@@ -572,19 +563,20 @@ function finite_width_occupation_collision(
         terms, collision_distribution_coefficient(collision), target, true
     )
 
-    unsupported_offset = Dict{FiniteWidthFrequencyTerm{S,E1,E2},D}(
+    unsupported_offset = Dict{FiniteWidthFrequencyTerm{S},D}(
         term => convert(D, coefficient) for
         (term, coefficient) in finite_width_unsupported_terms(collision_offset(collision))
     )
-    unsupported_distribution = Dict{FiniteWidthFrequencyTerm{S,E1,E2},D}(
+    unsupported_distribution = Dict{FiniteWidthFrequencyTerm{S},D}(
         term => convert(D, coefficient) for (term, coefficient) in
         finite_width_unsupported_terms(collision_distribution_coefficient(collision))
     )
 
-    return FiniteWidthOccupationCollision{D,S,O,E1,E2,G,Ctx}(
+    return FiniteWidthOccupationCollision{D,S,G,Ctx}(
         terms,
         unsupported_offset,
         unsupported_distribution,
+        collision.order,
         target,
         parameters(collision),
         wigner_context(collision),

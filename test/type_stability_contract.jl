@@ -82,11 +82,13 @@ function assert_supported_public_contract(
 
     @test typeof(G.keldysh).parameters[1] === D
     @test typeof(Σ.keldysh).parameters[1] === D
-    @test Gk isa FourierDressedPropagator{D,Boson,1,3,0}
-    @test Σk isa FourierSelfEnergy{D,Boson,1,1,0}
-    @test GW isa WignerDressedPropagator{D,Boson,1,3,0,0,HomogeneousWignerContext}
-    @test ΣW isa WignerSelfEnergy{D,Boson,1,1,0,0,HomogeneousWignerContext}
-    @test KΣ isa KineticSelfEnergy{D,Boson,1,1,0,0,HomogeneousWignerContext}
+    @test Gk isa FourierDressedPropagator{D,Boson}
+    @test Σk isa FourierSelfEnergy{D,Boson}
+    @test GW isa WignerDressedPropagator{D,Boson,0,HomogeneousWignerContext}
+    @test ΣW isa WignerSelfEnergy{D,Boson,0,HomogeneousWignerContext}
+    @test KΣ isa KineticSelfEnergy{D,Boson,0,HomogeneousWignerContext}
+    @test @inferred(DressedPropagator(L, 1; simplify=false)) == G
+    @test @inferred(SelfEnergy(L, 1; simplify=false)) == Σ
     @test @inferred(parameters(G)) == parameters(L)
     @test @inferred(parameters(Σ)) == parameters(G)
     @test @inferred(parameters(Gk)) == parameters(G)
@@ -213,11 +215,12 @@ function assert_supported_fermion_contract(
     AΣd = @inferred spectral_self_energy(KΣd)
     @test typeof(Gd.keldysh).parameters[1] === D
     @test typeof(Σd.keldysh).parameters[1] === D
-    @test Gdk isa FourierDressedPropagator{D,Fermion,1,3,0}
-    @test Σdk isa FourierSelfEnergy{D,Fermion,1,1,0}
-    @test GdW isa WignerDressedPropagator{D,Fermion,1,3,0,0,HomogeneousWignerContext}
-    @test ΣdW isa WignerSelfEnergy{D,Fermion,1,1,0,0,HomogeneousWignerContext}
-    @test KΣd isa KineticSelfEnergy{D,Fermion,1,1,0,0,HomogeneousWignerContext}
+    @test Gdk isa FourierDressedPropagator{D,Fermion}
+    @test Σdk isa FourierSelfEnergy{D,Fermion}
+    @test GdW isa WignerDressedPropagator{D,Fermion,0,HomogeneousWignerContext}
+    @test ΣdW isa WignerSelfEnergy{D,Fermion,0,HomogeneousWignerContext}
+    @test KΣd isa KineticSelfEnergy{D,Fermion,0,HomogeneousWignerContext}
+    @test @inferred(DressedPropagator(Ld, 1; target=contract_ψ, simplify=false)) == Gd
     @test @inferred(parameters(KΣd)) == parameters(ΣdW)
     @test @inferred(gradient_order(KΣd)) == Val(0)
     @test AΣd == im * ΔΣd

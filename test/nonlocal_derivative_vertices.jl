@@ -43,7 +43,7 @@ end
     hartree = only(filter(c -> KC.vertex_arguments(c.vertex_factor) == [zero_q], contribs))
     fock = only(filter(c -> KC.vertex_arguments(c.vertex_factor) == [exchange_q], contribs))
     @test KC.vertex_arguments(hartree) == [zero_q]
-    @test KC.vertex_factors(hartree) == (hartree.vertex_factor,)
+    @test KC.vertex_factors(hartree) == [hartree.vertex_factor]
 
     # Bosons have equal (+1) relative sign between Hartree V(0) and Fock V(k - q).
     @test fock.coefficient == hartree.coefficient
@@ -158,7 +158,7 @@ end
     hartree = only(filter(c -> KC.vertex_arguments(c.vertex_factor) == [zero_q], contribs))
     fock = only(filter(c -> KC.vertex_arguments(c.vertex_factor) == [exchange_q], contribs))
     @test KC.vertex_arguments(hartree) == [zero_q]
-    @test KC.vertex_factors(hartree) == (hartree.vertex_factor,)
+    @test KC.vertex_factors(hartree) == [hartree.vertex_factor]
 
     # Fermions have opposite (-1) relative sign between Hartree V(0) and Fock V(k - q).
     @test fock.coefficient == -hartree.coefficient

@@ -561,7 +561,7 @@ end
     @test length(Λ_anom) >= length(Λ_norm)
     # Normal + anomalous + anomalous_bar Nambu cuts sum to the full anomalous kernel.
     Σ_nambu = KC.nambu_twopi_self_energy(Γ2_anom, hpv_ψ)
-    Λ_sum_terms = Dict{KC.BetheSalpeterDiagram{Boson,0,0},KC.ComplexRationals}()
+    Λ_sum_terms = Dict{KC.BetheSalpeterDiagram{Boson},KC.ComplexRationals}()
     for Σ_blk in (Σ_nambu.normal, Σ_nambu.anomalous, Σ_nambu.anomalous_bar)
         for (d, v) in KC.bethe_salpeter_kernel(Σ_blk, hpv_ψ)
             Λ_sum_terms[d] = get(Λ_sum_terms, d, zero(KC.ComplexRationals)) + v
@@ -616,7 +616,7 @@ end
         KC.Contraction(φc(KC.Bulk(1)), φq(KC.Bulk(2))),
         KC.Contraction(φc(KC.Bulk(2)), φc(KC.Bulk(2))),
     ]
-    @test KC._infer_self_energy_anchors(double_tad, φ, Val(2)) == (KC.Bulk(1), KC.Bulk(1))
+    @test KC._infer_self_energy_anchors(double_tad, φ, 2) == (KC.Bulk(1), KC.Bulk(1))
 
     # Non-uniform / impossible vertex degrees at O = 2 must throw rather than guessing (1, 2).
     bad_o2 = KC.Contraction{Boson}[
@@ -624,7 +624,7 @@ end
         KC.Contraction(φc(KC.Bulk(2)), φc(KC.Bulk(2))),
         KC.Contraction(φc(KC.Bulk(2)), φq(KC.Bulk(2))),
     ]
-    @test_throws ArgumentError KC._infer_self_energy_anchors(bad_o2, φ, Val(2))
+    @test_throws ArgumentError KC._infer_self_energy_anchors(bad_o2, φ, 2)
 end
 
 @testset "2PI Bethe-Salpeter kernel: Mixed Bose-Fermi Yukawa (one-boson & one-fermion exchange)" begin
@@ -686,12 +686,7 @@ end
             diag.keldysh[3], diag.keldysh[4], diag.keldysh[1], diag.keldysh[2]
         )
         transposed = KC._canonical_bs_diagram(
-            collect(KC.contractions(diag)),
-            swapped_ext,
-            swapped_keldysh,
-            Val(2),
-            Val(1),
-            Val(1),
+            collect(KC.contractions(diag)), swapped_ext, swapped_keldysh, 2
         )
         @test haskey(χf_terms, transposed)
         @test χf_terms[transposed] == -coeff

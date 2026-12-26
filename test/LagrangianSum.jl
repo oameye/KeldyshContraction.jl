@@ -82,8 +82,8 @@ end
         term12 = L_elastic(1).lagrangian * L_inelastic(2).lagrangian
         term21 = L_elastic(2).lagrangian * L_inelastic(1).lagrangian
         regularise = KeldyshContraction.should_regularise(term12)
-        diagrams12 = Diagrams{ComplexF64,Boson,5,1}()
-        diagrams21 = Diagrams{ComplexF64,Boson,5,1}()
+        diagrams12 = Diagrams{ComplexF64,Boson}()
+        diagrams21 = Diagrams{ComplexF64,Boson}()
         for arg in arguments(term12)
             KeldyshContraction.wick_contraction!(
                 diagrams12, c(Out()) * bar(c)(In()) * arg; simplify=false, regularise
@@ -102,6 +102,12 @@ end
     GF2 = DressedPropagator(L, Val(2), Val(5))
     Σ2 = @inferred SelfEnergy(GF2)
     @test KC.order(Σ2) == 2
-    @test all(Σ -> typeof(Σ.keldysh).parameters[3] == 3, values(arguments(Σ2)))
-    @test all(Σ -> typeof(Σ.keldysh).parameters[4] == 1, values(arguments(Σ2)))
+    @test all(
+        Σ -> all(d -> length(KC.contractions(d)) == 3, keys(Σ.keldysh.diagrams)),
+        values(arguments(Σ2)),
+    )
+    @test all(
+        Σ -> all(d -> length(KC.topology(d)) == 1, keys(Σ.keldysh.diagrams)),
+        values(arguments(Σ2)),
+    )
 end

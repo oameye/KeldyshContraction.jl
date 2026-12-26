@@ -42,13 +42,9 @@ function exceptional_term(
     lines = KineticLine{S}[first(pair) for pair in canonical]
     kinds = SpectralDispersiveKind[last(pair) for pair in canonical]
     carrier = KineticTerm(
-        KineticMonomial(lines, Val(E)),
-        KC.FixedVector{0,Int}(Int[]),
-        basis,
-        basis[1],
-        KC._kinematic_identity(),
+        KineticMonomial(lines, Val(E)), Int[], basis, basis[1], KC._kinematic_identity()
     )
-    return SpectralDispersiveTerm(carrier, KC.FixedVector{E,SpectralDispersiveKind}(kinds))
+    return SpectralDispersiveTerm(carrier, kinds)
 end
 
 @qfields exceptional_ϕ::Boson exceptional_χ::Boson

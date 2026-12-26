@@ -22,13 +22,9 @@ function finite_width_term(
 ) where {S<:KC.Statistics,E}
     length(lines) == E || throw(ArgumentError("synthetic line count mismatch"))
     carrier = KC.KineticTerm(
-        KC.KineticMonomial(lines, Val(E)),
-        KC.FixedVector{0,Int}(Int[]),
-        basis,
-        basis[1],
-        KC._kinematic_identity(),
+        KC.KineticMonomial(lines, Val(E)), Int[], basis, basis[1], KC._kinematic_identity()
     )
-    kinds = KC.FixedVector{E,KC.SpectralDispersiveKind}(fill(KC.CollisionSpectral, E))
+    kinds = fill(KC.CollisionSpectral, E)
     return KC.SpectralDispersiveTerm(carrier, kinds)
 end
 

@@ -249,9 +249,7 @@ the in endpoint contribute `-i p_α`, and time derivatives carry the opposite si
 The exact routed `LinearMomentum` is retained as one factor rather than expanded into
 an external/loop symbolic AST.
 """
-function lower_fourier_derivatives(
-    diagram::FourierDiagram{S,E1,E2,Nothing}
-) where {S<:Statistics,E1,E2}
+function lower_fourier_derivatives(diagram::FourierDiagram{S,Nothing}) where {S<:Statistics}
     polynomial = _kinematic_identity()
     for (edge, routed_momentum) in
         zip(contractions(diagram.coordinate), diagram.edge_momenta)
@@ -264,7 +262,7 @@ function lower_fourier_derivatives(
         end
     end
 
-    return FourierDiagram{S,E1,E2,MomentumPolynomial{ComplexRationals}}(
+    return FourierDiagram{S,MomentumPolynomial{ComplexRationals}}(
         diagram.coordinate,
         diagram.basis,
         diagram.edge_momenta,

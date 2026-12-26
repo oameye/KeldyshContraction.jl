@@ -128,7 +128,7 @@ end
     decomposed = @inferred spectral_dispersive(collision)
 
     @test decomposed isa SpectralDispersiveCollision{
-        KC.ComplexRationals,Boson,2,3,1,0,HomogeneousWignerContext
+        KC.ComplexRationals,Boson,0,HomogeneousWignerContext
     }
     @test KC.statistics(decomposed) === Boson
     @test KC.order(decomposed) == 2

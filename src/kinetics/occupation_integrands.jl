@@ -108,13 +108,12 @@ basis momenta.
 All momentum routing, kinematic factors, frequency supports, perturbative parameters, and
 unresolved causal/Trotter branches are preserved unchanged.
 """
-const SpectralSelfEnergyIntegrandKernel{V,C,S,F,O,E1,E2,G,Ctx} = RegularBlockedKernel{
+const SpectralSelfEnergyIntegrandKernel{V,C,S,F,G,Ctx} = RegularBlockedKernel{
     SpectralSelfEnergySector{S},
     OccupationPolynomialIntegrand{C,S,V,F},
     Dict{TrotterFrequencyGroupKey{S},TrotterFrequencyBlockedContribution{C,S}},
-    Vector{TrotterFrequencyState{C,S,E1,E2}},
+    Vector{TrotterFrequencyState{C,S}},
     S,
-    O,
     G,
     Ctx,
     :integrand_spectral_self_energy,
@@ -131,17 +130,18 @@ function spectral_self_energy_trotter_terms(kernel::SpectralSelfEnergyIntegrandK
 end
 
 function evaluate_spectral_self_energy_background(
-    kernel::SpectralSelfEnergyKernel{C,S,O,E1,E2,G,Ctx},
+    kernel::SpectralSelfEnergyKernel{C,S,G,Ctx},
     background::MomentumOccupationBackground{V,F},
-) where {C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext,V<:Number,F}
+) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext,V<:Number,F}
     regular = Dict{SpectralSelfEnergySector{S},OccupationPolynomialIntegrand{C,S,V,F}}()
     for (sector, polynomial) in spectral_self_energy_terms(kernel)
         regular[sector] = OccupationPolynomialIntegrand(polynomial, background)
     end
-    return SpectralSelfEnergyIntegrandKernel{V,C,S,F,O,E1,E2,G,Ctx}(
+    return SpectralSelfEnergyIntegrandKernel{V,C,S,F,G,Ctx}(
         regular,
         copy(spectral_self_energy_blocked_terms(kernel)),
         copy(spectral_self_energy_trotter_terms(kernel)),
+        kernel.order,
         target_family(kernel),
         parameters(kernel),
         wigner_context(kernel),
@@ -152,11 +152,10 @@ end
 Linearized collision kernel whose sectors carry callable integrands over numeric basis
 momenta for a momentum-dependent occupation background.
 """
-const LinearizedCollisionIntegrandKernel{V,C,S,F,O,G,Ctx} = CollisionKernelData{
+const LinearizedCollisionIntegrandKernel{V,C,S,F,G,Ctx} = CollisionKernelData{
     CollisionKernelSector{S},
     OccupationLinearizationIntegrand{C,S,V,F},
     S,
-    O,
     G,
     Ctx,
     :integrand_linearized,
@@ -167,15 +166,15 @@ function background_linearized_collision_terms(kernel::LinearizedCollisionIntegr
 end
 
 function evaluate_collision_background(
-    kernel::LinearizedCollisionKernel{C,S,O,G,Ctx},
+    kernel::LinearizedCollisionKernel{C,S,G,Ctx},
     background::MomentumOccupationBackground{V,F},
-) where {C<:Number,S<:Statistics,O,G,Ctx<:AbstractWignerContext,V<:Number,F}
+) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext,V<:Number,F}
     out = Dict{CollisionKernelSector{S},OccupationLinearizationIntegrand{C,S,V,F}}()
     for (sector, linearization) in linearized_collision_terms(kernel)
         out[sector] = OccupationLinearizationIntegrand(linearization, background)
     end
-    return LinearizedCollisionIntegrandKernel{V,C,S,F,O,G,Ctx}(
-        out, target_family(kernel), parameters(kernel), wigner_context(kernel)
+    return LinearizedCollisionIntegrandKernel{V,C,S,F,G,Ctx}(
+        out, kernel.order, target_family(kernel), parameters(kernel), wigner_context(kernel)
     )
 end
 

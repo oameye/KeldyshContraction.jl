@@ -27,17 +27,17 @@ diagram coefficients separate from exact momentum-polynomial kinematics. Differe
 coordinate derivative placements that lower to the same physical graph therefore meet
 under one key without widening the numeric coefficient type.
 """
-struct FourierDiagrams{C<:Number,S<:Statistics,E1,E2}
-    diagrams::Dict{FourierDiagram{S,E1,E2,Nothing},Vector{FourierContribution{C}}}
+struct FourierDiagrams{C<:Number,S<:Statistics}
+    diagrams::Dict{FourierDiagram{S,Nothing},Vector{FourierContribution{C}}}
 end
 
-function FourierDiagrams{C,S,E1,E2}() where {C<:Number,S<:Statistics,E1,E2}
-    K = FourierDiagram{S,E1,E2,Nothing}
-    return FourierDiagrams{C,S,E1,E2}(Dict{K,Vector{FourierContribution{C}}}())
+function FourierDiagrams{C,S}() where {C<:Number,S<:Statistics}
+    K = FourierDiagram{S,Nothing}
+    return FourierDiagrams{C,S}(Dict{K,Vector{FourierContribution{C}}}())
 end
 
-function SmallCollections.default(::Type{FourierDiagrams{C,S,E1,E2}}) where {C,S,E1,E2}
-    return FourierDiagrams{C,S,E1,E2}()
+function SmallCollections.default(::Type{FourierDiagrams{C,S}}) where {C,S}
+    return FourierDiagrams{C,S}()
 end
 
 Base.length(collection::FourierDiagrams) = length(collection.diagrams)
@@ -46,13 +46,13 @@ Base.iszero(collection::FourierDiagrams) = isempty(collection.diagrams)
 Base.iterate(collection::FourierDiagrams) = iterate(collection.diagrams)
 Base.iterate(collection::FourierDiagrams, state) = iterate(collection.diagrams, state)
 Base.pairs(collection::FourierDiagrams) = pairs(collection.diagrams)
-function Base.eltype(::Type{FourierDiagrams{C,S,E1,E2}}) where {C,S,E1,E2}
-    return Pair{FourierDiagram{S,E1,E2,Nothing},Vector{FourierContribution{C}}}
+function Base.eltype(::Type{FourierDiagrams{C,S}}) where {C,S}
+    return Pair{FourierDiagram{S,Nothing},Vector{FourierContribution{C}}}
 end
 function Base.isequal(
-    a::FourierDiagrams{C1,S1,E1a,E2a}, b::FourierDiagrams{C2,S2,E1b,E2b}
-) where {C1<:Number,C2<:Number,S1<:Statistics,S2<:Statistics,E1a,E2a,E1b,E2b}
-    return S1 === S2 && E1a == E1b && E2a == E2b && isequal(a.diagrams, b.diagrams)
+    a::FourierDiagrams{C1,S1}, b::FourierDiagrams{C2,S2}
+) where {C1<:Number,C2<:Number,S1<:Statistics,S2<:Statistics}
+    return S1 === S2 && isequal(a.diagrams, b.diagrams)
 end
 Base.:(==)(a::FourierDiagrams, b::FourierDiagrams) = isequal(a, b)
 Base.hash(collection::FourierDiagrams, h::UInt) = hash(collection.diagrams, h)
@@ -86,11 +86,11 @@ function _push_fourier_contribution!(
 end
 
 function _push_fourier!(
-    collection::FourierDiagrams{C,S,E1,E2},
-    graph::FourierDiagram{S,E1,E2,Nothing},
+    collection::FourierDiagrams{C,S},
+    graph::FourierDiagram{S,Nothing},
     coefficient::D,
     kinematic::MomentumPolynomial{ComplexRationals},
-) where {C<:Number,D<:Number,S<:Statistics,E1,E2}
+) where {C<:Number,D<:Number,S<:Statistics}
     _push_fourier_contribution!(collection.diagrams, graph, coefficient, kinematic)
     return collection
 end
@@ -193,22 +193,23 @@ function _sort_fourier_source!(
 end
 
 @inline function _routing_only_fourier_diagram(
-    diagram::Diagram{S,E1,E2}
-)::FourierDiagram{S,E1,E2,Nothing} where {S<:Statistics,E1,E2}
+    diagram::Diagram{S}
+)::FourierDiagram{S,Nothing} where {S<:Statistics}
     basis, momenta, external_count, loop_count = _diagram_affine_routing(diagram)
-    return FourierDiagram{S,E1,E2,Nothing}(
+    return FourierDiagram{S,Nothing}(
         diagram, basis, momenta, external_count, loop_count, nothing
     )
 end
 
 function _canonical_fourier_source(
-    diagram::Diagram{S,E1,E2}
+    diagram::Diagram{S}
 )::Tuple{
-    FourierDiagram{S,E1,E2,Nothing},
+    FourierDiagram{S,Nothing},
     MomentumPolynomial{ComplexRationals},
-    FourierDiagram{S,E1,E2,MomentumPolynomial{ComplexRationals}},
-} where {S<:Statistics,E1,E2}
+    FourierDiagram{S,MomentumPolynomial{ComplexRationals}},
+} where {S<:Statistics}
     source_edges = contractions(diagram)
+    E1 = length(source_edges)
     decorated = Vector{Edge{S}}(undef, E1)
     stripped = Vector{Edge{S}}(undef, E1)
     @inbounds for i in 1:E1
@@ -227,13 +228,11 @@ function _canonical_fourier_source(
     end
     _sort_fourier_source!(stripped, decorated)
 
-    stripped_fixed = FixedVector{E1,Edge{S}}(stripped)
-    stripped_diagram = Diagram(stripped_fixed, Val(E2))::Diagram{S,E1,E2}
-    decorated_fixed = FixedVector{E1,Edge{S}}(decorated)
-    decorated_diagram = Diagram{S,E1,E2}(decorated_fixed, topology(stripped_diagram))
+    stripped_diagram = Diagram(stripped)
+    decorated_diagram = Diagram(decorated, topology(stripped_diagram))
 
     routed = _routing_only_fourier_diagram(stripped_diagram)
-    decorated_routed = FourierDiagram{S,E1,E2,Nothing}(
+    decorated_routed = FourierDiagram{S,Nothing}(
         decorated_diagram,
         routed.basis,
         routed.edge_momenta,
@@ -251,16 +250,14 @@ end
 Transform a coordinate-space diagram, diagram collection, [`DressedPropagator`](@ref), or
 [`TwoPIEffectiveAction`](@ref) into its exact momentum-routed Fourier representation.
 """
-function fourier_transform(diagram::Diagram{S,E1,E2}) where {S<:Statistics,E1,E2}
+function fourier_transform(diagram::Diagram{S}) where {S<:Statistics}
     _, _, lowered = _canonical_fourier_source(diagram)
     return lowered
 end
 
 """Transform and derivative-consume a collection of coordinate-space diagrams."""
-function fourier_transform(
-    diagrams::Diagrams{C,S,E1,E2}
-) where {C<:Number,S<:Statistics,E1,E2}
-    out = FourierDiagrams{C,S,E1,E2}()
+function fourier_transform(diagrams::Diagrams{C,S}) where {C<:Number,S<:Statistics}
+    out = FourierDiagrams{C,S}()
     for (diagram, coefficient) in diagrams
         graph, kinematic, _ = _canonical_fourier_source(diagram)
         _push_fourier!(out, graph, coefficient, kinematic)
@@ -269,29 +266,25 @@ function fourier_transform(
 end
 
 """Exact Fourier-space dressed propagator."""
-const FourierDressedPropagator{C,S,O,E1,E2} = DressedPropagator{
-    FourierDiagrams{C,S,E1,E2},S,O,Nothing
-}
+const FourierDressedPropagator{C,S} = DressedPropagator{FourierDiagrams{C,S},S,Nothing}
 
 function fourier_transform(
-    G::CoordinateDressedPropagator{C,S,O,E1,E2}
-) where {C<:Number,S<:Statistics,O,E1,E2}
+    G::CoordinateDressedPropagator{C,S}
+) where {C<:Number,S<:Statistics}
     return DressedPropagator(
         fourier_transform(G.keldysh),
         fourier_transform(G.retarded),
         fourier_transform(G.advanced),
-        Val(O),
+        G.order,
         G.parameter,
         G.target,
     )
 end
 
 """Exact Fourier-space self-energy."""
-const FourierSelfEnergy{C,S,O,E1,E2} = SelfEnergy{FourierDiagrams{C,S,E1,E2},S,O,Nothing}
+const FourierSelfEnergy{C,S} = SelfEnergy{FourierDiagrams{C,S},S,Nothing}
 
-function _amputate_fourier_graph(
-    graph::FourierDiagram{S,E,E2,Nothing}, ::Val{SE}, ::Val{ST}
-) where {S<:Statistics,E,E2,SE,ST}
+function _amputate_fourier_graph(graph::FourierDiagram{S,Nothing}) where {S<:Statistics}
     edges = Edge{S}[]
     momenta = LinearMomentum[]
     for (edge, momentum) in zip(contractions(graph.coordinate), graph.edge_momenta)
@@ -299,16 +292,11 @@ function _amputate_fourier_graph(
         push!(edges, edge)
         push!(momenta, momentum)
     end
-    length(edges) == SE ||
-        error("Fourier self-energy amputation found the wrong bulk-edge count")
-
-    fixed_edges = FixedVector{SE,Edge{S}}(edges)
-    coordinate = Diagram(fixed_edges, Val(ST))
-    fixed_momenta = FixedVector{SE,LinearMomentum}(momenta)
-    return FourierDiagram{S,SE,ST,Nothing}(
+    coordinate = Diagram(edges)
+    return FourierDiagram{S,Nothing}(
         coordinate,
         graph.basis,
-        fixed_momenta,
+        momenta,
         graph.external_count,
         graph.loop_count,
         nothing,
@@ -316,26 +304,22 @@ function _amputate_fourier_graph(
 end
 
 function construct_fourier_self_energy!(
-    self_energy::SmallCollections.SmallDict,
-    diagrams::FourierDiagrams{C,S,E,E2},
-    ::Val{SE},
-    ::Val{ST},
-) where {C<:Number,S<:Statistics,E,E2,SE,ST}
+    self_energy::SmallCollections.SmallDict, diagrams::FourierDiagrams{C,S}
+) where {C<:Number,S<:Statistics}
     for (graph, contributions) in diagrams
         coordinate_edges = contractions(graph.coordinate)
         is_irreducible(coordinate_edges) || continue
 
-        categories = position_category.(coordinate_edges)
-        types = propagator_type.(coordinate_edges)
-        external_types = SmallCollections.SmallDict{E,Symbol,PropagatorType.T}(
-            category => propagator for (category, propagator) in zip(categories, types)
-        )
+        external_types = Dict{Symbol,PropagatorType.T}()
+        for edge in coordinate_edges
+            external_types[position_category(edge)] = propagator_type(edge)
+        end
         if is_keldysh(external_types[:out]) && is_keldysh(external_types[:in])
             continue
         end
 
         component = self_energy_type(S, external_types)
-        amputated = _amputate_fourier_graph(graph, Val(SE), Val(ST))
+        amputated = _amputate_fourier_graph(graph)
         for contribution in contributions
             _push_fourier!(
                 self_energy[component],
@@ -349,22 +333,20 @@ function construct_fourier_self_energy!(
 end
 
 function _fourier_self_energy(
-    G::FourierDressedPropagator{C,S,O,E1,E2}
-) where {C<:Number,S<:Statistics,O,E1,E2}
-    SE = E1 - 2
-    ST = max_edges(O)
-    D = FourierDiagrams{C,S,SE,ST}
+    G::FourierDressedPropagator{C,S}
+) where {C<:Number,S<:Statistics}
+    D = FourierDiagrams{C,S}
     self_energy = SmallCollections.SmallDict{3,PropagatorType.T,D}((
         PropagatorType.Advanced => D(),
         PropagatorType.Retarded => D(),
         PropagatorType.Keldysh => D(),
     ))
-    construct_fourier_self_energy!(self_energy, G.keldysh, Val(SE), Val(ST))
+    construct_fourier_self_energy!(self_energy, G.keldysh)
     return SelfEnergy(
         self_energy[PropagatorType.Keldysh],
         self_energy[PropagatorType.Retarded],
         self_energy[PropagatorType.Advanced],
-        Val(O),
+        G.order,
         G.parameter,
         G.target,
     )
@@ -388,9 +370,9 @@ function fourier_transform(::CoordinateSelfEnergy)
 end
 
 function _skeleton_fourier_diagrams(
-    diagrams::FourierDiagrams{C,S,E1,E2}
-) where {C<:Number,S<:Statistics,E1,E2}
-    out = FourierDiagrams{C,S,E1,E2}()
+    diagrams::FourierDiagrams{C,S}
+) where {C<:Number,S<:Statistics}
+    out = FourierDiagrams{C,S}()
     for (graph, contributions) in diagrams
         coordinate_edges = contractions(graph.coordinate)
         is_two_particle_irreducible(coordinate_edges) || continue
@@ -399,13 +381,13 @@ function _skeleton_fourier_diagrams(
     return out
 end
 
-function skeleton_self_energy(G::FourierDressedPropagator{C,S,O}) where {C,S,O}
+function skeleton_self_energy(G::FourierDressedPropagator{C,S}) where {C,S}
     Σ = SelfEnergy(G)
     return SelfEnergy(
         _skeleton_fourier_diagrams(Σ.keldysh),
         _skeleton_fourier_diagrams(Σ.retarded),
         _skeleton_fourier_diagrams(Σ.advanced),
-        Val(O),
+        Σ.order,
         Σ.parameter,
         Σ.target,
     )

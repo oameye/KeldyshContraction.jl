@@ -387,18 +387,19 @@ end
 """
 Exact affine Kadanoff--Baym collision `I_coll = I_0 + F_target(k) I_1` tagged by stage.
 """
-struct AffineCollision{Expr,C<:Number,S<:Statistics,O,G,Ctx<:AbstractWignerContext,Tag}
+struct AffineCollision{Expr,C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext,Tag}
     offset::Expr
     distribution_coefficient::Expr
+    order::Int
     target::FieldFamily{S}
     parameter::ParameterMonomial
     context::Ctx
 end
 
-order(::AffineCollision{Expr,C,S,O}) where {Expr,C,S,O} = O
+order(collision::AffineCollision) = collision.order
 statistics(::AffineCollision{Expr,C,S}) where {Expr,C,S} = S
 parameters(collision::AffineCollision) = collision.parameter
-gradient_order(::AffineCollision{Expr,C,S,O,G}) where {Expr,C,S,O,G} = Val(G)
+gradient_order(::AffineCollision{Expr,C,S,G}) where {Expr,C,S,G} = Val(G)
 wigner_context(collision::AffineCollision) = collision.context
 target_family(collision::AffineCollision) = collision.target
 collision_offset(collision::AffineCollision) = collision.offset
@@ -407,8 +408,7 @@ function collision_distribution_coefficient(collision::AffineCollision)
 end
 
 function Base.isequal(
-    a::AffineCollision{Ea,C1,S1,O1,G1,Ctx1,Tag1},
-    b::AffineCollision{Eb,C2,S2,O2,G2,Ctx2,Tag2},
+    a::AffineCollision{Ea,C1,S1,G1,Ctx1,Tag1}, b::AffineCollision{Eb,C2,S2,G2,Ctx2,Tag2}
 ) where {
     Ea,
     Eb,
@@ -416,8 +416,6 @@ function Base.isequal(
     C2<:Number,
     S1<:Statistics,
     S2<:Statistics,
-    O1,
-    O2,
     G1,
     G2,
     Ctx1<:AbstractWignerContext,
@@ -427,7 +425,7 @@ function Base.isequal(
 }
     return S1 === S2 &&
            Tag1 === Tag2 &&
-           O1 == O2 &&
+           a.order == b.order &&
            G1 == G2 &&
            isequal(a.offset, b.offset) &&
            isequal(a.distribution_coefficient, b.distribution_coefficient) &&
@@ -437,15 +435,15 @@ function Base.isequal(
 end
 Base.:(==)(a::AffineCollision, b::AffineCollision) = isequal(a, b)
 function Base.hash(
-    c::AffineCollision{Expr,C,S,O,G,Ctx,Tag}, h::UInt
-) where {Expr,C,S,O,G,Ctx,Tag}
+    c::AffineCollision{Expr,C,S,G,Ctx,Tag}, h::UInt
+) where {Expr,C,S,G,Ctx,Tag}
     return hash(
         Tag,
         hash(
             AffineCollision,
             hash(
                 (
-                    O,
+                    c.order,
                     G,
                     c.offset,
                     c.distribution_coefficient,
@@ -464,20 +462,21 @@ Regular-plus-blocked kernel container tagged by stage (`:reduced_collision`,
 `:spectral_self_energy`, `:background_spectral_self_energy`, or
 `:integrand_spectral_self_energy`).
 """
-struct RegularBlockedKernel{K,V,B,U,S<:Statistics,O,G,Ctx<:AbstractWignerContext,Tag}
+struct RegularBlockedKernel{K,V,B,U,S<:Statistics,G,Ctx<:AbstractWignerContext,Tag}
     regular::Dict{K,V}
     blocked::B
     unresolved::U
+    order::Int
     target::FieldFamily{S}
     parameter::ParameterMonomial
     context::Ctx
 end
 
-order(::RegularBlockedKernel{K,V,B,U,S,O}) where {K,V,B,U,S,O} = O
+order(kernel::RegularBlockedKernel) = kernel.order
 statistics(::RegularBlockedKernel{K,V,B,U,S}) where {K,V,B,U,S} = S
 target_family(kernel::RegularBlockedKernel) = kernel.target
 parameters(kernel::RegularBlockedKernel) = kernel.parameter
-gradient_order(::RegularBlockedKernel{K,V,B,U,S,O,G}) where {K,V,B,U,S,O,G} = Val(G)
+gradient_order(::RegularBlockedKernel{K,V,B,U,S,G}) where {K,V,B,U,S,G} = Val(G)
 wigner_context(kernel::RegularBlockedKernel) = kernel.context
 
 function Base.isempty(kernel::RegularBlockedKernel)
@@ -489,8 +488,8 @@ Base.iterate(kernel::RegularBlockedKernel) = iterate(kernel.regular)
 Base.iterate(kernel::RegularBlockedKernel, state) = iterate(kernel.regular, state)
 
 function Base.isequal(
-    a::RegularBlockedKernel{Ka,Va,Ba,Ua,S1,O1,G1,Ctx1,Tag1},
-    b::RegularBlockedKernel{Kb,Vb,Bb,Ub,S2,O2,G2,Ctx2,Tag2},
+    a::RegularBlockedKernel{Ka,Va,Ba,Ua,S1,G1,Ctx1,Tag1},
+    b::RegularBlockedKernel{Kb,Vb,Bb,Ub,S2,G2,Ctx2,Tag2},
 ) where {
     Ka,
     Kb,
@@ -502,8 +501,6 @@ function Base.isequal(
     Ub,
     S1<:Statistics,
     S2<:Statistics,
-    O1,
-    O2,
     G1,
     G2,
     Ctx1<:AbstractWignerContext,
@@ -513,7 +510,7 @@ function Base.isequal(
 }
     return S1 === S2 &&
            Tag1 === Tag2 &&
-           O1 == O2 &&
+           a.order == b.order &&
            G1 == G2 &&
            isequal(a.regular, b.regular) &&
            isequal(a.blocked, b.blocked) &&
@@ -524,15 +521,15 @@ function Base.isequal(
 end
 Base.:(==)(a::RegularBlockedKernel, b::RegularBlockedKernel) = isequal(a, b)
 function Base.hash(
-    k::RegularBlockedKernel{K,V,B,U,S,O,G,Ctx,Tag}, h::UInt
-) where {K,V,B,U,S,O,G,Ctx,Tag}
+    k::RegularBlockedKernel{K,V,B,U,S,G,Ctx,Tag}, h::UInt
+) where {K,V,B,U,S,G,Ctx,Tag}
     return hash(
         Tag,
         hash(
             RegularBlockedKernel,
             hash(
                 (
-                    O,
+                    k.order,
                     G,
                     k.regular,
                     k.blocked,
@@ -551,18 +548,19 @@ end
 Phase-space collision kernel container tagged by stage (`:collision`, `:linearized`,
 `:background_linearized`, or `:integrand_linearized`).
 """
-struct CollisionKernelData{K,V,S<:Statistics,O,G,Ctx<:AbstractWignerContext,Tag}
+struct CollisionKernelData{K,V,S<:Statistics,G,Ctx<:AbstractWignerContext,Tag}
     terms::Dict{K,V}
+    order::Int
     target::FieldFamily{S}
     parameter::ParameterMonomial
     context::Ctx
 end
 
-order(::CollisionKernelData{K,V,S,O}) where {K,V,S,O} = O
+order(kernel::CollisionKernelData) = kernel.order
 statistics(::CollisionKernelData{K,V,S}) where {K,V,S} = S
 target_family(kernel::CollisionKernelData) = kernel.target
 parameters(kernel::CollisionKernelData) = kernel.parameter
-gradient_order(::CollisionKernelData{K,V,S,O,G}) where {K,V,S,O,G} = Val(G)
+gradient_order(::CollisionKernelData{K,V,S,G}) where {K,V,S,G} = Val(G)
 wigner_context(kernel::CollisionKernelData) = kernel.context
 Base.length(kernel::CollisionKernelData) = length(kernel.terms)
 Base.isempty(kernel::CollisionKernelData) = isempty(kernel.terms)
@@ -571,8 +569,8 @@ Base.iterate(kernel::CollisionKernelData) = iterate(kernel.terms)
 Base.iterate(kernel::CollisionKernelData, state) = iterate(kernel.terms, state)
 
 function Base.isequal(
-    a::CollisionKernelData{Ka,Va,S1,O1,G1,Ctx1,Tag1},
-    b::CollisionKernelData{Kb,Vb,S2,O2,G2,Ctx2,Tag2},
+    a::CollisionKernelData{Ka,Va,S1,G1,Ctx1,Tag1},
+    b::CollisionKernelData{Kb,Vb,S2,G2,Ctx2,Tag2},
 ) where {
     Ka,
     Kb,
@@ -580,8 +578,6 @@ function Base.isequal(
     Vb,
     S1<:Statistics,
     S2<:Statistics,
-    O1,
-    O2,
     G1,
     G2,
     Ctx1<:AbstractWignerContext,
@@ -591,7 +587,7 @@ function Base.isequal(
 }
     return S1 === S2 &&
            Tag1 === Tag2 &&
-           O1 == O2 &&
+           a.order == b.order &&
            G1 == G2 &&
            isequal(a.terms, b.terms) &&
            isequal(a.target, b.target) &&
@@ -600,12 +596,13 @@ function Base.isequal(
 end
 Base.:(==)(a::CollisionKernelData, b::CollisionKernelData) = isequal(a, b)
 function Base.hash(
-    k::CollisionKernelData{K,V,S,O,G,Ctx,Tag}, h::UInt
-) where {K,V,S,O,G,Ctx,Tag}
+    k::CollisionKernelData{K,V,S,G,Ctx,Tag}, h::UInt
+) where {K,V,S,G,Ctx,Tag}
     return hash(
         Tag,
         hash(
-            CollisionKernelData, hash((O, G, k.terms, k.target, k.parameter, k.context), h)
+            CollisionKernelData,
+            hash((k.order, G, k.terms, k.target, k.parameter, k.context), h),
         ),
     )
 end

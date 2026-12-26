@@ -1,53 +1,68 @@
-struct Diagram{S<:Statistics,E1,E2}
-    contractions::FixedVector{E1,Edge{S}}
-    topology::FixedVector{E2,Int}
+struct Diagram{S<:Statistics}
+    contractions::Vector{Edge{S}}
+    topology::Vector{Int}
+    cached_hash::UInt
+end
+
+function Diagram(edges::Vector{Edge{S}}, topology::Vector{Int}) where {S<:Statistics}
+    return Diagram{S}(edges, topology, hash(edges))
+end
+
+function Diagram(contractions::Vector{Contraction{S}}) where {S<:Statistics}
+    @assert !isempty(contractions) "Contraction vector must not be empty"
+    sorted = sort(contractions; by=sort_by_position_and_type)
+    edges = Edge{S}[Edge(c) for c in sorted]
+    return Diagram(edges, canonical_topology(edges))
 end
 
 function Diagram(
     contractions::Vector{Contraction{S}}, ::Val{E}, ::Val{E2}
 ) where {S<:Statistics,E,E2}
     @assert length(contractions) == E "The supplied Val{edges} must match the contraction count"
-    @assert E > 0 "Contraction vector must not be empty"
-    sort!(contractions; by=sort_by_position_and_type)
+    return Diagram(contractions)
+end
 
-    edges = SmallCollections.FixedVector{E,Edge{S}}(Edge(c) for c in contractions)
-    return Diagram(edges, Val(E2))
+function Diagram(contractions::Vector{Tuple{Field{S},Field{S}}}) where {S<:Statistics}
+    converted = Contraction{S}[Contraction(c) for c in contractions]
+    return Diagram(converted)
 end
 
 function Diagram(
     contractions::Vector{Tuple{Field{S},Field{S}}}, ::Val{E}, ::Val{E2}
 ) where {S<:Statistics,E,E2}
-    converted = Contraction{S}[Contraction(c) for c in contractions]
-    return Diagram(converted, Val(E), Val(E2))
+    @assert length(contractions) == E "The supplied Val{edges} must match the contraction count"
+    return Diagram(contractions)
+end
+
+function Diagram(edges::Vector{Edge{S}}) where {S<:Statistics}
+    sorted = sort(edges; by=sort_by_position_and_type)
+    return Diagram(sorted, canonical_topology(sorted))
 end
 
 function Diagram(edges::Vector{Edge{S}}, ::Val{E}, ::Val{E2}) where {S<:Statistics,E,E2}
     @assert length(edges) == E "The supplied Val{edges} must match the contraction count"
-    @assert E > 0 "Edge vector must not be empty"
-    sort!(edges; by=sort_by_position_and_type)
-    return Diagram(FixedVector{E,Edge{S}}(edges), Val(E2))
+    return Diagram(edges)
 end
 
-function Diagram(edges::FixedVector{E,Edge{S}}, ::Val{E2}) where {S<:Statistics,E,E2}
-    topology = canonical_topology(edges, Val(E2))
-    @assert length(topology) == E2 "The supplied Val{topology} must match the topology size"
-    return Diagram{S,E,E2}(edges, topology)
+function Diagram(edges::AbstractVector{Edge{S}}, ::Val{E2}) where {S<:Statistics,E2}
+    vec_edges = Edge{S}[e for e in edges]
+    return Diagram(vec_edges, canonical_topology(vec_edges))
 end
 
-function Base.isequal(d1::Diagram{S,E1,E2}, d2::Diagram{S,E1,E2}) where {S,E1,E2}
-    return isequal(contractions(d1), contractions(d2))
+function Base.isequal(d1::Diagram{S}, d2::Diagram{S}) where {S}
+    return d1.cached_hash == d2.cached_hash && isequal(contractions(d1), contractions(d2))
 end
-Base.:(==)(d1::Diagram{S,E1,E2}, d2::Diagram{S,E1,E2}) where {S,E1,E2} = isequal(d1, d2)
-Base.hash(d::Diagram, h::UInt) = hash(contractions(d), h)
+Base.:(==)(d1::Diagram{S}, d2::Diagram{S}) where {S} = isequal(d1, d2)
+Base.hash(d::Diagram, h::UInt) = hash(d.cached_hash, h)
 contractions(d::Diagram) = d.contractions
 topology(d::Diagram) = d.topology
 topology_length(x::Int) = max(0, x - 4) # TODO review this
 
 Base.isempty(d::Diagram) = isempty(d.contractions)
 
-function set_reg_to_zero(d::Diagram{S,E1,E2}) where {S<:Statistics,E1,E2}
-    new_contractions = map(set_reg_to_zero, d.contractions)
-    return Diagram{S,E1,E2}(new_contractions, d.topology)
+function set_reg_to_zero(d::Diagram{S}) where {S<:Statistics}
+    new_contractions = Edge{S}[set_reg_to_zero(e) for e in d.contractions]
+    return Diagram(new_contractions, copy(d.topology))
 end
 
 ################
@@ -60,33 +75,29 @@ function diagram_coefficient_type(::Type{C}, ::Type{D}) where {C<:Number,D<:Numb
     return diagram_coefficient_type(promote_type(C, D))
 end
 
-struct Diagrams{C<:Number,S<:Statistics,E1,E2}
-    diagrams::Dict{Diagram{S,E1,E2},C}
+struct Diagrams{C<:Number,S<:Statistics}
+    diagrams::Dict{Diagram{S},C}
 
-    function Diagrams{C,S,E1,E2}(
-        diagrams::Dict{Diagram{S,E1,E2},C}
-    ) where {C<:Number,S<:Statistics,E1,E2}
+    function Diagrams{C,S}(diagrams::Dict{Diagram{S},C}) where {C<:Number,S<:Statistics}
         for diagram in keys(diagrams)
             diagrams[diagram] = _simplify(diagrams[diagram])
         end
-        return new{C,S,E1,E2}(diagrams)
+        return new{C,S}(diagrams)
     end
 end
 
-function Diagrams(diagrams::Dict{Diagram{S,E1,E2},C}) where {C<:Number,S<:Statistics,E1,E2}
-    return Diagrams{C,S,E1,E2}(diagrams)
+function Diagrams(diagrams::Dict{Diagram{S},C}) where {C<:Number,S<:Statistics}
+    return Diagrams{C,S}(diagrams)
 end
 
-function Diagrams{C,S,E1,E2}() where {C<:Number,S<:Statistics,E1,E2}
-    return Diagrams{C,S,E1,E2}(Dict{Diagram{S,E1,E2},C}())
+function Diagrams{C,S}() where {C<:Number,S<:Statistics}
+    return Diagrams{C,S}(Dict{Diagram{S},C}())
 end
 
-function Diagrams(
-    diagrams::Vector{Diagram{S,E1,E2}}, prefactor::C
-) where {C<:Number,S<:Statistics,E1,E2}
+function Diagrams(diagrams::Vector{Diagram{S}}, prefactor::C) where {C<:Number,S<:Statistics}
     value = _simplify(prefactor)
-    dict = Dict{Diagram{S,E1,E2},C}(d => value for d in diagrams)
-    return Diagrams{C,S,E1,E2}(dict)
+    dict = Dict{Diagram{S},C}(d => value for d in diagrams)
+    return Diagrams{C,S}(dict)
 end
 
 function Diagrams(
@@ -99,23 +110,22 @@ function Diagrams(
     D = diagram_coefficient_type(C)
     imag_factor = convert(D, im^E)
     value = convert(D, prefactor)
-    dict = Dict{Diagram{S,E,E2},D}(
-        Diagram(cn, Val(E), Val(E2)) => _simplify(imag_factor * value) for
-        cn in contractions
+    dict = Dict{Diagram{S},D}(
+        Diagram(cn) => _simplify(imag_factor * value) for cn in contractions
     )
-    return Diagrams{D,S,E,E2}(dict)
+    return Diagrams{D,S}(dict)
 end
 
-function Base.isequal(d1::Diagrams{C,S,E1,E2}, d2::Diagrams{C,S,E1,E2}) where {C,S,E1,E2}
+function Base.isequal(d1::Diagrams{C,S}, d2::Diagrams{C,S}) where {C,S}
     return isequal(d1.diagrams, d2.diagrams)
 end
-function Base.:(==)(d1::Diagrams{C,S,E1,E2}, d2::Diagrams{C,S,E1,E2}) where {C,S,E1,E2}
+function Base.:(==)(d1::Diagrams{C,S}, d2::Diagrams{C,S}) where {C,S}
     return isequal(d1, d2)
 end
 Base.hash(d::Diagrams, h::UInt) = hash(d.diagrams, h)
 Base.iszero(d::Diagrams) = isempty(d.diagrams)
-function SmallCollections.default(::Type{Diagrams{C,S,E1,E2}}) where {C,S,E1,E2}
-    return Diagrams{C,S,E1,E2}()
+function SmallCollections.default(::Type{Diagrams{C,S}}) where {C,S}
+    return Diagrams{C,S}()
 end
 
 number_of_propagators(a::QMul) = length(a) ÷ 2
@@ -123,8 +133,8 @@ number_of_propagators(a::QAdd) = length(first(a.arguments)) ÷ 2
 number_of_propagators(L::InteractionLagrangian) = length(first(L.lagrangian.arguments)) ÷ 2
 
 function Base.push!(
-    collection::Diagrams{C,S,E1,E2}, diagram::Diagram{S,E1,E2}, prefactor::Number
-) where {C<:Number,S<:Statistics,E1,E2}
+    collection::Diagrams{C,S}, diagram::Diagram{S}, prefactor::Number
+) where {C<:Number,S<:Statistics}
     value = _simplify(convert(C, prefactor))
     if haskey(collection.diagrams, diagram)
         combined = _simplify(collection.diagrams[diagram] + value)
@@ -147,14 +157,14 @@ end
 Base.collect(collection::Diagrams) = collect(keys(collection.diagrams))
 
 function Base.:*(
-    prefactor::P, collection::Diagrams{C,S,E1,E2}
-) where {P<:Number,C<:Number,S<:Statistics,E1,E2}
+    prefactor::P, collection::Diagrams{C,S}
+) where {P<:Number,C<:Number,S<:Statistics}
     D = promote_type(P, C)
     p = convert(D, prefactor)
-    dict = Dict{Diagram{S,E1,E2},D}(
+    dict = Dict{Diagram{S},D}(
         diagram => _simplify(p * convert(D, value)) for (diagram, value) in collection
     )
-    return Diagrams{D,S,E1,E2}(dict)
+    return Diagrams{D,S}(dict)
 end
 Base.:*(diagrams::Diagrams, prefactor::Number) = prefactor * diagrams
 
@@ -162,11 +172,11 @@ Base.iterate(collection::Diagrams) = iterate(collection.diagrams)
 Base.iterate(collection::Diagrams, state) = iterate(collection.diagrams, state)
 Base.pairs(collection::Diagrams) = pairs(collection.diagrams)
 Base.length(collection::Diagrams) = length(collection.diagrams)
-Base.eltype(::Type{Diagrams{C,S,E1,E2}}) where {C,S,E1,E2} = Pair{Diagram{S,E1,E2},C}
+Base.eltype(::Type{Diagrams{C,S}}) where {C,S} = Pair{Diagram{S},C}
 
-function Base.adjoint(d::Diagrams{C,S,E1,E2}) where {C<:Number,S<:Statistics,E1,E2}
-    dict = Dict{Diagram{S,E1,E2},C}(adjoint_diagram(pair) for pair in d)
-    return Diagrams{C,S,E1,E2}(dict)
+function Base.adjoint(d::Diagrams{C,S}) where {C<:Number,S<:Statistics}
+    dict = Dict{Diagram{S},C}(adjoint_diagram(pair) for pair in d)
+    return Diagrams{C,S}(dict)
 end
 
 balanced_orientation(c::Contraction)::Bool = balanced_orientation(fields(c))
@@ -325,8 +335,8 @@ function with_external_legs(d::Diagram{S}) where {S<:Statistics}
 end
 
 function adjoint_diagram(
-    pair::Pair{Diagram{S,E1,E2},C}
-)::Pair{Diagram{S,E1,E2},C} where {C<:Number,S<:Statistics,E1,E2}
+    pair::Pair{Diagram{S},C}
+)::Pair{Diagram{S},C} where {C<:Number,S<:Statistics}
     d, prefactor = pair
     _contractions = contractions(d)
     minus_signs = count(is_keldysh, _contractions)
@@ -344,14 +354,13 @@ function adjoint_diagram(
         Edge{S}[Edge(c.out, c.in, propagator_type(c)) for c in kept]
     end
 
-    sorted_adjoint_edges = sort(collect(adjoint_edges); by=sort_by_position_and_type)
-    edges = SmallCollections.FixedVector{E1,Edge{S}}(e for e in sorted_adjoint_edges)
-    diagram = Diagram(edges, Val(E2))
+    sorted_adjoint_edges = sort(adjoint_edges; by=sort_by_position_and_type)
+    diagram = Diagram(sorted_adjoint_edges, canonical_topology(sorted_adjoint_edges))
     return diagram => convert(C, _simplify(adjoint(prefactor′)))
 end
 
-function set_reg_to_zero(d::Diagrams{C,S,E1,E2}) where {C<:Number,S<:Statistics,E1,E2}
-    diagrams = Diagrams{C,S,E1,E2}()
+function set_reg_to_zero(d::Diagrams{C,S}) where {C<:Number,S<:Statistics}
+    diagrams = Diagrams{C,S}()
     for (diagram, value) in d
         push!(diagrams, set_reg_to_zero(diagram), value)
     end
@@ -366,17 +375,16 @@ Keldysh component, orientation, regularisation, and propagator type. `Diagram.to
 different contract: it identifies the undirected bulk multigraph up to isomorphism, independently
 of physical edge colors (see `topology_signature`).
 """
-function canonical_topology(
-    edges::FixedVector{E,Edge{S}}, ::Val{E2}
-) where {S<:Statistics,E,E2}
-    return topology_signature(edges, Val(E2))
-end
+canonical_topology(edges::AbstractVector{Edge{S}}) where {S<:Statistics} =
+    topology_signature(edges)
+canonical_topology(edges::AbstractVector{Edge{S}}, ::Val{E2}) where {S<:Statistics,E2} =
+    topology_signature(edges)
 
-function topologies(ds::Diagrams{C,S,E1,E2}) where {C<:Number,S<:Statistics,E1,E2}
+function topologies(ds::Diagrams{C,S}) where {C<:Number,S<:Statistics}
     terms = collect(keys(ds.diagrams))
     diagram_topologies = getfield.(terms, :topology)
     _topologies = unique(diagram_topologies)
-    result = Dict{FixedVector{E2,Int},Vector{Diagram{S,E1,E2}}}()
+    result = Dict{Vector{Int},Vector{Diagram{S}}}()
     for topology in _topologies
         idxs = findall(
             i ->

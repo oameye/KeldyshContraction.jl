@@ -7,7 +7,7 @@ using EnumX: @enumx
 using TermInterface: TermInterface
 using SymbolicUtils: SymbolicUtils, arguments
 using Combinatorics: Combinatorics
-using SmallCollections: SmallCollections, FixedVector
+using SmallCollections: SmallCollections
 using GraphCombinations:
     GraphCombinations,
     AbstractTransport,

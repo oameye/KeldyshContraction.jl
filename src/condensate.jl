@@ -547,15 +547,15 @@ function differentiate_background(
 end
 
 function differentiate_background(
-    Γ::TwoPIEffectiveAction{BackgroundPolynomial{C},S,O,E,E2}, var::BackgroundField
-) where {C<:Number,S<:Statistics,O,E,E2}
-    diagrams = Dict{TwoPIDiagram{S,E,E2},BackgroundPolynomial{C}}()
+    Γ::TwoPIEffectiveAction{BackgroundPolynomial{C},S}, var::BackgroundField
+) where {C<:Number,S<:Statistics}
+    diagrams = Dict{TwoPIDiagram{S},BackgroundPolynomial{C}}()
     for (diagram, coeff) in Γ.diagrams
         dcoeff = differentiate_background(coeff, var)
         iszero(dcoeff) || (diagrams[diagram] = dcoeff)
     end
-    return TwoPIEffectiveAction{BackgroundPolynomial{C},S,O,E,E2}(
-        diagrams, Γ.parameter, copy(Γ.families)
+    return TwoPIEffectiveAction{BackgroundPolynomial{C},S}(
+        diagrams, Γ.order, Γ.parameter, copy(Γ.families)
     )
 end
 
@@ -595,9 +595,9 @@ function set_quantum_background_zero(
 end
 
 function set_quantum_background_zero(
-    d::Diagrams{BackgroundPolynomial{C},S,E1,E2}
-) where {C<:Number,S<:Statistics,E1,E2}
-    out = Diagrams{BackgroundPolynomial{C},S,E1,E2}()
+    d::Diagrams{BackgroundPolynomial{C},S}
+) where {C<:Number,S<:Statistics}
+    out = Diagrams{BackgroundPolynomial{C},S}()
     for (diagram, coeff) in d
         reduced = set_quantum_background_zero(coeff)
         iszero(reduced) || push!(out, diagram, reduced)
@@ -606,26 +606,26 @@ function set_quantum_background_zero(
 end
 
 function set_quantum_background_zero(
-    Γ::TwoPIEffectiveAction{BackgroundPolynomial{C},S,O,E,E2}
-) where {C<:Number,S<:Statistics,O,E,E2}
-    diagrams = Dict{TwoPIDiagram{S,E,E2},BackgroundPolynomial{C}}()
+    Γ::TwoPIEffectiveAction{BackgroundPolynomial{C},S}
+) where {C<:Number,S<:Statistics}
+    diagrams = Dict{TwoPIDiagram{S},BackgroundPolynomial{C}}()
     for (diagram, coeff) in Γ.diagrams
         reduced = set_quantum_background_zero(coeff)
         iszero(reduced) || (diagrams[diagram] = reduced)
     end
-    return TwoPIEffectiveAction{BackgroundPolynomial{C},S,O,E,E2}(
-        diagrams, Γ.parameter, copy(Γ.families)
+    return TwoPIEffectiveAction{BackgroundPolynomial{C},S}(
+        diagrams, Γ.order, Γ.parameter, copy(Γ.families)
     )
 end
 
 function set_quantum_background_zero(
-    Σ::CoordinateSelfEnergy{BackgroundPolynomial{C},S,O,E1,E2}
-) where {C<:Number,S<:Statistics,O,E1,E2}
+    Σ::CoordinateSelfEnergy{BackgroundPolynomial{C},S}
+) where {C<:Number,S<:Statistics}
     return SelfEnergy(
         set_quantum_background_zero(Σ.keldysh),
         set_quantum_background_zero(Σ.retarded),
         set_quantum_background_zero(Σ.advanced),
-        Val(O),
+        Σ.order,
         Σ.parameter,
         Σ.target,
     )
@@ -1395,9 +1395,11 @@ differentiating a [`TwoPIEffectiveAction`](@ref) with respect to a quantum backg
 # Fields
 $(DocStringExtensions.FIELDS)
 """
-struct TwoPIOnePointEOM{C<:Number,S<:Statistics,O,E,E2}
+struct TwoPIOnePointEOM{C<:Number,S<:Statistics}
     "2PI vacuum diagrams with coefficients differentiated with respect to `variable` at `φ_q = 0`."
-    diagrams::Dict{TwoPIDiagram{S,E,E2},BackgroundPolynomial{C}}
+    diagrams::Dict{TwoPIDiagram{S},BackgroundPolynomial{C}}
+    "Perturbation order."
+    order::Int
     "Quantum background variable with respect to which Γ₂ was differentiated."
     variable::BackgroundField
     "Canonical perturbation-parameter monomial."
@@ -1409,7 +1411,7 @@ end
 """Return a copy of the differentiated 2PI condensate EOM diagram map."""
 twopi_eom_terms(eom::TwoPIOnePointEOM) = copy(eom.diagrams)
 
-order(::TwoPIOnePointEOM{C,S,O}) where {C,S,O} = O
+order(eom::TwoPIOnePointEOM) = eom.order
 statistics(::TwoPIOnePointEOM{C,S}) where {C,S} = S
 parameters(eom::TwoPIOnePointEOM) = eom.parameter
 field_families(eom::TwoPIOnePointEOM) = copy(eom.families)
@@ -1418,24 +1420,24 @@ Base.iszero(eom::TwoPIOnePointEOM) = isempty(eom.diagrams)
 Base.pairs(eom::TwoPIOnePointEOM) = pairs(eom.diagrams)
 
 function Base.isequal(
-    a::TwoPIOnePointEOM{C1,S,O1,E,E2}, b::TwoPIOnePointEOM{C2,S,O2,E,E2}
-) where {C1<:Number,C2<:Number,S<:Statistics,O1,O2,E,E2}
-    return O1 == O2 &&
+    a::TwoPIOnePointEOM{C1,S}, b::TwoPIOnePointEOM{C2,S}
+) where {C1<:Number,C2<:Number,S<:Statistics}
+    return a.order == b.order &&
            isequal(a.diagrams, b.diagrams) &&
            isequal(a.variable, b.variable) &&
            isequal(a.parameter, b.parameter) &&
            isequal(a.families, b.families)
 end
 function Base.:(==)(
-    a::TwoPIOnePointEOM{C1,S,O1,E,E2}, b::TwoPIOnePointEOM{C2,S,O2,E,E2}
-) where {C1<:Number,C2<:Number,S<:Statistics,O1,O2,E,E2}
+    a::TwoPIOnePointEOM{C1,S}, b::TwoPIOnePointEOM{C2,S}
+) where {C1<:Number,C2<:Number,S<:Statistics}
     return isequal(a, b)
 end
-function Base.hash(eom::TwoPIOnePointEOM{C,S,O}, h::UInt) where {C,S,O}
+function Base.hash(eom::TwoPIOnePointEOM, h::UInt)
     return hash(
         TwoPIOnePointEOM,
         hash(
-            O,
+            eom.order,
             hash(
                 eom.families, hash(eom.parameter, hash(eom.variable, hash(eom.diagrams, h)))
             ),
@@ -1503,11 +1505,11 @@ function one_point_eom(
 end
 
 function one_point_eom(
-    Γ::TwoPIEffectiveAction{BackgroundPolynomial{C},S,O,E,E2},
+    Γ::TwoPIEffectiveAction{BackgroundPolynomial{C},S},
     var::BackgroundField;
     physical::Bool=true,
-) where {C<:Number,S<:Statistics,O,E,E2}
-    diagrams = Dict{TwoPIDiagram{S,E,E2},BackgroundPolynomial{C}}()
+) where {C<:Number,S<:Statistics}
+    diagrams = Dict{TwoPIDiagram{S},BackgroundPolynomial{C}}()
     for (diagram, coeff) in Γ.diagrams
         dcoeff = set_quantum_background_zero(differentiate_background(coeff, var))
         iszero(dcoeff) && continue
@@ -1516,5 +1518,5 @@ function one_point_eom(
         end
         diagrams[diagram] = dcoeff
     end
-    return TwoPIOnePointEOM{C,S,O,E,E2}(diagrams, var, Γ.parameter, copy(Γ.families))
+    return TwoPIOnePointEOM{C,S}(diagrams, Γ.order, var, Γ.parameter, copy(Γ.families))
 end

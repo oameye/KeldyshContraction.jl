@@ -23,13 +23,12 @@ normalization `C_n = σ I/2`. Causal-frequency blockers and unresolved finite-Tr
 retained explicitly, so no linewidth is manufactured when the strict quasiparticle reduction is
 not defined.
 """
-const SpectralSelfEnergyKernel{C,S,O,E1,E2,G,Ctx} = RegularBlockedKernel{
+const SpectralSelfEnergyKernel{C,S,G,Ctx} = RegularBlockedKernel{
     SpectralSelfEnergySector{S},
     OccupationPolynomial{C,S},
     Dict{TrotterFrequencyGroupKey{S},TrotterFrequencyBlockedContribution{C,S}},
-    Vector{TrotterFrequencyState{C,S,E1,E2}},
+    Vector{TrotterFrequencyState{C,S}},
     S,
-    O,
     G,
     Ctx,
     :spectral_self_energy,
@@ -56,12 +55,12 @@ function _spectral_self_energy_sector(sector)
 end
 
 function _spectral_self_energy_frequency_problem(
-    Σ::KineticSelfEnergy{C,S,O,E1,E2,G,Ctx}
-) where {C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext}
+    Σ::KineticSelfEnergy{C,S,G,Ctx}
+) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
     spectral = _spectral_dispersive_expression(spectral_self_energy(Σ))
-    empty = SpectralDispersiveExpression{C,S,E1,E2,G,Ctx}(wigner_context(Σ))
-    return SpectralDispersiveCollision{C,S,O,E1,E2,G,Ctx}(
-        spectral, empty, target_family(Σ), parameters(Σ), wigner_context(Σ)
+    empty = SpectralDispersiveExpression{C,S,G,Ctx}(wigner_context(Σ))
+    return SpectralDispersiveCollision{C,S,G,Ctx}(
+        spectral, empty, Σ.order, target_family(Σ), parameters(Σ), wigner_context(Σ)
     )
 end
 
@@ -91,11 +90,11 @@ function _convert_blocked_terms(
 end
 
 function _convert_trotter_terms(
-    ::Type{D}, unresolved::Vector{TrotterFrequencyState{C,S,E1,E2}}
-) where {D<:Number,C<:Number,S<:Statistics,E1,E2}
+    ::Type{D}, unresolved::Vector{TrotterFrequencyState{C,S}}
+) where {D<:Number,C<:Number,S<:Statistics}
     D === C && return copy(unresolved)
-    return TrotterFrequencyState{D,S,E1,E2}[
-        TrotterFrequencyState{D,S,E1,E2}(
+    return TrotterFrequencyState{D,S}[
+        TrotterFrequencyState{D,S}(
             state.source,
             convert(D, state.coefficient),
             state.statistical,
@@ -119,8 +118,8 @@ engines. The statistical lowering is `occupation_substitute`, not
 normalization `σ/2`.
 """
 function spectral_self_energy_kernel(
-    Σ::KineticSelfEnergy{C,S,O,E1,E2,G,Ctx}
-) where {C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext}
+    Σ::KineticSelfEnergy{C,S,G,Ctx}
+) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
     reduced = reduce_frequencies(_spectral_self_energy_frequency_problem(Σ))
     occupation = _occupation_reduced_expression(
         reduced, occupation_substitute; collision_normalized=false
@@ -133,10 +132,11 @@ function spectral_self_energy_kernel(
         regular[_spectral_self_energy_sector(sector)] = polynomial
     end
 
-    return SpectralSelfEnergyKernel{D,S,O,E1,E2,G,Ctx}(
+    return SpectralSelfEnergyKernel{D,S,G,Ctx}(
         regular,
         _convert_blocked_terms(D, reduced_blocked_terms(reduced)),
         _convert_trotter_terms(D, reduced_trotter_terms(reduced)),
+        Σ.order,
         target_family(Σ),
         parameters(Σ),
         wigner_context(Σ),
@@ -157,13 +157,12 @@ turn a linewidth integrand into a scalar `Γ`.
     phase-space point. For a momentum-dependent distribution integrated over loop momenta,
     use [`MomentumOccupationBackground`](@ref).
 """
-const BackgroundSpectralSelfEnergyKernel{V,C,S,O,E1,E2,G,Ctx} = RegularBlockedKernel{
+const BackgroundSpectralSelfEnergyKernel{V,C,S,G,Ctx} = RegularBlockedKernel{
     SpectralSelfEnergySector{S},
     V,
     Dict{TrotterFrequencyGroupKey{S},TrotterFrequencyBlockedContribution{C,S}},
-    Vector{TrotterFrequencyState{C,S,E1,E2}},
+    Vector{TrotterFrequencyState{C,S}},
     S,
-    O,
     G,
     Ctx,
     :background_spectral_self_energy,
@@ -195,19 +194,20 @@ integrand at one fixed phase-space point, not the coefficient of the integral (s
 [`BackgroundSpectralSelfEnergyKernel`](@ref)).
 """
 function evaluate_spectral_self_energy_background(
-    kernel::SpectralSelfEnergyKernel{C,S,O,E1,E2,G,Ctx},
+    kernel::SpectralSelfEnergyKernel{C,S,G,Ctx},
     background::PointwiseOccupationBackground{V},
-) where {C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext,V<:Number}
+) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext,V<:Number}
     D = promote_type(C, V)
     regular = Dict{SpectralSelfEnergySector{S},D}()
     for (sector, polynomial) in spectral_self_energy_terms(kernel)
         value = convert(D, evaluate_occupation_polynomial(polynomial, background))
         iszero(value) || (regular[sector] = value)
     end
-    return BackgroundSpectralSelfEnergyKernel{D,C,S,O,E1,E2,G,Ctx}(
+    return BackgroundSpectralSelfEnergyKernel{D,C,S,G,Ctx}(
         regular,
         copy(spectral_self_energy_blocked_terms(kernel)),
         copy(spectral_self_energy_trotter_terms(kernel)),
+        kernel.order,
         target_family(kernel),
         parameters(kernel),
         wigner_context(kernel),

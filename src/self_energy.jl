@@ -1,31 +1,23 @@
 "Construct the self-energy from diagrams accepted by `keep`."
 function construct_self_energy!(
-    self_energy::SmallCollections.SmallDict, diagrams::Diagrams{C,S,E,E2}, keep::F
-) where {C<:Number,S<:Statistics,E,E2,F}
+    self_energy::SmallCollections.SmallDict, diagrams::Diagrams{C,S}, keep::F
+) where {C<:Number,S<:Statistics,F}
     for (diagram, prefactor) in diagrams
         _contractions = contractions(diagram)
         keep(_contractions) || continue
 
         positions = position_category.(_contractions)
         types_p = propagator_type.(_contractions)
-        dict = SmallCollections.SmallDict{E,Symbol,PropagatorType.T}(
-            p => t for (p, t) in zip(positions, types_p)
-        )
+        dict = Dict{Symbol,PropagatorType.T}(p => t for (p, t) in zip(positions, types_p))
 
         if is_keldysh(dict[:out]) && is_keldysh(dict[:in])
             continue
         end
 
-        # SmallCollections cannot build a zero-length FixedVector from a generator; a quadratic
-        # vertex at first order leaves no bulk propagator.
-        bulk_propagators = if E == 2
-            FixedVector{0,Edge{S}}(Edge{S}[])
-        else
-            FixedVector{E - 2,Edge{S}}(edge for edge in _contractions if is_bulk(edge))
-        end
+        bulk_propagators = Edge{S}[edge for edge in _contractions if is_bulk(edge)]
         push!(
             self_energy[self_energy_type(S, dict)],
-            Diagram(bulk_propagators, Val(E2)),
+            Diagram(bulk_propagators, canonical_topology(bulk_propagators)),
             prefactor,
         )
     end
@@ -37,17 +29,15 @@ function construct_self_energy!(self_energy::SmallCollections.SmallDict, diagram
 end
 
 function self_energy_result_type(
-    ::Type{CoordinateDressedPropagator{C,S,O,E1,E2}}
-) where {C<:Number,S<:Statistics,O,E1,E2}
-    return CoordinateSelfEnergy{C,S,O,E1 - 2,max_edges(O)}
+    ::Type{CoordinateDressedPropagator{C,S}}
+) where {C<:Number,S<:Statistics}
+    return CoordinateSelfEnergy{C,S}
 end
 
 function _self_energy(
-    G::CoordinateDressedPropagator{C,S,O,E1,E2}, keep::F
-) where {C<:Number,S<:Statistics,O,E1,E2,F}
-    SE = E1 - 2
-    ST = max_edges(O)
-    D = Diagrams{C,S,SE,ST}
+    G::CoordinateDressedPropagator{C,S}, keep::F
+) where {C<:Number,S<:Statistics,F}
+    D = Diagrams{C,S}
     self_energy = SmallCollections.SmallDict{3,PropagatorType.T,D}((
         PropagatorType.Advanced => D(),
         PropagatorType.Retarded => D(),
@@ -62,7 +52,7 @@ function _self_energy(
         self_energy[PropagatorType.Keldysh],
         self_energy[PropagatorType.Retarded],
         self_energy[PropagatorType.Advanced],
-        Val(O),
+        G.order,
         G.parameter,
         G.target,
     )
@@ -101,23 +91,22 @@ function skeleton_self_energy(G::CoordinateDressedPropagator)
 end
 
 """Collection of self-energies with distinct perturbation-parameter monomials."""
-struct SelfEnergySum{ΣT,O}
+struct SelfEnergySum{ΣT}
     arguments::Dict{ParameterMonomial,ΣT}
+    order::Int
 end
 
 SymbolicUtils.arguments(d::SelfEnergySum) = d.arguments
 Base.getindex(d::SelfEnergySum, parameter) = d.arguments[parameter_monomial(parameter)]
-order(::SelfEnergySum{ΣT,O}) where {ΣT,O} = O
+order(d::SelfEnergySum) = d.order
 parameters(d::SelfEnergySum) = collect(keys(d.arguments))
 
-function Base.isequal(
-    a::SelfEnergySum{ΣT1,O1}, b::SelfEnergySum{ΣT2,O2}
-) where {ΣT1,ΣT2,O1,O2}
-    return O1 == O2 && isequal(a.arguments, b.arguments)
+function Base.isequal(a::SelfEnergySum{ΣT1}, b::SelfEnergySum{ΣT2}) where {ΣT1,ΣT2}
+    return a.order == b.order && isequal(a.arguments, b.arguments)
 end
 Base.:(==)(a::SelfEnergySum, b::SelfEnergySum) = isequal(a, b)
-function Base.hash(d::SelfEnergySum{ΣT,O}, h::UInt) where {ΣT,O}
-    return hash(SelfEnergySum, hash(O, hash(d.arguments, h)))
+function Base.hash(d::SelfEnergySum, h::UInt)
+    return hash(SelfEnergySum, hash(d.order, hash(d.arguments, h)))
 end
 
 """
@@ -126,16 +115,16 @@ end
 Extract the 1PI self-energy independently for every perturbative parameter sector in `G` and
 preserve the sector keys for downstream Fourier, Wigner, and kinetic transformations.
 """
-function SelfEnergy(G::DressedPropagatorSum{GS,O}) where {GS,O}
+function SelfEnergy(G::DressedPropagatorSum{GS}) where {GS}
     ΣT = self_energy_result_type(GS)
     dict = Dict{ParameterMonomial,ΣT}(key => SelfEnergy(val) for (key, val) in arguments(G))
-    return SelfEnergySum{ΣT,O}(dict)
+    return SelfEnergySum{ΣT}(dict, G.order)
 end
 
-function skeleton_self_energy(G::DressedPropagatorSum{GS,O}) where {GS,O}
+function skeleton_self_energy(G::DressedPropagatorSum{GS}) where {GS}
     ΣT = self_energy_result_type(GS)
     dict = Dict{ParameterMonomial,ΣT}(
         key => skeleton_self_energy(val) for (key, val) in arguments(G)
     )
-    return SelfEnergySum{ΣT,O}(dict)
+    return SelfEnergySum{ΣT}(dict, G.order)
 end

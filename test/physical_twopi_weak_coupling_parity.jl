@@ -204,12 +204,12 @@ function weak_coupling_anchored_fourier_sunset(outer, contractions)
         KC.Contraction{Boson}[contractions..., out_anchor, in_anchor], Val(5), Val(1)
     )
     routed, kinematic, _ = KC._canonical_fourier_source(source)
-    amputated = KC._amputate_fourier_graph(routed, Val(3), Val(1))
+    amputated = KC._amputate_fourier_graph(routed)
     return amputated, kinematic
 end
 
 function weak_coupling_hs_expanded_component(Γ2, component_kind::Symbol, sector::Symbol)
-    result = KC.FourierDiagrams{WeakCouplingCoeff,Boson,3,1}()
+    result = KC.FourierDiagrams{WeakCouplingCoeff,Boson}()
     outer_terms = weak_coupling_twopi_cut_terms(Γ2, weak_coupling_ψ)
     bubble_terms = weak_coupling_twopi_cut_terms(Γ2, weak_coupling_χ)
 

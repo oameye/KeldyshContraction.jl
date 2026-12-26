@@ -720,28 +720,32 @@ Each complete integrand atom is put in one deterministic signed-permutation gaug
 coefficient merging. The representation is therefore an actual quotient class, not a Reynolds
 average over coordinate spellings.
 """
-struct LoopQuotientedExpression{C<:Number,S<:Statistics,O,G,Ctx<:AbstractWignerContext}
+struct LoopQuotientedExpression{C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
     terms::Dict{CollisionKernelSector{S},OccupationPolynomial{C,S}}
+    order::Int
     target::FieldFamily{S}
     parameter::ParameterMonomial
     context::Ctx
     collision_normalized::Bool
 end
 
-function LoopQuotientedExpression{C,S,O,G,Ctx}(
+function LoopQuotientedExpression{C,S,G,Ctx}(
     terms::Dict{CollisionKernelSector{S},OccupationPolynomial{C,S}},
+    order::Int,
     target::FieldFamily{S},
     parameter::ParameterMonomial,
     context::Ctx,
-) where {C<:Number,S<:Statistics,O,G,Ctx<:AbstractWignerContext}
-    return LoopQuotientedExpression{C,S,O,G,Ctx}(terms, target, parameter, context, true)
+) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
+    return LoopQuotientedExpression{C,S,G,Ctx}(
+        terms, order, target, parameter, context, true
+    )
 end
 
-order(::LoopQuotientedExpression{C,S,O}) where {C,S,O} = O
+order(expression::LoopQuotientedExpression) = expression.order
 statistics(::LoopQuotientedExpression{C,S}) where {C,S} = S
 target_family(expression::LoopQuotientedExpression) = expression.target
 parameters(expression::LoopQuotientedExpression) = expression.parameter
-gradient_order(::LoopQuotientedExpression{C,S,O,G}) where {C,S,O,G} = Val(G)
+gradient_order(::LoopQuotientedExpression{C,S,G}) where {C,S,G} = Val(G)
 wigner_context(expression::LoopQuotientedExpression) = expression.context
 loop_quotient_terms(expression::LoopQuotientedExpression) = expression.terms
 Base.length(expression::LoopQuotientedExpression) = length(expression.terms)
@@ -753,10 +757,9 @@ function Base.iterate(expression::LoopQuotientedExpression, state)
 end
 
 function Base.isequal(
-    a::LoopQuotientedExpression{C1,S,O1,G1,Ctx1},
-    b::LoopQuotientedExpression{C2,S,O2,G2,Ctx2},
-) where {C1,C2,S,O1,O2,G1,G2,Ctx1,Ctx2}
-    return O1 == O2 &&
+    a::LoopQuotientedExpression{C1,S,G1,Ctx1}, b::LoopQuotientedExpression{C2,S,G2,Ctx2}
+) where {C1,C2,S,G1,G2,Ctx1,Ctx2}
+    return a.order == b.order &&
            G1 == G2 &&
            a.collision_normalized == b.collision_normalized &&
            isequal(a.terms, b.terms) &&
@@ -769,10 +772,13 @@ function Base.:(==)(
 ) where {C1,C2,S}
     return isequal(a, b)
 end
-function Base.hash(e::LoopQuotientedExpression{C,S,O,G}, h::UInt) where {C,S,O,G}
+function Base.hash(e::LoopQuotientedExpression{C,S,G}, h::UInt) where {C,S,G}
     return hash(
         LoopQuotientedExpression,
-        hash((O, G, e.collision_normalized, e.terms, e.target, e.parameter, e.context), h),
+        hash(
+            (e.order, G, e.collision_normalized, e.terms, e.target, e.parameter, e.context),
+            h,
+        ),
     )
 end
 
@@ -782,8 +788,8 @@ Canonical regular quasiparticle phase-space kernel after the physical dummy-loop
 Only regular strict-QP terms enter this representation. Dependent-shell, unresolved causal, and
 Trotter branches remain upstream in `ReducedFrequencyCollision`.
 """
-const CollisionKernel{C,S,O,G,Ctx} = CollisionKernelData{
-    CollisionKernelSector{S},OccupationPolynomial{C,S},S,O,G,Ctx,:collision
+const CollisionKernel{C,S,G,Ctx} = CollisionKernelData{
+    CollisionKernelSector{S},OccupationPolynomial{C,S},S,G,Ctx,:collision
 }
 
 collision_kernel_terms(kernel::CollisionKernel) = kernel.terms
@@ -931,8 +937,8 @@ General exact unimodular transforms and external-momentum shifts remain availabl
 permutation subgroup.
 """
 function quotient_momenta(
-    expression::OccupationReducedExpression{C,S,O,G,Ctx}
-) where {C<:Number,S<:Statistics,O,G,Ctx<:AbstractWignerContext}
+    expression::OccupationReducedExpression{C,S,G,Ctx}
+) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
     D = promote_type(C, ComplexRationals, Rational{Int})
     out = Dict{CollisionKernelSector{S},OccupationPolynomial{D,S}}()
 
@@ -959,8 +965,9 @@ function quotient_momenta(
         end
     end
 
-    return LoopQuotientedExpression{D,S,O,G,Ctx}(
+    return LoopQuotientedExpression{D,S,G,Ctx}(
         out,
+        expression.order,
         target_family(expression),
         parameters(expression),
         wigner_context(expression),
@@ -993,15 +1000,16 @@ julia> length(collision_kernel(DressedPropagator(L, Val(2), Val(5))))
 See also [`CollisionKernel`](@ref), [`resolved_only`](@ref), [Quantum kinetic theory](@ref kinetics-theory).
 """
 function collision_kernel(
-    expression::LoopQuotientedExpression{C,S,O,G,Ctx}
-) where {C<:Number,S<:Statistics,O,G,Ctx<:AbstractWignerContext}
+    expression::LoopQuotientedExpression{C,S,G,Ctx}
+) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
     expression.collision_normalized || throw(
         ArgumentError(
             "cannot construct a CollisionKernel from an unnormalized occupation expression",
         ),
     )
-    return CollisionKernel{C,S,O,G,Ctx}(
+    return CollisionKernel{C,S,G,Ctx}(
         expression.terms,
+        expression.order,
         target_family(expression),
         parameters(expression),
         wigner_context(expression),

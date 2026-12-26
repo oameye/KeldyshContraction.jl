@@ -128,11 +128,11 @@ function _combine_background_linearizations(
 end
 
 function _push_background_linearization!(
-    out::Dict{FiniteWidthFrequencyTerm{S,E1,E2},BackgroundOccupationLinearization{D,S}},
-    term::FiniteWidthFrequencyTerm{S,E1,E2},
+    out::Dict{FiniteWidthFrequencyTerm{S},BackgroundOccupationLinearization{D,S}},
+    term::FiniteWidthFrequencyTerm{S},
     linearization::BackgroundOccupationLinearization{D,S},
     ::Type{D},
-) where {D<:Number,S<:Statistics,E1,E2}
+) where {D<:Number,S<:Statistics}
     iszero(linearization) && return out
     if haskey(out, term)
         combined = _combine_background_linearizations(out[term], linearization, D)
@@ -157,16 +157,13 @@ the fixed-model occupation response (`occupation`), the spectral-data response (
 and their exact product-rule sum (`terms`). Unsupported affine sectors remain explicit and
 are not assigned a response value.
 """
-struct FiniteWidthLinearization{
-    C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext,Mode
-}
-    terms::Dict{FiniteWidthFrequencyTerm{S,E1,E2},BackgroundOccupationLinearization{C,S}}
-    occupation::Dict{
-        FiniteWidthFrequencyTerm{S,E1,E2},BackgroundOccupationLinearization{C,S}
-    }
-    spectral::Dict{FiniteWidthFrequencyTerm{S,E1,E2},BackgroundOccupationLinearization{C,S}}
-    unsupported_offset::Dict{FiniteWidthFrequencyTerm{S,E1,E2},C}
-    unsupported_distribution::Dict{FiniteWidthFrequencyTerm{S,E1,E2},C}
+struct FiniteWidthLinearization{C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext,Mode}
+    terms::Dict{FiniteWidthFrequencyTerm{S},BackgroundOccupationLinearization{C,S}}
+    occupation::Dict{FiniteWidthFrequencyTerm{S},BackgroundOccupationLinearization{C,S}}
+    spectral::Dict{FiniteWidthFrequencyTerm{S},BackgroundOccupationLinearization{C,S}}
+    unsupported_offset::Dict{FiniteWidthFrequencyTerm{S},C}
+    unsupported_distribution::Dict{FiniteWidthFrequencyTerm{S},C}
+    order::Int
     target::FieldFamily{S}
     parameter::ParameterMonomial
     context::Ctx
@@ -176,23 +173,23 @@ end
 Self-consistent finite-width collision response evaluated at a fixed microscopic external
 frequency. Distinct concrete alias of `FiniteWidthLinearization` with `Mode = :fixed_frequency`.
 """
-const FiniteWidthCollisionLinearization{C,S,O,E1,E2,G,Ctx} = FiniteWidthLinearization{
-    C,S,O,E1,E2,G,Ctx,:fixed_frequency
+const FiniteWidthCollisionLinearization{C,S,G,Ctx} = FiniteWidthLinearization{
+    C,S,G,Ctx,:fixed_frequency
 }
 
 """
 Self-consistent collision response after integrating the microscopic external spectral line.
 Distinct concrete alias of `FiniteWidthLinearization` with `Mode = :external_spectral`.
 """
-const ExternalSpectralCollisionLinearization{C,S,O,E1,E2,G,Ctx} = FiniteWidthLinearization{
-    C,S,O,E1,E2,G,Ctx,:external_spectral
+const ExternalSpectralCollisionLinearization{C,S,G,Ctx} = FiniteWidthLinearization{
+    C,S,G,Ctx,:external_spectral
 }
 
-order(::FiniteWidthLinearization{C,S,O}) where {C,S,O} = O
+order(response::FiniteWidthLinearization) = response.order
 statistics(::FiniteWidthLinearization{C,S}) where {C,S} = S
 parameters(response::FiniteWidthLinearization) = response.parameter
 target_family(response::FiniteWidthLinearization) = response.target
-function gradient_order(::FiniteWidthLinearization{C,S,O,E1,E2,G}) where {C,S,O,E1,E2,G}
+function gradient_order(::FiniteWidthLinearization{C,S,G}) where {C,S,G}
     return Val(G)
 end
 wigner_context(response::FiniteWidthLinearization) = response.context
@@ -227,14 +224,15 @@ Base.iterate(response::FiniteWidthLinearization) = iterate(response.terms)
 Base.iterate(response::FiniteWidthLinearization, state) = iterate(response.terms, state)
 
 function resolved_only(
-    response::FiniteWidthLinearization{C,S,O,E1,E2,G,Ctx,Mode}
-) where {C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext,Mode}
-    return FiniteWidthLinearization{C,S,O,E1,E2,G,Ctx,Mode}(
+    response::FiniteWidthLinearization{C,S,G,Ctx,Mode}
+) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext,Mode}
+    return FiniteWidthLinearization{C,S,G,Ctx,Mode}(
         copy(response.terms),
         copy(response.occupation),
         copy(response.spectral),
-        Dict{FiniteWidthFrequencyTerm{S,E1,E2},C}(),
-        Dict{FiniteWidthFrequencyTerm{S,E1,E2},C}(),
+        Dict{FiniteWidthFrequencyTerm{S},C}(),
+        Dict{FiniteWidthFrequencyTerm{S},C}(),
+        response.order,
         response.target,
         response.parameter,
         response.context,
@@ -242,11 +240,10 @@ function resolved_only(
 end
 
 function Base.isequal(
-    a::FiniteWidthLinearization{C1,S,O1,E1a,E2a,G1,Ctx1,M1},
-    b::FiniteWidthLinearization{C2,S,O2,E1b,E2b,G2,Ctx2,M2},
-) where {C1,C2,S,O1,O2,E1a,E1b,E2a,E2b,G1,G2,Ctx1,Ctx2,M1,M2}
+    a::FiniteWidthLinearization{C1,S,G1,Ctx1,M1}, b::FiniteWidthLinearization{C2,S,G2,Ctx2,M2}
+) where {C1,C2,S,G1,G2,Ctx1,Ctx2,M1,M2}
     return M1 === M2 &&
-           O1 == O2 &&
+           a.order == b.order &&
            G1 == G2 &&
            isequal(a.terms, b.terms) &&
            isequal(a.occupation, b.occupation) &&
@@ -263,14 +260,14 @@ function Base.:(==)(
     return isequal(a, b)
 end
 function Base.hash(
-    r::FiniteWidthLinearization{C,S,O,E1,E2,G,Ctx,Mode}, h::UInt
-) where {C,S,O,E1,E2,G,Ctx,Mode}
+    r::FiniteWidthLinearization{C,S,G,Ctx,Mode}, h::UInt
+) where {C,S,G,Ctx,Mode}
     return hash(
         FiniteWidthLinearization,
         hash(
             (
                 Mode,
-                O,
+                r.order,
                 G,
                 r.terms,
                 r.occupation,
@@ -287,17 +284,15 @@ function Base.hash(
 end
 
 function _append_finite_width_linearization_component!(
-    combined::Dict{
-        FiniteWidthFrequencyTerm{S,E1,E2},BackgroundOccupationLinearization{D,S}
-    },
+    combined::Dict{FiniteWidthFrequencyTerm{S},BackgroundOccupationLinearization{D,S}},
     occupation_response::Dict{
-        FiniteWidthFrequencyTerm{S,E1,E2},BackgroundOccupationLinearization{D,S}
+        FiniteWidthFrequencyTerm{S},BackgroundOccupationLinearization{D,S}
     },
     spectral_response::Dict{
-        FiniteWidthFrequencyTerm{S,E1,E2},BackgroundOccupationLinearization{D,S}
+        FiniteWidthFrequencyTerm{S},BackgroundOccupationLinearization{D,S}
     },
-    unsupported::Dict{FiniteWidthFrequencyTerm{S,E1,E2},D},
-    expression::FiniteWidthFrequencyExpression{C,S,E1,E2,G,Ctx},
+    unsupported::Dict{FiniteWidthFrequencyTerm{S},D},
+    expression::FiniteWidthFrequencyExpression{C,S,G,Ctx},
     target::FieldFamily{S},
     background::PointwiseOccupationBackground{B},
     response::OccupationSpectralResponse{R,S},
@@ -308,8 +303,6 @@ function _append_finite_width_linearization_component!(
 ) where {
     C<:Number,
     S<:Statistics,
-    E1,
-    E2,
     G,
     Ctx<:AbstractWignerContext,
     B<:Number,
@@ -355,7 +348,7 @@ function _append_finite_width_linearization_component!(
 end
 
 function _assemble_finite_width_linearization(
-    collision::FiniteWidthFrequencyCollision{C,S,O,E1,E2,G,Ctx},
+    collision::FiniteWidthFrequencyCollision{C,S,G,Ctx},
     background::PointwiseOccupationBackground{B},
     response::OccupationSpectralResponse{R,S},
     weight_fn::FW,
@@ -364,9 +357,6 @@ function _assemble_finite_width_linearization(
 ) where {
     C<:Number,
     S<:Statistics,
-    O,
-    E1,
-    E2,
     G,
     Ctx<:AbstractWignerContext,
     B<:Number,
@@ -375,17 +365,15 @@ function _assemble_finite_width_linearization(
     FV,
     D<:Number,
 }
-    combined = Dict{
-        FiniteWidthFrequencyTerm{S,E1,E2},BackgroundOccupationLinearization{D,S}
-    }()
+    combined = Dict{FiniteWidthFrequencyTerm{S},BackgroundOccupationLinearization{D,S}}()
     occupation_response = Dict{
-        FiniteWidthFrequencyTerm{S,E1,E2},BackgroundOccupationLinearization{D,S}
+        FiniteWidthFrequencyTerm{S},BackgroundOccupationLinearization{D,S}
     }()
     spectral_response = Dict{
-        FiniteWidthFrequencyTerm{S,E1,E2},BackgroundOccupationLinearization{D,S}
+        FiniteWidthFrequencyTerm{S},BackgroundOccupationLinearization{D,S}
     }()
-    unsupported_offset = Dict{FiniteWidthFrequencyTerm{S,E1,E2},D}()
-    unsupported_distribution = Dict{FiniteWidthFrequencyTerm{S,E1,E2},D}()
+    unsupported_offset = Dict{FiniteWidthFrequencyTerm{S},D}()
+    unsupported_distribution = Dict{FiniteWidthFrequencyTerm{S},D}()
     target = target_family(collision)
 
     _append_finite_width_linearization_component!(
@@ -441,7 +429,7 @@ collective center-time response frequency. In particular, if `ω_external` is ch
 trap closure, moment projection, or Chapman--Enskog approximation.
 """
 function linearize_finite_width_collision(
-    collision::FiniteWidthFrequencyCollision{C,S,O,E1,E2,G,Ctx},
+    collision::FiniteWidthFrequencyCollision{C,S,G,Ctx},
     model::LorentzianSpectralModel{M,S},
     background::PointwiseOccupationBackground{B},
     response::OccupationSpectralResponse{R,S},
@@ -449,9 +437,6 @@ function linearize_finite_width_collision(
 ) where {
     C<:Number,
     S<:Statistics,
-    O,
-    E1,
-    E2,
     G,
     Ctx<:AbstractWignerContext,
     M<:Real,
@@ -471,12 +456,13 @@ function linearize_finite_width_collision(
             _finite_width_weight_variation(term, model, variation, ω_external, D),
         D,
     )
-    return FiniteWidthCollisionLinearization{D,S,O,E1,E2,G,Ctx}(
+    return FiniteWidthCollisionLinearization{D,S,G,Ctx}(
         combined,
         occupation_response,
         spectral_response,
         unsupported_offset,
         unsupported_distribution,
+        collision.order,
         target_family(collision),
         parameters(collision),
         wigner_context(collision),
@@ -552,13 +538,13 @@ function _external_projected_finite_width_weight_variation(
 end
 
 function _evaluate_external_finite_width_expression(
-    expression::FiniteWidthFrequencyExpression{C,S,E1,E2,G,Ctx},
+    expression::FiniteWidthFrequencyExpression{C,S,G,Ctx},
     model::LorentzianSpectralModel{M,S},
     target::FieldFamily{S},
-) where {C<:Number,S<:Statistics,E1,E2,G,Ctx<:AbstractWignerContext,M<:Real}
+) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext,M<:Real}
     D = promote_type(C, typeof(one(M) / one(M)))
-    resolved = Dict{FiniteWidthFrequencyTerm{S,E1,E2},D}()
-    unsupported = Dict{FiniteWidthFrequencyTerm{S,E1,E2},D}()
+    resolved = Dict{FiniteWidthFrequencyTerm{S},D}()
+    unsupported = Dict{FiniteWidthFrequencyTerm{S},D}()
     for (term, coefficient) in expression
         if finite_width_reduction_kind(term) === FiniteWidthUnsupported
             unsupported[term] = convert(D, coefficient)
@@ -567,15 +553,15 @@ function _evaluate_external_finite_width_expression(
             resolved[term] = convert(D, coefficient) * weight
         end
     end
-    return FiniteWidthEvaluatedExpression{D,S,E1,E2,G,Ctx}(
+    return FiniteWidthEvaluatedExpression{D,S,G,Ctx}(
         resolved, unsupported, wigner_context(expression)
     )
 end
 
 function evaluate_external_finite_width_collision(
-    collision::FiniteWidthFrequencyCollision{C,S,O,E1,E2,G,Ctx},
+    collision::FiniteWidthFrequencyCollision{C,S,G,Ctx},
     model::LorentzianSpectralModel{M,S},
-) where {C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext,M<:Real}
+) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext,M<:Real}
     target = target_family(collision)
     offset = _evaluate_external_finite_width_expression(
         collision_offset(collision), model, target
@@ -584,8 +570,13 @@ function evaluate_external_finite_width_collision(
         collision_distribution_coefficient(collision), model, target
     )
     D = promote_type(C, typeof(one(M) / one(M)))
-    return FiniteWidthEvaluatedCollision{D,S,O,E1,E2,G,Ctx}(
-        offset, distribution, target, parameters(collision), wigner_context(collision)
+    return FiniteWidthEvaluatedCollision{D,S,G,Ctx}(
+        offset,
+        distribution,
+        collision.order,
+        target,
+        parameters(collision),
+        wigner_context(collision),
     )
 end
 
@@ -626,13 +617,11 @@ This operation performs no loop-momentum integration, trap closure, moment proje
 Chapman--Enskog approximation, or collective center-time-frequency construction.
 """
 function linearize_external_spectral_collision(
-    collision::FiniteWidthFrequencyCollision{C,S,O,E1,E2,G,Ctx},
+    collision::FiniteWidthFrequencyCollision{C,S,G,Ctx},
     model::LorentzianSpectralModel{M,S},
     background::PointwiseOccupationBackground{B},
     response::OccupationSpectralResponse{R,S},
-) where {
-    C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext,M<:Real,B<:Number,R<:Real
-}
+) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext,M<:Real,B<:Number,R<:Real}
     D = promote_type(C, typeof(one(M) / one(M)), B, R, Rational{Int})
     target = target_family(collision)
     combined, occupation_response, spectral_response, unsupported_offset, unsupported_distribution = _assemble_finite_width_linearization(
@@ -645,12 +634,13 @@ function linearize_external_spectral_collision(
         ),
         D,
     )
-    return ExternalSpectralCollisionLinearization{D,S,O,E1,E2,G,Ctx}(
+    return ExternalSpectralCollisionLinearization{D,S,G,Ctx}(
         combined,
         occupation_response,
         spectral_response,
         unsupported_offset,
         unsupported_distribution,
+        collision.order,
         target,
         parameters(collision),
         wigner_context(collision),

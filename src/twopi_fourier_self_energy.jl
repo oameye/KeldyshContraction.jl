@@ -21,17 +21,16 @@ function _twopi_fourier_in_anchor(
 end
 
 function _twopi_fourier_anchored_diagram(
-    contractions::FixedVector{E,Contraction{S}},
+    contractions::Vector{Contraction{S}},
     cut_index::Int,
     cut::Contraction{S},
     target::FieldFamily{S},
     component::PhysicalComponent.T,
-    ::Val{ST},
-) where {S<:Statistics,E,ST}
+) where {S<:Statistics}
     out_type, in_type, _ = twopi_external_propagator_types(component)
 
     anchored = Contraction{S}[]
-    sizehint!(anchored, E + 1)
+    sizehint!(anchored, length(contractions) + 1)
     for index in eachindex(contractions)
         index == cut_index && continue
         push!(anchored, contractions[index])
@@ -41,40 +40,39 @@ function _twopi_fourier_anchored_diagram(
     canonical = canonicalize(anchored)
     endpoint_sign = _canonicalize_symmetric_endpoints!(canonical)
     edges = Edge{S}[Edge(c.out, c.in, propagator_type(c)) for c in canonical]
-    return Diagram(edges, Val(E + 1), Val(ST)), endpoint_sign
+    return Diagram(edges), endpoint_sign
 end
 
 function _emit_physical_twopi_fourier_cut!(
     f::F,
-    contractions::FixedVector{E,Contraction{S}},
+    contractions::Vector{Contraction{S}},
     cut_index::Int,
     cut::Contraction{S},
     component::PhysicalComponent.T,
     prefactor::C,
     target::FieldFamily{S},
-    ::Val{SE},
-    ::Val{ST},
-)::Nothing where {F,C<:Number,S<:Statistics,E,SE,ST}
+)::Nothing where {F,C<:Number,S<:Statistics}
     source, endpoint_sign = _twopi_fourier_anchored_diagram(
-        contractions, cut_index, cut, target, component, Val(ST)
+        contractions, cut_index, cut, target, component
     )
     routed, kinematic, _ = _canonical_fourier_source(source)
-    amputated = _amputate_fourier_graph(routed, Val(SE), Val(ST))
+    amputated = _amputate_fourier_graph(routed)
     _, _, destination_type = twopi_external_propagator_types(component)
     f(destination_type, amputated, _simplify(prefactor * endpoint_sign), kinematic)
     return nothing
 end
 
 function _foreach_physical_twopi_fourier_cut!(
-    f::F, Γ::TwoPIEffectiveAction{C,S,O,E,E2}, target::FieldFamily{S}, ::Val{SE}, ::Val{ST}
-)::Nothing where {F,C<:Number,S<:Statistics,O,E,E2,SE,ST}
+    f::F, Γ::TwoPIEffectiveAction{C,S}, target::FieldFamily{S}
+)::Nothing where {F,C<:Number,S<:Statistics}
     derivative_factor = _twopi_derivative_factor(S, target, C)
     self_conj = is_self_conjugate(target)
     swap_sign = is_bosonic(target) ? Int8(1) : Int8(-1)
-    internal = Vector{Contraction{S}}(undef, E - 1)
+    internal = Contraction{S}[]
 
     for (vacuum, coefficient) in Γ
         contractions = twopi_contractions(vacuum)
+        resize!(internal, max(length(contractions) - 1, 0))
         base = _simplify(derivative_factor * coefficient)
         rev_base = self_conj ? _simplify(base * swap_sign) : base
 
@@ -105,21 +103,13 @@ function _foreach_physical_twopi_fourier_cut!(
 
             if comp !== PhysicalComponent.Zero
                 _emit_physical_twopi_fourier_cut!(
-                    f, contractions, cut_index, cut, comp, base, target, Val(SE), Val(ST)
+                    f, contractions, cut_index, cut, comp, base, target
                 )
             end
             if rev_comp !== PhysicalComponent.Zero
                 rev_cut = Contraction(cut.in, cut.out)
                 _emit_physical_twopi_fourier_cut!(
-                    f,
-                    contractions,
-                    cut_index,
-                    rev_cut,
-                    rev_comp,
-                    rev_base,
-                    target,
-                    Val(SE),
-                    Val(ST),
+                    f, contractions, cut_index, rev_cut, rev_comp, rev_base, target
                 )
             end
         end
@@ -146,21 +136,19 @@ directly to `wigner_transform`. The operation is purely symbolic; it does not so
 Kadanoff--Baym equations.
 """
 function twopi_fourier_self_energy(
-    Γ::TwoPIEffectiveAction{C,S,O,E,E2}, target::FieldFamily{S}
-) where {C<:Number,S<:Statistics,O,E,E2}
+    Γ::TwoPIEffectiveAction{C,S}, target::FieldFamily{S}
+) where {C<:Number,S<:Statistics}
     target in field_families(Γ) ||
         throw(ArgumentError("target field family is absent from the 2PI effective action"))
 
-    SE = E - 1
-    ST = max_edges(O)
-    D = FourierDiagrams{C,S,SE,ST}
+    D = FourierDiagrams{C,S}
     self_energy = SmallCollections.SmallDict{3,PropagatorType.T,D}((
         PropagatorType.Advanced => D(),
         PropagatorType.Retarded => D(),
         PropagatorType.Keldysh => D(),
     ))
     _foreach_physical_twopi_fourier_cut!(
-        Γ, target, Val(SE), Val(ST)
+        Γ, target
     ) do destination_type, amputated, coeff, kinematic
         return _push_fourier!(self_energy[destination_type], amputated, coeff, kinematic)
     end
@@ -169,14 +157,14 @@ function twopi_fourier_self_energy(
         self_energy[PropagatorType.Keldysh],
         self_energy[PropagatorType.Retarded],
         self_energy[PropagatorType.Advanced],
-        Val(O),
+        Γ.order,
         parameters(Γ),
         target,
     )
 end
 
 function twopi_fourier_self_energy(
-    Γ::TwoPIEffectiveAction{C,Mixed,O,E,E2}, target::FieldFamily{T}
-) where {C<:Number,T<:Union{Boson,Fermion},O,E,E2}
+    Γ::TwoPIEffectiveAction{C,Mixed}, target::FieldFamily{T}
+) where {C<:Number,T<:Union{Boson,Fermion}}
     return twopi_fourier_self_energy(Γ, promote_family(Mixed, target))
 end

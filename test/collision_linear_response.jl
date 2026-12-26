@@ -22,8 +22,9 @@ function linear_response_fixture()
     n(momentum) =
         KC.OccupationPolynomial(KC.OccupationAtom(linear_response_ϕ, momentum), one(C))
     polynomial = -4 * n(k) * n(q)
-    kernel = KC.CollisionKernel{C,Boson,1,0,KC.HomogeneousWignerContext}(
+    kernel = KC.CollisionKernel{C,Boson,0,KC.HomogeneousWignerContext}(
         Dict(sector => polynomial),
+        1,
         linear_response_ϕ,
         parameter,
         KC.HomogeneousWignerContext(),

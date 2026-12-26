@@ -114,8 +114,8 @@ The phase-space sector, shell/PV support, derivative kinematics, perturbative pr
 Wigner context are unchanged. Only each nonlinear occupation polynomial is replaced by its exact
 Fréchet derivative.
 """
-const LinearizedCollisionKernel{C,S,O,G,Ctx} = CollisionKernelData{
-    CollisionKernelSector{S},OccupationLinearization{C,S},S,O,G,Ctx,:linearized
+const LinearizedCollisionKernel{C,S,G,Ctx} = CollisionKernelData{
+    CollisionKernelSector{S},OccupationLinearization{C,S},S,G,Ctx,:linearized
 }
 
 """Return the canonical sector-to-Fréchet-derivative mapping of a linearized collision kernel."""
@@ -123,16 +123,16 @@ linearized_collision_terms(kernel::LinearizedCollisionKernel) = kernel.terms
 
 """Construct the exact occupation-space Fréchet derivative of a `CollisionKernel`."""
 function linearize_collision_kernel(
-    kernel::CollisionKernel{C,S,O,G,Ctx}
-) where {C<:Number,S<:Statistics,O,G,Ctx<:AbstractWignerContext}
+    kernel::CollisionKernel{C,S,G,Ctx}
+) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
     D = promote_type(C, Int)
     out = Dict{CollisionKernelSector{S},OccupationLinearization{D,S}}()
     for (sector, polynomial) in collision_kernel_terms(kernel)
         linearization = occupation_linearization(polynomial)
         iszero(linearization) || (out[sector] = linearization)
     end
-    return LinearizedCollisionKernel{D,S,O,G,Ctx}(
-        out, target_family(kernel), parameters(kernel), wigner_context(kernel)
+    return LinearizedCollisionKernel{D,S,G,Ctx}(
+        out, kernel.order, target_family(kernel), parameters(kernel), wigner_context(kernel)
     )
 end
 

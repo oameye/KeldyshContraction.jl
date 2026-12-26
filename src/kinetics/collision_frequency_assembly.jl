@@ -26,13 +26,12 @@ Complete collision-level result after canonical Trotter/frequency reduction and 
 that did not admit a structural local equal-time reduction. No finite-width or pinch prescription
 is introduced here.
 """
-const ReducedFrequencyCollision{C,S,O,E1,E2,G,Ctx} = RegularBlockedKernel{
+const ReducedFrequencyCollision{C,S,G,Ctx} = RegularBlockedKernel{
     ReducedCollisionSector{S},
     StatisticalPolynomial{C,S},
     Dict{TrotterFrequencyGroupKey{S},TrotterFrequencyBlockedContribution{C,S}},
-    Vector{TrotterFrequencyState{C,S,E1,E2}},
+    Vector{TrotterFrequencyState{C,S}},
     S,
-    O,
     G,
     Ctx,
     :reduced_collision,
@@ -49,12 +48,13 @@ Explicitly opt in to dropping unresolved/blocked branches from a frequency-reduc
 finite-width collision object, retaining only the analytically resolved sectors.
 """
 function resolved_only(
-    result::ReducedFrequencyCollision{C,S,O,E1,E2,G,Ctx}
-) where {C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext}
-    return ReducedFrequencyCollision{C,S,O,E1,E2,G,Ctx}(
+    result::ReducedFrequencyCollision{C,S,G,Ctx}
+) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
+    return ReducedFrequencyCollision{C,S,G,Ctx}(
         copy(result.regular),
         Dict{TrotterFrequencyGroupKey{S},TrotterFrequencyBlockedContribution{C,S}}(),
-        TrotterFrequencyState{C,S,E1,E2}[],
+        TrotterFrequencyState{C,S}[],
+        result.order,
         result.target,
         result.parameter,
         result.context,
@@ -210,8 +210,8 @@ frequency-stage joins and canonical cancellations have occurred. Typed pinch/def
 remain explicit and are never assigned a finite strict-quasiparticle value.
 """
 function reduce_frequencies(
-    collision::CanonicalFrequencyCollision{C,S,O,E1,E2,G,Ctx}
-) where {C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext}
+    collision::CanonicalFrequencyCollision{C,S,G,Ctx}
+) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
     D = promote_type(C, ComplexRationals)
     regular = Dict{ReducedCollisionSector{S},StatisticalPolynomial{D,S}}()
     reduced = reduce_canonical_trotter_frequencies(collision)
@@ -234,10 +234,11 @@ function reduce_frequencies(
         end
     end
 
-    return ReducedFrequencyCollision{D,S,O,E1,E2,G,Ctx}(
+    return ReducedFrequencyCollision{D,S,G,Ctx}(
         regular,
         copy(blocked_trotter_contributions(reduced)),
         copy(unresolved_trotter_states(reduced)),
+        collision.order,
         target_family(collision),
         parameters(collision),
         wigner_context(collision),
@@ -256,28 +257,32 @@ was applied. Public [`reduce_occupations`](@ref) sets `collision_normalized = tr
 non-collision observables such as `spectral_self_energy_kernel` set
 `collision_normalized = false`, and [`collision_kernel`](@ref) rejects unnormalized expressions.
 """
-struct OccupationReducedExpression{C<:Number,S<:Statistics,O,G,Ctx<:AbstractWignerContext}
+struct OccupationReducedExpression{C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
     terms::Dict{ReducedCollisionSector{S},OccupationPolynomial{C,S}}
+    order::Int
     target::FieldFamily{S}
     parameter::ParameterMonomial
     context::Ctx
     collision_normalized::Bool
 end
 
-function OccupationReducedExpression{C,S,O,G,Ctx}(
+function OccupationReducedExpression{C,S,G,Ctx}(
     terms::Dict{ReducedCollisionSector{S},OccupationPolynomial{C,S}},
+    order::Int,
     target::FieldFamily{S},
     parameter::ParameterMonomial,
     context::Ctx,
-) where {C<:Number,S<:Statistics,O,G,Ctx<:AbstractWignerContext}
-    return OccupationReducedExpression{C,S,O,G,Ctx}(terms, target, parameter, context, true)
+) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
+    return OccupationReducedExpression{C,S,G,Ctx}(
+        terms, order, target, parameter, context, true
+    )
 end
 
-order(::OccupationReducedExpression{C,S,O}) where {C,S,O} = O
+order(expression::OccupationReducedExpression) = expression.order
 statistics(::OccupationReducedExpression{C,S}) where {C,S} = S
 target_family(expression::OccupationReducedExpression) = expression.target
 parameters(expression::OccupationReducedExpression) = expression.parameter
-gradient_order(::OccupationReducedExpression{C,S,O,G}) where {C,S,O,G} = Val(G)
+gradient_order(::OccupationReducedExpression{C,S,G}) where {C,S,G} = Val(G)
 wigner_context(expression::OccupationReducedExpression) = expression.context
 occupation_reduced_terms(expression::OccupationReducedExpression) = expression.terms
 Base.length(expression::OccupationReducedExpression) = length(expression.terms)
@@ -289,10 +294,10 @@ function Base.iterate(expression::OccupationReducedExpression, state)
 end
 
 function Base.isequal(
-    a::OccupationReducedExpression{C1,S,O1,G1,Ctx1},
-    b::OccupationReducedExpression{C2,S,O2,G2,Ctx2},
-) where {C1,C2,S,O1,O2,G1,G2,Ctx1,Ctx2}
-    return O1 == O2 &&
+    a::OccupationReducedExpression{C1,S,G1,Ctx1},
+    b::OccupationReducedExpression{C2,S,G2,Ctx2},
+) where {C1,C2,S,G1,G2,Ctx1,Ctx2}
+    return a.order == b.order &&
            G1 == G2 &&
            a.collision_normalized == b.collision_normalized &&
            isequal(a.terms, b.terms) &&
@@ -305,26 +310,28 @@ function Base.:(==)(
 ) where {C1,C2,S}
     return isequal(a, b)
 end
-function Base.hash(e::OccupationReducedExpression{C,S,O,G}, h::UInt) where {C,S,O,G}
+function Base.hash(e::OccupationReducedExpression{C,S,G}, h::UInt) where {C,S,G}
     return hash(
         OccupationReducedExpression,
-        hash((O, G, e.collision_normalized, e.terms, e.target, e.parameter, e.context), h),
+        hash(
+            (e.order, G, e.collision_normalized, e.terms, e.target, e.parameter, e.context),
+            h,
+        ),
     )
 end
 
 function _occupation_reduced_expression(
-    collision::ReducedFrequencyCollision{C,S,O,E1,E2,G,Ctx},
-    lower::F;
-    collision_normalized::Bool=true,
-) where {C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext,F}
+    collision::ReducedFrequencyCollision{C,S,G,Ctx}, lower::F; collision_normalized::Bool=true
+) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext,F}
     D = promote_type(C, Rational{Int})
     terms = Dict{ReducedCollisionSector{S},OccupationPolynomial{D,S}}()
     for (sector, statistical) in collision.regular
         occupation = lower(statistical)
         iszero(occupation) || (terms[sector] = occupation)
     end
-    return OccupationReducedExpression{D,S,O,G,Ctx}(
+    return OccupationReducedExpression{D,S,G,Ctx}(
         terms,
+        collision.order,
         target_family(collision),
         parameters(collision),
         wigner_context(collision),

@@ -14,29 +14,36 @@ orientation, Keldysh index, and canonical attachment bulk vertex) in external le
 # Fields
 $(DocStringExtensions.FIELDS)
 """
-struct VertexDiagram{S<:Statistics,N,E,E2}
+struct VertexDiagram{S<:Statistics}
     "Amputated external leg fields in canonical leg order 1..N, positioned at their bulk vertices."
-    legs::FixedVector{N,Field{S}}
+    legs::Vector{Field{S}}
     "Canonical internal bulk propagator edges."
-    contractions::FixedVector{E,Edge{S}}
+    contractions::Vector{Edge{S}}
     "Uncolored undirected bulk multigraph topology signature."
-    topology::FixedVector{E2,Int}
+    topology::Vector{Int}
+    "Cached hash of legs and contractions."
+    cached_hash::UInt
 end
 
-function Base.isequal(
-    a::VertexDiagram{S,N,E,E2}, b::VertexDiagram{S,N,E,E2}
-) where {S,N,E,E2}
-    return isequal(a.legs, b.legs) && isequal(a.contractions, b.contractions)
+function VertexDiagram(
+    legs::Vector{Field{S}}, contractions::Vector{Edge{S}}, topology::Vector{Int}
+) where {S<:Statistics}
+    h = hash(VertexDiagram, hash(contractions, hash(legs)))
+    return VertexDiagram{S}(legs, contractions, topology, h)
 end
-function Base.:(==)(a::VertexDiagram{S,N,E,E2}, b::VertexDiagram{S,N,E,E2}) where {S,N,E,E2}
+
+function Base.isequal(a::VertexDiagram{S}, b::VertexDiagram{S}) where {S}
+    return a.cached_hash == b.cached_hash &&
+           isequal(a.legs, b.legs) &&
+           isequal(a.contractions, b.contractions)
+end
+function Base.:(==)(a::VertexDiagram{S}, b::VertexDiagram{S}) where {S}
     return isequal(a, b)
 end
-function Base.hash(d::VertexDiagram, h::UInt)
-    return hash(VertexDiagram, hash(d.contractions, hash(d.legs, h)))
-end
+Base.hash(d::VertexDiagram, h::UInt) = hash(d.cached_hash, h)
 
 """Return the number of amputated external legs of a vertex diagram or effective vertex."""
-external_legs(::VertexDiagram{S,N}) where {S,N} = N
+external_legs(d::VertexDiagram) = length(d.legs)
 vertex_legs(d::VertexDiagram) = d.legs
 contractions(d::VertexDiagram) = d.contractions
 topology(d::VertexDiagram) = d.topology
@@ -56,18 +63,22 @@ reduces directly to the bare interaction vertex; at `N = 2` it satisfies
 # Fields
 $(DocStringExtensions.FIELDS)
 """
-struct EffectiveVertex{C<:Number,S<:Statistics,O,N,E,E2}
+struct EffectiveVertex{C<:Number,S<:Statistics}
     "Canonical amputated 1PI diagrams mapped to their exact coefficients."
-    diagrams::Dict{VertexDiagram{S,N,E,E2},C}
+    diagrams::Dict{VertexDiagram{S},C}
+    "Perturbation order."
+    order::Int
+    "Number of amputated external legs."
+    n_legs::Int
     "Canonical perturbation-parameter monomial."
     parameter::ParameterMonomial
     "Physical field families appearing in the interaction."
     families::Vector{FieldFamily{S}}
 end
 
-order(::EffectiveVertex{C,S,O}) where {C,S,O} = O
+order(Γ::EffectiveVertex) = Γ.order
 statistics(::EffectiveVertex{C,S}) where {C,S} = S
-external_legs(::EffectiveVertex{C,S,O,N}) where {C,S,O,N} = N
+external_legs(Γ::EffectiveVertex) = Γ.n_legs
 parameters(Γ::EffectiveVertex) = Γ.parameter
 field_families(Γ::EffectiveVertex) = copy(Γ.families)
 
@@ -78,20 +89,24 @@ Base.iterate(Γ::EffectiveVertex) = iterate(Γ.diagrams)
 Base.iterate(Γ::EffectiveVertex, state) = iterate(Γ.diagrams, state)
 Base.pairs(Γ::EffectiveVertex) = pairs(Γ.diagrams)
 
-function Base.isequal(
-    a::EffectiveVertex{C,S,O,N,E,E2}, b::EffectiveVertex{C,S,O,N,E,E2}
-) where {C,S,O,N,E,E2}
-    return isequal(a.diagrams, b.diagrams) &&
+function Base.isequal(a::EffectiveVertex{C,S}, b::EffectiveVertex{C,S}) where {C,S}
+    return a.order == b.order &&
+           a.n_legs == b.n_legs &&
+           isequal(a.diagrams, b.diagrams) &&
            isequal(a.parameter, b.parameter) &&
            isequal(a.families, b.families)
 end
-function Base.:(==)(
-    a::EffectiveVertex{C,S,O,N,E,E2}, b::EffectiveVertex{C,S,O,N,E,E2}
-) where {C,S,O,N,E,E2}
+function Base.:(==)(a::EffectiveVertex{C,S}, b::EffectiveVertex{C,S}) where {C,S}
     return isequal(a, b)
 end
 function Base.hash(Γ::EffectiveVertex, h::UInt)
-    return hash(EffectiveVertex, hash(Γ.families, hash(Γ.parameter, hash(Γ.diagrams, h))))
+    return hash(
+        EffectiveVertex,
+        hash(
+            Γ.n_legs,
+            hash(Γ.order, hash(Γ.families, hash(Γ.parameter, hash(Γ.diagrams, h)))),
+        ),
+    )
 end
 
 """Return a copy of the exact canonical diagram dictionary of an [`EffectiveVertex`](@ref)."""
@@ -104,9 +119,14 @@ Return the sub-[`EffectiveVertex`](@ref) containing only diagrams whose `N` exte
 carry the Keldysh index tuple `keldysh` in leg order `1..N`.
 """
 function vertex_component(
-    Γ::EffectiveVertex{C,S,O,N,E,E2}, keldysh::NTuple{N,KeldyshIndex.T}
-) where {C<:Number,S<:Statistics,O,N,E,E2}
-    filtered = Dict{VertexDiagram{S,N,E,E2},C}()
+    Γ::EffectiveVertex{C,S}, keldysh::NTuple{N,KeldyshIndex.T}
+) where {C<:Number,S<:Statistics,N}
+    N == Γ.n_legs || throw(
+        ArgumentError(
+            "expected $(Γ.n_legs) Keldysh indices for EffectiveVertex, got $N"
+        ),
+    )
+    filtered = Dict{VertexDiagram{S},C}()
     for (diagram, coeff) in Γ.diagrams
         matched = true
         @inbounds for k in 1:N
@@ -119,25 +139,19 @@ function vertex_component(
             filtered[diagram] = coeff
         end
     end
-    return EffectiveVertex{C,S,O,N,E,E2}(filtered, Γ.parameter, copy(Γ.families))
+    return EffectiveVertex{C,S}(filtered, Γ.order, Γ.n_legs, Γ.parameter, copy(Γ.families))
 end
 
-function topologies(
-    Γ::EffectiveVertex{C,S,O,N,E,E2}
-) where {C<:Number,S<:Statistics,O,N,E,E2}
+function topologies(Γ::EffectiveVertex{C,S}) where {C<:Number,S<:Statistics}
     terms_list = collect(keys(Γ.diagrams))
-    result = Dict{FixedVector{E2,Int},Vector{VertexDiagram{S,N,E,E2}}}()
+    result = Dict{Vector{Int},Vector{VertexDiagram{S}}}()
     isempty(terms_list) && return result
-    if E2 == 0
-        result[FixedVector{0,Int}(Int[])] = terms_list
-        return result
-    end
-    diagram_topologies = FixedVector{E2,Int}[d.topology for d in terms_list]
+    diagram_topologies = Vector{Int}[d.topology for d in terms_list]
     unique_topos = unique(diagram_topologies)
     for topo in unique_topos
-        matched = VertexDiagram{S,N,E,E2}[]
+        matched = VertexDiagram{S}[]
         for (d, t) in zip(terms_list, diagram_topologies)
-            if all(j -> t[j] == topo[j], 1:E2)
+            if t == topo
                 push!(matched, d)
             end
         end
@@ -146,17 +160,15 @@ function topologies(
     return result
 end
 
-function Base.show(io::IO, Γ::EffectiveVertex{C,S,O,N,E,E2}) where {C,S,O,N,E,E2}
+function Base.show(io::IO, Γ::EffectiveVertex{C,S}) where {C,S}
     return print(
         io,
         "EffectiveVertex{",
         S,
         ", order=",
-        O,
+        Γ.order,
         ", legs=",
-        N,
-        ", internal_edges=",
-        E,
+        Γ.n_legs,
         "}(",
         length(Γ),
         " diagrams, parameter=",
@@ -165,19 +177,15 @@ function Base.show(io::IO, Γ::EffectiveVertex{C,S,O,N,E,E2}) where {C,S,O,N,E,E
     )
 end
 
-function Base.show(
-    io::IO, ::MIME"text/plain", Γ::EffectiveVertex{C,S,O,N,E,E2}
-) where {C,S,O,N,E,E2}
+function Base.show(io::IO, ::MIME"text/plain", Γ::EffectiveVertex{C,S}) where {C,S}
     println(
         io,
         "EffectiveVertex{",
         S,
         "} (order=",
-        O,
+        Γ.order,
         ", external_legs=",
-        N,
-        ", internal_edges=",
-        E,
+        Γ.n_legs,
         ", parameter=",
         Γ.parameter,
         "):",
@@ -196,35 +204,21 @@ end
 #  Shared open-graph helpers (1PI & 2PI)
 ##########################################
 
-@inline function _fixed_vector(items::Vector{T}, ::Val{N}) where {T,N}
-    if N == 0
-        return FixedVector{0,T}(T[])
-    end
-    return FixedVector{N,T}(items)
-end
-
-@inline function _zero_topology(::Val{E2}) where {E2}
-    if E2 == 0
-        return FixedVector{0,Int}(Int[])
-    end
-    return FixedVector{E2,Int}(ntuple(_ -> 0, Val(E2)))
-end
-
 """
 Compute the canonical undirected bulk multigraph topology signature of `contractions` on `O`
-bulk vertices, safely returning an all-zero `FixedVector{E2,Int}` when `E2 == 0` or no
-inter-vertex bulk edges exist.
+bulk vertices, returning a `Vector{Int}` of length `max_edges(O)`.
 """
-function _safe_topology_signature(contractions, ::Val{O}, ::Val{E2}) where {O,E2}
-    E2 == 0 && return FixedVector{0,Int}(Int[])
+function _safe_topology_signature(contractions, O::Int)::Vector{Int}
+    E2 = max_edges(O)
+    E2 == 0 && return Int[]
     edges = filter(
         is_not_equal_time_bulk_edge,
         Tuple{Int8,Int8}[integer_positions(item) for item in contractions],
     )
-    isempty(edges) && return _zero_topology(Val(E2))
+    isempty(edges) && return zeros(Int, E2)
     bulk = sort!(collect(vertices(edges)))
     if length(bulk) == O
-        return topology_signature(contractions, Val(E2))
+        return topology_signature(contractions)
     end
     vertex(pos) = searchsortedfirst(bulk, pos)
     graph_edges = Pair{Int,Int}[]
@@ -234,12 +228,12 @@ function _safe_topology_signature(contractions, ::Val{O}, ::Val{E2}) where {O,E2
     end
     ord, _ = canonical_order(ones(Int, length(bulk)), graph_edges)
     rank = invperm(ord)
-    mult = SmallCollections.MutableFixedVector{E2,Int}(0 for _ in 1:E2)
+    mult = zeros(Int, E2)
     for (a, b) in edges
         idx = edge_to_index(rank[vertex(a)], rank[vertex(b)], O)
         mult[idx] += 1
     end
-    return SmallCollections.FixedVector(mult)
+    return mult
 end
 
 @inline function _formal_contraction_color(c::Contraction)
@@ -254,8 +248,8 @@ Each external leg `k in 1:N` receives a unique fixed anchor color `k`, so distin
 are never exchanged during bulk-vertex canonicalization.
 """
 function _canonicalize_open_graph(
-    ext_positions::Vector{Position}, contractions::Vector{Contraction{S}}, ::Val{O}
-) where {S<:Statistics,O}
+    ext_positions::Vector{Position}, contractions::Vector{Contraction{S}}, O::Int
+) where {S<:Statistics}
     n_ext = length(ext_positions)
     n_edges = length(contractions)
     bulk_positions = Position[Bulk(i) for i in 1:O]
@@ -332,8 +326,8 @@ Check whether the bulk graph on vertices `1..O` with internal contractions `cont
 connected and one-particle irreducible (no bridge edge whose removal disconnects `1..O`).
 """
 function _is_one_particle_irreducible_bulk(
-    contractions::AbstractVector{<:Contraction}, ::Val{O}
-)::Bool where {O}
+    contractions::AbstractVector{<:Contraction}, O::Int
+)::Bool
     O == 1 && return true
     all_verts = Set{Int}(1:O)
     ps = Tuple{Int,Int}[
@@ -415,12 +409,12 @@ end
 function _foreach_ordered_leg_selection!(
     f::F,
     args_nc::Vector{Field{S}},
-    external_fields::NTuple{N,Field{S}},
+    external_fields::AbstractVector{Field{S}},
     chosen::Vector{Int},
     used::Vector{Bool},
     slot::Int,
-) where {F,S<:Statistics,N}
-    if slot > N
+) where {F,S<:Statistics}
+    if slot > length(external_fields)
         f(chosen)
         return nothing
     end
@@ -437,21 +431,18 @@ function _foreach_ordered_leg_selection!(
 end
 
 function _accumulate_vertex_diagram!(
-    diagrams::Dict{VertexDiagram{S,N,E,E2},D},
+    diagrams::Dict{VertexDiagram{S},D},
     leg_fields::Vector{Field{S}},
     leg_positions::Vector{Position},
     contractions_vec::Vector{Contraction{S}},
     weight::Int,
     imag_factor::D,
     arg_c::D,
-    ::Val{O},
-    ::Val{N},
-    ::Val{E},
-    ::Val{E2};
+    O::Int;
     simplify::Bool,
-) where {D<:Number,S<:Statistics,O,N,E,E2}
+) where {D<:Number,S<:Statistics}
     iszero(weight) && return nothing
-    _is_one_particle_irreducible_bulk(contractions_vec, Val(O)) || return nothing
+    _is_one_particle_irreducible_bulk(contractions_vec, O) || return nothing
     has_zero_loop(contractions_vec) && return nothing
 
     final_contractions, simp_sign = if simplify
@@ -461,16 +452,15 @@ function _accumulate_vertex_diagram!(
     end
     iszero(simp_sign) && return nothing
     _, canon_contractions, mapping = _canonicalize_open_graph(
-        leg_positions, final_contractions, Val(O)
+        leg_positions, final_contractions, O
     )
     endpoint_sign = _canonicalize_symmetric_endpoints!(canon_contractions)
     canon_legs = Field{S}[relabel_bulk_position(f, mapping) for f in leg_fields]
     sort!(canon_contractions; by=sort_by_position_and_type)
 
-    fixed_legs = _fixed_vector(canon_legs, Val(N))
-    fixed_edges = _fixed_vector(Edge{S}[Edge(c) for c in canon_contractions], Val(E))
-    topo = _safe_topology_signature(canon_contractions, Val(O), Val(E2))
-    vdiag = VertexDiagram{S,N,E,E2}(fixed_legs, fixed_edges, topo)
+    edges = Edge{S}[Edge(c) for c in canon_contractions]
+    topo = _safe_topology_signature(canon_contractions, O)
+    vdiag = VertexDiagram(canon_legs, edges, topo)
 
     total_weight = weight * Int(simp_sign) * Int(endpoint_sign)
     contribution = _simplify(imag_factor * arg_c * total_weight)
@@ -484,17 +474,16 @@ function _accumulate_vertex_diagram!(
 end
 
 function _vertex_onepi_pairings_for_term!(
-    diagrams::Dict{VertexDiagram{S,N,E,E2},D},
+    diagrams::Dict{VertexDiagram{S},D},
     term::QMul{D,S},
-    external_fields::NTuple{N,Field{S}},
-    ::Val{O},
-    ::Val{N},
-    ::Val{E},
-    ::Val{E2};
+    external_fields::Vector{Field{S}},
+    O::Int,
+    N::Int,
+    E::Int;
     regularise::Bool,
     _set_reg_to_zero::Bool,
     simplify::Bool,
-) where {D<:Number,S<:Statistics,O,N,E,E2}
+) where {D<:Number,S<:Statistics}
     args_nc = term.args_nc
     n_total = length(args_nc)
     n_total == 2 * E + N || return nothing
@@ -514,15 +503,11 @@ function _vertex_onepi_pairings_for_term!(
         leg_positions = Position[position(f) for f in leg_fields]
 
         if E == 0
-            _is_one_particle_irreducible_bulk(Contraction{S}[], Val(O)) || return nothing
-            _, _, mapping = _canonicalize_open_graph(
-                leg_positions, Contraction{S}[], Val(O)
-            )
+            _is_one_particle_irreducible_bulk(Contraction{S}[], O) || return nothing
+            _, _, mapping = _canonicalize_open_graph(leg_positions, Contraction{S}[], O)
             canon_legs = Field{S}[relabel_bulk_position(f, mapping) for f in leg_fields]
-            fixed_legs = _fixed_vector(canon_legs, Val(N))
-            fixed_edges = FixedVector{0,Edge{S}}(Edge{S}[])
-            topo = _safe_topology_signature(Contraction{S}[], Val(O), Val(E2))
-            vdiag = VertexDiagram{S,N,0,E2}(fixed_legs, fixed_edges, topo)
+            topo = _safe_topology_signature(Contraction{S}[], O)
+            vdiag = VertexDiagram(canon_legs, Edge{S}[], topo)
             contribution = _simplify(imag_factor * term.arg_c * Int(ext_sign))
             combined = _simplify(get(diagrams, vdiag, zero(D)) + contribution)
             if iszero(combined)
@@ -552,7 +537,7 @@ function _vertex_onepi_pairings_for_term!(
                 _set_reg_to_zero,
                 skip_external_pair=false,
             )
-            foreach_general_matching(partners, rem, Val(E)) do contractions_vec, match_sign
+            foreach_general_matching(partners, rem, E) do contractions_vec, match_sign
                 _accumulate_vertex_diagram!(
                     diagrams,
                     leg_fields,
@@ -561,10 +546,7 @@ function _vertex_onepi_pairings_for_term!(
                     Int(ext_sign) * Int(match_sign),
                     imag_factor,
                     term.arg_c,
-                    Val(O),
-                    Val(N),
-                    Val(E),
-                    Val(E2);
+                    O;
                     simplify,
                 )
                 return nothing
@@ -577,20 +559,15 @@ function _vertex_onepi_pairings_for_term!(
         n_unbarred == E || return nothing
 
         rem_sign = canonicalize_fields!(rem)
-        destroys, creates = prepare_args(rem, Val(E))
+        destroys, creates = prepare_args(rem, E)
         candidates = wick_candidates(
-            destroys,
-            creates,
-            Val(E);
-            regularise,
-            _set_reg_to_zero,
-            skip_external_pair=false,
+            destroys, creates, E; regularise, _set_reg_to_zero, skip_external_pair=false
         )
         any(isempty, candidates) && return nothing
 
-        matching_weights = Dict{NTuple{E,UInt8},Int}()
-        foreach_wick_matching(candidates, Val(E)) do contractions_vec, permutation
-            key = wick_matching_key(contractions_vec, candidates, Val(E))
+        matching_weights = Dict{Vector{UInt8},Int}()
+        foreach_wick_matching(candidates, E) do contractions_vec, permutation
+            key = wick_matching_key(contractions_vec, candidates, E)
             weight = Int(pairing_sign(S, destroys, permutation))
             matching_weights[key] = get(matching_weights, key, 0) + weight
             return nothing
@@ -609,10 +586,7 @@ function _vertex_onepi_pairings_for_term!(
                 Int(ext_sign) * Int(rem_sign) * weight,
                 imag_factor,
                 term.arg_c,
-                Val(O),
-                Val(N),
-                Val(E),
-                Val(E2);
+                O;
                 simplify,
             )
         end
@@ -622,9 +596,9 @@ function _vertex_onepi_pairings_for_term!(
 end
 
 function _admissible_external_tuples(
-    L::AbstractSingleInteraction{C,S}, ::Val{O}, ::Val{N}, ::Val{E}
-) where {C<:Number,S<:Statistics,O,N,E}
-    result = Set{NTuple{N,Field{S}}}()
+    L::AbstractSingleInteraction{C,S}, O::Int, N::Int, E::Int
+) where {C<:Number,S<:Statistics}
+    result = Set{Vector{Field{S}}}()
     nterms = length(L.lagrangian)
     for coefficients in Combinatorics.multiexponents(nterms, O)
         idxs = indices_from_counts(coefficients)
@@ -637,7 +611,6 @@ function _admissible_external_tuples(
         end
         length(stripped) == 2 * E + N || continue
         sort!(stripped)
-        # Enumerate unique sorted N-combinations from `stripped`.
         n_total = length(stripped)
         n_sc_total = 0
         n_nonsc_unbarred_total = 0
@@ -665,54 +638,69 @@ function _admissible_external_tuples(
             rem_nonsc_unbarred = n_nonsc_unbarred_total - ext_nonsc_unbarred
             rem_nonsc_barred = n_nonsc_barred_total - ext_nonsc_barred
             (iseven(rem_sc) && rem_nonsc_unbarred == rem_nonsc_barred) || continue
-            tup = ntuple(k -> stripped[combo[k]], Val(N))
-            push!(result, tup)
+            push!(result, Field{S}[stripped[idx] for idx in combo])
         end
     end
     return sort!(collect(result))
 end
 
-function _promote_external_fields(::Type{Boson}, fields::NTuple{N,Field{Boson}}) where {N}
-    return fields
+function _promote_external_fields(
+    ::Type{Boson}, fields::NTuple{N,Field{Boson}}
+)::Vector{Field{Boson}} where {N}
+    return Field{Boson}[f for f in fields]
 end
 function _promote_external_fields(
     ::Type{Fermion}, fields::NTuple{N,Field{Fermion}}
-) where {N}
-    return fields
+)::Vector{Field{Fermion}} where {N}
+    return Field{Fermion}[f for f in fields]
 end
-function _promote_external_fields(::Type{Mixed}, fields::NTuple{N,Field}) where {N}
-    return ntuple(k -> promote_field(Mixed, fields[k]), Val(N))
+function _promote_external_fields(
+    ::Type{Mixed}, fields::NTuple{N,Field}
+)::Vector{Field{Mixed}} where {N}
+    return Field{Mixed}[promote_field(Mixed, f) for f in fields]
+end
+
+function _infer_vertex_edges(L::AbstractSingleInteraction, O::Int, N::Int)::Int
+    O > 0 || throw(ArgumentError("effective vertex interaction order must be positive"))
+    valences = unique(length(term) for term in L.lagrangian.arguments)
+    length(valences) == 1 || throw(
+        ArgumentError(
+            "mixed-arity interaction requires explicit internal edge count; found vertex arities $valences",
+        ),
+    )
+    rem = only(valences) * O - N
+    (rem >= 0 && iseven(rem)) || throw(
+        ArgumentError(
+            "order $O with vertex arity $(only(valences)) cannot form a $N-point vertex",
+        ),
+    )
+    return rem ÷ 2
 end
 
 """
-    effective_vertex(L, external_fields::NTuple{N,Field}, ::Val{order}, ::Val{edges};
+    effective_vertex(L, external_fields::NTuple{N,Field}, order[, edges];
         simplify=true, preserve_regularisation=true)
 
 Compute the fixed-order one-particle-irreducible `N`-point effective vertex ``\\Gamma^{(N)}``
 for the explicit ordered external leg tuple `external_fields` at interaction order `order` with
-`edges` internal bulk propagators.
-
-External legs `1..N` are distinguished during bulk-vertex canonicalization so distinct momentum
-channels (`s`, `t`, `u` in ``\\phi^4``, particle-particle ladder vs particle-hole bubbles in
-complex ``|\\psi|^4``) remain separated with their exact diagrammatic symmetry factors.
+`edges` internal bulk propagators (inferred automatically when omitted).
 """
 function effective_vertex(
     L::AbstractSingleInteraction{C,S},
     external_fields::NTuple{N,Field},
-    ::Val{O},
-    ::Val{E};
+    O::Int,
+    E::Int=_infer_vertex_edges(L, O, N);
     simplify::Bool=true,
     preserve_regularisation::Bool=true,
-) where {C<:Number,S<:Statistics,O,N,E}
+) where {C<:Number,S<:Statistics,N}
     O > 0 || throw(ArgumentError("effective vertex interaction order must be positive"))
     N >= 2 || throw(ArgumentError("effective vertex requires at least 2 external legs"))
     E >= 0 || throw(ArgumentError("internal edge count must be non-negative"))
 
     promoted_fields = _promote_external_fields(S, external_fields)
     D = diagram_coefficient_type(C)
-    E2 = max_edges(O)
-    diagrams = Dict{VertexDiagram{S,N,E,E2},D}()
-    prefactor = wick_prefactor(D, Val(O))
+    diagrams = Dict{VertexDiagram{S},D}()
+    prefactor = wick_prefactor(D, O)
     nterms = length(L.lagrangian)
     regularise = should_regularise(L.lagrangian)
     _set_reg_to_zero = !preserve_regularisation
@@ -724,56 +712,51 @@ function effective_vertex(
             multiplicity * prod(L(i).lagrangian.arguments[j] for (i, j) in pairs(idxs))
         term = convert(QMul{D,S}, prefactor * vertex_product)
         _vertex_onepi_pairings_for_term!(
-            diagrams,
-            term,
-            promoted_fields,
-            Val(O),
-            Val(N),
-            Val(E),
-            Val(E2);
-            regularise,
-            _set_reg_to_zero,
-            simplify,
+            diagrams, term, promoted_fields, O, N, E; regularise, _set_reg_to_zero, simplify
         )
     end
 
-    return EffectiveVertex{D,S,O,N,E,E2}(diagrams, parameters(L)^O, field_families(L))
+    return EffectiveVertex{D,S}(diagrams, O, N, parameters(L)^O, field_families(L))
+end
+function effective_vertex(
+    L::AbstractSingleInteraction{C,S},
+    external_fields::NTuple{N,Field},
+    ::Val{O},
+    ::Val{E};
+    kwargs...,
+) where {C<:Number,S<:Statistics,N,O,E}
+    return effective_vertex(L, external_fields, Int(O), Int(E); kwargs...)
 end
 
 """
-    effective_vertex(L, ::Val{order}, ::Val{n_legs}, ::Val{edges};
+    effective_vertex(L, order, n_legs[, edges];
         simplify=true, preserve_regularisation=true)
 
 Compute all non-vanishing Keldysh and field-species components of the fixed-order
 one-particle-irreducible `n_legs`-point effective vertex ``\\Gamma^{(n_{\\mathrm{legs}})}`` at
-interaction order `order` with `edges` internal bulk propagators.
-
-Each unique sorted external leg multiset (ordered canonically by orientation, field family,
-and Keldysh index with `Quantum < Classical` and `One < Two`) is evaluated with its `n_legs`
-slots distinguished so all `s`, `t`, `u` / particle-particle / particle-hole channels are
-retained with exact symmetry factors.
+interaction order `order` with `edges` internal bulk propagators (inferred automatically
+when omitted).
 """
 function effective_vertex(
     L::AbstractSingleInteraction{C,S},
-    ::Val{O},
-    ::Val{N},
-    ::Val{E};
+    O::Int,
+    N::Int,
+    E::Int=_infer_vertex_edges(L, O, N);
     simplify::Bool=true,
     preserve_regularisation::Bool=true,
-) where {C<:Number,S<:Statistics,O,N,E}
+) where {C<:Number,S<:Statistics}
     O > 0 || throw(ArgumentError("effective vertex interaction order must be positive"))
     N >= 2 || throw(ArgumentError("effective vertex requires at least 2 external legs"))
     E >= 0 || throw(ArgumentError("internal edge count must be non-negative"))
 
     D = diagram_coefficient_type(C)
-    E2 = max_edges(O)
-    diagrams = Dict{VertexDiagram{S,N,E,E2},D}()
-    prefactor = wick_prefactor(D, Val(O))
+    diagrams = Dict{VertexDiagram{S},D}()
+    prefactor = wick_prefactor(D, O)
     nterms = length(L.lagrangian)
     regularise = should_regularise(L.lagrangian)
     _set_reg_to_zero = !preserve_regularisation
 
-    ext_tuples = _admissible_external_tuples(L, Val(O), Val(N), Val(E))
+    ext_tuples = _admissible_external_tuples(L, O, N, E)
     for coefficients in Combinatorics.multiexponents(nterms, O)
         idxs = indices_from_counts(coefficients)
         multiplicity = Combinatorics.multinomial(coefficients...)
@@ -782,21 +765,17 @@ function effective_vertex(
         term = convert(QMul{D,S}, prefactor * vertex_product)
         for ext_tuple in ext_tuples
             _vertex_onepi_pairings_for_term!(
-                diagrams,
-                term,
-                ext_tuple,
-                Val(O),
-                Val(N),
-                Val(E),
-                Val(E2);
-                regularise,
-                _set_reg_to_zero,
-                simplify,
+                diagrams, term, ext_tuple, O, N, E; regularise, _set_reg_to_zero, simplify
             )
         end
     end
 
-    return EffectiveVertex{D,S,O,N,E,E2}(diagrams, parameters(L)^O, field_families(L))
+    return EffectiveVertex{D,S}(diagrams, O, N, parameters(L)^O, field_families(L))
+end
+function effective_vertex(
+    L::AbstractSingleInteraction{C,S}, ::Val{O}, ::Val{N}, ::Val{E}; kwargs...
+) where {C<:Number,S<:Statistics,O,N,E}
+    return effective_vertex(L, Int(O), Int(N), Int(E); kwargs...)
 end
 
 """
@@ -805,12 +784,9 @@ end
 Extract the two-point 1PI effective vertex ``\\Gamma^{(2)} = -\\Sigma`` by amputating the two
 external propagator legs of `G` and filtering to 1PI diagrams.
 """
-function effective_vertex(
-    G::CoordinateDressedPropagator{C,S,O,E1,E2}
-) where {C<:Number,S<:Statistics,O,E1,E2}
-    E = E1 - 2
-    ST = max_edges(O)
-    diagrams = Dict{VertexDiagram{S,2,E,ST},C}()
+function effective_vertex(G::CoordinateDressedPropagator{C,S}) where {C<:Number,S<:Statistics}
+    O = G.order
+    diagrams = Dict{VertexDiagram{S},C}()
 
     for (diagram, prefactor) in G.keldysh
         _contractions = contractions(diagram)
@@ -844,16 +820,15 @@ function effective_vertex(
         ]
 
         _, canon_contractions, mapping = _canonicalize_open_graph(
-            leg_positions, bulk_contractions, Val(O)
+            leg_positions, bulk_contractions, O
         )
         endpoint_sign = _canonicalize_symmetric_endpoints!(canon_contractions)
         canon_legs = Field{S}[relabel_bulk_position(f, mapping) for f in leg_fields]
         sort!(canon_contractions; by=sort_by_position_and_type)
 
-        fixed_legs = _fixed_vector(canon_legs, Val(2))
-        fixed_edges = _fixed_vector(Edge{S}[Edge(c) for c in canon_contractions], Val(E))
-        topo = _safe_topology_signature(canon_contractions, Val(O), Val(ST))
-        vdiag = VertexDiagram{S,2,E,ST}(fixed_legs, fixed_edges, topo)
+        edges = Edge{S}[Edge(c) for c in canon_contractions]
+        topo = _safe_topology_signature(canon_contractions, O)
+        vdiag = VertexDiagram(canon_legs, edges, topo)
 
         # Γ^(2) = -Σ for bosons; for fermions, leg_fields = [ψ, bar(ψ)] carries an extra
         # Grassmann sign relative to bar(ψ) ψ so effective_vertex(G) matches effective_vertex(L, ...).
@@ -868,33 +843,77 @@ function effective_vertex(
         end
     end
 
-    return EffectiveVertex{C,S,O,2,E,ST}(diagrams, G.parameter, FieldFamily{S}[G.target])
+    return EffectiveVertex{C,S}(diagrams, O, 2, G.parameter, FieldFamily{S}[G.target])
 end
 
 function EffectiveVertex(
     L::AbstractSingleInteraction,
     external_fields::NTuple{N,Field},
-    order_val::Val{O},
-    edges_val::Val{E};
+    order_val::Int,
+    edges_val::Int;
+    simplify::Bool=true,
+    preserve_regularisation::Bool=true,
+) where {N}
+    return effective_vertex(
+        L, external_fields, order_val, edges_val; simplify, preserve_regularisation
+    )
+end
+function EffectiveVertex(
+    L::AbstractSingleInteraction,
+    external_fields::NTuple{N,Field},
+    ::Val{O},
+    ::Val{E};
     simplify::Bool=true,
     preserve_regularisation::Bool=true,
 ) where {N,O,E}
     return effective_vertex(
-        L, external_fields, order_val, edges_val; simplify, preserve_regularisation
+        L, external_fields, Int(O), Int(E); simplify, preserve_regularisation
+    )
+end
+function EffectiveVertex(
+    L::AbstractSingleInteraction,
+    external_fields::NTuple{N,Field},
+    order_val::Int;
+    simplify::Bool=true,
+    preserve_regularisation::Bool=true,
+) where {N}
+    return effective_vertex(
+        L, external_fields, order_val; simplify, preserve_regularisation
     )
 end
 
 function EffectiveVertex(
     L::AbstractSingleInteraction,
-    order_val::Val{O},
-    n_legs::Val{N},
-    edges_val::Val{E};
+    order_val::Int,
+    n_legs::Int,
+    edges_val::Int;
+    simplify::Bool=true,
+    preserve_regularisation::Bool=true,
+)
+    return effective_vertex(
+        L, order_val, n_legs, edges_val; simplify, preserve_regularisation
+    )
+end
+function EffectiveVertex(
+    L::AbstractSingleInteraction,
+    ::Val{O},
+    ::Val{N},
+    ::Val{E};
     simplify::Bool=true,
     preserve_regularisation::Bool=true,
 ) where {O,N,E}
     return effective_vertex(
-        L, order_val, n_legs, edges_val; simplify, preserve_regularisation
+        L, Int(O), Int(N), Int(E); simplify, preserve_regularisation
     )
+end
+function EffectiveVertex(
+    L::AbstractSingleInteraction,
+    order_val::Int,
+    n_legs::Int;
+    simplify::Bool=true,
+    preserve_regularisation::Bool=true,
+)
+    return effective_vertex(L, order_val, n_legs; simplify, preserve_regularisation)
 end
 
 EffectiveVertex(G::CoordinateDressedPropagator) = effective_vertex(G)

@@ -49,14 +49,14 @@ At gradient order zero the exact Fourier graph is preserved byte-for-byte. The W
 adds an explicit external relative-coordinate momentum, a center-coordinate context, and the
 statically visible gradient order without re-routing or re-deriving derivative kinematics.
 """
-struct WignerDiagram{S<:Statistics,E1,E2,G,K,Ctx<:AbstractWignerContext}
-    fourier::FourierDiagram{S,E1,E2,K}
+struct WignerDiagram{S<:Statistics,G,K,Ctx<:AbstractWignerContext}
+    fourier::FourierDiagram{S,K}
     external_momentum::MomentumVariable
     context::Ctx
 end
 
 statistics(::WignerDiagram{S}) where {S} = S
-gradient_order(::WignerDiagram{S,E1,E2,G}) where {S,E1,E2,G} = Val(G)
+gradient_order(::WignerDiagram{S,G}) where {S,G} = Val(G)
 fourier_diagram(diagram::WignerDiagram) = diagram.fourier
 external_wigner_momentum(diagram::WignerDiagram) = diagram.external_momentum
 wigner_context(diagram::WignerDiagram) = diagram.context
@@ -68,14 +68,10 @@ loop_momentum_count(diagram::WignerDiagram) = loop_momentum_count(diagram.fourie
 kinematic_factor(diagram::WignerDiagram) = kinematic_factor(diagram.fourier)
 
 function Base.isequal(
-    a::WignerDiagram{S1,E1a,E2a,G1,K1,Ctx1}, b::WignerDiagram{S2,E1b,E2b,G2,K2,Ctx2}
+    a::WignerDiagram{S1,G1,K1,Ctx1}, b::WignerDiagram{S2,G2,K2,Ctx2}
 ) where {
     S1<:Statistics,
     S2<:Statistics,
-    E1a,
-    E2a,
-    E1b,
-    E2b,
     G1,
     G2,
     K1,
@@ -84,8 +80,6 @@ function Base.isequal(
     Ctx2<:AbstractWignerContext,
 }
     return S1 === S2 &&
-           E1a == E1b &&
-           E2a == E2b &&
            G1 == G2 &&
            isequal(a.fourier, b.fourier) &&
            isequal(a.external_momentum, b.external_momentum) &&
@@ -118,22 +112,22 @@ function Base.hash(contribution::WignerContribution, h::UInt)
 end
 
 """Concrete collection of Wigner-space diagrams at a fixed gradient order/context."""
-struct WignerDiagrams{C<:Number,S<:Statistics,E1,E2,G,Ctx<:AbstractWignerContext}
-    diagrams::Dict{WignerDiagram{S,E1,E2,G,Nothing,Ctx},Vector{WignerContribution{C}}}
+struct WignerDiagrams{C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
+    diagrams::Dict{WignerDiagram{S,G,Nothing,Ctx},Vector{WignerContribution{C}}}
     context::Ctx
 end
 
-function WignerDiagrams{C,S,E1,E2,G,Ctx}(
+function WignerDiagrams{C,S,G,Ctx}(
     context::Ctx
-) where {C<:Number,S<:Statistics,E1,E2,G,Ctx<:AbstractWignerContext}
-    K = WignerDiagram{S,E1,E2,G,Nothing,Ctx}
-    return WignerDiagrams{C,S,E1,E2,G,Ctx}(Dict{K,Vector{WignerContribution{C}}}(), context)
+) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
+    K = WignerDiagram{S,G,Nothing,Ctx}
+    return WignerDiagrams{C,S,G,Ctx}(Dict{K,Vector{WignerContribution{C}}}(), context)
 end
 
 function SmallCollections.default(
-    ::Type{WignerDiagrams{C,S,E1,E2,0,HomogeneousWignerContext}}
-) where {C<:Number,S<:Statistics,E1,E2}
-    return WignerDiagrams{C,S,E1,E2,0,HomogeneousWignerContext}(HomogeneousWignerContext())
+    ::Type{WignerDiagrams{C,S,0,HomogeneousWignerContext}}
+) where {C<:Number,S<:Statistics}
+    return WignerDiagrams{C,S,0,HomogeneousWignerContext}(HomogeneousWignerContext())
 end
 
 Base.length(collection::WignerDiagrams) = length(collection.diagrams)
@@ -143,28 +137,22 @@ Base.iterate(collection::WignerDiagrams) = iterate(collection.diagrams)
 Base.iterate(collection::WignerDiagrams, state) = iterate(collection.diagrams, state)
 Base.pairs(collection::WignerDiagrams) = pairs(collection.diagrams)
 wigner_context(collection::WignerDiagrams) = collection.context
-function Base.eltype(::Type{WignerDiagrams{C,S,E1,E2,G,Ctx}}) where {C,S,E1,E2,G,Ctx}
-    return Pair{WignerDiagram{S,E1,E2,G,Nothing,Ctx},Vector{WignerContribution{C}}}
+function Base.eltype(::Type{WignerDiagrams{C,S,G,Ctx}}) where {C,S,G,Ctx}
+    return Pair{WignerDiagram{S,G,Nothing,Ctx},Vector{WignerContribution{C}}}
 end
 function Base.isequal(
-    a::WignerDiagrams{C1,S1,E1a,E2a,G1,Ctx1}, b::WignerDiagrams{C2,S2,E1b,E2b,G2,Ctx2}
+    a::WignerDiagrams{C1,S1,G1,Ctx1}, b::WignerDiagrams{C2,S2,G2,Ctx2}
 ) where {
     C1<:Number,
     C2<:Number,
     S1<:Statistics,
     S2<:Statistics,
-    E1a,
-    E2a,
-    E1b,
-    E2b,
     G1,
     G2,
     Ctx1<:AbstractWignerContext,
     Ctx2<:AbstractWignerContext,
 }
     return S1 === S2 &&
-           E1a == E1b &&
-           E2a == E2b &&
            G1 == G2 &&
            isequal(a.diagrams, b.diagrams) &&
            isequal(a.context, b.context)
@@ -174,30 +162,30 @@ function Base.hash(collection::WignerDiagrams, h::UInt)
     return hash(collection.context, hash(collection.diagrams, h))
 end
 
-gradient_order(::WignerDiagrams{C,S,E1,E2,G}) where {C,S,E1,E2,G} = Val(G)
+gradient_order(::WignerDiagrams{C,S,G}) where {C,S,G} = Val(G)
 
 @inline function _wigner_diagram_with_context(
-    diagram::FourierDiagram{S,E1,E2,K}, ::Val{G}, context::Ctx
-)::WignerDiagram{S,E1,E2,G,K,Ctx} where {S<:Statistics,E1,E2,G,K,Ctx<:AbstractWignerContext}
+    diagram::FourierDiagram{S,K}, ::Val{G}, context::Ctx
+)::WignerDiagram{S,G,K,Ctx} where {S<:Statistics,G,K,Ctx<:AbstractWignerContext}
     external_momentum_count(diagram) == 1 ||
         throw(ArgumentError("Wigner representation requires exactly one external momentum"))
     basis = momentum_basis(diagram)
     isempty(basis.variables) && error("Wigner input has no external momentum basis")
-    return WignerDiagram{S,E1,E2,G,K,Ctx}(diagram, basis[1], context)
+    return WignerDiagram{S,G,K,Ctx}(diagram, basis[1], context)
 end
 
 @inline function _homogeneous_wigner_diagram(
-    diagram::FourierDiagram{S,E1,E2,K}
-)::WignerDiagram{S,E1,E2,0,K,HomogeneousWignerContext} where {S<:Statistics,E1,E2,K}
+    diagram::FourierDiagram{S,K}
+)::WignerDiagram{S,0,K,HomogeneousWignerContext} where {S<:Statistics,K}
     return _wigner_diagram_with_context(diagram, Val(0), HomogeneousWignerContext())
 end
 
 function _wigner_diagrams_with_context(
-    diagrams::FourierDiagrams{C,S,E1,E2}, ::Val{G}, context::Ctx
+    diagrams::FourierDiagrams{C,S}, ::Val{G}, context::Ctx
 )::WignerDiagrams{
-    C,S,E1,E2,G,Ctx
-} where {C<:Number,S<:Statistics,E1,E2,G,Ctx<:AbstractWignerContext}
-    out = WignerDiagrams{C,S,E1,E2,G,Ctx}(context)
+    C,S,G,Ctx
+} where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
+    out = WignerDiagrams{C,S,G,Ctx}(context)
     for (graph, contributions) in diagrams
         wigner_graph = _wigner_diagram_with_context(graph, Val(G), context)
         values = Vector{WignerContribution{C}}(undef, length(contributions))
@@ -213,10 +201,8 @@ function _wigner_diagrams_with_context(
 end
 
 function _homogeneous_wigner_diagrams(
-    diagrams::FourierDiagrams{C,S,E1,E2}
-)::WignerDiagrams{
-    C,S,E1,E2,0,HomogeneousWignerContext
-} where {C<:Number,S<:Statistics,E1,E2}
+    diagrams::FourierDiagrams{C,S}
+)::WignerDiagrams{C,S,0,HomogeneousWignerContext} where {C<:Number,S<:Statistics}
     return _wigner_diagrams_with_context(diagrams, Val(0), HomogeneousWignerContext())
 end
 
@@ -279,29 +265,29 @@ function wigner_transform(
 end
 
 """Wigner-space dressed propagator at statically visible gradient order `G`."""
-const WignerDressedPropagator{C,S,O,E1,E2,G,Ctx} = DressedPropagator{
-    WignerDiagrams{C,S,E1,E2,G,Ctx},S,O,Ctx
+const WignerDressedPropagator{C,S,G,Ctx} = DressedPropagator{
+    WignerDiagrams{C,S,G,Ctx},S,Ctx
 }
 
-gradient_order(::WignerDressedPropagator{C,S,O,E1,E2,G}) where {C,S,O,E1,E2,G} = Val(G)
+gradient_order(::WignerDressedPropagator{C,S,G}) where {C,S,G} = Val(G)
 wigner_context(G::WignerDressedPropagator) = G.meta
 
 function _empty_two_point_component(
-    ::Type{WignerDiagrams{C,S,E1,E2,G,Ctx}}, context::Ctx
-) where {C<:Number,S<:Statistics,E1,E2,G,Ctx<:AbstractWignerContext}
-    return WignerDiagrams{C,S,E1,E2,G,Ctx}(context)
+    ::Type{WignerDiagrams{C,S,G,Ctx}}, context::Ctx
+) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
+    return WignerDiagrams{C,S,G,Ctx}(context)
 end
 
 function _wigner_dressed_propagator_with_context(
-    G::FourierDressedPropagator{C,S,O,E1,E2}, ::Val{Ord}, context::Ctx
+    G::FourierDressedPropagator{C,S}, ::Val{Ord}, context::Ctx
 )::WignerDressedPropagator{
-    C,S,O,E1,E2,Ord,Ctx
-} where {C<:Number,S<:Statistics,O,E1,E2,Ord,Ctx<:AbstractWignerContext}
+    C,S,Ord,Ctx
+} where {C<:Number,S<:Statistics,Ord,Ctx<:AbstractWignerContext}
     return DressedPropagator(
         _wigner_diagrams_with_context(G.keldysh, Val(Ord), context),
         _wigner_diagrams_with_context(G.retarded, Val(Ord), context),
         _wigner_diagrams_with_context(G.advanced, Val(Ord), context),
-        Val(O),
+        G.order,
         G.parameter,
         G.target,
         context,
@@ -344,23 +330,21 @@ function wigner_transform(
 end
 
 """Wigner-space self-energy at statically visible gradient order `G`."""
-const WignerSelfEnergy{C,S,O,E1,E2,G,Ctx} = SelfEnergy{
-    WignerDiagrams{C,S,E1,E2,G,Ctx},S,O,Ctx
-}
+const WignerSelfEnergy{C,S,G,Ctx} = SelfEnergy{WignerDiagrams{C,S,G,Ctx},S,Ctx}
 
-gradient_order(::WignerSelfEnergy{C,S,O,E1,E2,G}) where {C,S,O,E1,E2,G} = Val(G)
+gradient_order(::WignerSelfEnergy{C,S,G}) where {C,S,G} = Val(G)
 wigner_context(Σ::WignerSelfEnergy) = Σ.meta
 
 function _wigner_self_energy_with_context(
-    Σ::FourierSelfEnergy{C,S,O,E1,E2}, ::Val{Ord}, context::Ctx
+    Σ::FourierSelfEnergy{C,S}, ::Val{Ord}, context::Ctx
 )::WignerSelfEnergy{
-    C,S,O,E1,E2,Ord,Ctx
-} where {C<:Number,S<:Statistics,O,E1,E2,Ord,Ctx<:AbstractWignerContext}
+    C,S,Ord,Ctx
+} where {C<:Number,S<:Statistics,Ord,Ctx<:AbstractWignerContext}
     return SelfEnergy(
         _wigner_diagrams_with_context(Σ.keldysh, Val(Ord), context),
         _wigner_diagrams_with_context(Σ.retarded, Val(Ord), context),
         _wigner_diagrams_with_context(Σ.advanced, Val(Ord), context),
-        Val(O),
+        Σ.order,
         Σ.parameter,
         Σ.target,
         context,

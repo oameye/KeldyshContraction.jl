@@ -1,36 +1,47 @@
 """Formal two-point diagram obtained by cutting one line of a 2PI vacuum skeleton."""
-struct TwoPISelfEnergyDiagram{S<:Statistics,E,E2}
-    contractions::FixedVector{E,Contraction{S}}
+struct TwoPISelfEnergyDiagram{S<:Statistics}
+    contractions::Vector{Contraction{S}}
     row::KeldyshIndex.T
     column::KeldyshIndex.T
     out_position::Position
     in_position::Position
-    topology::FixedVector{E2,Int}
+    topology::Vector{Int}
+    cached_hash::UInt
+end
+
+function TwoPISelfEnergyDiagram(
+    contractions::Vector{Contraction{S}},
+    row::KeldyshIndex.T,
+    column::KeldyshIndex.T,
+    out_position::Position,
+    in_position::Position,
+    topology::Vector{Int},
+) where {S<:Statistics}
+    h = hash(
+        TwoPISelfEnergyDiagram,
+        hash(in_position, hash(out_position, hash(column, hash(row, hash(contractions))))),
+    )
+    return TwoPISelfEnergyDiagram{S}(
+        contractions, row, column, out_position, in_position, topology, h
+    )
 end
 
 function Base.isequal(
-    a::TwoPISelfEnergyDiagram{S,E,E2}, b::TwoPISelfEnergyDiagram{S,E,E2}
-) where {S,E,E2}
-    return a.row === b.row &&
+    a::TwoPISelfEnergyDiagram{S}, b::TwoPISelfEnergyDiagram{S}
+) where {S}
+    return a.cached_hash == b.cached_hash &&
+           a.row === b.row &&
            a.column === b.column &&
            a.out_position === b.out_position &&
            a.in_position === b.in_position &&
            isequal(a.contractions, b.contractions)
 end
 function Base.:(==)(
-    a::TwoPISelfEnergyDiagram{S,E,E2}, b::TwoPISelfEnergyDiagram{S,E,E2}
-) where {S,E,E2}
+    a::TwoPISelfEnergyDiagram{S}, b::TwoPISelfEnergyDiagram{S}
+) where {S}
     return isequal(a, b)
 end
-function Base.hash(d::TwoPISelfEnergyDiagram, h::UInt)
-    return hash(
-        TwoPISelfEnergyDiagram,
-        hash(
-            d.in_position,
-            hash(d.out_position, hash(d.column, hash(d.row, hash(d.contractions, h)))),
-        ),
-    )
-end
+Base.hash(d::TwoPISelfEnergyDiagram, h::UInt) = hash(d.cached_hash, h)
 
 twopi_self_energy_contractions(d::TwoPISelfEnergyDiagram) = d.contractions
 twopi_self_energy_component(d::TwoPISelfEnergyDiagram) = (d.row, d.column)
@@ -49,9 +60,11 @@ transpose in ``Σ_{a b} ∝ δΓ₂/δG_{b a}``.
 # Fields
 $(DocStringExtensions.FIELDS)
 """
-struct TwoPISelfEnergyFunctional{C<:Number,S<:Statistics,O,E,E2}
+struct TwoPISelfEnergyFunctional{C<:Number,S<:Statistics}
     "Canonical open two-point diagrams with exact derivative coefficients."
-    diagrams::Dict{TwoPISelfEnergyDiagram{S,E,E2},C}
+    diagrams::Dict{TwoPISelfEnergyDiagram{S},C}
+    "Perturbation order."
+    order::Int
     "Canonical perturbation-parameter monomial."
     parameter::ParameterMonomial
     "Field family with respect to whose full propagator Γ₂ was differentiated."
@@ -60,15 +73,16 @@ struct TwoPISelfEnergyFunctional{C<:Number,S<:Statistics,O,E,E2}
     channel::Symbol
 end
 
-function TwoPISelfEnergyFunctional{C,S,O,E,E2}(
-    diagrams::Dict{TwoPISelfEnergyDiagram{S,E,E2},C},
+function TwoPISelfEnergyFunctional{C,S}(
+    diagrams::Dict{TwoPISelfEnergyDiagram{S},C},
+    order::Int,
     parameter::ParameterMonomial,
     target::FieldFamily{S},
-) where {C<:Number,S<:Statistics,O,E,E2}
-    return TwoPISelfEnergyFunctional{C,S,O,E,E2}(diagrams, parameter, target, :normal)
+) where {C<:Number,S<:Statistics}
+    return TwoPISelfEnergyFunctional{C,S}(diagrams, order, parameter, target, :normal)
 end
 
-order(::TwoPISelfEnergyFunctional{C,S,O}) where {C,S,O} = O
+order(Σ::TwoPISelfEnergyFunctional) = Σ.order
 statistics(::TwoPISelfEnergyFunctional{C,S}) where {C,S} = S
 parameters(Σ::TwoPISelfEnergyFunctional) = Σ.parameter
 target_family(Σ::TwoPISelfEnergyFunctional) = Σ.target
@@ -82,22 +96,26 @@ Base.pairs(Σ::TwoPISelfEnergyFunctional) = pairs(Σ.diagrams)
 twopi_self_energy_terms(Σ::TwoPISelfEnergyFunctional) = copy(Σ.diagrams)
 
 function Base.isequal(
-    a::TwoPISelfEnergyFunctional{C,S,O,E,E2}, b::TwoPISelfEnergyFunctional{C,S,O,E,E2}
-) where {C<:Number,S<:Statistics,O,E,E2}
-    return a.channel === b.channel &&
+    a::TwoPISelfEnergyFunctional{C,S}, b::TwoPISelfEnergyFunctional{C,S}
+) where {C<:Number,S<:Statistics}
+    return a.order == b.order &&
+           a.channel === b.channel &&
            isequal(a.diagrams, b.diagrams) &&
            isequal(a.parameter, b.parameter) &&
            isequal(a.target, b.target)
 end
 function Base.:(==)(
-    a::TwoPISelfEnergyFunctional{C,S,O,E,E2}, b::TwoPISelfEnergyFunctional{C,S,O,E,E2}
-) where {C<:Number,S<:Statistics,O,E,E2}
+    a::TwoPISelfEnergyFunctional{C,S}, b::TwoPISelfEnergyFunctional{C,S}
+) where {C<:Number,S<:Statistics}
     return isequal(a, b)
 end
 function Base.hash(Σ::TwoPISelfEnergyFunctional, h::UInt)
     return hash(
         TwoPISelfEnergyFunctional,
-        hash(Σ.channel, hash(Σ.target, hash(Σ.parameter, hash(Σ.diagrams, h)))),
+        hash(
+            Σ.order,
+            hash(Σ.channel, hash(Σ.target, hash(Σ.parameter, hash(Σ.diagrams, h)))),
+        ),
     )
 end
 
@@ -119,11 +137,9 @@ function _twopi_cut_anchors(cut::Contraction{S}) where {S<:Statistics}
 end
 
 function _twopi_canonical_cut(
-    contractions::FixedVector{E,Contraction{S}},
-    cut_index::Int,
-    cut::Contraction{S},
-    ::Val{E2},
-) where {S<:Statistics,E,E2}
+    contractions::Vector{Contraction{S}}, cut_index::Int, cut::Contraction{S}
+) where {S<:Statistics}
+    E = length(contractions)
     out_anchor, in_anchor = _twopi_cut_anchors(cut)
 
     anchored = Contraction{S}[]
@@ -143,22 +159,18 @@ function _twopi_canonical_cut(
     ]
     length(internal) == E - 1 || error("2PI line cut produced an invalid anchored graph")
     endpoint_sign = _canonicalize_symmetric_endpoints!(internal)
-    key = sorted_wick_key(internal, Val(E - 1))
-    topology = topology_signature(collect(key), Val(E2))
+    key = sorted_wick_key(internal)
+    topology = topology_signature(key)
     row = keldysh_index(cut.in)
     column = keldysh_index(cut.out)
-    return TwoPISelfEnergyDiagram{S,E - 1,E2}(
-        key, row, column, out_position, in_position, topology
-    ),
+    return TwoPISelfEnergyDiagram(key, row, column, out_position, in_position, topology),
     endpoint_sign
 end
 
 function _twopi_canonical_cut(
-    contractions::FixedVector{E,Contraction{S}}, cut_index::Int, ::Val{E2}
-) where {S<:Statistics,E,E2}
-    diagram, _ = _twopi_canonical_cut(
-        contractions, cut_index, contractions[cut_index], Val(E2)
-    )
+    contractions::Vector{Contraction{S}}, cut_index::Int
+) where {S<:Statistics}
+    diagram, _ = _twopi_canonical_cut(contractions, cut_index, contractions[cut_index])
     return diagram
 end
 
@@ -208,19 +220,16 @@ function _nambu_derivative_factor(target::FieldFamily, ::Type{C}) where {C<:Numb
 end
 
 function _accumulate_twopi_cut!(
-    diagrams::Dict{TwoPISelfEnergyDiagram{S,E1,E2},C},
-    contractions::FixedVector{E,Contraction{S}},
+    diagrams::Dict{TwoPISelfEnergyDiagram{S},C},
+    contractions::Vector{Contraction{S}},
     cut_index::Int,
     cut::Contraction{S},
     prefactor::C,
     target::FieldFamily{S},
     channel::Symbol,
     physical::Bool,
-    ::Val{E2},
-) where {C<:Number,S<:Statistics,E,E1,E2}
-    open_diagram, endpoint_sign = _twopi_canonical_cut(
-        contractions, cut_index, cut, Val(E2)
-    )
+) where {C<:Number,S<:Statistics}
+    open_diagram, endpoint_sign = _twopi_canonical_cut(contractions, cut_index, cut)
     if physical
         _twopi_nambu_external_is_physical(
             open_diagram.row, open_diagram.column, target, channel
@@ -238,12 +247,12 @@ function _accumulate_twopi_cut!(
 end
 
 function _twopi_self_energy_impl(
-    Γ::TwoPIEffectiveAction{C,S,O,E,E2},
+    Γ::TwoPIEffectiveAction{C,S},
     target::FieldFamily{S},
     channel::Symbol,
     derivative_factor::C,
     physical::Bool,
-) where {C<:Number,S<:Statistics,O,E,E2}
+) where {C<:Number,S<:Statistics}
     channel in (:normal, :normal_transpose, :anomalous, :anomalous_bar) || throw(
         ArgumentError(
             "unknown 2PI self-energy channel :$channel; expected :normal, :normal_transpose, :anomalous, or :anomalous_bar",
@@ -253,7 +262,7 @@ function _twopi_self_energy_impl(
     bosonic_target = is_bosonic(target)
     self_conj = is_self_conjugate(target)
     swap_sign = bosonic_target ? Int8(1) : Int8(-1)
-    diagrams = Dict{TwoPISelfEnergyDiagram{S,E - 1,E2},C}()
+    diagrams = Dict{TwoPISelfEnergyDiagram{S},C}()
 
     for (vacuum, coefficient) in Γ
         contractions = twopi_contractions(vacuum)
@@ -266,15 +275,7 @@ function _twopi_self_energy_impl(
                 if channel === :normal
                     base = _simplify(derivative_factor * coefficient)
                     _accumulate_twopi_cut!(
-                        diagrams,
-                        contractions,
-                        cut_index,
-                        cut,
-                        base,
-                        target,
-                        channel,
-                        physical,
-                        Val(E2),
+                        diagrams, contractions, cut_index, cut, base, target, channel, physical
                     )
                     rev_cut = Contraction(cut.in, cut.out)
                     _accumulate_twopi_cut!(
@@ -286,7 +287,6 @@ function _twopi_self_energy_impl(
                         target,
                         channel,
                         physical,
-                        Val(E2),
                     )
                 elseif channel === :normal_transpose
                     base = _simplify(derivative_factor * coefficient * swap_sign)
@@ -300,7 +300,6 @@ function _twopi_self_energy_impl(
                         target,
                         channel,
                         physical,
-                        Val(E2),
                     )
                     _accumulate_twopi_cut!(
                         diagrams,
@@ -311,22 +310,13 @@ function _twopi_self_energy_impl(
                         target,
                         channel,
                         physical,
-                        Val(E2),
                     )
                 end
             elseif channel === :normal
                 kind === :normal || continue
                 base = _simplify(derivative_factor * coefficient)
                 _accumulate_twopi_cut!(
-                    diagrams,
-                    contractions,
-                    cut_index,
-                    cut,
-                    base,
-                    target,
-                    channel,
-                    physical,
-                    Val(E2),
+                    diagrams, contractions, cut_index, cut, base, target, channel, physical
                 )
             elseif channel === :normal_transpose
                 kind === :normal || continue
@@ -341,22 +331,13 @@ function _twopi_self_energy_impl(
                     target,
                     channel,
                     physical,
-                    Val(E2),
                 )
             elseif channel === :anomalous
                 # Σ_12 = Δ comes from cutting F̄ = ⟨bar(ψ) bar(ψ)⟩
                 kind === :anomalous_bar || continue
                 base = _simplify(derivative_factor * coefficient)
                 _accumulate_twopi_cut!(
-                    diagrams,
-                    contractions,
-                    cut_index,
-                    cut,
-                    base,
-                    target,
-                    channel,
-                    physical,
-                    Val(E2),
+                    diagrams, contractions, cut_index, cut, base, target, channel, physical
                 )
                 rev_cut = Contraction(cut.in, cut.out)
                 _accumulate_twopi_cut!(
@@ -368,22 +349,13 @@ function _twopi_self_energy_impl(
                     target,
                     channel,
                     physical,
-                    Val(E2),
                 )
             else
                 # :anomalous_bar -> Σ_21 = Δ̄ comes from cutting F = ⟨ψ ψ⟩
                 kind === :anomalous || continue
                 base = _simplify(derivative_factor * coefficient)
                 _accumulate_twopi_cut!(
-                    diagrams,
-                    contractions,
-                    cut_index,
-                    cut,
-                    base,
-                    target,
-                    channel,
-                    physical,
-                    Val(E2),
+                    diagrams, contractions, cut_index, cut, base, target, channel, physical
                 )
                 rev_cut = Contraction(cut.in, cut.out)
                 _accumulate_twopi_cut!(
@@ -395,14 +367,11 @@ function _twopi_self_energy_impl(
                     target,
                     channel,
                     physical,
-                    Val(E2),
                 )
             end
         end
     end
-    return TwoPISelfEnergyFunctional{C,S,O,E - 1,E2}(
-        diagrams, parameters(Γ), target, channel
-    )
+    return TwoPISelfEnergyFunctional{C,S}(diagrams, Γ.order, parameters(Γ), target, channel)
 end
 
 """
@@ -431,11 +400,11 @@ preserves its `ArgumentError` guard on `channel=:normal`; use [`NambuSelfEnergy`
 to differentiate all four Nambu--Gor'kov blocks of a purely fermionic `TwoPIEffectiveAction`.
 """
 function twopi_self_energy(
-    Γ::TwoPIEffectiveAction{C,S,O,E,E2},
+    Γ::TwoPIEffectiveAction{C,S},
     target::FieldFamily{S};
     channel::Symbol=:normal,
     physical::Bool=false,
-) where {C<:Number,S<:Statistics,O,E,E2}
+) where {C<:Number,S<:Statistics}
     target in field_families(Γ) ||
         throw(ArgumentError("target field family is absent from the 2PI effective action"))
 
@@ -457,30 +426,33 @@ propagators of `target`.
 # Fields
 $(DocStringExtensions.FIELDS)
 """
-struct NambuTwoPISelfEnergy{C<:Number,S<:Statistics,O,E,E2}
+struct NambuTwoPISelfEnergy{C<:Number,S<:Statistics}
     "Normal particle-particle block Σ₁₁ (from cutting G)."
-    normal::TwoPISelfEnergyFunctional{C,S,O,E,E2}
+    normal::TwoPISelfEnergyFunctional{C,S}
     "Anomalous pairing block Σ₁₂ = Δ (from cutting F̄)."
-    anomalous::TwoPISelfEnergyFunctional{C,S,O,E,E2}
+    anomalous::TwoPISelfEnergyFunctional{C,S}
     "Conjugate anomalous pairing block Σ₂₁ = Δ̄ (from cutting F)."
-    anomalous_bar::TwoPISelfEnergyFunctional{C,S,O,E,E2}
+    anomalous_bar::TwoPISelfEnergyFunctional{C,S}
     "Transposed hole-hole block Σ₂₂ (from cutting Gᵀ)."
-    normal_transpose::TwoPISelfEnergyFunctional{C,S,O,E,E2}
+    normal_transpose::TwoPISelfEnergyFunctional{C,S}
+    "Perturbation order."
+    order::Int
     "Canonical perturbation-parameter monomial."
     parameter::ParameterMonomial
     "Target physical field family."
     target::FieldFamily{S}
 end
 
-order(::NambuTwoPISelfEnergy{C,S,O}) where {C,S,O} = O
+order(Σ::NambuTwoPISelfEnergy) = Σ.order
 statistics(::NambuTwoPISelfEnergy{C,S}) where {C,S} = S
 parameters(Σ::NambuTwoPISelfEnergy) = Σ.parameter
 target_family(Σ::NambuTwoPISelfEnergy) = Σ.target
 
 function Base.isequal(
-    a::NambuTwoPISelfEnergy{C,S,O,E,E2}, b::NambuTwoPISelfEnergy{C,S,O,E,E2}
-) where {C<:Number,S<:Statistics,O,E,E2}
-    return isequal(a.normal, b.normal) &&
+    a::NambuTwoPISelfEnergy{C,S}, b::NambuTwoPISelfEnergy{C,S}
+) where {C<:Number,S<:Statistics}
+    return a.order == b.order &&
+           isequal(a.normal, b.normal) &&
            isequal(a.anomalous, b.anomalous) &&
            isequal(a.anomalous_bar, b.anomalous_bar) &&
            isequal(a.normal_transpose, b.normal_transpose) &&
@@ -488,12 +460,13 @@ function Base.isequal(
            isequal(a.target, b.target)
 end
 function Base.:(==)(
-    a::NambuTwoPISelfEnergy{C,S,O,E,E2}, b::NambuTwoPISelfEnergy{C,S,O,E,E2}
-) where {C<:Number,S<:Statistics,O,E,E2}
+    a::NambuTwoPISelfEnergy{C,S}, b::NambuTwoPISelfEnergy{C,S}
+) where {C<:Number,S<:Statistics}
     return isequal(a, b)
 end
 function Base.hash(Σ::NambuTwoPISelfEnergy, h::UInt)
     h = hash(NambuTwoPISelfEnergy, h)
+    h = hash(Σ.order, h)
     h = hash(Σ.normal, h)
     h = hash(Σ.anomalous, h)
     h = hash(Σ.anomalous_bar, h)
@@ -502,15 +475,13 @@ function Base.hash(Σ::NambuTwoPISelfEnergy, h::UInt)
     return hash(Σ.target, h)
 end
 
-function Base.show(io::IO, Σ::NambuTwoPISelfEnergy{C,S,O,E,E2}) where {C,S,O,E,E2}
+function Base.show(io::IO, Σ::NambuTwoPISelfEnergy{C,S}) where {C,S}
     return print(
         io,
         "NambuTwoPISelfEnergy{",
         S,
         ", order=",
-        O,
-        ", internal_edges=",
-        E,
+        Σ.order,
         "}(target=",
         name(Σ.target),
         ", normal=",
@@ -525,17 +496,13 @@ function Base.show(io::IO, Σ::NambuTwoPISelfEnergy{C,S,O,E,E2}) where {C,S,O,E,
     )
 end
 
-function Base.show(
-    io::IO, ::MIME"text/plain", Σ::NambuTwoPISelfEnergy{C,S,O,E,E2}
-) where {C,S,O,E,E2}
+function Base.show(io::IO, ::MIME"text/plain", Σ::NambuTwoPISelfEnergy{C,S}) where {C,S}
     println(
         io,
         "NambuTwoPISelfEnergy{",
         S,
         "} (order=",
-        O,
-        ", internal_edges=",
-        E,
+        Σ.order,
         ", target=",
         name(Σ.target),
         ", parameter=",
@@ -549,8 +516,8 @@ function Base.show(
     return nothing
 end
 
-function matrix(Σ::NambuTwoPISelfEnergy{C,S,O,E,E2}) where {C<:Number,S<:Statistics,O,E,E2}
-    T = TwoPISelfEnergyFunctional{C,S,O,E,E2}
+function matrix(Σ::NambuTwoPISelfEnergy{C,S}) where {C<:Number,S<:Statistics}
+    T = TwoPISelfEnergyFunctional{C,S}
     result = Matrix{T}(undef, 2, 2)
     result[1, 1] = Σ.normal
     result[1, 2] = Σ.anomalous
@@ -571,8 +538,8 @@ structural-zero Keldysh components and causal zero loops while preserving physic
 anomalous internal lines.
 """
 function nambu_twopi_self_energy(
-    Γ::TwoPIEffectiveAction{C,S,O,E,E2}, target::FieldFamily{S}; physical::Bool=false
-) where {C<:Number,S<:Statistics,O,E,E2}
+    Γ::TwoPIEffectiveAction{C,S}, target::FieldFamily{S}; physical::Bool=false
+) where {C<:Number,S<:Statistics}
     target in field_families(Γ) ||
         throw(ArgumentError("target field family is absent from the 2PI effective action"))
     factor = _nambu_derivative_factor(target, C)
@@ -580,7 +547,7 @@ function nambu_twopi_self_energy(
     s12 = _twopi_self_energy_impl(Γ, target, :anomalous, factor, physical)
     s21 = _twopi_self_energy_impl(Γ, target, :anomalous_bar, factor, physical)
     s22 = _twopi_self_energy_impl(Γ, target, :normal_transpose, factor, physical)
-    return NambuTwoPISelfEnergy{C,S,O,E - 1,E2}(s11, s12, s21, s22, parameters(Γ), target)
+    return NambuTwoPISelfEnergy{C,S}(s11, s12, s21, s22, Γ.order, parameters(Γ), target)
 end
 
 """
@@ -608,9 +575,9 @@ function NambuSelfEnergy(Γ::TwoPIEffectiveAction; physical::Bool=true)
 end
 
 function _physical_project_nambu_block(
-    Σ::TwoPISelfEnergyFunctional{C,S,O,E,E2}
-) where {C<:Number,S<:Statistics,O,E,E2}
-    filtered = Dict{TwoPISelfEnergyDiagram{S,E,E2},C}()
+    Σ::TwoPISelfEnergyFunctional{C,S}
+) where {C<:Number,S<:Statistics}
+    filtered = Dict{TwoPISelfEnergyDiagram{S},C}()
     target = target_family(Σ)
     for (diag, coeff) in Σ
         _twopi_nambu_external_is_physical(diag.row, diag.column, target, Σ.channel) ||
@@ -618,17 +585,16 @@ function _physical_project_nambu_block(
         _twopi_nambu_internal_is_physical(diag.contractions) || continue
         filtered[diag] = coeff
     end
-    return TwoPISelfEnergyFunctional{C,S,O,E,E2}(filtered, parameters(Σ), target, Σ.channel)
+    return TwoPISelfEnergyFunctional{C,S}(filtered, Σ.order, parameters(Σ), target, Σ.channel)
 end
 
-function physical_project(
-    Σ::NambuTwoPISelfEnergy{C,S,O,E,E2}
-) where {C<:Number,S<:Statistics,O,E,E2}
-    return NambuTwoPISelfEnergy{C,S,O,E,E2}(
+function physical_project(Σ::NambuTwoPISelfEnergy{C,S}) where {C<:Number,S<:Statistics}
+    return NambuTwoPISelfEnergy{C,S}(
         _physical_project_nambu_block(Σ.normal),
         _physical_project_nambu_block(Σ.anomalous),
         _physical_project_nambu_block(Σ.anomalous_bar),
         _physical_project_nambu_block(Σ.normal_transpose),
+        Σ.order,
         Σ.parameter,
         Σ.target,
     )
@@ -646,9 +612,9 @@ Physical projection is deliberately separate from [`differentiate`](@ref): cutti
 `G_qq` line is what generates the physical Keldysh self-energy ``Σ_qq``.
 """
 function physical_self_energy(
-    Σ::TwoPISelfEnergyFunctional{C,S,O,E,E2}
-) where {C<:Number,S<:Statistics,O,E,E2}
-    D = Diagrams{C,S,E,E2}
+    Σ::TwoPISelfEnergyFunctional{C,S}
+) where {C<:Number,S<:Statistics}
+    D = Diagrams{C,S}
     components = SmallCollections.SmallDict{3,PropagatorType.T,D}((
         PropagatorType.Advanced => D(),
         PropagatorType.Retarded => D(),
@@ -663,9 +629,10 @@ function physical_self_energy(
         component === PhysicalComponent.Zero && continue
         internal = formal_diagram.contractions
         _twopi_nambu_internal_is_physical(internal) || continue
-        E > 0 || throw(ArgumentError("cannot project a zero-line 2PI self-energy diagram"))
+        isempty(internal) &&
+            throw(ArgumentError("cannot project a zero-line 2PI self-energy diagram"))
         edges = Edge{S}[Edge(c.out, c.in, propagator_type(c)) for c in internal]
-        diagram = Diagram(edges, Val(E), Val(E2))
+        diagram = Diagram(edges)
         if component === PhysicalComponent.Retarded
             push!(components[PropagatorType.Retarded], diagram, coefficient)
         elseif component === PhysicalComponent.Advanced
@@ -682,7 +649,7 @@ function physical_self_energy(
         components[PropagatorType.Keldysh],
         components[PropagatorType.Retarded],
         components[PropagatorType.Advanced],
-        Val(O),
+        Σ.order,
         parameters(Σ),
         target,
     )
@@ -699,14 +666,14 @@ a thin semantic lowering through [`differentiate`](@ref) followed by
 [`physical_project`](@ref); no separate graph or projection path is introduced.
 """
 function SelfEnergy(
-    Γ::TwoPIEffectiveAction{C,Boson,O,E,E2}, target::FieldFamily{Boson}
-) where {C<:Number,O,E,E2}
+    Γ::TwoPIEffectiveAction{C,Boson}, target::FieldFamily{Boson}
+) where {C<:Number}
     return physical_self_energy(twopi_self_energy(Γ, target))
 end
 
 function SelfEnergy(
-    Γ::TwoPIEffectiveAction{C,Fermion,O,E,E2}, target::FieldFamily{Fermion}
-) where {C<:Number,O,E,E2}
+    Γ::TwoPIEffectiveAction{C,Fermion}, target::FieldFamily{Fermion}
+) where {C<:Number}
     return physical_self_energy(twopi_self_energy(Γ, target))
 end
 
@@ -719,7 +686,7 @@ physical [`SelfEnergy`](@ref) representation.
 For a multi-family effective action, such as the Hubbard--Stratonovich `G²D` theory, the target
 family is physically meaningful and must be supplied explicitly with `SelfEnergy(Γ₂, target)`.
 """
-function SelfEnergy(Γ::TwoPIEffectiveAction{C,Boson,O,E,E2}) where {C<:Number,O,E,E2}
+function SelfEnergy(Γ::TwoPIEffectiveAction{C,Boson}) where {C<:Number}
     families = field_families(Γ)
     length(families) == 1 || throw(
         ArgumentError(
@@ -729,7 +696,7 @@ function SelfEnergy(Γ::TwoPIEffectiveAction{C,Boson,O,E,E2}) where {C<:Number,O
     return SelfEnergy(Γ, only(families))
 end
 
-function SelfEnergy(Γ::TwoPIEffectiveAction{C,Fermion,O,E,E2}) where {C<:Number,O,E,E2}
+function SelfEnergy(Γ::TwoPIEffectiveAction{C,Fermion}) where {C<:Number}
     families = field_families(Γ)
     length(families) == 1 || throw(
         ArgumentError(

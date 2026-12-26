@@ -22,8 +22,8 @@ The embedded `CompositeFourierDiagram` retains the response edge only as routing
 `physical_contractions` excludes that edge, so downstream physical-line lowering cannot interpret
 χ as an independent quasiparticle.
 """
-struct ResponseAwareWignerDiagram{S<:Statistics,E1,E2,Ctx<:AbstractWignerContext}
-    composite::CompositeFourierDiagram{S,E1,E2}
+struct ResponseAwareWignerDiagram{S<:Statistics,Ctx<:AbstractWignerContext}
+    composite::CompositeFourierDiagram{S}
     external_momentum::MomentumVariable
     context::Ctx
 end
@@ -50,21 +50,11 @@ function physical_contractions(diagram::ResponseAwareWignerDiagram)
 end
 
 function Base.isequal(
-    a::ResponseAwareWignerDiagram{S1,E1a,E2a,Ctx1},
-    b::ResponseAwareWignerDiagram{S2,E1b,E2b,Ctx2},
+    a::ResponseAwareWignerDiagram{S1,Ctx1}, b::ResponseAwareWignerDiagram{S2,Ctx2}
 ) where {
-    S1<:Statistics,
-    S2<:Statistics,
-    E1a,
-    E2a,
-    E1b,
-    E2b,
-    Ctx1<:AbstractWignerContext,
-    Ctx2<:AbstractWignerContext,
+    S1<:Statistics,S2<:Statistics,Ctx1<:AbstractWignerContext,Ctx2<:AbstractWignerContext
 }
     return S1 === S2 &&
-           E1a == E1b &&
-           E2a == E2b &&
            isequal(a.composite, b.composite) &&
            isequal(a.external_momentum, b.external_momentum) &&
            isequal(a.context, b.context)
@@ -78,8 +68,8 @@ function Base.hash(diagram::ResponseAwareWignerDiagram, h::UInt)
 end
 
 function _homogeneous_response_wigner_diagram(
-    diagram::CompositeFourierDiagram{S,E1,E2}
-) where {S<:Statistics,E1,E2}
+    diagram::CompositeFourierDiagram{S}
+) where {S<:Statistics}
     external_momentum_count(diagram) == 1 || throw(
         ArgumentError(
             "response-aware homogeneous Wigner carrier requires one external momentum"
@@ -87,14 +77,14 @@ function _homogeneous_response_wigner_diagram(
     )
     basis = momentum_basis(diagram)
     isempty(basis.variables) && error("response-aware Wigner input has no momentum basis")
-    return ResponseAwareWignerDiagram{S,E1,E2,HomogeneousWignerContext}(
+    return ResponseAwareWignerDiagram{S,HomogeneousWignerContext}(
         diagram, basis[1], HomogeneousWignerContext()
     )
 end
 
 """Concrete homogeneous Wigner collection with one opaque response factor per graph."""
-struct ResponseAwareWignerDiagrams{C<:Number,S<:Statistics,E1,E2,Ctx<:AbstractWignerContext}
-    diagrams::Dict{ResponseAwareWignerDiagram{S,E1,E2,Ctx},Vector{WignerContribution{C}}}
+struct ResponseAwareWignerDiagrams{C<:Number,S<:Statistics,Ctx<:AbstractWignerContext}
+    diagrams::Dict{ResponseAwareWignerDiagram{S,Ctx},Vector{WignerContribution{C}}}
     context::Ctx
 end
 
@@ -109,11 +99,11 @@ wigner_context(collection::ResponseAwareWignerDiagrams) = collection.context
 gradient_order(::ResponseAwareWignerDiagrams) = Val(0)
 
 function _homogeneous_response_wigner_diagrams(
-    diagrams::CompositeFourierDiagrams{C,S,E1,E2}
-) where {C<:Number,S<:Statistics,E1,E2}
+    diagrams::CompositeFourierDiagrams{C,S}
+) where {C<:Number,S<:Statistics}
     context = HomogeneousWignerContext()
-    K = ResponseAwareWignerDiagram{S,E1,E2,HomogeneousWignerContext}
-    out = ResponseAwareWignerDiagrams{C,S,E1,E2,HomogeneousWignerContext}(
+    K = ResponseAwareWignerDiagram{S,HomogeneousWignerContext}
+    out = ResponseAwareWignerDiagrams{C,S,HomogeneousWignerContext}(
         Dict{K,Vector{WignerContribution{C}}}(), context
     )
     for (graph, contributions) in diagrams
@@ -136,18 +126,19 @@ Homogeneous Wigner self-energy with a nested exact HS response.
 The response polarization remains a separate pure-ψ object. No χ `KineticLine`, statistical
 atom, occupation, or dispersion object is constructed at this boundary.
 """
-const ResponseAwareWignerSelfEnergy{C,S,O,E1,E2,R,Ctx} = ResponseSelfEnergy{
-    ResponseAwareWignerDiagrams{C,S,E1,E2,Ctx},S,O,R,Nothing,Ctx
+const ResponseAwareWignerSelfEnergy{C,S,R,Ctx} = ResponseSelfEnergy{
+    ResponseAwareWignerDiagrams{C,S,Ctx},S,R,Nothing,Ctx
 }
 
 function _response_aware_wigner_transform(
-    self_energy::CompositeFourierSelfEnergy{C,S,O,E1,E2,R}, ::Val{0}
-) where {C<:Number,S<:Statistics,O,E1,E2,R}
+    self_energy::CompositeFourierSelfEnergy{C,S,R}, ::Val{0}
+) where {C<:Number,S<:Statistics,R}
     context = HomogeneousWignerContext()
-    return ResponseAwareWignerSelfEnergy{C,S,O,E1,E2,R,HomogeneousWignerContext}(
+    return ResponseAwareWignerSelfEnergy{C,S,R,HomogeneousWignerContext}(
         _homogeneous_response_wigner_diagrams(self_energy.keldysh),
         _homogeneous_response_wigner_diagrams(self_energy.retarded),
         _homogeneous_response_wigner_diagrams(self_energy.advanced),
+        self_energy.order,
         self_energy.response,
         nothing,
         target_family(self_energy),

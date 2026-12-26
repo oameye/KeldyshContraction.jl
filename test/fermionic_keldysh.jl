@@ -125,7 +125,7 @@ end
     @test Gm[1, 2] == K
     @test iszero(Gm[2, 1])
     @test Gm[2, 2] == A
-    @test eltype(Gm) === KC.Diagrams{ComplexF64,Fermion,1,0}
+    @test eltype(Gm) === KC.Diagrams{ComplexF64,Fermion}
 
     Σ = SelfEnergy(K, R, A, Val(1), parameter, ψ)
     Σm = @inferred KC.matrix(Σ)
@@ -133,7 +133,7 @@ end
     @test Σm[1, 2] == K
     @test iszero(Σm[2, 1])
     @test Σm[2, 2] == A
-    @test eltype(Σm) === KC.Diagrams{ComplexF64,Fermion,1,0}
+    @test eltype(Σm) === KC.Diagrams{ComplexF64,Fermion}
 end
 
 @testset "fermionic multi-family first-order reference" begin
@@ -148,7 +148,7 @@ end
     @test_throws ArgumentError DressedPropagator(L, Val(1), Val(3); simplify=false)
 
     G = @inferred DressedPropagator(L, Val(1), Val(3); target=ψref, simplify=false)
-    @test G isa KC.CoordinateDressedPropagator{KC.ComplexRationals,Fermion,1,3,0}
+    @test G isa KC.CoordinateDressedPropagator{KC.ComplexRationals,Fermion}
     @test length(G.retarded) == 1
     @test length(G.keldysh) == 1
     @test isempty(G.advanced)
@@ -166,7 +166,7 @@ end
     @test count(KC.is_keldysh, keldysh_edges) == 1
 
     Σ = @inferred SelfEnergy(G)
-    @test Σ isa KC.CoordinateSelfEnergy{KC.ComplexRationals,Fermion,1,1,0}
+    @test Σ isa KC.CoordinateSelfEnergy{KC.ComplexRationals,Fermion}
     @test length(Σ.retarded) == 1
     @test isempty(Σ.keldysh)
     @test isempty(Σ.advanced)
@@ -197,7 +197,7 @@ end
 @testset "fermionic signed diagram cancellation" begin
     ψ₁ = ψ[One]
     diagram = KC.Diagram([KC.Edge(ψ₁, bar(ψ₁))], Val(1), Val(0))
-    diagrams = KC.Diagrams{ComplexF64,Fermion,1,0}()
+    diagrams = KC.Diagrams{ComplexF64,Fermion}()
 
     push!(diagrams, diagram, 1)
     @test length(diagrams) == 1

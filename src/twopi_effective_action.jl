@@ -1,14 +1,21 @@
 """Formal full-propagator vacuum diagram used inside the 2PI effective action."""
-struct TwoPIDiagram{S<:Statistics,E,E2}
-    contractions::FixedVector{E,Contraction{S}}
-    topology::FixedVector{E2,Int}
+struct TwoPIDiagram{S<:Statistics}
+    contractions::Vector{Contraction{S}}
+    topology::Vector{Int}
+    cached_hash::UInt
 end
 
-function Base.isequal(a::TwoPIDiagram{S,E,E2}, b::TwoPIDiagram{S,E,E2}) where {S,E,E2}
-    return isequal(a.contractions, b.contractions)
+function TwoPIDiagram(
+    contractions::Vector{Contraction{S}}, topology::Vector{Int}
+) where {S<:Statistics}
+    return TwoPIDiagram{S}(contractions, topology, hash(contractions))
 end
-Base.:(==)(a::TwoPIDiagram{S,E,E2}, b::TwoPIDiagram{S,E,E2}) where {S,E,E2} = isequal(a, b)
-Base.hash(d::TwoPIDiagram, h::UInt) = hash(TwoPIDiagram, hash(d.contractions, h))
+
+function Base.isequal(a::TwoPIDiagram{S}, b::TwoPIDiagram{S}) where {S}
+    return a.cached_hash == b.cached_hash && isequal(a.contractions, b.contractions)
+end
+Base.:(==)(a::TwoPIDiagram{S}, b::TwoPIDiagram{S}) where {S} = isequal(a, b)
+Base.hash(d::TwoPIDiagram, h::UInt) = hash(TwoPIDiagram, hash(d.cached_hash, h))
 
 twopi_contractions(d::TwoPIDiagram) = d.contractions
 twopi_topology(d::TwoPIDiagram) = d.topology
@@ -30,16 +37,18 @@ equation.
 # Fields
 $(DocStringExtensions.FIELDS)
 """
-struct TwoPIEffectiveAction{C<:Number,S<:Statistics,O,E,E2}
+struct TwoPIEffectiveAction{C<:Number,S<:Statistics}
     "Canonical connected 2PI vacuum diagrams with exact coefficients."
-    diagrams::Dict{TwoPIDiagram{S,E,E2},C}
+    diagrams::Dict{TwoPIDiagram{S},C}
+    "Perturbation order."
+    order::Int
     "Canonical perturbation-parameter monomial."
     parameter::ParameterMonomial
     "Physical field families appearing in the interaction."
     families::Vector{FieldFamily{S}}
 end
 
-order(::TwoPIEffectiveAction{C,S,O}) where {C,S,O} = O
+order(Γ::TwoPIEffectiveAction) = Γ.order
 statistics(::TwoPIEffectiveAction{C,S}) where {C,S} = S
 parameters(Γ::TwoPIEffectiveAction) = Γ.parameter
 field_families(Γ::TwoPIEffectiveAction) = copy(Γ.families)
@@ -50,22 +59,22 @@ Base.iterate(Γ::TwoPIEffectiveAction, state) = iterate(Γ.diagrams, state)
 Base.pairs(Γ::TwoPIEffectiveAction) = pairs(Γ.diagrams)
 
 function Base.isequal(
-    a::TwoPIEffectiveAction{C1,S,O1,E,E2}, b::TwoPIEffectiveAction{C2,S,O2,E,E2}
-) where {C1<:Number,C2<:Number,S<:Statistics,O1,O2,E,E2}
-    return O1 == O2 &&
+    a::TwoPIEffectiveAction{C1,S}, b::TwoPIEffectiveAction{C2,S}
+) where {C1<:Number,C2<:Number,S<:Statistics}
+    return a.order == b.order &&
            isequal(a.diagrams, b.diagrams) &&
            isequal(a.parameter, b.parameter) &&
            isequal(a.families, b.families)
 end
 function Base.:(==)(
-    a::TwoPIEffectiveAction{C1,S,O1,E,E2}, b::TwoPIEffectiveAction{C2,S,O2,E,E2}
-) where {C1<:Number,C2<:Number,S<:Statistics,O1,O2,E,E2}
+    a::TwoPIEffectiveAction{C1,S}, b::TwoPIEffectiveAction{C2,S}
+) where {C1<:Number,C2<:Number,S<:Statistics}
     return isequal(a, b)
 end
-function Base.hash(Γ::TwoPIEffectiveAction{C,S,O}, h::UInt) where {C,S,O}
+function Base.hash(Γ::TwoPIEffectiveAction, h::UInt)
     return hash(
         TwoPIEffectiveAction,
-        hash(O, hash(Γ.families, hash(Γ.parameter, hash(Γ.diagrams, h)))),
+        hash(Γ.order, hash(Γ.families, hash(Γ.parameter, hash(Γ.diagrams, h)))),
     )
 end
 
@@ -73,9 +82,10 @@ end
 twopi_terms(Γ::TwoPIEffectiveAction) = copy(Γ.diagrams)
 
 function _twopi_formal_candidates(
-    destroys::Vector{Field{S}}, creates::Vector{Field{S}}, ::Val{E}
-) where {S<:Statistics,E}
-    return ntuple(Val(E)) do k
+    destroys::Vector{Field{S}}, creates::Vector{Field{S}}, E::Int
+)::Vector{Vector{Tuple{Int,Contraction{S}}}} where {S<:Statistics}
+    rows = Vector{Vector{Tuple{Int,Contraction{S}}}}(undef, E)
+    for k in 1:E
         candidates = Tuple{Int,Contraction{S}}[]
         for l in 1:E
             potential = Contraction(destroys[k], creates[l])
@@ -84,78 +94,76 @@ function _twopi_formal_candidates(
             is_physical_propagator(potential) || continue
             push!(candidates, (l, potential))
         end
-        return candidates
+        rows[k] = candidates
     end
+    return rows
 end
 
 function _twopi_general_pairings(
-    args_nc::Vector{Field{S}}, ::Val{E}, ::Val{E2}; anomalous::Bool=false
-) where {S<:Statistics,E,E2}
-    length(args_nc) == 2E || return Tuple{TwoPIDiagram{S,E,E2},Int}[]
+    args_nc::Vector{Field{S}}, E::Int; anomalous::Bool=false
+) where {S<:Statistics}
+    length(args_nc) == 2E || return Tuple{TwoPIDiagram{S},Int}[]
     partners = _general_wick_partners(args_nc; physical=false, anomalous)
 
-    canonical_weights = Dict{FixedVector{E,Contraction{S}},Int}()
-    foreach_general_matching(partners, args_nc, Val(E)) do contractions, sign
+    canonical_weights = Dict{Vector{Contraction{S}},Int}()
+    foreach_general_matching(partners, args_nc, E) do contractions, sign
         is_two_particle_irreducible(contractions) || return nothing
         canonical = canonicalize(contractions)
         endpoint_sign = _canonicalize_symmetric_endpoints!(canonical)
-        canonical_key = sorted_wick_key(canonical, Val(E))
+        canonical_key = sorted_wick_key(canonical)
         weight = Int(sign) * Int(endpoint_sign)
         canonical_weights[canonical_key] = get(canonical_weights, canonical_key, 0) + weight
         return nothing
     end
 
-    result = Tuple{TwoPIDiagram{S,E,E2},Int}[]
+    result = Tuple{TwoPIDiagram{S},Int}[]
     sizehint!(result, length(canonical_weights))
     for (canonical, weight) in canonical_weights
         iszero(weight) && continue
-        contractions = Contraction{S}[contraction for contraction in canonical]
-        topology = topology_signature(contractions, Val(E2))
-        diagram = TwoPIDiagram{S,E,E2}(canonical, topology)
+        topology = topology_signature(canonical)
+        diagram = TwoPIDiagram(canonical, topology)
         push!(result, (diagram, weight))
     end
     return result
 end
 
 function _twopi_formal_pairings(
-    args_nc::Vector{Field{S}}, ::Val{E}, ::Val{E2}; anomalous::Bool=false
-) where {S<:Statistics,E,E2}
+    args_nc::Vector{Field{S}}, E::Int; anomalous::Bool=false
+) where {S<:Statistics}
     if anomalous || any(is_self_conjugate, args_nc)
-        return _twopi_general_pairings(args_nc, Val(E), Val(E2); anomalous)
+        return _twopi_general_pairings(args_nc, E; anomalous)
     end
     destroys = Field{S}[field for field in args_nc if is_unbarred(field)]
     creates = Field{S}[field for field in args_nc if is_barred(field)]
-    length(destroys) == E && length(creates) == E ||
-        return Tuple{TwoPIDiagram{S,E,E2},Int}[]
+    length(destroys) == E && length(creates) == E || return Tuple{TwoPIDiagram{S},Int}[]
     reverse!(creates)
 
-    candidates = _twopi_formal_candidates(destroys, creates, Val(E))
+    candidates = _twopi_formal_candidates(destroys, creates, E)
 
-    matching_weights = Dict{NTuple{E,UInt8},Int}()
-    foreach_wick_matching(candidates, Val(E)) do contractions, permutation
-        key = wick_matching_key(contractions, candidates, Val(E))
+    matching_weights = Dict{Vector{UInt8},Int}()
+    foreach_wick_matching(candidates, E) do contractions, permutation
+        key = wick_matching_key(contractions, candidates, E)
         weight = Int(pairing_sign(S, destroys, permutation))
         matching_weights[key] = get(matching_weights, key, 0) + weight
         return nothing
     end
 
-    canonical_weights = Dict{FixedVector{E,Contraction{S}},Int}()
+    canonical_weights = Dict{Vector{Contraction{S}},Int}()
     for (key, weight) in matching_weights
         iszero(weight) && continue
         contractions = contractions_from_matching_key(key, candidates, Contraction{S})
         is_two_particle_irreducible(contractions) || continue
         canonical = canonicalize(contractions)
-        canonical_key = sorted_wick_key(canonical, Val(E))
+        canonical_key = sorted_wick_key(canonical)
         canonical_weights[canonical_key] = get(canonical_weights, canonical_key, 0) + weight
     end
 
-    result = Tuple{TwoPIDiagram{S,E,E2},Int}[]
+    result = Tuple{TwoPIDiagram{S},Int}[]
     sizehint!(result, length(canonical_weights))
     for (canonical, weight) in canonical_weights
         iszero(weight) && continue
-        contractions = Contraction{S}[contraction for contraction in canonical]
-        topology = topology_signature(contractions, Val(E2))
-        diagram = TwoPIDiagram{S,E,E2}(canonical, topology)
+        topology = topology_signature(canonical)
+        diagram = TwoPIDiagram(canonical, topology)
         push!(result, (diagram, weight))
     end
     return result
@@ -172,13 +180,8 @@ function _twopi_uniform_field_count(L::AbstractLocalInteraction)
 end
 
 function _build_twopi_effective_action(
-    L::AbstractLocalInteraction,
-    ::Type{C},
-    ::Type{S},
-    ::Val{O},
-    ::Val{E};
-    anomalous::Bool=false,
-) where {C<:Number,S<:Statistics,O,E}
+    L::AbstractLocalInteraction, ::Type{C}, ::Type{S}, O::Int, E::Int; anomalous::Bool=false
+) where {C<:Number,S<:Statistics}
     O > 0 || throw(ArgumentError("2PI interaction order must be positive"))
     field_count = _twopi_uniform_field_count(L)
     field_count * O == 2E || throw(
@@ -188,9 +191,8 @@ function _build_twopi_effective_action(
     )
 
     D = diagram_coefficient_type(C)
-    E2 = max_edges(O)
-    diagrams = Dict{TwoPIDiagram{S,E,E2},D}()
-    prefactor = wick_prefactor(D, Val(O))
+    diagrams = Dict{TwoPIDiagram{S},D}()
+    prefactor = wick_prefactor(D, O)
     nterms = length(L.lagrangian)
 
     for coefficients in Combinatorics.multiexponents(nterms, O)
@@ -200,8 +202,7 @@ function _build_twopi_effective_action(
             multiplicity * prod(L(i).lagrangian.arguments[j] for (i, j) in pairs(idxs))
         term = prefactor * vertex_product
 
-        for (diagram, wick_weight) in
-            _twopi_formal_pairings(term.args_nc, Val(E), Val(E2); anomalous)
+        for (diagram, wick_weight) in _twopi_formal_pairings(term.args_nc, E; anomalous)
             value = _simplify(convert(D, im^E) * convert(D, term.arg_c) * wick_weight)
             combined = _simplify(get(diagrams, diagram, zero(D)) + value)
             if iszero(combined)
@@ -212,15 +213,15 @@ function _build_twopi_effective_action(
         end
     end
 
-    return TwoPIEffectiveAction{D,S,O,E,E2}(diagrams, parameters(L)^O, field_families(L))
+    return TwoPIEffectiveAction{D,S}(diagrams, O, parameters(L)^O, field_families(L))
 end
 
 """
-    TwoPIEffectiveAction(L, ::Val{order}, ::Val{edges}; anomalous=false)
+    TwoPIEffectiveAction(L, order[, edges]; anomalous=false)
 
 Generate the connected 2PI vacuum contribution ``Γ₂`` at fixed interaction order directly from
 an ordinary, charged, or shifted interaction `L`. `edges` is the number of full propagator lines
-in each vacuum diagram, so for a uniform `N`-field interaction it must satisfy `2edges == order*N`.
+in each vacuum diagram; when omitted it is inferred automatically from `order` and vertex valence.
 
 The generator uses formal full-propagator Wick matching. In particular, it does not impose
 `G_qq = 0`, causal vacuum-loop cancellation, equal-time retarded/advanced simplification, or any
@@ -235,7 +236,20 @@ Set `anomalous=true` to include Nambu--Gor'kov anomalous pairings `⟨ψ ψ⟩` 
 (`is_self_conjugate(f) == true`) always contract with any other field of the same family.
 """
 function TwoPIEffectiveAction(
+    L::AbstractSingleInteraction{C,S},
+    O::Int,
+    E::Int=_infer_twopi_edges(L, O);
+    anomalous::Bool=false,
+) where {C<:Number,S<:Statistics}
+    return _build_twopi_effective_action(L, C, S, O, E; anomalous)
+end
+function TwoPIEffectiveAction(
     L::AbstractSingleInteraction{C,S}, ::Val{O}, ::Val{E}; anomalous::Bool=false
 ) where {C<:Number,S<:Statistics,O,E}
-    return _build_twopi_effective_action(L, C, S, Val(O), Val(E); anomalous)
+    return _build_twopi_effective_action(L, C, S, Int(O), Int(E); anomalous)
+end
+function TwoPIEffectiveAction(
+    L::AbstractSingleInteraction{C,S}, ::Val{O}; anomalous::Bool=false
+) where {C<:Number,S<:Statistics,O}
+    return TwoPIEffectiveAction(L, Int(O); anomalous)
 end

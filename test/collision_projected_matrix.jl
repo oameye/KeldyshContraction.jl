@@ -17,8 +17,9 @@ function projected_matrix_fixture()
     sector = KC.CollisionKernelSector{Boson}(parameter, basis, external, kinematic, support)
     n(momentum) =
         KC.OccupationPolynomial(KC.OccupationAtom(projected_matrix_ϕ, momentum), one(C))
-    kernel = KC.CollisionKernel{C,Boson,1,0,KC.HomogeneousWignerContext}(
+    kernel = KC.CollisionKernel{C,Boson,0,KC.HomogeneousWignerContext}(
         Dict(sector => -4 * n(k) * n(q)),
+        1,
         projected_matrix_ϕ,
         parameter,
         KC.HomogeneousWignerContext(),

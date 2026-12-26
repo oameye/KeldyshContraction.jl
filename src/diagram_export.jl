@@ -267,10 +267,10 @@ function _extract_graphs(
 end
 
 function _extract_graphs(
-    topo_map::AbstractDict{FixedVector{E2,Int},<:AbstractVector{<:Diagram}};
+    topo_map::AbstractDict{<:AbstractVector{Int},<:AbstractVector{<:Diagram}};
     component::Symbol=:all,
     caption::String="",
-)::Vector{_DiagramGraph} where {E2}
+)::Vector{_DiagramGraph}
     _check_single_component_export(component)
     keys_sorted = sort!(collect(keys(topo_map)); by=Tuple)
     graphs = _DiagramGraph[]

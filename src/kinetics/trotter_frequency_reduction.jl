@@ -31,8 +31,8 @@ whereas `active_line_indices` records propagator factors that still participate 
 algebra. Equal-time integration changes neither spatial loop-momentum provenance nor the
 statistical monomial.
 """
-struct TrotterFrequencyState{C<:Number,S<:Statistics,E1,E2}
-    source::SpectralDispersiveTerm{S,E1,E2}
+struct TrotterFrequencyState{C<:Number,S<:Statistics}
+    source::SpectralDispersiveTerm{S}
     coefficient::C
     statistical::StatisticalMonomial{S}
     parameter::ParameterMonomial
@@ -41,11 +41,11 @@ struct TrotterFrequencyState{C<:Number,S<:Statistics,E1,E2}
 end
 
 function TrotterFrequencyState(
-    term::ShiftedFrequencyCollisionTerm{C,S,E1,E2}
-) where {C<:Number,S<:Statistics,E1,E2}
+    term::ShiftedFrequencyCollisionTerm{C,S}
+) where {C<:Number,S<:Statistics}
     source = frequency_source(term)
     nfrequencies = length(_loop_frequency_basis_indices(source))
-    return TrotterFrequencyState{C,S,E1,E2}(
+    return TrotterFrequencyState{C,S}(
         source,
         source_coefficient(term),
         statistical_monomial(term),
@@ -65,8 +65,8 @@ active_trotter_lines(state::TrotterFrequencyState) = state.active_line_indices
 active_trotter_frequencies(state::TrotterFrequencyState) = state.active_frequency_indices
 
 function Base.isequal(
-    a::TrotterFrequencyState{C1,S,E1a,E2a}, b::TrotterFrequencyState{C2,S,E1b,E2b}
-) where {C1,C2,S,E1a,E1b,E2a,E2b}
+    a::TrotterFrequencyState{C1,S}, b::TrotterFrequencyState{C2,S}
+) where {C1,C2,S}
     return isequal(a.source, b.source) &&
            isequal(a.coefficient, b.coefficient) &&
            isequal(a.statistical, b.statistical) &&
@@ -215,8 +215,8 @@ Only the selected propagator factor and loop-frequency coordinate are removed fr
 frequency algebra; the source term and full `MomentumBasis` remain unchanged.
 """
 function eliminate_trotter_frequency(
-    state::TrotterFrequencyState{C,S,E1,E2}, witness::TrotterFrequencyWitness
-) where {C<:Number,S<:Statistics,E1,E2}
+    state::TrotterFrequencyState{C,S}, witness::TrotterFrequencyWitness
+) where {C<:Number,S<:Statistics}
     has_isolated_trotter_frequency(witness) ||
         throw(ArgumentError("cannot eliminate an unresolved Trotter frequency"))
     witness.line_index in state.active_line_indices ||
@@ -242,7 +242,7 @@ function eliminate_trotter_frequency(
     coefficient =
         convert(D, state.coefficient) *
         convert(D, trotter_equal_time_factor(state, witness))
-    return TrotterFrequencyState{D,S,E1,E2}(
+    return TrotterFrequencyState{D,S}(
         state.source,
         coefficient,
         state.statistical,

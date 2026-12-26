@@ -8,18 +8,17 @@ import KeldyshContraction as KC
 
 @testset "construction" begin
     using KeldyshContraction: Diagram, Diagrams, Contraction, wick_contraction
-    @inferred Diagrams{KC.ComplexRationals,Boson,3,0}()
+    @inferred Diagrams{KC.ComplexRationals,Boson}()
 
     @qfields field::Boson
     c, q = field[Classical], field[Quantum]
     vs = Contraction{Boson}[(c(Out()), bar(q)), (c, bar(q)), (c, bar(q)(In()))]
-    @inferred Diagram(vs, Val(3), Val(0))
-    @test_throws MethodError Diagram(vs)
+    @test @inferred(Diagram(vs)) == @inferred(Diagram(vs, Val(3), Val(0)))
 end
 
-@testset "static order entry point" begin
+@testset "order entry point" begin
     using KeldyshContraction:
-        In, Out, DressedPropagator, SelfEnergy, Diagram, Diagrams, FixedVector, matrix
+        In, Out, DressedPropagator, SelfEnergy, Diagram, Diagrams, matrix
 
     @qfields field::Boson
     c, q = field[Classical], field[Quantum]
@@ -31,32 +30,37 @@ end
     diagrams = @inferred wick_contraction(
         inout, L, Val(1), Val(3); simplify=false, _set_reg_to_zero=true
     )
-    @test diagrams isa Diagrams{KC.ComplexRationals,Boson,3,0}
+    @test diagrams isa Diagrams{KC.ComplexRationals,Boson}
+    @test @inferred(wick_contraction(inout, L, 1; simplify=false, _set_reg_to_zero=true)) ==
+        diagrams
+    @test @inferred(
+        wick_contraction(inout, L, Val(1); simplify=false, _set_reg_to_zero=true)
+    ) == diagrams
     vacuum_diagrams = @inferred KC._wick_contraction(L.lagrangian, Val(2))
-    @test vacuum_diagrams isa Diagrams{KC.ComplexRationals,Boson,2,0}
-    @test_throws MethodError KC._wick_contraction(L.lagrangian)
+    @test vacuum_diagrams isa Diagrams{KC.ComplexRationals,Boson}
+    @test @inferred(KC._wick_contraction(L.lagrangian, 2)) == vacuum_diagrams
 
     propagator = @inferred DressedPropagator(L, Val(1), Val(3); simplify=false)
-    @test propagator isa KC.CoordinateDressedPropagator{KC.ComplexRationals,Boson,1,3,0}
-    @test @inferred(matrix(propagator)) isa Matrix{Diagrams{KC.ComplexRationals,Boson,3,0}}
+    @test propagator isa KC.CoordinateDressedPropagator{KC.ComplexRationals,Boson}
+    @test @inferred(DressedPropagator(L, 1; simplify=false)) == propagator
+    @test @inferred(DressedPropagator(L, Val(1); simplify=false)) == propagator
+    @test @inferred(matrix(propagator)) isa Matrix{Diagrams{KC.ComplexRationals,Boson}}
 
     self_energy = @inferred SelfEnergy(propagator)
-    @test self_energy isa KC.CoordinateSelfEnergy{KC.ComplexRationals,Boson,1,1,0}
-    @test @inferred(matrix(self_energy)) isa Matrix{Diagrams{KC.ComplexRationals,Boson,1,0}}
+    @test self_energy isa KC.CoordinateSelfEnergy{KC.ComplexRationals,Boson}
+    @test @inferred(SelfEnergy(L, 1; simplify=false)) == self_energy
+    @test @inferred(matrix(self_energy)) isa Matrix{Diagrams{KC.ComplexRationals,Boson}}
 
     @test_throws ArgumentError DressedPropagator(L, Val(1), Val(2))
+    @test_throws ArgumentError DressedPropagator(L, 1, 2)
     @test_throws ArgumentError wick_contraction(inout, L, Val(1), Val(2))
     @test_throws MethodError SelfEnergy(propagator, Val(1))
     @test_throws MethodError SelfEnergy(propagator, Val(2))
     @test @inferred(topologies(propagator.keldysh)) isa
-        Dict{FixedVector{0,Int},Vector{Diagram{Boson,3,0}}}
+        Dict{Vector{Int},Vector{Diagram{Boson}}}
     fourier_propagator = @inferred fourier_transform(propagator)
-    @test fourier_propagator isa FourierDressedPropagator{KC.ComplexRationals,Boson,1,3,0}
+    @test fourier_propagator isa FourierDressedPropagator{KC.ComplexRationals,Boson}
 
-    @test_throws MethodError wick_contraction(inout, L, 1)
-    @test_throws MethodError wick_contraction(inout, L, Val(1))
-    @test_throws MethodError DressedPropagator(L, 1)
-    @test_throws MethodError DressedPropagator(L, Val(1))
     @test_throws MethodError SelfEnergy(propagator, 1)
 end
 
@@ -71,7 +75,7 @@ end
     ds2 = ds * 2.0
     ds2′ = 2.0 * ds
     @test isequal(ds2, ds2′)
-    @test ds2 isa Diagrams{ComplexF64,Boson,3,0}
+    @test ds2 isa Diagrams{ComplexF64,Boson}
 end
 
 @testset "is_connected" begin
@@ -201,14 +205,14 @@ end
     d3 = Diagram(contractions3, Val(3), Val(0))
     d4 = Diagram(contractions4, Val(2), Val(0))
 
-    diagrams = Diagrams{Float64,Boson,3,0}()
+    diagrams = Diagrams{Float64,Boson}()
     push!(diagrams, d1, 1.0)
     push!(diagrams, d2, 1.0)
     push!(diagrams, d3, 1.0)
-    @test_throws MethodError push!(diagrams, d4, 1.0)
+    push!(diagrams, d4, 1.0)
 
     collected = collect(diagrams)
-    @test length(collected) == 1
+    @test length(collected) == 2
     for (d, pref) in diagrams.diagrams
         if length(d.contractions) == 3
             @test pref == 3.0
