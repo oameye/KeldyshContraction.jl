@@ -36,6 +36,19 @@ using ExplicitImports
             KeldyshContraction.ComplexRationals,KeldyshContraction.Boson,2,3,1
         },
     )
+    all_concrete(KeldyshContraction.TwoPISelfEnergyDiagram{KeldyshContraction.Boson,1,0})
+    all_concrete(KeldyshContraction.VertexDiagram{KeldyshContraction.Boson,4,2,1})
+    all_concrete(
+        KeldyshContraction.EffectiveVertex{
+            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson,2,4,2,1
+        },
+    )
+    all_concrete(KeldyshContraction.BetheSalpeterDiagram{KeldyshContraction.Boson,2,1})
+    all_concrete(
+        KeldyshContraction.BetheSalpeterKernel{
+            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson,2,2,1
+        },
+    )
     all_concrete(
         KeldyshContraction.OffShellCollisionExpression{
             ComplexF64,
