@@ -61,7 +61,7 @@ end
 
 function _phase_d_collision_kernel(order::Val{O}, edges::Val{E}) where {O,E}
     L = _phase_d_microscopic_loss()
-    G = DressedPropagator(L, order, edges; simplify=true, _set_reg_to_zero=false)
+    G = DressedPropagator(L, order, edges; simplify=true, preserve_regularisation=true)
     ΣF = SelfEnergy(fourier_transform(G))
     kinetic = kinetic_expression(wigner_transform(ΣF; gradient_order=Val(0)))
     reduced = reduce_frequency_collision(
@@ -202,18 +202,18 @@ end
 
     basis_b = KC.CollisionProjectionBasis((:r2, :rp, :p2), (:r2, :rp, :p2))
     function resummed_breathing_pole(γ::Float64)
-        # Verify KC's evaluate_resummed_pair_response gives the exact resummed denominator
-        # with all three components finite (including at γ = 1/c_Λ).
+        # Verify KC's evaluate_full_pair_response gives automatic tadpole cancellation
+        # D^K = -2γ / (1 + γ c_Λ)^2 and matches D_0 + evaluate_resummed_pair_response.
         ΩR = complex(c_Λ, 0.0)
         ΩA = -conj(ΩR)
+        Dfull = KC.evaluate_full_pair_response(0.0, γ, 0.0im, ΩR, ΩA)
         Dreg = KC.evaluate_resummed_pair_response(0.0, γ, 0.0im, ΩR, ΩA)
         @test isfinite(KC.keldysh_component(Dreg))
         @test isfinite(KC.retarded_component(Dreg))
         @test isfinite(KC.advanced_component(Dreg))
         @test KC.advanced_component(Dreg) ≈ -conj(KC.retarded_component(Dreg)) rtol = 1e-13
-        # D_reg^R = γ² Ω_R / (1 + γ Ω_R) => 1 / Q_R = D_reg^R / (γ² Ω_R) = 1 / (1 + γ c_Λ)
-        inv_QR = KC.retarded_component(Dreg) / (γ^2 * ΩR)
-        γ_eff = γ * abs2(inv_QR)
+        @test KC.keldysh_component(Dfull) ≈ -2.0 * γ + KC.keldysh_component(Dreg) rtol = 1e-12
+        γ_eff = -real(KC.keldysh_component(Dfull)) / 2.0
         op = KC.FrequencyDependentProjectedOperator(basis_b) do _
             S_trap + γ_eff * K1_mat
         end

@@ -69,6 +69,40 @@ function evaluate_resummed_pair_response(g::Real, γ::Real, Ω::ResummedPairResp
 end
 
 """
+    evaluate_full_pair_response(g, γ, ΩK, ΩR, ΩA)
+    evaluate_full_pair_response(g, γ, Ω::ResummedPairResponseValue)
+
+Evaluate the exact combined non-perturbative Hubbard--Stratonovich pair propagator
+`D = D_0 + D_reg` solving `D = D_0 + D_0 Ω D`, with analytical tadpole cancellation built in.
+
+With `λ = g - iγ`, `Q_R = 1 + iλ Ω_R`, and `Q_A = 1 + iλ̄ Ω_A`:
+- `D^R = -iλ / Q_R`
+- `D^A = -iλ̄ / Q_A`
+- `D^K = (-2γ - |λ|² Ω_K) / (Q_R Q_A)`
+
+Evaluating `D` directly avoids catastrophic cancellation between `D_0` and `D_reg` in the
+strong-dissipation (quantum Zeno) regime where `|D^K| ~ 1/γ`.
+"""
+function evaluate_full_pair_response(
+    g::Real, γ::Real, ΩK::Number, ΩR::Number, ΩA::Number
+)
+    λ = complex(g, -γ)
+    λbar = complex(g, γ)
+    Q_R = one(λ) + im * λ * ΩR
+    Q_A = one(λbar) + im * λbar * ΩA
+    retarded = -im * λ / Q_R
+    advanced = -im * λbar / Q_A
+    keldysh = (-2 * γ - abs2(λ) * ΩK) / (Q_R * Q_A)
+    return ResummedPairResponseValue(keldysh, retarded, advanced)
+end
+
+function evaluate_full_pair_response(g::Real, γ::Real, Ω::ResummedPairResponseValue)
+    return evaluate_full_pair_response(
+        g, γ, keldysh_component(Ω), retarded_component(Ω), advanced_component(Ω)
+    )
+end
+
+"""
 Pointwise physical single-particle propagator data `(G^R, G^A, A, F)` at one momentum and
 frequency `(p, ω)`.
 

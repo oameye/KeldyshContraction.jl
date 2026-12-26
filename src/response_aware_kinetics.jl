@@ -173,6 +173,12 @@ function _response_aware_wigner_transform(
     return _unsupported_wigner_gradient(gradient_order)
 end
 
+"""
+    response_aware_wigner_transform(composite; gradient_order=Val(0))
+
+Lower a composite Fourier self-energy to a response-aware Wigner self-energy, keeping the
+resummed pair-response propagator and nested pair polarization explicit.
+"""
 function response_aware_wigner_transform(
     self_energy::CompositeFourierSelfEnergy; gradient_order::Val=Val(0)
 )

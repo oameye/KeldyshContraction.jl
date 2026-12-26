@@ -29,6 +29,7 @@ function TwoBodyLossHSResponse(
     )
 end
 
+"""Return the pair-polarization self-energy attached to a composite or response-aware object."""
 response_polarization(response::TwoBodyLossHSResponse) = response.polarization
 response_family(response::TwoBodyLossHSResponse) = response.family
 response_coherent_parameter(response::TwoBodyLossHSResponse) = response.coherent_parameter

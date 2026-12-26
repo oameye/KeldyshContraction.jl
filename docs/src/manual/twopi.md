@@ -172,12 +172,18 @@ diagram by diagram, with exact multiplicities and Keldysh components.
 ## Non-perturbative resummed pair-response evaluation
 
 After lowering a composite Hubbard--Stratonovich self-energy to a response-aware off-shell
-collision expression, the regular pair response `D_reg = D - D_0` can be evaluated directly
-without expanding the Dyson denominators `1 / Q_R` or `1 / Q_A`:
+collision expression, both the regular pair response `D_reg = D - D_0`
+(`evaluate_resummed_pair_response`) and the full combined propagator `D = D_0 + D_reg`
+(`evaluate_full_pair_response`) can be evaluated directly without expanding the Dyson
+denominators `1 / Q_R` or `1 / Q_A`:
 
 ```@docs
+KeldyshContraction.twopi_composite_fourier_self_energy
+KeldyshContraction.response_aware_wigner_transform
+KeldyshContraction.response_polarization
 KeldyshContraction.ResummedPairResponseValue
 KeldyshContraction.evaluate_resummed_pair_response
+KeldyshContraction.evaluate_full_pair_response
 KeldyshContraction.PhysicalPropagatorData
 KeldyshContraction.PhysicalPropagatorModel
 KeldyshContraction.PairPolarizationIntegrand
