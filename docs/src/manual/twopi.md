@@ -82,10 +82,10 @@ Keldysh manifold and maps the surviving channels to the existing retarded, advan
 This order matters: cutting a formal `G_qq` line is what generates the physical Keldysh
 self-energy channel. Imposing `G_qq = 0` before differentiation would erase it.
 
-The graph-cut machinery is statistics-generic, but the derivative normalization is convention
-dependent. The present implementation certifies the oriented complex-boson factor `i` against the
-independently generated skeleton self-energy. Fermionic 2PI differentiation remains explicitly
-unsupported until its convention is independently derived and tested.
+The graph-cut machinery is statistics-generic, and mixed Boson-Fermion 2PI effective actions
+use `+i` for bosonic targets and `-i` for fermionic targets (certified against perturbative
+self-energies). Purely fermionic `TwoPIEffectiveAction` differentiation remains explicitly guarded
+until its single-family convention is independently enabled.
 
 ## Charged auxiliary interactions
 
