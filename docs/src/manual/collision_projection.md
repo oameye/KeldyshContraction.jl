@@ -56,6 +56,7 @@ future finite-width projected operator to be frequency independent; a later back
 ``M(\Omega)`` using the same explicit left/right basis semantics.
 
 ```@docs
+KeldyshContraction.LinearMomentum
 KeldyshContraction.evaluate_linear_momentum
 KeldyshContraction.MomentumOccupationBackground
 KeldyshContraction.OccupationPolynomialIntegrand

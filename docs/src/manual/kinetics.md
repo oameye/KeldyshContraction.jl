@@ -143,9 +143,9 @@ In particular,
 
 The repeated-line weight `2Z^2/\Gamma` is the exact integral of a squared line, i.e. a Dyson iterate of that line. It must not be added on top of dressed Lorentzian lines: the width `\Gamma` already resums the self-energy insertions, so the extra term would count them twice.
 
-`lorentzian_spectral_reduction` applies this identity only when an all-spectral term factorizes into independent full-rank line-frequency coordinates. Repeated lines are identified by exact physical `(field family, routed momentum)` identity. The operation always returns one concrete `LorentzianSpectralReduction`: resolved terms are tagged `LorentzianResolved`, while dispersive factors, finite Trotter shifts, rank-deficient routing, and nonfactorized structures are tagged `LorentzianUnsupported`. The analytic backend does not assign unsupported structures a cutoff value.
+`finite_width_frequency_collision` applies this identity via `LorentzianSpectralReduction` only when an all-spectral term factorizes into independent full-rank line-frequency coordinates. Repeated lines are identified by exact physical `(field family, routed momentum)` identity. Resolved terms are tagged `LorentzianResolved`, while dispersive factors, finite Trotter shifts, rank-deficient routing, and nonfactorized structures are tagged `LorentzianUnsupported`. The analytic backend does not assign unsupported structures a cutoff value.
 
-The regular `L + 1`-line / `L`-loop case is handled separately by `lorentzian_convolution_reduction`. The same exact frequency-routing matrix used by the strict quasiparticle reducer chooses a full-rank set of pivot lines and expresses the remaining line as
+The regular `L + 1`-line / `L`-loop case is handled separately as a `LorentzianConvolutionReduction`. The same exact frequency-routing matrix used by the strict quasiparticle reducer chooses a full-rank set of pivot lines and expresses the remaining line as
 
 ```math
 \omega_d=\beta\,\omega_{\mathrm{ext}}+\sum_j c_j\omega_j.
@@ -196,7 +196,6 @@ KeldyshContraction.convolution_pivot_lines
 KeldyshContraction.convolution_dependent_line
 KeldyshContraction.convolution_coefficients
 KeldyshContraction.convolution_external_coefficient
-KeldyshContraction.convolution_energy_mismatch
 KeldyshContraction.convolution_effective_linewidth
 KeldyshContraction.spectral_line
 KeldyshContraction.spectral_multiplicity
@@ -206,8 +205,6 @@ KeldyshContraction.width_aware_power_counting
 KeldyshContraction.lorentzian_spectral_data_from_retarded_self_energy
 KeldyshContraction.lorentzian_spectral_value
 KeldyshContraction.lorentzian_integrated_power
-KeldyshContraction.lorentzian_spectral_reduction
-KeldyshContraction.lorentzian_convolution_reduction
 KeldyshContraction.evaluate_spectral_weight
 KeldyshContraction.evaluate_spectral_convolution
 ```

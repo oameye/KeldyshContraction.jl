@@ -17,6 +17,7 @@ using ExplicitImports
 
     all_concrete(KeldyshContraction.Momentum)
     all_concrete(KeldyshContraction.Momenta)
+    all_concrete(KeldyshContraction.LinearMomentum)
     all_concrete(KeldyshContraction.Contraction{KeldyshContraction.Boson})
     all_concrete(KeldyshContraction.Edge{KeldyshContraction.Boson})
     all_concrete(KeldyshContraction.Diagram{KeldyshContraction.Boson,5,3})

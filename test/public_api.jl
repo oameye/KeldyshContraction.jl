@@ -31,6 +31,7 @@ end
     # Qualified public names are semantic inspection used by the manual and canonical examples.
     for name in (
         :Regularisation,
+        :LinearMomentum,
         :OffShellCollisionExpression,
         :OccupationLinearization,
         :LinearizedCollisionKernel,
@@ -126,6 +127,9 @@ end
         :KineticLine,
         :KineticTerm,
         :EnergyForm,
+        :convolution_energy_mismatch,
+        :lorentzian_spectral_reduction,
+        :lorentzian_convolution_reduction,
         :FullRankFrequencyReduction,
         :ExceptionalFrequencyClassification,
         :StatisticalPolynomial,
