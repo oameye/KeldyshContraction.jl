@@ -33,7 +33,9 @@ using GraphCombinations:
     generation_statistics,
     group_order,
     port_edges,
-    push_vertex!
+    push_vertex!,
+    source_port_counts,
+    target_port_counts
 using DispatchDoctor: @stable
 
 const ComplexRationals = Complex{Rational{Int64}}
@@ -71,6 +73,8 @@ const ComplexRationals = Complex{Rational{Int64}}
     # Statistics extensions
     include("fermionic_keldysh.jl")
     include("gc_wick_backend.jl")
+    include("gc_self_energy_pruning.jl")
+    include("direct_self_energy.jl")
     include("fermionic_propagator_dispatch.jl")
 
     include("propagator_algebra/fourier_transform.jl")
