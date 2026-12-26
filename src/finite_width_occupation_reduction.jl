@@ -87,6 +87,19 @@ function _push_finite_width_occupation!(
     return out
 end
 
+function _finite_width_occupation_polynomial(
+    term::FiniteWidthFrequencyTerm{S},
+    coefficient::C,
+    target::FieldFamily{S},
+    include_external::Bool,
+) where {C<:Number,S<:Statistics}
+    statistical = _collision_statistical_monomial(
+        finite_width_source_term(term), target, include_external
+    )
+    polynomial = StatisticalPolynomial{C,S}([statistical => coefficient])
+    return occupation_collision_polynomial(polynomial)
+end
+
 function _append_finite_width_occupation_component!(
     out::Dict{FiniteWidthFrequencyTerm{S,E1,E2},OccupationPolynomial{D,S}},
     expression::FiniteWidthEvaluatedExpression{C,S,E1,E2,G,Ctx},
@@ -94,11 +107,9 @@ function _append_finite_width_occupation_component!(
     include_external::Bool,
 ) where {C<:Number,D<:Number,S<:Statistics,E1,E2,G,Ctx<:AbstractWignerContext}
     for (term, coefficient) in finite_width_resolved_terms(expression)
-        statistical = _collision_statistical_monomial(
-            finite_width_source_term(term), target, include_external
+        occupation = _finite_width_occupation_polynomial(
+            term, coefficient, target, include_external
         )
-        polynomial = StatisticalPolynomial{C,S}([statistical => coefficient])
-        occupation = occupation_collision_polynomial(polynomial)
         converted = OccupationPolynomial{D,S}([
             monomial => convert(D, value) for (monomial, value) in occupation
         ])
