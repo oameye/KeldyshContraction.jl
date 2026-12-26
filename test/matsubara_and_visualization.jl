@@ -1,0 +1,337 @@
+using KeldyshContraction
+using Test
+using SymbolicUtils: SymbolicUtils, @syms, expand
+import KeldyshContraction as KC
+
+@testset "3-branch Matsubara-Keldysh contour & Langreth rules" begin
+    @testset "ContourBranch enum and MatsubaraKeldyshBlock basics" begin
+        @test KC.ContourBranch.Forward != KC.ContourBranch.Backward
+        @test KC.ContourBranch.Backward != KC.ContourBranch.Matsubara
+        @test KC.ContourBranch.Forward != KC.ContourBranch.Matsubara
+
+        A = KC.MatsubaraKeldyshBlock(
+            Boson;
+            retarded=1.0 + 0.5im,
+            advanced=1.0 - 0.5im,
+            lesser=0.2im,
+            matsubara=-0.4 + 0.0im,
+            right_mixing=0.1 + 0.3im,
+            left_mixing=-0.2 + 0.1im,
+        )
+        @test KC.statistics(A) === Boson
+        @test KC.retarded_component(A) == 1.0 + 0.5im
+        @test KC.advanced_component(A) == 1.0 - 0.5im
+        @test KC.lesser_component(A) == 0.2im
+        # Default greater satisfies A^> - A^< = A^R - A^A
+        @test KC.greater_component(A) ≈ 0.2im + (1.0 + 0.5im) - (1.0 - 0.5im)
+        @test KC.keldysh_component(A) ≈ KC.greater_component(A) + KC.lesser_component(A)
+        @test KC.matsubara_component(A) == -0.4 + 0.0im
+        @test KC.right_mixing_component(A) == 0.1 + 0.3im
+        @test KC.left_mixing_component(A) == -0.2 + 0.1im
+        @test A == A
+        @test isequal(A, A)
+        @test hash(A) == hash(A)
+        @test occursin("MatsubaraKeldyshBlock", repr(A))
+
+        # Linear algebra on blocks
+        @test (2 * A) ≈ (A + A)
+        @test (A - A) ≈ (0 * A)
+        @test (-A + A) ≈ (0 * A)
+    end
+
+    @testset "Symbolic generalized Langreth rules & associativity" begin
+        @syms aR aA aL aG aM aRM aLM
+        @syms bR bA bL bG bM bRM bLM
+        @syms cR cA cL cG cM cRM cLM
+
+        A = KC.MatsubaraKeldyshBlock{Boson}(aR, aA, aL, aG, aM, aRM, aLM)
+        B = KC.MatsubaraKeldyshBlock{Boson}(bR, bA, bL, bG, bM, bRM, bLM)
+        C = KC.MatsubaraKeldyshBlock{Boson}(cR, cA, cL, cG, cM, cRM, cLM)
+
+        AB = KC.langreth_product(A, B)
+        @test SymbolicUtils._iszero(expand(KC.retarded_component(AB) - aR * bR))
+        @test SymbolicUtils._iszero(expand(KC.advanced_component(AB) - aA * bA))
+        @test SymbolicUtils._iszero(expand(KC.matsubara_component(AB) - aM * bM))
+        @test SymbolicUtils._iszero(expand(KC.right_mixing_component(AB) - (aR * bRM + aRM * bM)))
+        @test SymbolicUtils._iszero(expand(KC.left_mixing_component(AB) - (aM * bLM + aLM * bA)))
+        @test SymbolicUtils._iszero(
+            expand(KC.lesser_component(AB) - (aR * bL + aL * bA - im * aRM * bLM))
+        )
+        @test SymbolicUtils._iszero(
+            expand(KC.greater_component(AB) - (aR * bG + aG * bA - im * aRM * bLM))
+        )
+        @test SymbolicUtils._iszero(
+            expand(
+                KC.keldysh_component(AB) -
+                (aR * (bG + bL) + (aG + aL) * bA - 2im * aRM * bLM),
+            )
+        )
+
+        # Associativity (A ∘ B) ∘ C == A ∘ (B ∘ C) for all 7 components
+        lhs = KC.langreth_product(AB, C)
+        rhs = KC.langreth_product(A, KC.langreth_product(B, C))
+        for accessor in (
+            KC.retarded_component,
+            KC.advanced_component,
+            KC.lesser_component,
+            KC.greater_component,
+            KC.matsubara_component,
+            KC.right_mixing_component,
+            KC.left_mixing_component,
+        )
+            @test SymbolicUtils._iszero(expand(accessor(lhs) - accessor(rhs)))
+        end
+    end
+
+    @testset "Numerical matrix Langreth convolution & t0 -> -Inf limit" begin
+        A = KC.MatsubaraKeldyshBlock(
+            Fermion;
+            retarded=ComplexF64[1.0+0.2im 0.3; 0.0 0.8-0.1im],
+            advanced=ComplexF64[1.0-0.2im 0.0; 0.3 0.8+0.1im],
+            lesser=ComplexF64[0.1im 0.2; -0.2 0.3im],
+            matsubara=ComplexF64[-0.5 0.1; 0.1 -0.6],
+            right_mixing=ComplexF64[0.2+0.1im -0.1; 0.05 0.3-0.2im],
+            left_mixing=ComplexF64[-0.1+0.2im 0.15; 0.25 0.1+0.05im],
+        )
+        B = KC.MatsubaraKeldyshBlock(
+            Fermion;
+            retarded=ComplexF64[0.7-0.1im 0.15; 0.0 0.9+0.2im],
+            advanced=ComplexF64[0.7+0.1im 0.0; 0.15 0.9-0.2im],
+            lesser=ComplexF64[0.25im -0.1; 0.1 0.15im],
+            matsubara=ComplexF64[-0.4 0.05; 0.05 -0.7],
+            right_mixing=ComplexF64[0.1-0.2im 0.2; -0.1 0.15+0.1im],
+            left_mixing=ComplexF64[0.3+0.05im -0.05; 0.1 0.2-0.1im],
+        )
+        dt = 0.05
+        dtau = 0.1
+        AB = @inferred KC.langreth_convolution(A, B; dt=dt, dtau=dtau)
+        @test KC.retarded_component(AB) ≈ dt * (KC.retarded_component(A) * KC.retarded_component(B))
+        @test KC.advanced_component(AB) ≈ dt * (KC.advanced_component(A) * KC.advanced_component(B))
+        @test KC.matsubara_component(AB) ≈ dtau * (KC.matsubara_component(A) * KC.matsubara_component(B))
+        # Exact identity C^> - C^< = C^R - C^A is preserved even with non-zero mixing!
+        @test (KC.greater_component(AB) - KC.lesser_component(AB)) ≈
+            (KC.retarded_component(AB) - KC.advanced_component(AB))
+
+        # t0 -> -Inf limit: zero mixing recovers standard 2-branch Keldysh Langreth rules
+        A_inf = @inferred KC.asymptotic_keldysh_block(A)
+        B_inf = @inferred KC.asymptotic_keldysh_block(B)
+        AB_inf = @inferred KC.langreth_convolution(A_inf, B_inf; dt=dt, dtau=dtau)
+        @test iszero(KC.right_mixing_component(AB_inf))
+        @test iszero(KC.left_mixing_component(AB_inf))
+        @test KC.lesser_component(AB_inf) ≈
+            dt * (
+                KC.retarded_component(A) * KC.lesser_component(B) +
+                KC.lesser_component(A) * KC.advanced_component(B)
+            )
+        @test KC.keldysh_component(AB_inf) ≈
+            dt * (
+                KC.retarded_component(A) * KC.keldysh_component(B) +
+                KC.keldysh_component(A) * KC.advanced_component(B)
+            )
+        # Difference between full 3-branch and 2-branch is exactly the vertical-leg term
+        @test (KC.lesser_component(AB) - KC.lesser_component(AB_inf)) ≈
+            (-im * dtau) * (KC.right_mixing_component(A) * KC.left_mixing_component(B))
+
+        # Matrix associativity of langreth_convolution: (A ∘ B) ∘ C ≈ A ∘ (B ∘ C)
+        C_mat = KC.MatsubaraKeldyshBlock(
+            Fermion;
+            retarded=ComplexF64[0.5+0.1im -0.2; 0.1 0.6-0.05im],
+            advanced=ComplexF64[0.5-0.1im 0.1; -0.2 0.6+0.05im],
+            lesser=ComplexF64[0.05im 0.12; -0.08 0.2im],
+            matsubara=ComplexF64[-0.3 0.04; 0.04 -0.45],
+            right_mixing=ComplexF64[0.15-0.05im 0.08; -0.06 0.1+0.12im],
+            left_mixing=ComplexF64[0.09+0.1im -0.07; 0.11 0.05-0.04im],
+        )
+        lhs_mat = KC.langreth_convolution(AB, C_mat; dt=dt, dtau=dtau)
+        rhs_mat = KC.langreth_convolution(
+            A, KC.langreth_convolution(B, C_mat; dt=dt, dtau=dtau); dt=dt, dtau=dtau
+        )
+        @test lhs_mat ≈ rhs_mat
+    end
+
+    @testset "KMS boundary conditions for Boson and Fermion" begin
+        @test KC.kms_statistics_sign(Boson) == 1
+        @test KC.kms_statistics_sign(Fermion) == -1
+
+        ω = 1.7
+        β = 2.3
+        t = 0.8
+        t0 = 0.0
+        τ_neg = -0.6
+
+        for S in (Boson, Fermion)
+            ξ = KC.kms_statistics_sign(S)
+            n = 1.0 / (exp(β * ω) - ξ)
+            G_greater(t1, t2) = -im * (1.0 + ξ * n) * exp(-im * ω * (t1 - t2))
+            G_lesser(t1, t2) = -im * ξ * n * exp(-im * ω * (t1 - t2))
+            # Stefanucci & van Leeuwen convention: G^M(τ) = -i G(t0 - iτ, t0) (real for free mode)
+            G_M(τ) = τ >= 0 ? -(1.0 + ξ * n) * exp(-ω * τ) : -ξ * n * exp(-ω * τ)
+            G_rm(t1, τ) = -im * ξ * n * exp(-im * ω * (t1 - t0)) * exp(ω * τ)
+            G_lm(τ, t2) = -im * (1.0 + ξ * n) * exp(-ω * τ) * exp(-im * ω * (t0 - t2))
+
+            @test KC.check_kms_boundary(S, G_M(τ_neg), G_M(τ_neg + β))
+            # Opposite statistics must fail KMS check
+            OtherS = S === Boson ? Fermion : Boson
+            @test !KC.check_kms_boundary(OtherS, G_M(τ_neg), G_M(τ_neg + β))
+
+            @test KC.check_kms_boundary(
+                S;
+                gm_tau=G_M(τ_neg),
+                gm_tau_plus_beta=G_M(τ_neg + β),
+                g_rm_0=G_rm(t, 0.0),
+                g_lesser_t0=G_lesser(t, t0),
+                g_rm_beta=G_rm(t, β),
+                g_greater_t0=G_greater(t, t0),
+                g_lm_0=G_lm(0.0, t),
+                g_greater_t0_left=G_greater(t0, t),
+                g_lm_beta=G_lm(β, t),
+                g_lesser_t0_left=G_lesser(t0, t),
+            )
+
+            # Half-supplied boundary pair must throw ArgumentError
+            @test_throws ArgumentError KC.check_kms_boundary(
+                S;
+                gm_tau=G_M(τ_neg),
+                gm_tau_plus_beta=G_M(τ_neg + β),
+                g_rm_0=G_rm(t, 0.0),
+            )
+            @test_throws ArgumentError KC.check_kms_boundary(
+                S;
+                gm_tau=G_M(τ_neg),
+                gm_tau_plus_beta=G_M(τ_neg + β),
+                g_lm_beta=G_lm(β, t),
+            )
+        end
+    end
+end
+
+@testset "Feynman diagram visualization (TikZ, DOT, SVG)" begin
+    @qfields ϕ::Boson ψ::Fermion
+    c, q = ϕ[Classical], ϕ[Quantum]
+    L_b = InteractionLagrangian(
+        -((1 // 2) * (c^2 + q^2) * bar(c) * bar(q) + (1 // 2) * c * q * (bar(c)^2 + bar(q)^2)),
+        :g,
+    )
+    G_b = DressedPropagator(L_b, Val(1), Val(3))
+    Σ_b = SelfEnergy(G_b)
+    Γ2_b = TwoPIEffectiveAction(L_b, Val(1), Val(2))
+
+    # Bosonic DressedPropagator & SelfEnergy (includes self-loop tadpole)
+    tikz_G = @inferred KC.to_tikz(G_b; component=:retarded)
+    @test occursin("\\begin{tikzpicture}", tikz_G)
+    @test occursin("\\begin{feynman}", tikz_G)
+    @test occursin("boson", tikz_G)
+    @test occursin("loop", tikz_G)
+    @test occursin("\\end{tikzpicture}", tikz_G)
+
+    tikz_standalone = KC.to_tikz(Σ_b; component=:retarded, standalone=true, boson_style="scalar")
+    @test occursin("\\documentclass", tikz_standalone)
+    @test occursin("tikz-feynman", tikz_standalone)
+    @test occursin("scalar", tikz_standalone)
+
+    dot_G = @inferred KC.to_dot(G_b; component=:retarded)
+    @test occursin("digraph \"FeynmanDiagram\"", dot_G)
+    @test occursin("style=dashed", dot_G)
+    @test occursin("->", dot_G)
+
+    svg_G = @inferred KC.to_svg(G_b; component=:retarded)
+    @test startswith(svg_G, "<svg ")
+    @test endswith(svg_G, "</svg>")
+    @test occursin("stroke-dasharray", svg_G)
+    @test occursin("<path ", svg_G) # tadpole loop
+
+    # MIME"image/svg+xml" show method
+    svg_mime = sprint(show, MIME("image/svg+xml"), Σ_b)
+    @test startswith(svg_mime, "<svg ")
+    @test endswith(svg_mime, "</svg>")
+
+    # Topologies & single Diagram / Edge / Contraction
+    topos = topologies(KC.retarded_component(G_b))
+    @test occursin("\\begin{tikzpicture}", KC.to_tikz(topos))
+    @test occursin("digraph ", KC.to_dot(topos))
+    @test startswith(KC.to_svg(topos), "<svg ")
+
+    d_first, coeff_first = first(KC.retarded_component(G_b))
+    e_first = first(KC.contractions(d_first))
+    c_first = KC.Contraction(KC.fields(e_first))
+    @test occursin("\\begin{tikzpicture}", KC.to_tikz(d_first))
+    @test occursin("coeff =", KC.to_tikz(d_first => coeff_first))
+    @test occursin("\\begin{tikzpicture}", KC.to_tikz(e_first))
+    @test occursin("\\begin{tikzpicture}", KC.to_tikz(c_first))
+    @test occursin("digraph ", KC.to_dot(e_first))
+    @test startswith(KC.to_svg(c_first), "<svg ")
+
+    # 2PI effective action (vacuum multi-edge / tadpole diagram)
+    @test occursin("Γ2", KC.to_tikz(Γ2_b))
+    @test occursin("digraph ", KC.to_dot(Γ2_b))
+    @test startswith(KC.to_svg(Γ2_b), "<svg ")
+
+    # Mixed Boson-Fermion interaction (tests both boson & fermion line styling + multi-edge bending)
+    ψ1, ψ2 = ψ[One], ψ[Two]
+    L_bf = InteractionLagrangian(
+        (bar(ψ1) * ψ2 + bar(ψ2) * ψ1) * (bar(c) * q + bar(q) * c) +
+        (bar(ψ1) * ψ1 + bar(ψ2) * ψ2) * (bar(c) * c + bar(q) * q),
+        :g_bf,
+    )
+    Σ_bf = SelfEnergy(L_bf, Val(2), Val(5); target=ψ)
+    tikz_bf = KC.to_tikz(Σ_bf; component=:retarded)
+    @test occursin("fermion", tikz_bf)
+    @test occursin("boson", tikz_bf)
+    @test occursin("bend", tikz_bf)
+
+    dot_bf = KC.to_dot(Σ_bf; component=:retarded)
+    @test occursin("arrowhead=normal", dot_bf)
+    @test occursin("style=dashed", dot_bf)
+
+    svg_bf = KC.to_svg(Σ_bf; component=:retarded)
+    @test occursin("<polygon ", svg_bf) # fermionic arrow
+    @test occursin("stroke-dasharray", svg_bf) # bosonic line
+
+    # Invalid component throws ArgumentError
+    @test_throws ArgumentError KC.to_tikz(G_b; component=:invalid)
+    @test_throws ArgumentError KC.to_dot(G_b; component=:invalid)
+    @test_throws ArgumentError KC.to_svg(G_b; component=:invalid)
+
+    # Counter-propagating multi-edges must bend to opposite sides (distinct Bezier control points)
+    v1 = KC.Bulk(1)
+    v2 = KC.Bulk(2)
+    e_fwd = KC.Edge(c(v2), bar(q)(v1)) # source=v1 -> target=v2
+    e_bwd = KC.Edge(c(v1), bar(q)(v2)) # source=v2 -> target=v1
+    d_bubble = KC.Diagram(KC.Edge{Boson}[e_fwd, e_bwd], Val(2), Val(1))
+    tikz_bubble = KC.to_tikz(d_bubble)
+    # For counter-propagating edges (v1 -> v2 and v2 -> v1), using the same TikZ bend side
+    # (both bend left or both bend right) arcs them onto opposite physical sides of the chord.
+    @test count("bend left=", tikz_bubble) == 2 || count("bend right=", tikz_bubble) == 2
+    svg_bubble = KC.to_svg(d_bubble)
+    q_matches = collect(eachmatch(r"Q ([0-9.\-]+) ([0-9.\-]+)", svg_bubble))
+    @test length(q_matches) == 2
+    cy1 = parse(Float64, q_matches[1].captures[2])
+    cy2 = parse(Float64, q_matches[2].captures[2])
+    @test !isapprox(cy1, cy2; atol=1.0)
+
+    # Empty diagram collection handling
+    empty_ds = KC.Diagrams{KC.ComplexRationals,Boson,1,0}()
+    @test occursin("empty", KC.to_tikz(empty_ds))
+    @test occursin("digraph \"FeynmanDiagram\"", KC.to_dot(empty_ds))
+    @test occursin("empty diagram", KC.to_svg(empty_ds))
+
+    # Special-character escaping in LaTeX, DOT, and SVG/XML
+    @qfields api_ϕ::Boson
+    e_us = KC.Edge(api_ϕ[Classical](v2), bar(api_ϕ[Quantum])(v1))
+    tikz_esc = KC.to_tikz(e_us; caption="a_b#c\$d%e&f^g~h{i}\\j")
+    @test occursin("api\\_ϕ", tikz_esc)
+    @test occursin("\\#", tikz_esc)
+    @test occursin("\\\$", tikz_esc)
+    @test occursin("\\%", tikz_esc)
+    @test occursin("\\&", tikz_esc)
+    @test occursin("\\textasciicircum{}", tikz_esc)
+    @test occursin("\\textasciitilde{}", tikz_esc)
+    @test occursin("\\{i\\}", tikz_esc)
+    @test occursin("\\textbackslash{}", tikz_esc)
+
+    dot_esc = KC.to_dot(e_us; graph_name="My \"Graph\" 1")
+    @test occursin("digraph \"My \\\"Graph\\\" 1\"", dot_esc)
+
+    svg_esc = KC.to_svg(e_us; caption="a < b & c > 'd' \"e\"")
+    @test occursin("a &lt; b &amp; c &gt; &apos;d&apos; &quot;e&quot;", svg_esc)
+end
