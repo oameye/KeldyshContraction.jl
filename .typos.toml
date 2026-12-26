@@ -4,3 +4,6 @@ check-file = false
 
 [files]
 extend-exclude = ["test/All_graph_topologies.nb"]
+
+[default.extend-words]
+iy = "iy"

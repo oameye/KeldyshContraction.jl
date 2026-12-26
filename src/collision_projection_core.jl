@@ -49,7 +49,9 @@ closure or another explicit downstream projection. No such rule is hidden in thi
     The coefficient `c_{s,a}` was evaluated at a supplied `OccupationBackground`, which replaces
     every occupation atom by one scalar. An analytic phase-space integral inside the functional
     is therefore exact only for a momentum-independent background; otherwise the functional acts
-    pointwise at one fixed phase-space point. See [#447](https://github.com/oameye/KeldyshContraction.jl/issues/447).
+    pointwise at one fixed phase-space point. For momentum-dependent backgrounds integrated
+    over loop momenta, use [`MomentumOccupationBackground`](@ref) and
+    [`MomentumProjectionFunctional`](@ref).
 """
 struct CollisionProjectionFunctional{V<:Number,F}
     evaluator::F

@@ -33,9 +33,16 @@ downstream physics.
 
 The coefficients ``c_{s,a}`` inherit the scope of `OccupationBackground`: each occupation atom
 was replaced by one scalar before any phase-space integration. A functional that integrates over
-the routed momenta is therefore exact only for a momentum-independent background. For a
-momentum-dependent background the projection is a pointwise evaluation at one fixed phase-space
-point; the integrated case is tracked in [#447](https://github.com/oameye/KeldyshContraction.jl/issues/447).
+the routed momenta is therefore exact only for a momentum-independent background.
+
+For a momentum-dependent background (such as a Maxwell-Boltzmann or Bose-Einstein distribution),
+use `MomentumOccupationBackground`, `MomentumPerturbationClosure`, and
+`MomentumProjectionFunctional`. Evaluating a linearized collision kernel or spectral self-energy
+kernel with `MomentumOccupationBackground` preserves the momentum routing and returns callable
+integrands (`OccupationLinearizationIntegrand`, `OccupationPolynomialIntegrand`) over numeric
+`basis_momenta`. `projected_collision_matrix` then supplies each sector's
+`ClosedCollisionResponseIntegrand` to `MomentumProjectionFunctional`, so phase-space integration
+is performed after pointwise evaluation at numeric loop momenta.
 
 The formal moment layer of the kinetics manual is the single-row special case of this
 construction. `CollisionMomentProjection` attaches one test function, `NumberMoment` or
@@ -49,14 +56,24 @@ future finite-width projected operator to be frequency independent; a later back
 ``M(\Omega)`` using the same explicit left/right basis semantics.
 
 ```@docs
+KeldyshContraction.evaluate_linear_momentum
+KeldyshContraction.MomentumOccupationBackground
+KeldyshContraction.OccupationPolynomialIntegrand
+KeldyshContraction.OccupationLinearizationIntegrand
+KeldyshContraction.LinearizedCollisionIntegrandKernel
+KeldyshContraction.SpectralSelfEnergyIntegrandKernel
 KeldyshContraction.CollisionProjectionBasis
 KeldyshContraction.CollisionPerturbationClosure
+KeldyshContraction.MomentumPerturbationClosure
+KeldyshContraction.ClosedCollisionResponseIntegrand
 KeldyshContraction.CollisionProjectionFunctional
+KeldyshContraction.MomentumProjectionFunctional
 KeldyshContraction.ProjectedCollisionMatrix
 KeldyshContraction.matrix(::KeldyshContraction.ProjectedCollisionMatrix)
 KeldyshContraction.left_projection_basis
 KeldyshContraction.right_perturbation_basis
 KeldyshContraction.perturbation_amplitude
 KeldyshContraction.project_collision_channel
+KeldyshContraction.project_collision_integrand
 KeldyshContraction.projected_collision_matrix
 ```
