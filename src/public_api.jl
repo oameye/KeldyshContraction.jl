@@ -489,32 +489,32 @@ function linearize(
     )
 end
 function linearize(
-    collision::FiniteWidthFrequencyCollision,
-    model::LorentzianSpectralModel,
+    collision::FiniteWidthFrequencyCollision{C,S},
+    model::LorentzianSpectralModel{M,S},
     background::PointwiseOccupationBackground,
     response::OccupationSpectralResponse,
     freq::FixedFrequency,
-)
+) where {C<:Number,S<:Statistics,M<:Real}
     return linearize_finite_width_collision(collision, model, background, response, freq.ω)
 end
 function linearize(
-    collision::FiniteWidthFrequencyCollision,
-    model::LorentzianSpectralModel,
+    collision::FiniteWidthFrequencyCollision{C,S},
+    model::LorentzianSpectralModel{M,S},
     background::PointwiseOccupationBackground,
     response::OccupationSpectralResponse,
     ω_external::Real,
-)
+) where {C<:Number,S<:Statistics,M<:Real}
     return linearize_finite_width_collision(
         collision, model, background, response, ω_external
     )
 end
 function linearize(
-    collision::FiniteWidthFrequencyCollision,
-    model::LorentzianSpectralModel,
+    collision::FiniteWidthFrequencyCollision{C,S},
+    model::LorentzianSpectralModel{M,S},
     background::PointwiseOccupationBackground,
     response::OccupationSpectralResponse,
     ::IntegrateExternal,
-)
+) where {C<:Number,S<:Statistics,M<:Real}
     return linearize_external_spectral_collision(collision, model, background, response)
 end
 function linearize(

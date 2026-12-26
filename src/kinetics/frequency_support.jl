@@ -1,26 +1,9 @@
 const EnergyCoefficient = MomentumCoefficient
 
 """One symbolic quasiparticle energy `ε_family(momentum)` in an exact momentum basis."""
-struct DispersionAtom{S<:Statistics}
-    family::FieldFamily{S}
-    momentum::LinearMomentum
-end
-
-statistics(::DispersionAtom{S}) where {S} = S
-field_family(atom::DispersionAtom) = atom.family
-momentum(atom::DispersionAtom) = atom.momentum
-
-function Base.isequal(a::DispersionAtom{S}, b::DispersionAtom{S}) where {S<:Statistics}
-    return isequal(a.family, b.family) && isequal(a.momentum, b.momentum)
-end
-Base.:(==)(a::DispersionAtom, b::DispersionAtom) = isequal(a, b)
-function Base.hash(atom::DispersionAtom, h::UInt)
-    return hash(atom.momentum, hash(atom.family, hash(DispersionAtom, h)))
-end
-function Base.isless(a::DispersionAtom{S}, b::DispersionAtom{S}) where {S<:Statistics}
-    isequal(a.family, b.family) || return isless(a.family, b.family)
-    isequal(a.momentum, b.momentum) && return false
-    return _linear_momentum_isless(a.momentum, b.momentum)
+const DispersionAtom{S} = ModeAtom{S,:dispersion}
+function DispersionAtom(family::FieldFamily{S}, p::LinearMomentum) where {S<:Statistics}
+    return DispersionAtom{S}(family, p)
 end
 
 """

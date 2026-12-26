@@ -123,32 +123,9 @@ Homogeneous Wigner self-energy with a nested exact HS response.
 The response polarization remains a separate pure-ψ object. No χ `KineticLine`, statistical
 atom, occupation, or dispersion object is constructed at this boundary.
 """
-struct ResponseAwareWignerSelfEnergy{
-    C<:Number,S<:Statistics,O,E1,E2,R,Ctx<:AbstractWignerContext
-} <: AbstractTwoPointFunction{S}
-    keldysh::ResponseAwareWignerDiagrams{C,S,E1,E2,Ctx}
-    retarded::ResponseAwareWignerDiagrams{C,S,E1,E2,Ctx}
-    advanced::ResponseAwareWignerDiagrams{C,S,E1,E2,Ctx}
-    response::R
-    target::FieldFamily{S}
-    context::Ctx
-end
-
-order(::ResponseAwareWignerSelfEnergy{C,S,O}) where {C,S,O} = O
-function response_family(self_energy::ResponseAwareWignerSelfEnergy)
-    return response_family(self_energy.response)
-end
-function response_polarization(self_energy::ResponseAwareWignerSelfEnergy)
-    return response_polarization(self_energy.response)
-end
-function response_coherent_parameter(self_energy::ResponseAwareWignerSelfEnergy)
-    return response_coherent_parameter(self_energy.response)
-end
-function response_loss_parameter(self_energy::ResponseAwareWignerSelfEnergy)
-    return response_loss_parameter(self_energy.response)
-end
-gradient_order(::ResponseAwareWignerSelfEnergy) = Val(0)
-wigner_context(self_energy::ResponseAwareWignerSelfEnergy) = self_energy.context
+const ResponseAwareWignerSelfEnergy{C,S,O,E1,E2,R,Ctx} = ResponseSelfEnergy{
+    ResponseAwareWignerDiagrams{C,S,E1,E2,Ctx},S,O,R,Nothing,Ctx
+}
 
 function _response_aware_wigner_transform(
     self_energy::CompositeFourierSelfEnergy{C,S,O,E1,E2,R}, ::Val{0}
@@ -159,6 +136,7 @@ function _response_aware_wigner_transform(
         _homogeneous_response_wigner_diagrams(self_energy.retarded),
         _homogeneous_response_wigner_diagrams(self_energy.advanced),
         self_energy.response,
+        nothing,
         target_family(self_energy),
         context,
     )

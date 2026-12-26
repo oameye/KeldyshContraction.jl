@@ -171,57 +171,19 @@ Regular strict-QP collision response evaluated around a supplied occupation back
 Collision-sector provenance is unchanged. Each sector now carries numerical or symbolic
 coefficients multiplying the explicit variation channels `δn_a`.
 """
-struct BackgroundLinearizedCollisionKernel{
-    C<:Number,S<:Statistics,O,G,Ctx<:AbstractWignerContext
+const BackgroundLinearizedCollisionKernel{C,S,O,G,Ctx} = CollisionKernelData{
+    CollisionKernelSector{S},
+    BackgroundOccupationLinearization{C,S},
+    S,
+    O,
+    G,
+    Ctx,
+    :background_linearized,
 }
-    terms::Dict{CollisionKernelSector{S},BackgroundOccupationLinearization{C,S}}
-    target::FieldFamily{S}
-    parameter::ParameterMonomial
-    context::Ctx
-end
-
-order(::BackgroundLinearizedCollisionKernel{C,S,O}) where {C,S,O} = O
-statistics(::BackgroundLinearizedCollisionKernel{C,S}) where {C,S} = S
-target_family(kernel::BackgroundLinearizedCollisionKernel) = kernel.target
-parameters(kernel::BackgroundLinearizedCollisionKernel) = kernel.parameter
-gradient_order(::BackgroundLinearizedCollisionKernel{C,S,O,G}) where {C,S,O,G} = Val(G)
-wigner_context(kernel::BackgroundLinearizedCollisionKernel) = kernel.context
 
 """Return the canonical sector-to-background-response mapping."""
 function background_linearized_collision_terms(kernel::BackgroundLinearizedCollisionKernel)
     return kernel.terms
-end
-
-Base.length(kernel::BackgroundLinearizedCollisionKernel) = length(kernel.terms)
-Base.isempty(kernel::BackgroundLinearizedCollisionKernel) = isempty(kernel.terms)
-Base.pairs(kernel::BackgroundLinearizedCollisionKernel) = pairs(kernel.terms)
-Base.iterate(kernel::BackgroundLinearizedCollisionKernel) = iterate(kernel.terms)
-function Base.iterate(kernel::BackgroundLinearizedCollisionKernel, state)
-    return iterate(kernel.terms, state)
-end
-
-function Base.isequal(
-    a::BackgroundLinearizedCollisionKernel{C1,S,O1,G1,Ctx1},
-    b::BackgroundLinearizedCollisionKernel{C2,S,O2,G2,Ctx2},
-) where {C1,C2,S,O1,O2,G1,G2,Ctx1,Ctx2}
-    return O1 == O2 &&
-           G1 == G2 &&
-           isequal(a.terms, b.terms) &&
-           isequal(a.target, b.target) &&
-           isequal(a.parameter, b.parameter) &&
-           isequal(a.context, b.context)
-end
-function Base.:(==)(
-    a::BackgroundLinearizedCollisionKernel{C1,S},
-    b::BackgroundLinearizedCollisionKernel{C2,S},
-) where {C1,C2,S}
-    return isequal(a, b)
-end
-function Base.hash(k::BackgroundLinearizedCollisionKernel{C,S,O,G}, h::UInt) where {C,S,O,G}
-    return hash(
-        BackgroundLinearizedCollisionKernel,
-        hash((O, G, k.terms, k.target, k.parameter, k.context), h),
-    )
 end
 
 """

@@ -149,9 +149,9 @@ function transform_loop_momenta(
 end
 
 function transform_loop_momenta(
-    atom::OccupationAtom{S}, transform::LoopMomentumTransform
-) where {S<:Statistics}
-    return OccupationAtom{S}(atom.family, transform_loop_momenta(atom.momentum, transform))
+    atom::ModeAtom{S,Tag}, transform::LoopMomentumTransform
+) where {S<:Statistics,Tag}
+    return ModeAtom{S,Tag}(atom.family, transform_loop_momenta(atom.momentum, transform))
 end
 
 function transform_loop_momenta(
@@ -206,12 +206,6 @@ function transform_loop_momenta(
 end
 
 function transform_loop_momenta(
-    atom::DispersionAtom{S}, transform::LoopMomentumTransform
-) where {S<:Statistics}
-    return DispersionAtom{S}(atom.family, transform_loop_momenta(atom.momentum, transform))
-end
-
-function transform_loop_momenta(
     form::EnergyForm{S}, transform::LoopMomentumTransform
 ) where {S<:Statistics}
     energy_basis_size(form) == size(transform.matrix, 1) ||
@@ -250,46 +244,15 @@ function _transform_frequency_support(
 end
 
 """Canonical regular phase-space sector after the physical loop-coordinate quotient."""
-struct CollisionKernelSector{S<:Statistics}
-    parameter::ParameterMonomial
-    basis::MomentumBasis
-    external_momentum::MomentumVariable
-    kinematic::MomentumPolynomial{ComplexRationals}
-    support::FrequencySupport{S}
-end
-
-statistics(::CollisionKernelSector{S}) where {S<:Statistics} = S
-parameters(sector::CollisionKernelSector) = sector.parameter
-momentum_basis(sector::CollisionKernelSector) = sector.basis
-external_wigner_momentum(sector::CollisionKernelSector) = sector.external_momentum
-kinematic_factor(sector::CollisionKernelSector) = sector.kinematic
-frequency_support(sector::CollisionKernelSector) = sector.support
-
-function Base.NamedTuple(sector::CollisionKernelSector)
-    return (
-        parameter=sector.parameter,
-        basis=sector.basis,
-        external_momentum=sector.external_momentum,
-        kinematic=sector.kinematic,
-        support=sector.support,
-    )
-end
-
-function Base.isequal(a::CollisionKernelSector{S}, b::CollisionKernelSector{S}) where {S}
-    return isequal(a.parameter, b.parameter) &&
-           isequal(a.basis, b.basis) &&
-           isequal(a.external_momentum, b.external_momentum) &&
-           isequal(a.kinematic, b.kinematic) &&
-           isequal(a.support, b.support)
-end
-Base.:(==)(a::CollisionKernelSector, b::CollisionKernelSector) = isequal(a, b)
-function Base.hash(sector::CollisionKernelSector, h::UInt)
-    h = hash(CollisionKernelSector, h)
-    h = hash(sector.parameter, h)
-    h = hash(sector.basis, h)
-    h = hash(sector.external_momentum, h)
-    h = hash(sector.kinematic, h)
-    return hash(sector.support, h)
+const CollisionKernelSector{S} = PhaseSpaceSector{S,FrequencySupport{S},:kernel}
+function CollisionKernelSector(
+    parameter::ParameterMonomial,
+    basis::MomentumBasis,
+    external_momentum::MomentumVariable,
+    kinematic::MomentumPolynomial{ComplexRationals},
+    support::FrequencySupport{S},
+) where {S<:Statistics}
+    return CollisionKernelSector{S}(parameter, basis, external_momentum, kinematic, support)
 end
 
 function _transform_kernel_sector(
@@ -793,42 +756,11 @@ Canonical regular quasiparticle phase-space kernel after the physical dummy-loop
 Only regular strict-QP terms enter this representation. Dependent-shell, unresolved causal, and
 Trotter branches remain upstream in `ReducedFrequencyCollision`.
 """
-struct CollisionKernel{C<:Number,S<:Statistics,O,G,Ctx<:AbstractWignerContext}
-    terms::Dict{CollisionKernelSector{S},OccupationPolynomial{C,S}}
-    target::FieldFamily{S}
-    parameter::ParameterMonomial
-    context::Ctx
-end
+const CollisionKernel{C,S,O,G,Ctx} = CollisionKernelData{
+    CollisionKernelSector{S},OccupationPolynomial{C,S},S,O,G,Ctx,:collision
+}
 
-order(::CollisionKernel{C,S,O}) where {C,S,O} = O
-statistics(::CollisionKernel{C,S}) where {C,S} = S
-target_family(kernel::CollisionKernel) = kernel.target
-parameters(kernel::CollisionKernel) = kernel.parameter
-gradient_order(::CollisionKernel{C,S,O,G}) where {C,S,O,G} = Val(G)
-wigner_context(kernel::CollisionKernel) = kernel.context
 collision_kernel_terms(kernel::CollisionKernel) = kernel.terms
-Base.length(kernel::CollisionKernel) = length(kernel.terms)
-Base.isempty(kernel::CollisionKernel) = isempty(kernel.terms)
-Base.pairs(kernel::CollisionKernel) = pairs(kernel.terms)
-Base.iterate(kernel::CollisionKernel) = iterate(kernel.terms)
-Base.iterate(kernel::CollisionKernel, state) = iterate(kernel.terms, state)
-
-function Base.isequal(
-    a::CollisionKernel{C1,S,O1,G1,Ctx1}, b::CollisionKernel{C2,S,O2,G2,Ctx2}
-) where {C1,C2,S,O1,O2,G1,G2,Ctx1,Ctx2}
-    return O1 == O2 &&
-           G1 == G2 &&
-           isequal(a.terms, b.terms) &&
-           isequal(a.target, b.target) &&
-           isequal(a.parameter, b.parameter) &&
-           isequal(a.context, b.context)
-end
-function Base.:(==)(a::CollisionKernel{C1,S}, b::CollisionKernel{C2,S}) where {C1,C2,S}
-    return isequal(a, b)
-end
-function Base.hash(k::CollisionKernel{C,S,O,G}, h::UInt) where {C,S,O,G}
-    return hash(CollisionKernel, hash((O, G, k.terms, k.target, k.parameter, k.context), h))
-end
 
 function _active_loop_slots(
     sector::CollisionKernelSector{S}, monomial::OccupationMonomial{S}
@@ -1030,4 +962,63 @@ end
 """Quotient dummy loop coordinates and construct the regular strict-QP collision kernel."""
 function collision_kernel(expression::OccupationReducedExpression)
     return collision_kernel(quotient_momenta(expression))
+end
+
+"""
+    collision_kernel(result::ReducedFrequencyCollision)
+
+Lower a completely regular reduced collision to the final `CollisionKernel`.
+
+This method is deliberately strict. Genuine causal-frequency blockers and unresolved
+finite-Trotter states do not have a finite value in the strict quasiparticle reduction and
+are therefore never discarded implicitly. If only the finite regular branch is wanted
+explicitly, call `collision_kernel(resolved_only(result))` or
+`collision_kernel(reduce_occupations(result))`.
+"""
+function collision_kernel(result::ReducedFrequencyCollision)
+    blocked = reduced_blocked_terms(result)
+    unresolved = reduced_trotter_terms(result)
+    if !isempty(blocked) || !isempty(unresolved)
+        throw(
+            ArgumentError(
+                "cannot construct a complete CollisionKernel: the reduced collision contains " *
+                "$(length(blocked)) causal-frequency blocker(s) and $(length(unresolved)) " *
+                "unresolved finite-Trotter state(s). Opt in to the finite regular branch " *
+                "explicitly with collision_kernel(resolved_only(result)) or " *
+                "collision_kernel(reduce_occupations(result)).",
+            ),
+        )
+    end
+    return collision_kernel(reduce_occupations(result))
+end
+
+"""
+    collision_kernel(G::DressedPropagator; gradient_order=Val(0))
+
+Compile one perturbative dressed-propagator sector directly to its physical strict-QP collision
+kernel.
+
+This is the ordinary user entry point for the kinetic compiler. Internally it performs the
+certified sequence
+
+`Fourier -> 1PI self-energy -> Wigner -> kinetic R/A/K -> Kadanoff--Baym collision ->`
+` spectral/dispersive decomposition -> causal frequency reduction -> F-to-n reduction ->`
+` dummy-loop quotient -> CollisionKernel`.
+
+The individual transformations remain public so the derivation can be inspected stage by stage.
+The high-level route is intentionally equivalent to that explicit pipeline. It also inherits the
+strict blocker policy of `collision_kernel(::ReducedFrequencyCollision)`: genuine pinches or
+unresolved finite-Trotter states are reported rather than silently dropped.
+
+Only gradient order zero is currently implemented by the Wigner/kinetic stack.
+"""
+function collision_kernel(G::CoordinateDressedPropagator; gradient_order::Val=Val(0))
+    GF = fourier_transform(G)
+    ΣF = SelfEnergy(GF)
+    ΣW = wigner_transform(ΣF; gradient_order=gradient_order)
+    KΣ = kinetic_expression(ΣW)
+    I = off_shell_collision(KΣ)
+    SD = spectral_dispersive(I)
+    R = reduce_frequencies(SD)
+    return collision_kernel(R)
 end
