@@ -126,7 +126,6 @@ const ComplexRationals = Complex{Rational{Int64}}
     include("finite_width_collision_response.jl")
     include("finite_width_external_collision_response.jl")
     include("collision_projection_core.jl")
-    include("finite_width_projected_matrix.jl")
     include("collision_projected_matrix.jl")
     include("occupation_integrands.jl")
     include("collective_mode_poles.jl")

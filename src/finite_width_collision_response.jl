@@ -53,14 +53,22 @@ Base.IteratorSize(::Type{<:OccupationSpectralResponse}) = Base.HasLength()
 spectral_occupation_response_terms(response::OccupationSpectralResponse) = response.terms
 
 function _finite_width_weight(
-    term::FiniteWidthFrequencyTerm{S}, model::LorentzianSpectralModel{M,S}, ω_external::A
-) where {S<:Statistics,M<:Real,A<:Real}
+    term::FiniteWidthFrequencyTerm{S},
+    model::LorentzianSpectralModel{M,S},
+    ω_external::A,
+    ::Type{D},
+)::D where {S<:Statistics,M<:Real,A<:Real,D<:Number}
     kind = finite_width_reduction_kind(term)
     if kind === FiniteWidthFactorized
-        return evaluate_spectral_weight(finite_width_spectral_reduction(term), model)
+        return convert(
+            D, evaluate_spectral_weight(finite_width_spectral_reduction(term), model)
+        )
     elseif kind === FiniteWidthConvolution
-        return evaluate_spectral_convolution(
-            finite_width_convolution_reduction(term), model, ω_external
+        return convert(
+            D,
+            evaluate_spectral_convolution(
+                finite_width_convolution_reduction(term), model, ω_external
+            ),
         )
     end
     return throw(ArgumentError("unsupported finite-width term has no spectral weight"))
@@ -71,15 +79,22 @@ function _finite_width_weight_variation(
     model::LorentzianSpectralModel{M,S},
     variation::LorentzianSpectralModelVariation{V,S},
     ω_external::A,
-) where {S<:Statistics,M<:Real,V<:Real,A<:Real}
+    ::Type{D},
+)::D where {S<:Statistics,M<:Real,V<:Real,A<:Real,D<:Number}
     kind = finite_width_reduction_kind(term)
     if kind === FiniteWidthFactorized
-        return evaluate_spectral_weight_variation(
-            finite_width_spectral_reduction(term), model, variation
+        return convert(
+            D,
+            evaluate_spectral_weight_variation(
+                finite_width_spectral_reduction(term), model, variation
+            ),
         )
     elseif kind === FiniteWidthConvolution
-        return evaluate_spectral_convolution_variation(
-            finite_width_convolution_reduction(term), model, variation, ω_external
+        return convert(
+            D,
+            evaluate_spectral_convolution_variation(
+                finite_width_convolution_reduction(term), model, variation, ω_external
+            ),
         )
     end
     return throw(
@@ -135,16 +150,15 @@ end
 """
 Self-consistent finite-width collision response around a supplied occupation background.
 
-For every analytically resolved finite-width term, the response is retained in three inspectable
-forms: the fixed-model occupation response, the spectral-data response, and their exact product-rule
-sum.
-
-`occupation` stores the first contribution, `spectral` stores the second, and `terms` stores their
-exact sum. All three keep the original `FiniteWidthFrequencyTerm` key. Unsupported affine sectors
-remain explicit and are not assigned a response value.
+Parameterized by `Mode` (`:fixed_frequency` for [`FiniteWidthCollisionLinearization`](@ref)
+and `:external_spectral` for [`ExternalSpectralCollisionLinearization`](@ref)). For every
+analytically resolved finite-width term, the response is retained in three inspectable forms:
+the fixed-model occupation response (`occupation`), the spectral-data response (`spectral`),
+and their exact product-rule sum (`terms`). Unsupported affine sectors remain explicit and
+are not assigned a response value.
 """
-struct FiniteWidthCollisionLinearization{
-    C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext
+struct FiniteWidthLinearization{
+    C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext,Mode
 }
     terms::Dict{FiniteWidthFrequencyTerm{S,E1,E2},BackgroundOccupationLinearization{C,S}}
     occupation::Dict{
@@ -158,16 +172,30 @@ struct FiniteWidthCollisionLinearization{
     context::Ctx
 end
 
-order(::FiniteWidthCollisionLinearization{C,S,O}) where {C,S,O} = O
-statistics(::FiniteWidthCollisionLinearization{C,S}) where {C,S} = S
-parameters(response::FiniteWidthCollisionLinearization) = response.parameter
-target_family(response::FiniteWidthCollisionLinearization) = response.target
-function gradient_order(
-    ::FiniteWidthCollisionLinearization{C,S,O,E1,E2,G}
-) where {C,S,O,E1,E2,G}
+"""
+Self-consistent finite-width collision response evaluated at a fixed microscopic external
+frequency. Distinct concrete alias of `FiniteWidthLinearization` with `Mode = :fixed_frequency`.
+"""
+const FiniteWidthCollisionLinearization{C,S,O,E1,E2,G,Ctx} = FiniteWidthLinearization{
+    C,S,O,E1,E2,G,Ctx,:fixed_frequency
+}
+
+"""
+Self-consistent collision response after integrating the microscopic external spectral line.
+Distinct concrete alias of `FiniteWidthLinearization` with `Mode = :external_spectral`.
+"""
+const ExternalSpectralCollisionLinearization{C,S,O,E1,E2,G,Ctx} = FiniteWidthLinearization{
+    C,S,O,E1,E2,G,Ctx,:external_spectral
+}
+
+order(::FiniteWidthLinearization{C,S,O}) where {C,S,O} = O
+statistics(::FiniteWidthLinearization{C,S}) where {C,S} = S
+parameters(response::FiniteWidthLinearization) = response.parameter
+target_family(response::FiniteWidthLinearization) = response.target
+function gradient_order(::FiniteWidthLinearization{C,S,O,E1,E2,G}) where {C,S,O,E1,E2,G}
     return Val(G)
 end
-wigner_context(response::FiniteWidthCollisionLinearization) = response.context
+wigner_context(response::FiniteWidthLinearization) = response.context
 
 """Return the complete resolved finite-width collision linear-response terms."""
 finite_width_linearized_terms(response::FiniteWidthCollisionLinearization) = response.terms
@@ -181,16 +209,14 @@ end
 function finite_width_spectral_response_terms(response::FiniteWidthCollisionLinearization)
     return response.spectral
 end
-function finite_width_unsupported_offset_terms(response::FiniteWidthCollisionLinearization)
+function finite_width_unsupported_offset_terms(response::FiniteWidthLinearization)
     return response.unsupported_offset
 end
-function finite_width_unsupported_distribution_terms(
-    response::FiniteWidthCollisionLinearization
-)
+function finite_width_unsupported_distribution_terms(response::FiniteWidthLinearization)
     return response.unsupported_distribution
 end
 
-function Base.isempty(response::FiniteWidthCollisionLinearization)
+function Base.isempty(response::FiniteWidthLinearization)
     return isempty(response.terms) &&
            isempty(response.unsupported_offset) &&
            isempty(response.unsupported_distribution)
@@ -374,9 +400,9 @@ function linearize_finite_width_collision(
         collision,
         background,
         response,
-        term -> _finite_width_weight(term, model, ω_external),
+        term -> _finite_width_weight(term, model, ω_external, D),
         (term, variation) ->
-            _finite_width_weight_variation(term, model, variation, ω_external),
+            _finite_width_weight_variation(term, model, variation, ω_external, D),
         D,
     )
     return FiniteWidthCollisionLinearization{D,S,O,E1,E2,G,Ctx}(

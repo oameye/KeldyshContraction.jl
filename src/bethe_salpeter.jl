@@ -212,40 +212,14 @@ end
 #  Target promotion & physical projection
 ##########################################
 
-_promote_bs_target(::Type{Boson}, target::FieldFamily{Boson}) = target
-_promote_bs_target(::Type{Fermion}, target::FieldFamily{Fermion}) = target
-_promote_bs_target(::Type{Mixed}, target::FieldFamily) = promote_family(Mixed, target)
-
-@inline function _is_bosonic_family(::Type{Boson}, ::FieldFamily{Boson})::Bool
-    return true
-end
-@inline function _is_bosonic_family(::Type{Fermion}, ::FieldFamily{Fermion})::Bool
-    return false
-end
-@inline function _is_bosonic_family(::Type{Mixed}, family::FieldFamily{Mixed})::Bool
-    return is_bosonic(family)
-end
-
-@inline function _bs_se_component_is_physical(
-    ::Type{S}, target1::FieldFamily{S}, row1::KeldyshIndex.T, col1::KeldyshIndex.T
-)::Bool where {S<:Statistics}
-    if _is_bosonic_family(S, target1)
-        return !(row1 === Classical && col1 === Classical)
-    elseif is_self_conjugate(target1)
-        return !(row1 === One && col1 === One)
-    else
-        return !(row1 === Two && col1 === One)
-    end
-end
-
 @inline function _bs_prop_cut_is_physical(
-    ::Type{S}, target2::FieldFamily{S}, row2::KeldyshIndex.T, col2::KeldyshIndex.T
-)::Bool where {S<:Statistics}
-    # Remember: row2 = keldysh_index(cut2.in), col2 = keldysh_index(cut2.out),
-    # so the cut propagator is G_{col2, row2}.
-    if _is_bosonic_family(S, target2)
+    target2::FieldFamily, row2::KeldyshIndex.T, col2::KeldyshIndex.T
+)::Bool
+    # row2 = keldysh_index(cut2.in), col2 = keldysh_index(cut2.out), so cut is G_{col2, row2}.
+    basis = keldysh_basis(target2)
+    if basis === KeldyshBasis.BosonRAK
         return !(col2 === Quantum && row2 === Quantum)
-    elseif is_self_conjugate(target2)
+    elseif basis === KeldyshBasis.MajoranaRAK
         return !(col2 === Two && row2 === Two)
     else
         return !(col2 === Two && row2 === One)
@@ -266,8 +240,9 @@ function physical_bethe_salpeter_kernel(
     filtered = Dict{BetheSalpeterDiagram{S,E,E2},C}()
     for (diagram, coeff) in Λ.diagrams
         row1, col1, row2, col2 = diagram.keldysh
-        _bs_se_component_is_physical(S, Λ.target1, row1, col1) || continue
-        _bs_prop_cut_is_physical(S, Λ.target2, row2, col2) || continue
+        self_energy_physical_component(Λ.target1, row1, col1) !== PhysicalComponent.Zero ||
+            continue
+        _bs_prop_cut_is_physical(Λ.target2, row2, col2) || continue
         if E > 0
             _twopi_nambu_internal_is_physical(diagram.contractions) || continue
         end
@@ -428,8 +403,8 @@ function bethe_salpeter_kernel(
             "2PI Bethe-Salpeter kernel requires at least 2 vacuum propagator lines"
         ),
     )
-    t1 = _promote_bs_target(S, target1)
-    t2 = _promote_bs_target(S, target2)
+    t1 = promote_family(S, target1)
+    t2 = promote_family(S, target2)
     fams = field_families(Γ)
     (t1 in fams && t2 in fams) ||
         throw(ArgumentError("target field family is absent from the 2PI effective action"))
@@ -523,7 +498,7 @@ function _infer_self_energy_anchors(
     cs::AbstractVector{Contraction{S}}, target::FieldFamily{S}, ::Val{O}
 )::Tuple{Position,Position} where {S<:Statistics,O}
     O == 1 && return (Bulk(1), Bulk(1))
-    verts = collect(1:O)
+    verts = 1:O
 
     # 1. For oriented (non-self-conjugate) targets, check oriented degree imbalance on
     #    `target` edges: cutting an edge `out -> in` leaves `out - in == -1` at `out`
@@ -588,7 +563,7 @@ function bethe_salpeter_kernel(
         ),
     )
     t1 = target_family(Σ)
-    t2 = _promote_bs_target(S, target2)
+    t2 = promote_family(S, target2)
     ER = E - 1
     diagrams = Dict{BetheSalpeterDiagram{S,ER,E2},C}()
 
@@ -630,7 +605,8 @@ end
 function _se_component_keldysh(
     ::Type{S}, target::FieldFamily{S}, prop_type::PropagatorType.T
 )::Tuple{KeldyshIndex.T,KeldyshIndex.T} where {S<:Statistics}
-    if _is_bosonic_family(S, target)
+    basis = keldysh_basis(target)
+    if basis === KeldyshBasis.BosonRAK
         if prop_type === PropagatorType.Retarded
             return (Quantum, Classical)
         elseif prop_type === PropagatorType.Advanced
@@ -638,7 +614,7 @@ function _se_component_keldysh(
         else
             return (Quantum, Quantum)
         end
-    elseif is_self_conjugate(target)
+    elseif basis === KeldyshBasis.MajoranaRAK
         if prop_type === PropagatorType.Retarded
             return (Two, One)
         elseif prop_type === PropagatorType.Advanced
@@ -690,7 +666,7 @@ function bethe_salpeter_kernel(
         ),
     )
     t1 = target_family(Σ)
-    t2 = _promote_bs_target(S, target2)
+    t2 = promote_family(S, target2)
     ER = E - 1
     diagrams = Dict{BetheSalpeterDiagram{S,ER,E2},C}()
 

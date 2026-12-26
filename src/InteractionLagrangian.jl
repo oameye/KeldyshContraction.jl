@@ -55,7 +55,11 @@ function Base.isequal(
            isequal(a.position, b.position) &&
            isequal(a.parameter, b.parameter)
 end
-Base.:(==)(a::InteractionLagrangian, b::InteractionLagrangian) = isequal(a, b)
+function Base.:(==)(
+    a::InteractionLagrangian{C1,S}, b::InteractionLagrangian{C2,S}
+) where {C1<:Number,C2<:Number,S<:Statistics}
+    return isequal(a, b)
+end
 function Base.hash(L::InteractionLagrangian, h::UInt)
     return hash(
         InteractionLagrangian,
@@ -263,7 +267,11 @@ function Base.isequal(
 ) where {C1<:Number,C2<:Number,S<:Statistics}
     return isequal(a.arguments, b.arguments)
 end
-Base.:(==)(a::LagrangianSum, b::LagrangianSum) = isequal(a, b)
+function Base.:(==)(
+    a::LagrangianSum{C1,S}, b::LagrangianSum{C2,S}
+) where {C1<:Number,C2<:Number,S<:Statistics}
+    return isequal(a, b)
+end
 Base.hash(Ls::LagrangianSum, h::UInt) = hash(LagrangianSum, hash(Ls.arguments, h))
 
 function Base.:+(

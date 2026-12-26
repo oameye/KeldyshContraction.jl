@@ -754,7 +754,9 @@ function Base.isequal(
            isequal(a.position, b.position) &&
            isequal(a.parameter, b.parameter)
 end
-function Base.:(==)(a::ShiftedInteractionLagrangian, b::ShiftedInteractionLagrangian)
+function Base.:(==)(
+    a::ShiftedInteractionLagrangian{C1,S}, b::ShiftedInteractionLagrangian{C2,S}
+) where {C1<:Number,C2<:Number,S<:Statistics}
     return isequal(a, b)
 end
 function Base.hash(L::ShiftedInteractionLagrangian, h::UInt)
@@ -1360,7 +1362,11 @@ function Base.isequal(
            isequal(a.variable, b.variable) &&
            isequal(a.parameter, b.parameter)
 end
-Base.:(==)(a::OnePointEOM, b::OnePointEOM) = isequal(a, b)
+function Base.:(==)(
+    a::OnePointEOM{C1,S}, b::OnePointEOM{C2,S}
+) where {C1<:Number,C2<:Number,S<:Statistics}
+    return isequal(a, b)
+end
 function Base.hash(eom::OnePointEOM, h::UInt)
     return hash(
         OnePointEOM,
@@ -1408,7 +1414,11 @@ function Base.isequal(
            isequal(a.parameter, b.parameter) &&
            isequal(a.families, b.families)
 end
-Base.:(==)(a::TwoPIOnePointEOM, b::TwoPIOnePointEOM) = isequal(a, b)
+function Base.:(==)(
+    a::TwoPIOnePointEOM{C1,S,O1,E,E2}, b::TwoPIOnePointEOM{C2,S,O2,E,E2}
+) where {C1<:Number,C2<:Number,S<:Statistics,O1,O2,E,E2}
+    return isequal(a, b)
+end
 function Base.hash(eom::TwoPIOnePointEOM{C,S,O}, h::UInt) where {C,S,O}
     return hash(
         TwoPIOnePointEOM,

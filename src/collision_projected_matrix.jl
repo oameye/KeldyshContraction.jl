@@ -1,34 +1,48 @@
-function _projected_collision_entry(
-    kernel::BackgroundLinearizedCollisionKernel,
+function _assemble_projected_matrix(
+    entry_fn::F, basis::CollisionProjectionBasis{L,R}, ::Type{V}
+)::ProjectedCollisionMatrix{V,L,R} where {F,L<:Tuple,R<:Tuple,V<:Number}
+    left = left_projection_basis(basis)
+    right = right_perturbation_basis(basis)
+    rows = map(l -> map(r -> entry_fn(l, r), right), left)
+    values = Matrix{V}(undef, length(left), length(right))
+    for i in eachindex(rows), j in eachindex(right)
+        values[i, j] = rows[i][j]
+    end
+    return ProjectedCollisionMatrix{V,L,R}(left, right, values)
+end
+
+function _projected_channel_entry(
+    terms,
     left,
     right,
     closure::CollisionPerturbationClosure,
     functional::CollisionProjectionFunctional{V},
 )::V where {V<:Number}
     entry = zero(V)
-    for (sector, linearization) in background_linearized_collision_terms(kernel)
+    for (sector, linearization) in terms
         for (atom, coefficient) in linearization
             amplitude = perturbation_amplitude(closure, right, atom)
             iszero(amplitude) && continue
-            response = coefficient * amplitude
-            entry += project_collision_channel(functional, left, sector, atom, response)
+            entry += project_collision_channel(
+                functional, left, sector, atom, coefficient * amplitude
+            )
         end
     end
     return entry
 end
 
-function _projected_collision_row(
-    kernel::BackgroundLinearizedCollisionKernel,
-    left,
-    right::Tuple,
-    closure::CollisionPerturbationClosure,
-    functional::CollisionProjectionFunctional,
-)
-    return map(
-        descriptor ->
-            _projected_collision_entry(kernel, left, descriptor, closure, functional),
-        right,
+function _require_finite_width_projection_resolved(response::FiniteWidthLinearization)
+    isempty(finite_width_unsupported_offset_terms(response)) || throw(
+        ArgumentError(
+            "cannot project finite-width response with unresolved offset sectors"
+        ),
     )
+    isempty(finite_width_unsupported_distribution_terms(response)) || throw(
+        ArgumentError(
+            "cannot project finite-width response with unresolved distribution sectors"
+        ),
+    )
+    return response.terms
 end
 
 """
@@ -48,21 +62,29 @@ Supports:
 The phase-space projection, trap model, and quadrature rule remain explicit and user supplied.
 """
 function projected_collision_matrix(
-    kernel::BackgroundLinearizedCollisionKernel{C,S},
-    basis::CollisionProjectionBasis{L,R},
-    closure::CollisionPerturbationClosure{A},
+    kernel::BackgroundLinearizedCollisionKernel,
+    basis::CollisionProjectionBasis,
+    closure::CollisionPerturbationClosure,
     functional::CollisionProjectionFunctional{V},
-) where {C<:Number,S<:Statistics,L<:Tuple,R<:Tuple,A<:Number,V<:Number}
-    left = left_projection_basis(basis)
-    right = right_perturbation_basis(basis)
-    rows = map(
-        descriptor ->
-            _projected_collision_row(kernel, descriptor, right, closure, functional),
-        left,
+) where {V<:Number}
+    terms = background_linearized_collision_terms(kernel)
+    return _assemble_projected_matrix(
+        (left, right) -> _projected_channel_entry(terms, left, right, closure, functional),
+        basis,
+        V,
     )
-    values = Matrix{V}(undef, length(left), length(right))
-    for i in eachindex(rows), j in eachindex(right)
-        values[i, j] = rows[i][j]
-    end
-    return ProjectedCollisionMatrix{V,L,R}(left, right, values)
+end
+
+function projected_collision_matrix(
+    response::FiniteWidthLinearization,
+    basis::CollisionProjectionBasis,
+    closure::CollisionPerturbationClosure,
+    functional::CollisionProjectionFunctional{V},
+) where {V<:Number}
+    terms = _require_finite_width_projection_resolved(response)
+    return _assemble_projected_matrix(
+        (left, right) -> _projected_channel_entry(terms, left, right, closure, functional),
+        basis,
+        V,
+    )
 end

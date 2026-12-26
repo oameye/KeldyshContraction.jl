@@ -309,24 +309,9 @@ function resolved_only(
 end
 
 function resolved_only(
-    response::FiniteWidthCollisionLinearization{C,S,O,E1,E2,G,Ctx}
-) where {C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext}
-    return FiniteWidthCollisionLinearization{C,S,O,E1,E2,G,Ctx}(
-        copy(response.terms),
-        copy(response.occupation),
-        copy(response.spectral),
-        Dict{FiniteWidthFrequencyTerm{S,E1,E2},C}(),
-        Dict{FiniteWidthFrequencyTerm{S,E1,E2},C}(),
-        response.target,
-        response.parameter,
-        response.context,
-    )
-end
-
-function resolved_only(
-    response::ExternalSpectralCollisionLinearization{C,S,O,E1,E2,G,Ctx}
-) where {C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext}
-    return ExternalSpectralCollisionLinearization{C,S,O,E1,E2,G,Ctx}(
+    response::FiniteWidthLinearization{C,S,O,E1,E2,G,Ctx,Mode}
+) where {C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext,Mode}
+    return FiniteWidthLinearization{C,S,O,E1,E2,G,Ctx,Mode}(
         copy(response.terms),
         copy(response.occupation),
         copy(response.spectral),
@@ -343,27 +328,24 @@ end
 #########################
 
 function _collect_finite_width_lines!(
-    lines::Vector{SpectralLineIdentity{S}}, expr::FiniteWidthFrequencyExpression{C,S}
+    seen::Set{SpectralLineIdentity{S}}, expr::FiniteWidthFrequencyExpression{C,S}
 ) where {C<:Number,S<:Statistics}
     for (term, _) in expr
         kind = finite_width_reduction_kind(term)
         if kind === FiniteWidthFactorized
             for factor in spectral_factors(finite_width_spectral_reduction(term))
-                line = spectral_line(factor)
-                line in lines || push!(lines, line)
+                push!(seen, spectral_line(factor))
             end
         elseif kind === FiniteWidthConvolution
             conv = finite_width_convolution_reduction(term)
             for line in convolution_pivot_lines(conv)
-                line in lines || push!(lines, line)
+                push!(seen, line)
             end
-            dep = convolution_dependent_line(conv)
-            dep in lines || push!(lines, dep)
-            ext = convolution_external_line(conv)
-            ext in lines || push!(lines, ext)
+            push!(seen, convolution_dependent_line(conv))
+            push!(seen, convolution_external_line(conv))
         end
     end
-    return lines
+    return seen
 end
 
 """
@@ -375,24 +357,28 @@ to every resolved spectral line appearing in `collision` (compatible with Julia 
 function LorentzianSpectralModel(
     f::F, collision::FiniteWidthFrequencyCollision{C,S}
 ) where {F,C<:Number,S<:Statistics}
-    lines = SpectralLineIdentity{S}[]
-    _collect_finite_width_lines!(lines, collision_offset(collision))
-    _collect_finite_width_lines!(lines, collision_distribution_coefficient(collision))
-    isempty(lines) && throw(
+    seen = Set{SpectralLineIdentity{S}}()
+    _collect_finite_width_lines!(seen, collision_offset(collision))
+    _collect_finite_width_lines!(seen, collision_distribution_coefficient(collision))
+    isempty(seen) && throw(
         ArgumentError(
             "cannot build LorentzianSpectralModel from a FiniteWidthFrequencyCollision with no resolved spectral lines",
         ),
     )
-    first_data = f(lines[1])
+    first_line = first(seen)
+    first_data = f(first_line)
     first_data isa LorentzianSpectralData || throw(
         ArgumentError(
             "LorentzianSpectralModel builder callback must return LorentzianSpectralData, got $(typeof(first_data))",
         ),
     )
     D = typeof(first_data)
-    data = Dict{SpectralLineIdentity{S},D}(lines[1] => first_data)
-    for i in 2:length(lines)
-        data[lines[i]] = f(lines[i])
+    data = Dict{SpectralLineIdentity{S},D}()
+    sizehint!(data, length(seen))
+    data[first_line] = first_data
+    for line in seen
+        isequal(line, first_line) && continue
+        data[line] = f(line)
     end
     return LorentzianSpectralModel(data)
 end
@@ -439,13 +425,13 @@ function differentiate(poly::BackgroundPolynomial, field::BackgroundField)
 end
 
 function _physical_project_nambu_block(
-    Σ::TwoPISelfEnergyFunctional{C,S,O,E,E2}
+    Σ::TwoPISelfEnergyFunctional{C,S,O,E,E2}, channel::Symbol
 ) where {C<:Number,S<:Statistics,O,E,E2}
     filtered = Dict{TwoPISelfEnergyDiagram{S,E,E2},C}()
     target = target_family(Σ)
     for (diag, coeff) in Σ
-        comp = self_energy_physical_component(target, diag.row, diag.column)
-        comp === PhysicalComponent.Zero && continue
+        _twopi_nambu_external_is_physical(diag.row, diag.column, target, channel) ||
+            continue
         _twopi_nambu_internal_is_physical(diag.contractions) || continue
         filtered[diag] = coeff
     end
@@ -467,10 +453,10 @@ function physical_project(
     Σ::NambuTwoPISelfEnergy{C,S,O,E,E2}
 ) where {C<:Number,S<:Statistics,O,E,E2}
     return NambuTwoPISelfEnergy{C,S,O,E,E2}(
-        _physical_project_nambu_block(Σ.normal),
-        _physical_project_nambu_block(Σ.anomalous),
-        _physical_project_nambu_block(Σ.anomalous_bar),
-        _physical_project_nambu_block(Σ.normal_transpose),
+        _physical_project_nambu_block(Σ.normal, :normal),
+        _physical_project_nambu_block(Σ.anomalous, :anomalous),
+        _physical_project_nambu_block(Σ.anomalous_bar, :anomalous_bar),
+        _physical_project_nambu_block(Σ.normal_transpose, :normal_transpose),
         Σ.parameter,
         Σ.target,
     )
@@ -632,11 +618,7 @@ project(kernel::CollisionKernel, ::NumberMoment) = number_moment_projection(kern
 project(kernel::CollisionKernel, ::EnergyMoment) = energy_moment_projection(kernel)
 project(kernel::CollisionKernel, descriptor) = project_collision_moment(kernel, descriptor)
 function project(
-    kernel_or_response::Union{
-        BackgroundLinearizedCollisionKernel,
-        FiniteWidthCollisionLinearization,
-        ExternalSpectralCollisionLinearization,
-    },
+    kernel_or_response::Union{BackgroundLinearizedCollisionKernel,FiniteWidthLinearization},
     basis::CollisionProjectionBasis,
     closure::CollisionPerturbationClosure,
     functional::CollisionProjectionFunctional,
@@ -652,11 +634,7 @@ function project(
     return projected_collision_matrix(kernel, basis, closure, functional)
 end
 function project(
-    kernel_or_response::Union{
-        BackgroundLinearizedCollisionKernel,
-        FiniteWidthCollisionLinearization,
-        ExternalSpectralCollisionLinearization,
-    },
+    kernel_or_response::Union{BackgroundLinearizedCollisionKernel,FiniteWidthLinearization},
     left::Tuple,
     right::Tuple,
     closure_fn::F1,
@@ -814,7 +792,9 @@ function Base.isequal(
            isequal(a.parameter, b.parameter) &&
            isequal(a.context, b.context)
 end
-Base.:(==)(a::CollisionKernel, b::CollisionKernel) = isequal(a, b)
+function Base.:(==)(a::CollisionKernel{C1,S}, b::CollisionKernel{C2,S}) where {C1,C2,S}
+    return isequal(a, b)
+end
 function Base.hash(k::CollisionKernel{C,S,O,G}, h::UInt) where {C,S,O,G}
     return hash(CollisionKernel, hash((O, G, k.terms, k.target, k.parameter, k.context), h))
 end
@@ -824,7 +804,11 @@ function Base.isequal(
 ) where {C1,C2,S}
     return isequal(a.terms, b.terms)
 end
-Base.:(==)(a::OccupationLinearization, b::OccupationLinearization) = isequal(a, b)
+function Base.:(==)(
+    a::OccupationLinearization{C1,S}, b::OccupationLinearization{C2,S}
+) where {C1,C2,S}
+    return isequal(a, b)
+end
 function Base.hash(l::OccupationLinearization, h::UInt)
     return hash(OccupationLinearization, hash(l.terms, h))
 end
@@ -835,8 +819,8 @@ function Base.isequal(
     return isequal(a.terms, b.terms)
 end
 function Base.:(==)(
-    a::BackgroundOccupationLinearization, b::BackgroundOccupationLinearization
-)
+    a::BackgroundOccupationLinearization{C1,S}, b::BackgroundOccupationLinearization{C2,S}
+) where {C1,C2,S}
     return isequal(a, b)
 end
 function Base.hash(l::BackgroundOccupationLinearization, h::UInt)
@@ -854,7 +838,11 @@ function Base.isequal(
            isequal(a.parameter, b.parameter) &&
            isequal(a.context, b.context)
 end
-Base.:(==)(a::LinearizedCollisionKernel, b::LinearizedCollisionKernel) = isequal(a, b)
+function Base.:(==)(
+    a::LinearizedCollisionKernel{C1,S}, b::LinearizedCollisionKernel{C2,S}
+) where {C1,C2,S}
+    return isequal(a, b)
+end
 function Base.hash(k::LinearizedCollisionKernel{C,S,O,G}, h::UInt) where {C,S,O,G}
     return hash(
         LinearizedCollisionKernel,
@@ -874,8 +862,9 @@ function Base.isequal(
            isequal(a.context, b.context)
 end
 function Base.:(==)(
-    a::BackgroundLinearizedCollisionKernel, b::BackgroundLinearizedCollisionKernel
-)
+    a::BackgroundLinearizedCollisionKernel{C1,S},
+    b::BackgroundLinearizedCollisionKernel{C2,S},
+) where {C1,C2,S}
     return isequal(a, b)
 end
 function Base.hash(k::BackgroundLinearizedCollisionKernel{C,S,O,G}, h::UInt) where {C,S,O,G}

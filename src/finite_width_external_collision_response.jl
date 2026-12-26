@@ -12,15 +12,19 @@ function _external_projected_finite_width_weight(
     term::FiniteWidthFrequencyTerm{S},
     model::LorentzianSpectralModel{M,S},
     target::FieldFamily{S},
-) where {S<:Statistics,M<:Real}
+    ::Type{D},
+)::D where {S<:Statistics,M<:Real,D<:Number}
     kind = finite_width_reduction_kind(term)
     external_line = _finite_width_external_spectral_line(term, target)
     if kind === FiniteWidthFactorized
         internal = evaluate_spectral_weight(finite_width_spectral_reduction(term), model)
-        return spectral_residue(model, external_line) * internal
+        return convert(D, spectral_residue(model, external_line) * internal)
     elseif kind === FiniteWidthConvolution
-        return evaluate_external_spectral_projection(
-            finite_width_convolution_reduction(term), model
+        return convert(
+            D,
+            evaluate_external_spectral_projection(
+                finite_width_convolution_reduction(term), model
+            ),
         )
     end
     return throw(
@@ -33,7 +37,8 @@ function _external_projected_finite_width_weight_variation(
     model::LorentzianSpectralModel{M,S},
     variation::LorentzianSpectralModelVariation{V,S},
     target::FieldFamily{S},
-) where {S<:Statistics,M<:Real,V<:Real}
+    ::Type{D},
+)::D where {S<:Statistics,M<:Real,V<:Real,D<:Number}
     kind = finite_width_reduction_kind(term)
     external_line = _finite_width_external_spectral_line(term, target)
     if kind === FiniteWidthFactorized
@@ -45,10 +50,13 @@ function _external_projected_finite_width_weight_variation(
         external_variation = spectral_data_variation(variation, external_line)
         Z = spectral_residue(external_data)
         δZ = spectral_residue_variation(external_variation)
-        return δZ * internal + Z * δinternal
+        return convert(D, δZ * internal + Z * δinternal)
     elseif kind === FiniteWidthConvolution
-        return evaluate_external_spectral_projection_variation(
-            finite_width_convolution_reduction(term), model, variation
+        return convert(
+            D,
+            evaluate_external_spectral_projection_variation(
+                finite_width_convolution_reduction(term), model, variation
+            ),
         )
     end
     return throw(
@@ -57,43 +65,6 @@ function _external_projected_finite_width_weight_variation(
         ),
     )
 end
-
-"""
-Self-consistent collision response after integrating the microscopic external spectral line.
-
-For every analytically resolved finite-width term, `terms` stores the complete product-rule
-response, `occupation` stores the fixed-spectral occupation contribution, and `spectral` stores
-the response of the full spectral measure including the external line. Unsupported frequency
-structures remain explicit.
-
-This representation is intentionally distinct from [`FiniteWidthCollisionLinearization`](@ref),
-which is evaluated at a fixed microscopic external frequency.
-"""
-struct ExternalSpectralCollisionLinearization{
-    C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext
-}
-    terms::Dict{FiniteWidthFrequencyTerm{S,E1,E2},BackgroundOccupationLinearization{C,S}}
-    occupation::Dict{
-        FiniteWidthFrequencyTerm{S,E1,E2},BackgroundOccupationLinearization{C,S}
-    }
-    spectral::Dict{FiniteWidthFrequencyTerm{S,E1,E2},BackgroundOccupationLinearization{C,S}}
-    unsupported_offset::Dict{FiniteWidthFrequencyTerm{S,E1,E2},C}
-    unsupported_distribution::Dict{FiniteWidthFrequencyTerm{S,E1,E2},C}
-    target::FieldFamily{S}
-    parameter::ParameterMonomial
-    context::Ctx
-end
-
-order(::ExternalSpectralCollisionLinearization{C,S,O}) where {C,S,O} = O
-statistics(::ExternalSpectralCollisionLinearization{C,S}) where {C,S} = S
-parameters(response::ExternalSpectralCollisionLinearization) = response.parameter
-target_family(response::ExternalSpectralCollisionLinearization) = response.target
-function gradient_order(
-    ::ExternalSpectralCollisionLinearization{C,S,O,E1,E2,G}
-) where {C,S,O,E1,E2,G}
-    return Val(G)
-end
-wigner_context(response::ExternalSpectralCollisionLinearization) = response.context
 
 """Return the complete response after microscopic external spectral projection."""
 function external_spectral_linearized_terms(
@@ -114,23 +85,6 @@ function external_spectral_model_response_terms(
     response::ExternalSpectralCollisionLinearization
 )
     return response.spectral
-end
-
-function finite_width_unsupported_offset_terms(
-    response::ExternalSpectralCollisionLinearization
-)
-    return response.unsupported_offset
-end
-function finite_width_unsupported_distribution_terms(
-    response::ExternalSpectralCollisionLinearization
-)
-    return response.unsupported_distribution
-end
-
-function Base.isempty(response::ExternalSpectralCollisionLinearization)
-    return isempty(response.terms) &&
-           isempty(response.unsupported_offset) &&
-           isempty(response.unsupported_distribution)
 end
 
 """
@@ -162,9 +116,9 @@ function linearize_external_spectral_collision(
         collision,
         background,
         response,
-        term -> _external_projected_finite_width_weight(term, model, target),
+        term -> _external_projected_finite_width_weight(term, model, target, D),
         (term, variation) -> _external_projected_finite_width_weight_variation(
-            term, model, variation, target
+            term, model, variation, target, D
         ),
         D,
     )

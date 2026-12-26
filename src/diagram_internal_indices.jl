@@ -688,6 +688,19 @@ function _needs_antisymmetric_sign_flip(
     return isodd(l0 + l_max)
 end
 
+function _sorted_bulk_vertices(edges)::Vector{Int}
+    verts = Int[]
+    for e in edges
+        for p in positions(e)
+            if is_bulk(p)
+                v = Int(index(p))
+                v in verts || push!(verts, v)
+            end
+        end
+    end
+    return sort!(verts)
+end
+
 function _contract_diagram_edges(
     edges,
     ::Type{S},
@@ -700,16 +713,7 @@ function _contract_diagram_edges(
     dim = _model_dimension_name(model)
     dim_val = _model_dimension_value(model)
 
-    verts = Int[]
-    for e in edges
-        for p in positions(e)
-            if is_bulk(p)
-                v = Int(index(p))
-                v in verts || push!(verts, v)
-            end
-        end
-    end
-    sort!(verts)
+    verts = _sorted_bulk_vertices(edges)
 
     if isempty(verts)
         ext_flavored || return IndexTensor(FlavorPolynomial(1, dim))
@@ -809,16 +813,7 @@ function _contract_diagram(
     if has_ext
         return _contract_diagram_edges(edges, S, model, false, (0, 0), ext_flavored)
     end
-    verts = Int[]
-    for e in edges
-        for p in positions(e)
-            if is_bulk(p)
-                v = Int(index(p))
-                v in verts || push!(verts, v)
-            end
-        end
-    end
-    sort!(verts)
+    verts = _sorted_bulk_vertices(edges)
     if isempty(_model_flavored_families(model))
         amp = amputated_leg_indices(d)
         return _contract_diagram_edges(edges, S, model, true, amp, true)
@@ -1296,12 +1291,6 @@ function Base.:(==)(a::IndexedNonLocalFourierDiagrams, b::IndexedNonLocalFourier
 end
 Base.hash(c::IndexedNonLocalFourierDiagrams, h::UInt) = hash(c.diagrams, h)
 
-function _empty_two_point_component(
-    ::Type{IndexedNonLocalFourierDiagrams{C,S,E1,E2}}, ::VertexKernel
-) where {C<:Number,S<:Statistics,E1,E2}
-    return IndexedNonLocalFourierDiagrams{C,S,E1,E2}()
-end
-
 """
     IndexedNonLocalFourierDressedPropagator
 
@@ -1359,17 +1348,12 @@ function _bilocal_vertex_tensor(
     return fierz_pauli(idx_bx, idx_ux, idx_by, idx_uy)
 end
 
-function _contract_nonlocal_contribution(
-    graph::FourierDiagram{S,E1,E2,Nothing},
-    contribution::NonLocalFourierContribution{C,O},
-    ::VertexKernel{F,A},
-    target::FieldFamily{S},
-    ::Val{O},
-    model::InternalSymmetryModel,
-)::IndexTensor where {C<:Number,S<:Statistics,E1,E2,F,A,O}
-    A === Val{:transfer} || throw(
+function _validate_nonlocal_index_model(
+    ::Val{A}, model::InternalSymmetryModel
+)::Nothing where {A}
+    A === :transfer || throw(
         ArgumentError(
-            "contract_internal_indices on non-local Fourier results requires a transfer_kernel VertexKernel (got arity $(A))",
+            "contract_internal_indices on non-local Fourier results requires a transfer_kernel VertexKernel (got arity $(Val{A}))",
         ),
     )
     if model isa PauliSpinModel && model.kind !== :exchange
@@ -1379,24 +1363,27 @@ function _contract_nonlocal_contribution(
             ),
         )
     end
+    return nothing
+end
+
+function _validate_nonlocal_contribution(contribution::NonLocalFourierContribution)::Nothing
     for vf in contribution.vertex_factors
         length(vf.arguments) == 1 || throw(
             ArgumentError("transfer VertexFactor must carry exactly one momentum argument"),
         )
     end
+    return nothing
+end
 
+function _collect_nonlocal_half_legs(
+    graph::FourierDiagram{S,E1,E2,Nothing},
+    target::FieldFamily{S},
+    ::Val{O},
+    model::InternalSymmetryModel,
+) where {S<:Statistics,E1,E2,O}
     edges = contractions(graph.coordinate)
     momenta = graph.edge_momenta
-    verts = Int[]
-    for e in edges
-        for p in positions(e)
-            if is_bulk(p)
-                v = Int(index(p))
-                v in verts || push!(verts, v)
-            end
-        end
-    end
-    sort!(verts)
+    verts = _sorted_bulk_vertices(edges)
     length(verts) == O || throw(
         ArgumentError(
             "bilocal transfer-kernel contraction expected $O bulk vertices, got $(length(verts))",
@@ -1404,11 +1391,8 @@ function _contract_nonlocal_contribution(
     )
 
     space = _model_space(model)
-    dim = _model_dimension_name(model)
-    dim_val = _model_dimension_value(model)
     ext_out_idx = InternalIndex(:a, space)
     ext_in_idx = InternalIndex(:b, space)
-
     HalfLeg = Tuple{FieldFamily{S},LinearMomentum,InternalIndex}
     out_legs = [HalfLeg[] for _ in 1:O]
     in_legs = [HalfLeg[] for _ in 1:O]
@@ -1457,7 +1441,7 @@ function _contract_nonlocal_contribution(
         outgoing = Int[length(out_legs[r]) for r in 1:O]
         incoming = Int[length(in_legs[r]) for r in 1:O]
         r_out_ext, r_in_ext = _infer_endpoints_from_degrees(
-            collect(1:O), outgoing, incoming, sum(outgoing); undirected=false
+            1:O, outgoing, incoming, sum(outgoing); undirected=false
         )
         (!iszero(r_out_ext) && !iszero(r_in_ext)) || throw(
             ArgumentError(
@@ -1476,7 +1460,58 @@ function _contract_nonlocal_contribution(
             ),
         )
     end
+    return out_legs, in_legs, prop_deltas, contracted
+end
 
+function _bilocal_split_matches_mask!(
+    cand_qs::Vector{LinearMomentum},
+    mask::Int,
+    split_valid0::Vector{Bool},
+    split_valid1::Vector{Bool},
+    split_q0::Vector{LinearMomentum},
+    split_q1::Vector{LinearMomentum},
+    target_qs::Vector{LinearMomentum},
+)::Bool
+    for r in eachindex(cand_qs)
+        use_alt = ((mask >> (r - 1)) & 1) == 1
+        valid = use_alt ? split_valid1[r] : split_valid0[r]
+        valid || return false
+        cand_qs[r] = use_alt ? split_q1[r] : split_q0[r]
+    end
+    sort!(cand_qs; lt=_linear_momentum_isless)
+    return isequal(cand_qs, target_qs)
+end
+
+function _evaluate_bilocal_mask_tensor(
+    mask::Int,
+    out_legs,
+    in_legs,
+    prop_tensor::IndexTensor,
+    contracted::Vector{InternalIndex},
+    model::InternalSymmetryModel,
+)::IndexTensor
+    dim = _model_dimension_name(model)
+    dim_val = _model_dimension_value(model)
+    tensor = prop_tensor
+    for r in eachindex(out_legs)
+        u1, u2 = out_legs[r][1], out_legs[r][2]
+        b1, b2 = in_legs[r][1], in_legs[r][2]
+        bx, by = ((mask >> (r - 1)) & 1) == 0 ? (b1, b2) : (b2, b1)
+        tensor =
+            tensor * _bilocal_vertex_tensor(model, u1[1], u1[3], bx[3], u2[1], u2[3], by[3])
+    end
+    return contract_indices(tensor, contracted; dimension=dim, dimension_value=dim_val)
+end
+
+function _prepare_nonlocal_graph_splits(
+    graph::FourierDiagram{S,E1,E2,Nothing},
+    target::FieldFamily{S},
+    ::Val{O},
+    model::InternalSymmetryModel,
+) where {S<:Statistics,E1,E2,O}
+    out_legs, in_legs, prop_deltas, contracted = _collect_nonlocal_half_legs(
+        graph, target, Val(O), model
+    )
     split_valid0 = Vector{Bool}(undef, O)
     split_valid1 = Vector{Bool}(undef, O)
     split_q0 = Vector{LinearMomentum}(undef, O)
@@ -1489,55 +1524,45 @@ function _contract_nonlocal_contribution(
         split_q0[r] = _canonicalize_momentum_sign(b1[2] - u1[2])
         split_q1[r] = _canonicalize_momentum_sign(b2[2] - u1[2])
     end
+    scale = _coupling_scale_polynomial(model, O)
+    prop_tensor = IndexTensor(
+        Dict{IndexMonomial,FlavorPolynomial}(
+            IndexMonomial(prop_deltas, LeviCivita[], PauliMatrix[]) => scale
+        ),
+    )
+    return out_legs,
+    in_legs, prop_tensor, contracted, split_valid0, split_valid1, split_q0,
+    split_q1
+end
 
+function _match_nonlocal_contribution_tensor(
+    contribution::NonLocalFourierContribution{C,O},
+    out_legs,
+    in_legs,
+    prop_tensor::IndexTensor,
+    contracted::Vector{InternalIndex},
+    split_valid0::Vector{Bool},
+    split_valid1::Vector{Bool},
+    split_q0::Vector{LinearMomentum},
+    split_q1::Vector{LinearMomentum},
+    cand_qs::Vector{LinearMomentum},
+    model::InternalSymmetryModel,
+)::IndexTensor where {C<:Number,O}
+    _validate_nonlocal_contribution(contribution)
     target_qs = LinearMomentum[
         _canonicalize_momentum_sign(vf.arguments[1]) for vf in contribution.vertex_factors
     ]
     sort!(target_qs; lt=_linear_momentum_isless)
 
-    scale = _coupling_scale_polynomial(model, O)
-    cand_qs = Vector{LinearMomentum}(undef, O)
     matched_tensor = IndexTensor()
     has_match = false
-    n_masks = 1 << O
 
-    for mask in 0:(n_masks - 1)
-        valid = true
-        for r in 1:O
-            bit = (mask >> (r - 1)) & 1
-            if bit == 0
-                if !split_valid0[r]
-                    valid = false
-                    break
-                end
-                cand_qs[r] = split_q0[r]
-            else
-                if !split_valid1[r]
-                    valid = false
-                    break
-                end
-                cand_qs[r] = split_q1[r]
-            end
-        end
-        valid || continue
-        sort!(cand_qs; lt=_linear_momentum_isless)
-        isequal(cand_qs, target_qs) || continue
-
-        tensor = IndexTensor(scale)
-        for r in 1:O
-            u1, u2 = out_legs[r][1], out_legs[r][2]
-            b1, b2 = in_legs[r][1], in_legs[r][2]
-            bit = (mask >> (r - 1)) & 1
-            bx, by = bit == 0 ? (b1, b2) : (b2, b1)
-            tensor =
-                tensor *
-                _bilocal_vertex_tensor(model, u1[1], u1[3], bx[3], u2[1], u2[3], by[3])
-        end
-        for d in prop_deltas
-            tensor = tensor * IndexTensor(d, dim)
-        end
-        contracted_tensor = contract_indices(
-            tensor, contracted; dimension=dim, dimension_value=dim_val
+    for mask in 0:((1 << O) - 1)
+        _bilocal_split_matches_mask!(
+            cand_qs, mask, split_valid0, split_valid1, split_q0, split_q1, target_qs
+        ) || continue
+        contracted_tensor = _evaluate_bilocal_mask_tensor(
+            mask, out_legs, in_legs, prop_tensor, contracted, model
         )
         if !has_match
             matched_tensor = contracted_tensor
@@ -1561,19 +1586,34 @@ end
 
 function _contract_nonlocal_diagrams(
     ds::NonLocalFourierDiagrams{C,S,O,E1,E2},
-    kernel::VertexKernel{F,A},
+    ::VertexKernel{F,A},
     target::FieldFamily{S},
     ::Val{O},
     model::InternalSymmetryModel,
 )::IndexedNonLocalFourierDiagrams{C,S,E1,E2} where {C<:Number,S<:Statistics,O,E1,E2,F,A}
+    _validate_nonlocal_index_model(A(), model)
     K = FourierDiagram{S,E1,E2,Nothing}
     out = Dict{K,Vector{IndexedNonLocalFourierContribution{C}}}()
+    cand_qs = Vector{LinearMomentum}(undef, O)
     for (graph, contributions) in ds
+        out_legs, in_legs, prop_tensor, contracted, split_valid0, split_valid1, split_q0, split_q1 = _prepare_nonlocal_graph_splits(
+            graph, target, Val(O), model
+        )
         indexed = IndexedNonLocalFourierContribution{C}[]
         sizehint!(indexed, length(contributions))
         for contribution in contributions
-            tensor = _contract_nonlocal_contribution(
-                graph, contribution, kernel, target, Val(O), model
+            tensor = _match_nonlocal_contribution_tensor(
+                contribution,
+                out_legs,
+                in_legs,
+                prop_tensor,
+                contracted,
+                split_valid0,
+                split_valid1,
+                split_q0,
+                split_q1,
+                cand_qs,
+                model,
             )
             iszero(tensor) && continue
             vfs = VertexFactor[vf for vf in contribution.vertex_factors]
