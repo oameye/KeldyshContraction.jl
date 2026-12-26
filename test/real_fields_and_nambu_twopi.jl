@@ -69,6 +69,30 @@ end
             @test KC.keldysh_component(Σref) == KC.keldysh_component(Σ1_from_G)
         end
 
+        # Under simplify=true (default), real scalar G^R(1,1) = G^A(1,1) = 0 cancels 1-loop Σ^K
+        G1_simp = DressedPropagator(L_phi4, Val(1), Val(3))
+        Σ1_simp = SelfEnergy(G1_simp)
+        Σ1_direct_simp = SelfEnergy(L_phi4, Val(1), Val(3))
+        @test iszero(KC.keldysh_component(Σ1_simp))
+        @test iszero(KC.keldysh_component(Σ1_direct_simp))
+        @test KC.retarded_component(Σ1_simp) == KC.retarded_component(Σ1_from_G)
+        @test KC.advanced_component(Σ1_simp) == KC.advanced_component(Σ1_from_G)
+        @test KC.retarded_component(Σ1_direct_simp) == KC.retarded_component(Σ1_from_G)
+        @test KC.advanced_component(Σ1_direct_simp) == KC.advanced_component(Σ1_from_G)
+
+        # 1-loop twopi_fourier_self_energy preserves Σ^R, Σ^A, and full Σ^K
+        Σ1F_twopi = @inferred KC.twopi_fourier_self_energy(Γ2_1, φ)
+        Σ1F_ref = SelfEnergy(fourier_transform(G1))
+        @test !iszero(KC.advanced_component(Σ1F_twopi))
+        @test KC.retarded_component(Σ1F_twopi) == KC.retarded_component(Σ1F_ref)
+        @test KC.advanced_component(Σ1F_twopi) == KC.advanced_component(Σ1F_ref)
+        @test KC.keldysh_component(Σ1F_twopi) == KC.keldysh_component(Σ1F_ref)
+
+        # 1-loop amputated_leg_indices and adjoint(Σ)
+        d1 = only(keys(KC.retarded_component(Σ1_from_G).diagrams))
+        @test KC.amputated_leg_indices(d1) == (1, 1)
+        @test adjoint(KC.retarded_component(Σ1_from_G)) == KC.advanced_component(Σ1_from_G)
+
         # 2-loop sunset: exact Keldysh coefficient -1/24 on G^K(1,2)^3 and full 2PI/skeleton parity
         G2 = DressedPropagator(L_phi4, Val(2), Val(5); simplify=false)
         Σ2_skel = KC.skeleton_self_energy(G2)
@@ -78,6 +102,34 @@ end
         @test KC.keldysh_component(Σ2_twopi) == KC.keldysh_component(Σ2_skel)
         @test KC.retarded_component(Σ2_twopi) == KC.retarded_component(Σ2_skel)
         @test KC.advanced_component(Σ2_twopi) == KC.advanced_component(Σ2_skel)
+
+        # 2-loop sunset skeleton is unchanged under simplify=true (no equal-time causal loops)
+        Σ2_skel_simp = KC.skeleton_self_energy(DressedPropagator(L_phi4, Val(2), Val(5)))
+        @test KC.keldysh_component(Σ2_skel_simp) == KC.keldysh_component(Σ2_twopi)
+        @test KC.retarded_component(Σ2_skel_simp) == KC.retarded_component(Σ2_twopi)
+        @test KC.advanced_component(Σ2_skel_simp) == KC.advanced_component(Σ2_twopi)
+
+        # 2-loop twopi_fourier_self_energy matches Fourier skeleton diagram-by-diagram
+        Σ2F_twopi = @inferred KC.twopi_fourier_self_energy(Γ2_2, φ)
+        Σ2F_ref = KC.skeleton_self_energy(fourier_transform(G2))
+        @test KC.retarded_component(Σ2F_twopi) == KC.retarded_component(Σ2F_ref)
+        @test KC.advanced_component(Σ2F_twopi) == KC.advanced_component(Σ2F_ref)
+        @test KC.keldysh_component(Σ2F_twopi) == KC.keldysh_component(Σ2F_ref)
+
+        # 2-loop undirected amputated_leg_indices and Hermiticity adjoint(Σ^R) == Σ^A
+        for comp in (
+            KC.retarded_component(Σ2_twopi),
+            KC.advanced_component(Σ2_twopi),
+            KC.keldysh_component(Σ2_twopi),
+        )
+            for diag in keys(comp.diagrams)
+                @test KC.amputated_leg_indices(diag) == (1, 2)
+            end
+        end
+        @test adjoint(KC.retarded_component(Σ2_twopi)) == KC.advanced_component(Σ2_twopi)
+        @test adjoint(KC.advanced_component(Σ2_twopi)) == KC.retarded_component(Σ2_twopi)
+        @test adjoint(KC.keldysh_component(Σ2_twopi)) ==
+            (-1) * KC.keldysh_component(Σ2_twopi)
 
         # Locate the pure G^K(1,2)^3 sunset diagram in Σ^K
         pure_k_terms = [
@@ -105,6 +157,13 @@ end
         @test KC.advanced_component(Σ_phi3_twopi) == KC.advanced_component(Σ_phi3_skel)
         @test !iszero(KC.keldysh_component(Σ_phi3_direct))
         @test !iszero(KC.retarded_component(Σ_phi3_direct))
+
+        # Odd-valence cubic real diagram infers (1, 2) attachments and respects adjoint
+        for diag in keys(KC.retarded_component(Σ_phi3_twopi).diagrams)
+            @test KC.amputated_leg_indices(diag) == (1, 2)
+        end
+        @test adjoint(KC.retarded_component(Σ_phi3_twopi)) ==
+            KC.advanced_component(Σ_phi3_twopi)
     end
 
     @testset "Real phonon coupled to complex fermions (Mixed Yukawa)" begin
@@ -178,6 +237,72 @@ end
         ]
         @test only(maj_R) == im
         @test only(maj_A) == -im
+
+        # Majorana equal-time G^R(1,1) is nonzero ({χ,χ}=2), so simplify=true preserves Σ^R, Σ^A
+        Σ_maj_simp = SelfEnergy(DressedPropagator(L_maj, Val(1), Val(3); target=χa))
+        @test KC.retarded_component(Σ_maj_simp) == KC.retarded_component(Σ_maj)
+        @test KC.advanced_component(Σ_maj_simp) == KC.advanced_component(Σ_maj)
+        @test iszero(KC.keldysh_component(Σ_maj_simp))
+
+        # Pure-Fermion Majorana physical_self_energy / SelfEnergy(Γ2_maj, χa)
+        Σ_maj_2pi = @inferred SelfEnergy(Γ2_maj, χa)
+        @test KC.retarded_component(Σ_maj_2pi) == KC.retarded_component(Σ_maj)
+        @test KC.advanced_component(Σ_maj_2pi) == KC.advanced_component(Σ_maj)
+        @test KC.keldysh_component(Σ_maj_2pi) == KC.keldysh_component(Σ_maj)
+        @test_throws ArgumentError SelfEnergy(Γ2_maj)
+
+        # Pure-Fermion Majorana twopi_fourier_self_energy and symmetric Fourier matrix layout
+        GF_maj = fourier_transform(G_maj)
+        ΣF_maj_ref = SelfEnergy(GF_maj)
+        ΣF_maj_2pi = @inferred KC.twopi_fourier_self_energy(Γ2_maj, χa)
+        @test KC.retarded_component(ΣF_maj_2pi) == KC.retarded_component(ΣF_maj_ref)
+        @test KC.advanced_component(ΣF_maj_2pi) == KC.advanced_component(ΣF_maj_ref)
+        @test KC.keldysh_component(ΣF_maj_2pi) == KC.keldysh_component(ΣF_maj_ref)
+
+        MF_G_maj = KC.matrix(GF_maj)
+        @test MF_G_maj[1, 1] == GF_maj.keldysh
+        @test MF_G_maj[1, 2] == GF_maj.retarded
+        @test MF_G_maj[2, 1] == GF_maj.advanced
+        @test iszero(MF_G_maj[2, 2])
+
+        MF_Σ_maj = KC.matrix(ΣF_maj_2pi)
+        @test iszero(MF_Σ_maj[1, 1])
+        @test MF_Σ_maj[1, 2] == ΣF_maj_2pi.advanced
+        @test MF_Σ_maj[2, 1] == ΣF_maj_2pi.retarded
+        @test MF_Σ_maj[2, 2] == ΣF_maj_2pi.keldysh
+
+        # Mixed real boson + Majorana fermion twopi_fourier_self_energy and symmetric matrix
+        φ_m = KC.real_field(:mix_maj_φ)
+        χ_m1 = KC.real_field(:mix_maj_a, Fermion)
+        χ_m2 = KC.real_field(:mix_maj_b, Fermion)
+        φmc, φmq = φ_m[Classical], φ_m[Quantum]
+        ma1, ma2 = χ_m1[One], χ_m1[Two]
+        mb1, mb2 = χ_m2[One], χ_m2[Two]
+        L_bmaj = InteractionLagrangian(
+            (1 // 2) * (φmc * (ma1 * mb2 + ma2 * mb1) + φmq * (ma1 * mb1 + ma2 * mb2)), :g
+        )
+        Γ2_bmaj = @inferred TwoPIEffectiveAction(L_bmaj, Val(2), Val(3))
+        function _check_bmaj_fourier(target_m)
+            ΣF_bmaj_2pi = @inferred KC.twopi_fourier_self_energy(Γ2_bmaj, target_m)
+            G_bmaj = DressedPropagator(
+                L_bmaj, Val(2), Val(4); target=target_m, simplify=false
+            )
+            ΣF_bmaj_ref = SelfEnergy(fourier_transform(G_bmaj))
+            @test !iszero(KC.retarded_component(ΣF_bmaj_2pi))
+            @test !iszero(KC.advanced_component(ΣF_bmaj_2pi))
+            @test !iszero(KC.keldysh_component(ΣF_bmaj_2pi))
+            @test KC.retarded_component(ΣF_bmaj_2pi) == KC.retarded_component(ΣF_bmaj_ref)
+            @test KC.advanced_component(ΣF_bmaj_2pi) == KC.advanced_component(ΣF_bmaj_ref)
+            @test KC.keldysh_component(ΣF_bmaj_2pi) == KC.keldysh_component(ΣF_bmaj_ref)
+
+            MF_bmaj = KC.matrix(ΣF_bmaj_2pi)
+            @test iszero(MF_bmaj[1, 1])
+            @test MF_bmaj[1, 2] == ΣF_bmaj_2pi.advanced
+            @test MF_bmaj[2, 1] == ΣF_bmaj_2pi.retarded
+            @test MF_bmaj[2, 2] == ΣF_bmaj_2pi.keldysh
+        end
+        _check_bmaj_fourier(φ_m)
+        _check_bmaj_fourier(χ_m1)
     end
 
     @testset "Condensate shift_field with native self-conjugate field" begin
@@ -244,10 +369,18 @@ end
 
         # Full 2x2 Nambu-Gor'kov self-energy (physical projection)
         Σ_nambu = @inferred KC.nambu_twopi_self_energy(Γ2_anom, hfb_ψ; physical=true)
+        Σ_nambu_copy = KC.nambu_twopi_self_energy(Γ2_anom, hfb_ψ; physical=true)
+        Σ_nambu_formal = KC.nambu_twopi_self_energy(Γ2_anom, hfb_ψ; physical=false)
         @test KC.order(Σ_nambu) == 1
         @test KC.statistics(Σ_nambu) === Boson
         @test KC.parameters(Σ_nambu) == KC.parameters(Γ2_anom)
         @test KC.target_family(Σ_nambu) == hfb_ψ
+        @test Σ_nambu == Σ_nambu_copy
+        @test isequal(Σ_nambu, Σ_nambu_copy)
+        @test hash(Σ_nambu) == hash(Σ_nambu_copy)
+        @test Σ_nambu != Σ_nambu_formal
+        @test occursin("NambuTwoPISelfEnergy", repr(Σ_nambu))
+        @test occursin("Σ₁₁", sprint(show, MIME("text/plain"), Σ_nambu))
 
         M = @inferred KC.matrix(Σ_nambu)
         @test size(M) == (2, 2)
@@ -425,6 +558,22 @@ end
         )
         @test any(
             d -> _has_anomalous_contraction(KC.twopi_self_energy_contractions(d)), s11_diags
+        )
+
+        # physical_self_energy / SelfEnergy on anomalous=true bosonic Γ₂ retains anomalous lines
+        Σ_BL_phys = @inferred SelfEnergy(Γ2_BL_anom)
+        Σ_BL_norm_phys = @inferred SelfEnergy(Γ2_BL_norm)
+        @test length(KC.retarded_component(Σ_BL_phys)) >
+            length(KC.retarded_component(Σ_BL_norm_phys))
+        @test length(KC.keldysh_component(Σ_BL_phys)) >
+            length(KC.keldysh_component(Σ_BL_norm_phys))
+        @test any(
+            d -> _has_anomalous_contraction(KC.contractions(d)),
+            keys(KC.retarded_component(Σ_BL_phys).diagrams),
+        )
+        @test any(
+            d -> !_has_anomalous_contraction(KC.contractions(d)),
+            keys(KC.retarded_component(Σ_BL_phys).diagrams),
         )
 
         # Quartic sector L_4 gives full HFB normal + anomalous self-energy

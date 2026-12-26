@@ -99,14 +99,33 @@ function target_family(L::InteractionLagrangian{C,S}, target::FieldFamily{S}) wh
 end
 
 # Keep tuple/vector methods separate so the statistics parameter remains bound.
-function balanced_orientation(args)
+function balanced_orientation(args::AbstractVector{F})::Bool where {F<:Field}
     n_unbarred = 0
     n_barred = 0
     n_real = 0
     for f in args
-        if is_self_conjugate(f)
+        f_field = f::Field
+        if is_self_conjugate(f_field)
             n_real += 1
-        elseif is_unbarred(f)
+        elseif is_unbarred(f_field)
+            n_unbarred += 1
+        else
+            n_barred += 1
+        end
+    end
+    return n_unbarred == n_barred && (n_unbarred > 0 || n_real > 0)
+end
+
+balanced_orientation(::Tuple{}) = false
+function balanced_orientation(args::Tuple{Field,Vararg{Field}})::Bool
+    n_unbarred = 0
+    n_barred = 0
+    n_real = 0
+    for f in args
+        f_field = f::Field
+        if is_self_conjugate(f_field)
+            n_real += 1
+        elseif is_unbarred(f_field)
             n_unbarred += 1
         else
             n_barred += 1

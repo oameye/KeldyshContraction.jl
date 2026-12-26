@@ -35,6 +35,26 @@ import KeldyshContraction as KC
     @test KC.flavor_coefficient(scaled, 0) == 1 // 3
     @test KC.flavor_coefficient(scaled, -1) == 2 // 3
     @test KC.leading_large_n(scaled) == KC.FlavorPolynomial(1 // 3, :N)
+
+    # Exact division on FlavorPolynomial (integers, rationals, complex numbers, DivideError).
+    @test (N_poly + 2) / 3 == poly
+    @test (N_poly + 2) / (3 // 1) == poly
+    @test ((2im) * N_poly) / (1im) == 2 * N_poly
+    @test_throws DivideError N_poly / 0
+
+    # Deterministic Base.show(::IO, ::IndexTensor) independent of term construction order.
+    d = KC.InternalIndex(:d)
+    m1 = KC.KroneckerDelta(a, b) * KC.KroneckerDelta(c, d)
+    m2 = KC.KroneckerDelta(a, c) * KC.KroneckerDelta(b, d)
+    m3 = KC.KroneckerDelta(a, d) * KC.KroneckerDelta(b, c)
+    t_fwd = 2 * m1 + 3 * m2 - m3
+    t_rev = -m3 + 3 * m2 + 2 * m1
+    t_mid = 3 * m2 - m3 + 2 * m1
+    @test t_fwd == t_rev == t_mid
+    @test sprint(show, t_fwd) == sprint(show, t_rev)
+    @test sprint(show, t_fwd) == sprint(show, t_mid)
+    @test sprint(show, t_fwd) ==
+        "(2)*δ(a,b)*δ(c,d) + (3)*δ(a,c)*δ(b,d) + (-1)*δ(a,d)*δ(b,c)"
 end
 
 @testset "O(N) phi^4 theory: 1-loop tadpole, 2-loop sunset, 2PI figure-8 and basketball" begin
@@ -202,6 +222,117 @@ end
         @test KC.large_n_factor(term.index_tensor) == N_poly - 1
     end
 
+    # 2nd-order fermionic 1PR double-tadpole and 1PI snowman must both give +(N - 1)^2
+    # (never negative -(N - 1)^2), matching Dyson squaring of the 1-loop (N - 1) factor.
+    Gf2 = DressedPropagator(Lf, Val(2), Val(5))
+    Σf2 = SelfEnergy(Gf2)
+    iGf2 = KC.contract_internal_indices(Gf2, model_auto)
+    iΣf2 = KC.contract_internal_indices(Σf2, model_auto)
+    @test !isempty(KC.retarded_component(iGf2))
+    @test any(
+        !KC.is_irreducible(KC.contractions(term.diagram)) for
+        term in KC.indexed_terms(KC.retarded_component(iGf2))
+    )
+    for term in KC.indexed_terms(KC.retarded_component(iGf2))
+        @test KC.large_n_factor(term.index_tensor) == (N_poly - 1)^2
+    end
+    @test !isempty(KC.keldysh_component(iΣf2))
+    for comp in (
+        KC.keldysh_component(iΣf2), KC.retarded_component(iΣf2), KC.advanced_component(iΣf2)
+    )
+        for term in KC.indexed_terms(comp)
+            @test KC.large_n_factor(term.index_tensor) == (N_poly - 1)^2
+        end
+    end
+    # Concrete N = 2 gives +1 (not -1), and N = 1 vanishes identically by Pauli exclusion.
+    iGf2_n2 = KC.contract_internal_indices(Gf2, KC.SUNModel(2))
+    for term in KC.indexed_terms(KC.retarded_component(iGf2_n2))
+        @test KC.large_n_factor(term.index_tensor) == KC.FlavorPolynomial(1, :N)
+    end
+    @test isempty(KC.retarded_component(KC.contract_internal_indices(Gf2, KC.SUNModel(1))))
+
+    # 2-loop 1PI snowman and sunset diagrams: vertex-relabeling invariant +(N - 1)^2 and
+    # +2(N - 1) for Fermion SUNModel (using valid LO propagators (One,One)=R, (One,Two)=K,
+    # (Two,Two)=A), and +2(N + 1) for Boson SUNModel.
+    delta_flav = KC.IndexTensor(KC.KroneckerDelta(:a, :b, :flavor))
+    f_snowman_12 = KC.Diagram(
+        KC.Edge{Fermion}[
+            KC.Edge(ψ1(KC.Out()), bar(ψ1)(KC.Bulk(1))),
+            KC.Edge(ψ1(KC.Bulk(1)), bar(ψ1)(KC.Bulk(2))),
+            KC.Edge(ψ2(KC.Bulk(2)), bar(ψ2)(KC.Bulk(1))),
+            KC.Edge(ψ1(KC.Bulk(2)), bar(ψ2)(KC.Bulk(2))),
+            KC.Edge(ψ2(KC.Bulk(1)), bar(ψ2)(KC.In())),
+        ],
+        Val(5),
+        Val(1),
+    )
+    f_snowman_21 = KC.Diagram(
+        KC.Edge{Fermion}[
+            KC.Edge(ψ1(KC.Out()), bar(ψ1)(KC.Bulk(2))),
+            KC.Edge(ψ1(KC.Bulk(2)), bar(ψ1)(KC.Bulk(1))),
+            KC.Edge(ψ2(KC.Bulk(1)), bar(ψ2)(KC.Bulk(2))),
+            KC.Edge(ψ1(KC.Bulk(1)), bar(ψ2)(KC.Bulk(1))),
+            KC.Edge(ψ2(KC.Bulk(2)), bar(ψ2)(KC.In())),
+        ],
+        Val(5),
+        Val(1),
+    )
+    for d_snow in (f_snowman_12, f_snowman_21)
+        @test KC.contract_internal_indices(d_snow, model_auto) ==
+            ((N_poly - 1)^2) * delta_flav
+    end
+
+    f_sunset_12 = KC.Diagram(
+        KC.Edge{Fermion}[
+            KC.Edge(ψ1(KC.Out()), bar(ψ1)(KC.Bulk(1))),
+            KC.Edge(ψ1(KC.Bulk(1)), bar(ψ1)(KC.Bulk(2))),
+            KC.Edge(ψ1(KC.Bulk(1)), bar(ψ2)(KC.Bulk(2))),
+            KC.Edge(ψ2(KC.Bulk(2)), bar(ψ2)(KC.Bulk(1))),
+            KC.Edge(ψ2(KC.Bulk(2)), bar(ψ2)(KC.In())),
+        ],
+        Val(5),
+        Val(1),
+    )
+    f_sunset_21 = KC.Diagram(
+        KC.Edge{Fermion}[
+            KC.Edge(ψ1(KC.Out()), bar(ψ1)(KC.Bulk(2))),
+            KC.Edge(ψ1(KC.Bulk(2)), bar(ψ1)(KC.Bulk(1))),
+            KC.Edge(ψ1(KC.Bulk(2)), bar(ψ2)(KC.Bulk(1))),
+            KC.Edge(ψ2(KC.Bulk(1)), bar(ψ2)(KC.Bulk(2))),
+            KC.Edge(ψ2(KC.Bulk(1)), bar(ψ2)(KC.In())),
+        ],
+        Val(5),
+        Val(1),
+    )
+    f_sunset_amp = KC.Diagram(
+        KC.Edge{Fermion}[
+            KC.Edge(ψ1(KC.Bulk(1)), bar(ψ1)(KC.Bulk(2))),
+            KC.Edge(ψ1(KC.Bulk(1)), bar(ψ2)(KC.Bulk(2))),
+            KC.Edge(ψ2(KC.Bulk(2)), bar(ψ2)(KC.Bulk(1))),
+        ],
+        Val(3),
+        Val(1),
+    )
+    for d_sun in (f_sunset_12, f_sunset_21, f_sunset_amp)
+        @test KC.contract_internal_indices(d_sun, model_auto) ==
+            (2 * (N_poly - 1)) * delta_flav
+        @test KC.contract_internal_indices(d_sun, KC.SUNModel(2)) == 2 * delta_flav
+        @test iszero(KC.contract_internal_indices(d_sun, KC.SUNModel(1)))
+    end
+    b_sunset = KC.Diagram(
+        KC.Edge{Boson}[
+            KC.Edge(cb(KC.Out()), bar(qb)(KC.Bulk(1))),
+            KC.Edge(cb(KC.Bulk(1)), bar(qb)(KC.Bulk(2))),
+            KC.Edge(cb(KC.Bulk(1)), bar(cb)(KC.Bulk(2))),
+            KC.Edge(qb(KC.Bulk(2)), bar(cb)(KC.Bulk(1))),
+            KC.Edge(qb(KC.Bulk(2)), bar(cb)(KC.In())),
+        ],
+        Val(5),
+        Val(1),
+    )
+    @test KC.contract_internal_indices(b_sunset, model_auto) ==
+        (2 * (N_poly + 1)) * delta_flav
+
     # Non-:N dimension symbol (:M) works cleanly across SUNModel, ONModel, and scalar ops.
     @syms M
     M_poly = KC.flavor_dimension(:M)
@@ -328,6 +459,52 @@ end
     for term in KC.indexed_terms(KC.retarded_component(iG_spin))
         @test term.index_tensor == expected_fock
     end
+
+    # 2nd-order fermionic PauliSpinModel(:exchange): double-tadpoles give (-3)^2 = +9 delta_{ab},
+    # and 2-loop sunset gives +18 delta_{ab} regardless of vertex labeling.
+    G_spin2 = DressedPropagator(L_quartic, Val(2), Val(5))
+    Σ_spin2 = SelfEnergy(G_spin2)
+    expected_spin2 = 9 * KC.IndexTensor(KC.KroneckerDelta(:a, :b, :spin))
+    for res in (
+        KC.retarded_component(
+            KC.contract_internal_indices(G_spin2, KC.PauliSpinModel(:exchange))
+        ),
+        KC.keldysh_component(
+            KC.contract_internal_indices(Σ_spin2, KC.PauliSpinModel(:exchange))
+        ),
+    )
+        @test !isempty(res)
+        for term in KC.indexed_terms(res)
+            @test term.index_tensor == expected_spin2
+        end
+    end
+    spin_sunset_12 = KC.Diagram(
+        KC.Edge{Fermion}[
+            KC.Edge(ψ1(KC.Out()), bar(ψ1)(KC.Bulk(1))),
+            KC.Edge(ψ1(KC.Bulk(1)), bar(ψ1)(KC.Bulk(2))),
+            KC.Edge(ψ1(KC.Bulk(1)), bar(ψ2)(KC.Bulk(2))),
+            KC.Edge(ψ2(KC.Bulk(2)), bar(ψ2)(KC.Bulk(1))),
+            KC.Edge(ψ2(KC.Bulk(2)), bar(ψ2)(KC.In())),
+        ],
+        Val(5),
+        Val(1),
+    )
+    spin_sunset_21 = KC.Diagram(
+        KC.Edge{Fermion}[
+            KC.Edge(ψ1(KC.Out()), bar(ψ1)(KC.Bulk(2))),
+            KC.Edge(ψ1(KC.Bulk(2)), bar(ψ1)(KC.Bulk(1))),
+            KC.Edge(ψ1(KC.Bulk(2)), bar(ψ2)(KC.Bulk(1))),
+            KC.Edge(ψ2(KC.Bulk(1)), bar(ψ2)(KC.Bulk(2))),
+            KC.Edge(ψ2(KC.Bulk(1)), bar(ψ2)(KC.In())),
+        ],
+        Val(5),
+        Val(1),
+    )
+    expected_spin_sunset = 18 * KC.IndexTensor(KC.KroneckerDelta(:a, :b, :spin))
+    @test KC.contract_internal_indices(spin_sunset_12, KC.PauliSpinModel(:exchange)) ==
+        expected_spin_sunset
+    @test KC.contract_internal_indices(spin_sunset_21, KC.PauliSpinModel(:exchange)) ==
+        expected_spin_sunset
 end
 
 @testset "Levi-Civita antisymmetry, contractions, and space safety" begin

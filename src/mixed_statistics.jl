@@ -364,10 +364,17 @@ function target_family(
     return target_family(L, promote_family(Mixed, target))
 end
 
+function target_family(Ls::LagrangianSum{C,Mixed}, target::FieldFamily{Mixed}) where {C}
+    for term in arguments(Ls)
+        target in field_families(term) && return target
+    end
+    return throw(ArgumentError("target field family is not in the interaction"))
+end
+
 function target_family(
     Ls::LagrangianSum{C,Mixed}, target::FieldFamily{S}
 ) where {C,S<:Union{Boson,Fermion}}
-    return target_family(first(arguments(Ls)), target)
+    return target_family(Ls, promote_family(Mixed, target))
 end
 
 ########################
@@ -381,9 +388,9 @@ function structural_zero(
 end
 
 function propagator_fields(
-    L::InteractionLagrangian{C,Mixed}, target::FieldFamily{S}
+    L::Union{InteractionLagrangian{C,Mixed},LagrangianSum{C,Mixed}}, target::FieldFamily{S}
 ) where {C<:Number,S<:Statistics}
-    family = target_family(L, target)
+    family = target_family(L, target)::FieldFamily{Mixed}
     if is_bosonic(family)
         return family[Quantum], family[Classical]
     else
@@ -451,7 +458,7 @@ function DressedPropagator(
             "a mixed Boson-Fermion interaction requires an explicit `target` family"
         ),
     )
-    fields = propagator_fields(first(arguments(Ls)), target)
+    fields = propagator_fields(Ls, target)
     selected_target = field_family(first(fields))
     external_products = propagator_external_products(Mixed, fields...)
     return _dressed_propagator_sum(

@@ -36,23 +36,20 @@ end
 #    FlavorPolynomial
 #########################
 
-@inline function _to_complex_rational(x::ComplexRationals)::ComplexRationals
-    return x
-end
-@inline function _to_complex_rational(x::Integer)::ComplexRationals
-    return ComplexRationals(Rational{Int64}(x), Rational{Int64}(0))
-end
-@inline function _to_complex_rational(x::Rational)::ComplexRationals
-    return ComplexRationals(Rational{Int64}(x), Rational{Int64}(0))
-end
-@inline function _to_complex_rational(x::Complex{<:Integer})::ComplexRationals
-    return ComplexRationals(Rational{Int64}(real(x)), Rational{Int64}(imag(x)))
-end
-@inline function _to_complex_rational(x::Complex{<:Rational})::ComplexRationals
-    return ComplexRationals(Rational{Int64}(real(x)), Rational{Int64}(imag(x)))
-end
 @inline function _to_complex_rational(x::Number)::ComplexRationals
-    return ComplexRationals(rationalize(Int64, real(x)), rationalize(Int64, imag(x)))
+    if x isa ComplexRationals
+        return x
+    elseif x isa Integer
+        return ComplexRationals(Rational{Int64}(x), Rational{Int64}(0))
+    elseif x isa Rational
+        return ComplexRationals(Rational{Int64}(x), Rational{Int64}(0))
+    elseif x isa Complex{<:Integer}
+        return ComplexRationals(Rational{Int64}(real(x)), Rational{Int64}(imag(x)))
+    elseif x isa Complex{<:Rational}
+        return ComplexRationals(Rational{Int64}(real(x)), Rational{Int64}(imag(x)))
+    else
+        return ComplexRationals(rationalize(Int64, real(x)), rationalize(Int64, imag(x)))
+    end
 end
 
 function _normalize_flavor_terms(
@@ -190,16 +187,28 @@ function Base.:*(a::FlavorPolynomial, b::FlavorPolynomial)::FlavorPolynomial
     return FlavorPolynomial(dim, raw)
 end
 
+function _scale_flavor_polynomial(
+    p::FlavorPolynomial, c::ComplexRationals
+)::FlavorPolynomial
+    iszero(c) && return FlavorPolynomial(p.dimension, Pair{Int,ComplexRationals}[])
+    terms = Pair{Int,ComplexRationals}[k => (coeff * c) for (k, coeff) in p.terms]
+    return FlavorPolynomial(p.dimension, terms)
+end
+
 Base.:+(a::FlavorPolynomial, b::Number) = a + FlavorPolynomial(b, a.dimension)
 Base.:+(a::Number, b::FlavorPolynomial) = FlavorPolynomial(a, b.dimension) + b
 Base.:-(a::FlavorPolynomial, b::Number) = a - FlavorPolynomial(b, a.dimension)
 Base.:-(a::Number, b::FlavorPolynomial) = FlavorPolynomial(a, b.dimension) - b
-Base.:*(a::Number, b::FlavorPolynomial) = FlavorPolynomial(a, b.dimension) * b
-Base.:*(a::FlavorPolynomial, b::Number) = a * FlavorPolynomial(b, a.dimension)
+function Base.:*(a::Number, b::FlavorPolynomial)::FlavorPolynomial
+    return _scale_flavor_polynomial(b, _to_complex_rational(a))
+end
+function Base.:*(a::FlavorPolynomial, b::Number)::FlavorPolynomial
+    return _scale_flavor_polynomial(a, _to_complex_rational(b))
+end
 function Base.:/(a::FlavorPolynomial, b::Number)::FlavorPolynomial
     c = _to_complex_rational(b)
     iszero(c) && throw(DivideError())
-    return a * inv(c)
+    return _scale_flavor_polynomial(a, inv(c))
 end
 
 function Base.inv(p::FlavorPolynomial)::FlavorPolynomial
@@ -555,6 +564,15 @@ function _is_scalar_monomial(m::IndexMonomial)::Bool
     return isempty(m.deltas) && isempty(m.epsilons) && isempty(m.paulis)
 end
 
+function _vec_isless(a::Vector{T}, b::Vector{T})::Bool where {T}
+    na, nb = length(a), length(b)
+    n = min(na, nb)
+    @inbounds for i in 1:n
+        isequal(a[i], b[i]) || return isless(a[i], b[i])
+    end
+    return na < nb
+end
+
 function Base.isequal(a::IndexMonomial, b::IndexMonomial)
     return isequal(a.deltas, b.deltas) &&
            isequal(a.epsilons, b.epsilons) &&
@@ -563,6 +581,11 @@ end
 Base.:(==)(a::IndexMonomial, b::IndexMonomial) = isequal(a, b)
 function Base.hash(m::IndexMonomial, h::UInt)
     return hash(IndexMonomial, hash(m.paulis, hash(m.epsilons, hash(m.deltas, h))))
+end
+function Base.isless(a::IndexMonomial, b::IndexMonomial)::Bool
+    isequal(a.deltas, b.deltas) || return _vec_isless(a.deltas, b.deltas)
+    isequal(a.epsilons, b.epsilons) || return _vec_isless(a.epsilons, b.epsilons)
+    return _vec_isless(a.paulis, b.paulis)
 end
 
 """
@@ -723,10 +746,10 @@ function Base.show(io::IO, t::IndexTensor)
         write(io, "0")
         return nothing
     end
-    first_term = true
-    for (m, c) in t.terms
-        first_term || write(io, " + ")
-        first_term = false
+    monomials = sort!(collect(keys(t.terms)))
+    for (idx, m) in enumerate(monomials)
+        idx > 1 && write(io, " + ")
+        c = t.terms[m]
         if _is_scalar_monomial(m)
             show(io, c)
         else

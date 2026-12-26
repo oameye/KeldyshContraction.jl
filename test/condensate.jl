@@ -42,6 +42,47 @@ import KeldyshContraction as KC
     @test_throws DivideError z / z
     @test_throws DivideError z // z
     @test_throws DivideError inv(z)
+
+    # Number interface: real, imag, isreal on BackgroundPolynomial
+    p_c = KC.BackgroundPolynomial(φc)
+    p_r = KC.BackgroundPolynomial(φr)
+    p_abs2 = φc * bar(φc)
+    @test !isreal(p_c)
+    @test isreal(p_r)
+    @test isreal(p_abs2)
+    @test isreal(z)
+    @test isreal(KC.BackgroundPolynomial{Int}(3))
+    @test !isreal(KC.BackgroundPolynomial{Complex{Int}}(3im))
+
+    re_c = @inferred real(p_c)
+    im_c = @inferred imag(p_c)
+    @test re_c isa KC.BackgroundPolynomial{Rational{Int}}
+    @test im_c isa KC.BackgroundPolynomial{KC.ComplexRationals}
+    @test re_c == (1 // 2) * (φc + bar(φc))
+    @test im_c == (-im // 2) * (φc - bar(φc))
+    @test isreal(re_c)
+    @test isreal(im_c)
+    @test re_c + im * im_c == p_c
+
+    @test @inferred(real(p_r)) == p_r
+    @test iszero(@inferred(imag(p_r)))
+    @test @inferred(real(im * p_r)) == zero(KC.BackgroundPolynomial{KC.ComplexRationals})
+    @test @inferred(imag(im * p_r)) == p_r
+
+    re_p = @inferred real(p)
+    im_p = @inferred imag(p)
+    @test isreal(re_p)
+    @test isreal(im_p)
+    @test re_p + im * im_p == p
+    @test real(conj(p)) == re_p
+    @test imag(conj(p)) == -im_p
+    @test iszero(@inferred(real(z)))
+    @test iszero(@inferred(imag(z)))
+    @test real(typeof(p_c)) === typeof(re_c)
+    p_f = 1.5 * φc + 0.5im * bar(φc)
+    @test @inferred(real(p_f)) isa KC.BackgroundPolynomial{ComplexF64}
+    @test @inferred(imag(p_f)) isa KC.BackgroundPolynomial{ComplexF64}
+    @test real(p_f) + im * imag(p_f) == p_f
 end
 
 @qfields real_φ::Boson
@@ -298,6 +339,14 @@ end
     @test_throws ArgumentError KC.shift_field(bar(ψ1) * ψ1, yuk_ψ => :η)
     @test_throws ArgumentError KC.shift_field(bar(ψ1) * ψ1, ψ1 => :η)
     @test_throws ArgumentError KC.shift_field(yuk_χ[Classical] * bar(ψ1) * ψ1, yuk_ψ => :η)
+
+    # Duplicate shift rules for the same (family, keldysh) are rejected; distinct components allowed
+    @test_throws ArgumentError KC.shift_field(c * bar(q), bec_ψ => :φ, bec_ψ => :χ)
+    @test_throws ArgumentError KC.shift_field(c * bar(q), c => φc, c => 2 * φc)
+    @test_throws ArgumentError KC.shift_field(c * bar(q), c => φc, bar(c) => bar(φc))
+    @test_throws ArgumentError KC.shift_field(c * bar(q), bec_ψ => :φ, c => φc)
+    @test Set(KC.terms(KC.shift_field(c * bar(q), c => φc, q => φq))) ==
+        Set(KC.terms(KC.shift_field(c * bar(q), bec_ψ => :φ)))
 end
 
 @testset "Mixed Bose-Fermi Yukawa condensate shift" begin

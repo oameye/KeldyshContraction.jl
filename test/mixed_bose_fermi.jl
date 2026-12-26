@@ -306,3 +306,44 @@ end
     @test off_val ≈ off_expected rtol = 1e-13
     @test dist_val ≈ dist_expected rtol = 1e-13
 end
+
+@testset "Mixed LagrangianSum target_family and DressedPropagator" begin
+    ψ1, ψ2 = mbf_ψ[One], mbf_ψ[Two]
+    φc, φq = mbf_φ[Classical], mbf_φ[Quantum]
+
+    L_bf1 = InteractionLagrangian(
+        (bar(ψ1) * ψ2 + bar(ψ2) * ψ1) * (bar(φc) * φq + bar(φq) * φc) +
+        (bar(ψ1) * ψ1 + bar(ψ2) * ψ2) * (bar(φc) * φc + bar(φq) * φq),
+        :g1,
+    )
+    L_bf2 = InteractionLagrangian(
+        (1 // 2) * (
+            (bar(ψ1) * ψ2 + bar(ψ2) * ψ1) * (bar(φc) * φq + bar(φq) * φc) -
+            (bar(ψ1) * ψ1 + bar(ψ2) * ψ2) * (bar(φc) * φc + bar(φq) * φq)
+        ),
+        :g2,
+    )
+    Ls = L_bf1 + L_bf2
+    @test Ls isa KC.LagrangianSum{Rational{Int},Mixed}
+
+    @test @inferred(KC.target_family(Ls, mbf_ψ)) == KC.promote_family(Mixed, mbf_ψ)
+    @test @inferred(KC.target_family(Ls, mbf_φ)) == KC.promote_family(Mixed, mbf_φ)
+    @test @inferred(KC.target_family(Ls, KC.promote_family(Mixed, mbf_ψ))) ==
+        KC.promote_family(Mixed, mbf_ψ)
+    @test_throws ArgumentError KC.target_family(Ls, mbf_χ)
+    @test_throws ArgumentError KC.target_family(Ls, KC.promote_family(Mixed, mbf_χ))
+
+    Gsum_ψ = DressedPropagator(Ls, Val(1), Val(3); target=mbf_ψ, simplify=false)
+    Gsum_φ = DressedPropagator(Ls, Val(1), Val(3); target=mbf_φ, simplify=false)
+    @test Gsum_ψ[:g1] ==
+        DressedPropagator(L_bf1, Val(1), Val(3); target=mbf_ψ, simplify=false)
+    @test Gsum_ψ[:g2] ==
+        DressedPropagator(L_bf2, Val(1), Val(3); target=mbf_ψ, simplify=false)
+    @test Gsum_φ[:g1] ==
+        DressedPropagator(L_bf1, Val(1), Val(3); target=mbf_φ, simplify=false)
+    @test Gsum_φ[:g2] ==
+        DressedPropagator(L_bf2, Val(1), Val(3); target=mbf_φ, simplify=false)
+
+    @test_throws ArgumentError DressedPropagator(Ls, Val(1), Val(3))
+    @test_throws ArgumentError DressedPropagator(Ls, Val(1), Val(3); target=mbf_χ)
+end

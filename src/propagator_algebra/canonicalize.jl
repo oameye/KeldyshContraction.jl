@@ -2,10 +2,22 @@
     advanced_to_retarded(x, prefactor)
 
 Apply the transformation ``G^A(y,y)=-G^R(y,y)`` to equal-position contractions.
+For a self-conjugate bosonic field with identical endpoint derivatives, Bose symmetry
+``G^A(y,y)=+G^R(y,y)`` together with ``G^A(y,y)=-G^R(y,y)`` implies ``G^R(y,y)=G^A(y,y)=0``,
+so the diagram prefactor is set to zero.
 """
 function advanced_to_retarded(
     x::Vector{Contraction{S}}, prefactor::Number
 ) where {S<:Statistics}
+    for c in x
+        if same_position(c) &&
+            is_bosonic(c.out) &&
+            is_self_conjugate(c.out) &&
+            (is_retarded(c) || is_advanced(c)) &&
+            isequal(derivative_multiindex(c.out), derivative_multiindex(c.in))
+            return x, zero(prefactor)
+        end
+    end
     ff(c::Contraction{S}) = is_advanced(c) && same_position(c)
     adv_idx = findall(ff, x)
     if isempty(adv_idx)
@@ -35,8 +47,16 @@ function sort_by_position_and_type(
 )::Float64 where {S<:Statistics}
     return sort_by_position_and_type(Contraction(p))
 end
-sort_by_position_and_type(p::Edge)::Float64 =
-    sort_by_position_and_type(Contraction(fields(p)))
+function sort_by_position_and_type(p::Edge)::Float64
+    if is_out(p.out) || is_out(p.in)
+        return -Inf
+    elseif is_in(p.out) || is_in(p.in)
+        return Inf
+    else
+        i, j = integer_positions(p)
+        return float(pairing(i, j) * 4 + Int(propagator_type(p)))
+    end
+end
 
 @inline function field_state_color(f::Field)::UInt64
     derivative = UInt64(derivative_multiindex(f).orders)

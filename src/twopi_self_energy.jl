@@ -70,6 +70,24 @@ Base.iterate(Σ::TwoPISelfEnergyFunctional, state) = iterate(Σ.diagrams, state)
 """Return a copy of the exact formal 2PI self-energy derivative terms."""
 twopi_self_energy_terms(Σ::TwoPISelfEnergyFunctional) = copy(Σ.diagrams)
 
+function Base.isequal(
+    a::TwoPISelfEnergyFunctional{C,S,O,E,E2}, b::TwoPISelfEnergyFunctional{C,S,O,E,E2}
+) where {C<:Number,S<:Statistics,O,E,E2}
+    return isequal(a.diagrams, b.diagrams) &&
+           isequal(a.parameter, b.parameter) &&
+           isequal(a.target, b.target)
+end
+function Base.:(==)(
+    a::TwoPISelfEnergyFunctional{C,S,O,E,E2}, b::TwoPISelfEnergyFunctional{C,S,O,E,E2}
+) where {C<:Number,S<:Statistics,O,E,E2}
+    return isequal(a, b)
+end
+function Base.hash(Σ::TwoPISelfEnergyFunctional, h::UInt)
+    return hash(
+        TwoPISelfEnergyFunctional, hash(Σ.target, hash(Σ.parameter, hash(Σ.diagrams, h)))
+    )
+end
+
 function _twopi_cut_anchors(cut::Contraction{S}) where {S<:Statistics}
     if is_self_conjugate(cut.out)
         # In Σ_{row, col}(x, x') = 2i δΓ₂/δG_{col, row}(x', x), cut.in sits at x (Out)
@@ -191,7 +209,7 @@ end
 end
 
 function _nambu_visit_causal_position(
-    vs, current::Int8, visited::UInt128, active::UInt128
+    vs::AbstractVector{<:Contraction}, current::Int8, visited::UInt128, active::UInt128
 )::Tuple{Bool,UInt128}
     current_bit = causal_position_bit(current)
     visited |= current_bit
@@ -218,7 +236,7 @@ function _nambu_visit_causal_position(
     return false, visited
 end
 
-function _nambu_has_zero_loop(vs)::Bool
+function _nambu_has_zero_loop(vs::AbstractVector{<:Contraction})::Bool
     visited = zero(UInt128)
     self_positions = zero(UInt128)
     for contraction in vs
@@ -245,14 +263,17 @@ function _nambu_has_zero_loop(vs)::Bool
     return false
 end
 
-function _twopi_nambu_internal_is_physical(contractions)::Bool
+function _twopi_nambu_internal_is_physical(
+    contractions::AbstractVector{C}
+)::Bool where {C<:Contraction}
     for c in contractions
-        same_field_family(c.out, c.in) || return false
-        is_physical_propagator(c) || return false
-        _nambu_structural_zero(c) && return false
-        if isequal(position(c.out), position(c.in)) && is_bulk(c)
-            diff_reg = subtraction(regularisations(c))
-            pt = _nambu_propagator_type(c)
+        c_con = c::Contraction
+        same_field_family(c_con.out, c_con.in) || return false
+        is_physical_propagator(c_con) || return false
+        _nambu_structural_zero(c_con) && return false
+        if isequal(position(c_con.out), position(c_con.in)) && is_bulk(c_con)
+            diff_reg = subtraction(regularisations(c_con))
+            pt = _nambu_propagator_type(c_con)
             if diff_reg < 0 && pt === PropagatorType.Retarded
                 return false
             elseif diff_reg > 0 && pt === PropagatorType.Advanced
@@ -574,6 +595,78 @@ statistics(::NambuTwoPISelfEnergy{C,S}) where {C,S} = S
 parameters(Σ::NambuTwoPISelfEnergy) = Σ.parameter
 target_family(Σ::NambuTwoPISelfEnergy) = Σ.target
 
+function Base.isequal(
+    a::NambuTwoPISelfEnergy{C,S,O,E,E2}, b::NambuTwoPISelfEnergy{C,S,O,E,E2}
+) where {C<:Number,S<:Statistics,O,E,E2}
+    return isequal(a.normal, b.normal) &&
+           isequal(a.anomalous, b.anomalous) &&
+           isequal(a.anomalous_bar, b.anomalous_bar) &&
+           isequal(a.normal_transpose, b.normal_transpose) &&
+           isequal(a.parameter, b.parameter) &&
+           isequal(a.target, b.target)
+end
+function Base.:(==)(
+    a::NambuTwoPISelfEnergy{C,S,O,E,E2}, b::NambuTwoPISelfEnergy{C,S,O,E,E2}
+) where {C<:Number,S<:Statistics,O,E,E2}
+    return isequal(a, b)
+end
+function Base.hash(Σ::NambuTwoPISelfEnergy, h::UInt)
+    h = hash(NambuTwoPISelfEnergy, h)
+    h = hash(Σ.normal, h)
+    h = hash(Σ.anomalous, h)
+    h = hash(Σ.anomalous_bar, h)
+    h = hash(Σ.normal_transpose, h)
+    h = hash(Σ.parameter, h)
+    return hash(Σ.target, h)
+end
+
+function Base.show(io::IO, Σ::NambuTwoPISelfEnergy{C,S,O,E,E2}) where {C,S,O,E,E2}
+    return print(
+        io,
+        "NambuTwoPISelfEnergy{",
+        S,
+        ", order=",
+        O,
+        ", internal_edges=",
+        E,
+        "}(target=",
+        name(Σ.target),
+        ", normal=",
+        length(Σ.normal),
+        ", anomalous=",
+        length(Σ.anomalous),
+        ", anomalous_bar=",
+        length(Σ.anomalous_bar),
+        ", normal_transpose=",
+        length(Σ.normal_transpose),
+        ")",
+    )
+end
+
+function Base.show(
+    io::IO, ::MIME"text/plain", Σ::NambuTwoPISelfEnergy{C,S,O,E,E2}
+) where {C,S,O,E,E2}
+    println(
+        io,
+        "NambuTwoPISelfEnergy{",
+        S,
+        "} (order=",
+        O,
+        ", internal_edges=",
+        E,
+        ", target=",
+        name(Σ.target),
+        ", parameter=",
+        Σ.parameter,
+        "):",
+    )
+    println(io, "  Σ₁₁ (normal):           ", length(Σ.normal), " terms")
+    println(io, "  Σ₁₂ (anomalous):        ", length(Σ.anomalous), " terms")
+    println(io, "  Σ₂₁ (anomalous_bar):    ", length(Σ.anomalous_bar), " terms")
+    print(io, "  Σ₂₂ (normal_transpose): ", length(Σ.normal_transpose), " terms")
+    return nothing
+end
+
 function matrix(Σ::NambuTwoPISelfEnergy{C,S,O,E,E2}) where {C<:Number,S<:Statistics,O,E,E2}
     T = TwoPISelfEnergyFunctional{C,S,O,E,E2}
     result = Matrix{T}(undef, 2, 2)
@@ -621,19 +714,19 @@ function _twopi_physical_component(row::KeldyshIndex.T, column::KeldyshIndex.T):
     return error("unknown Keldysh self-energy component")
 end
 
-function _twopi_internal_is_physical(contractions)
+function _twopi_internal_is_physical(contractions::AbstractVector{<:Contraction})::Bool
     all(contraction_filter, contractions) || return false
     all(regular, contractions) || return false
-    return !has_zero_loop(collect(contractions))
+    return !has_zero_loop(contractions)
 end
 
 """
     physical_self_energy(Σ₂PI)
 
-Restrict a formal bosonic 2PI self-energy derivative to the physical Keldysh propagator manifold.
-The structural ``Σ_cl,cl`` component is discarded, residual internal quantum--quantum propagators
-and causal zero loops vanish, and surviving components are converted to the existing
-[`SelfEnergy`](@ref) representation.
+Restrict a formal 2PI self-energy derivative to the physical Keldysh propagator manifold.
+The structural zero component is discarded, residual internal nonphysical propagators and
+causal zero loops vanish, and surviving components (including physical anomalous internal
+lines when present) are converted to the existing [`SelfEnergy`](@ref) representation.
 
 Physical projection is deliberately separate from [`twopi_self_energy`](@ref): cutting a formal
 `G_qq` line is what generates the physical Keldysh self-energy ``Σ_qq``.
@@ -652,9 +745,10 @@ function physical_self_energy(
         component = _twopi_physical_component(formal_diagram.row, formal_diagram.column)
         iszero(component) && continue
         internal = formal_diagram.contractions
-        _twopi_internal_is_physical(internal) || continue
+        _twopi_nambu_internal_is_physical(internal) || continue
         E > 0 || throw(ArgumentError("cannot project a zero-line 2PI self-energy diagram"))
-        diagram = Diagram(collect(internal), Val(E), Val(E2))
+        edges = Edge{Boson}[Edge(c.out, c.in, _nambu_propagator_type(c)) for c in internal]
+        diagram = Diagram(edges, Val(E), Val(E2))
         if component == 0x01
             push!(components[PropagatorType.Retarded], diagram, coefficient)
         elseif component == 0x02
@@ -677,10 +771,64 @@ function physical_self_energy(
 end
 
 """
+    physical_self_energy(Σ::TwoPISelfEnergyFunctional{C,Fermion})
+
+Project a normal (`channel=:normal`) or self-conjugate Majorana fermionic 2PI self-energy
+functional onto the physical [`SelfEnergy`](@ref) representation. For anomalous or
+transposed complex-fermion Nambu blocks (which carry distinct Larkin-Ovchinnikov structural
+zeros), use [`nambu_twopi_self_energy`](@ref) with `physical=true`.
+"""
+function physical_self_energy(
+    Σ::TwoPISelfEnergyFunctional{C,Fermion,O,E,E2}
+) where {C<:Number,O,E,E2}
+    D = Diagrams{C,Fermion,E,E2}
+    components = SmallCollections.SmallDict{3,PropagatorType.T,D}((
+        PropagatorType.Advanced => D(),
+        PropagatorType.Retarded => D(),
+        PropagatorType.Keldysh => D(),
+    ))
+
+    majorana_target = is_self_conjugate(target_family(Σ))
+    for (formal_diagram, coefficient) in Σ
+        component = if majorana_target
+            _twopi_physical_component_majorana(formal_diagram.row, formal_diagram.column)
+        else
+            _twopi_physical_component_fermion(formal_diagram.row, formal_diagram.column)
+        end
+        iszero(component) && continue
+        internal = formal_diagram.contractions
+        _twopi_nambu_internal_is_physical(internal) || continue
+        E > 0 || throw(ArgumentError("cannot project a zero-line 2PI self-energy diagram"))
+        edges = Edge{Fermion}[
+            Edge(c.out, c.in, _nambu_propagator_type(c)) for c in internal
+        ]
+        diagram = Diagram(edges, Val(E), Val(E2))
+        if component == 0x01
+            push!(components[PropagatorType.Retarded], diagram, coefficient)
+        elseif component == 0x02
+            push!(components[PropagatorType.Advanced], diagram, coefficient)
+        else
+            push!(components[PropagatorType.Keldysh], diagram, coefficient)
+        end
+    end
+
+    _simplify_prefactors!(components[PropagatorType.Keldysh])
+    _simplify_prefactors!(components[PropagatorType.Retarded])
+    _simplify_prefactors!(components[PropagatorType.Advanced])
+    return SelfEnergy{C,Fermion,O,E,E2}(
+        components[PropagatorType.Keldysh],
+        components[PropagatorType.Retarded],
+        components[PropagatorType.Advanced],
+        parameters(Σ),
+        target_family(Σ),
+    )
+end
+
+"""
     SelfEnergy(Γ₂::TwoPIEffectiveAction, target::FieldFamily)
 
-Lower a bosonic 2PI effective action to KC's ordinary physical [`SelfEnergy`](@ref)
-representation for `target`.
+Lower a bosonic or self-conjugate fermionic 2PI effective action to KC's ordinary physical
+[`SelfEnergy`](@ref) representation for `target`.
 
 This is the high-level 2PI counterpart of `SelfEnergy(G::DressedPropagator)`. It is deliberately
 a thin semantic lowering through [`twopi_self_energy`](@ref) followed by
@@ -692,16 +840,32 @@ function SelfEnergy(
     return physical_self_energy(twopi_self_energy(Γ, target))
 end
 
+function SelfEnergy(
+    Γ::TwoPIEffectiveAction{C,Fermion,O,E,E2}, target::FieldFamily{Fermion}
+) where {C<:Number,O,E,E2}
+    return physical_self_energy(twopi_self_energy(Γ, target))
+end
+
 """
     SelfEnergy(Γ₂::TwoPIEffectiveAction)
 
-Lower a single-family bosonic 2PI effective action to the ordinary physical
-[`SelfEnergy`](@ref) representation.
+Lower a single-family bosonic or self-conjugate fermionic 2PI effective action to the ordinary
+physical [`SelfEnergy`](@ref) representation.
 
 For a multi-family effective action, such as the Hubbard--Stratonovich `G²D` theory, the target
 family is physically meaningful and must be supplied explicitly with `SelfEnergy(Γ₂, target)`.
 """
 function SelfEnergy(Γ::TwoPIEffectiveAction{C,Boson,O,E,E2}) where {C<:Number,O,E,E2}
+    families = field_families(Γ)
+    length(families) == 1 || throw(
+        ArgumentError(
+            "a multi-family 2PI effective action requires an explicit self-energy target",
+        ),
+    )
+    return SelfEnergy(Γ, only(families))
+end
+
+function SelfEnergy(Γ::TwoPIEffectiveAction{C,Fermion,O,E,E2}) where {C<:Number,O,E,E2}
     families = field_families(Γ)
     length(families) == 1 || throw(
         ArgumentError(

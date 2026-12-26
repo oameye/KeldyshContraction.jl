@@ -231,6 +231,8 @@ end
 )::Bool where {S<:Statistics}
     if _is_bosonic_family(S, target1)
         return !(row1 === Classical && col1 === Classical)
+    elseif is_self_conjugate(target1)
+        return !(row1 === One && col1 === One)
     else
         return !(row1 === Two && col1 === One)
     end
@@ -243,6 +245,8 @@ end
     # so the cut propagator is G_{col2, row2}.
     if _is_bosonic_family(S, target2)
         return !(col2 === Quantum && row2 === Quantum)
+    elseif is_self_conjugate(target2)
+        return !(col2 === Two && row2 === Two)
     else
         return !(col2 === Two && row2 === One)
     end
@@ -253,7 +257,8 @@ end
 
 Restrict a formal 2PI [`BetheSalpeterKernel`](@ref) to the physical Keldysh propagator
 manifold: structural-zero self-energy components, structural-zero cut propagators, internal
-quantum-quantum (or fermionic `(Two, One)`) propagators, and causal zero loops are removed.
+quantum-quantum (or fermionic `(Two, One)` / Majorana `(Two, Two)`) propagators, and causal
+zero loops are removed.
 """
 function physical_bethe_salpeter_kernel(
     Λ::BetheSalpeterKernel{C,S,O,E,E2}
@@ -264,7 +269,7 @@ function physical_bethe_salpeter_kernel(
         _bs_se_component_is_physical(S, Λ.target1, row1, col1) || continue
         _bs_prop_cut_is_physical(S, Λ.target2, row2, col2) || continue
         if E > 0
-            _twopi_internal_is_physical(diagram.contractions) || continue
+            _twopi_nambu_internal_is_physical(diagram.contractions) || continue
         end
         filtered[diagram] = coeff
     end
@@ -277,6 +282,39 @@ end
 #  Construction from TwoPIEffectiveAction
 ##########################################
 
+@inline function _bs_is_symmetric_line(cut::Contraction)::Bool
+    return _twopi_contraction_kind(cut) !== :normal
+end
+
+@inline function _bs_swap_sign(cut::Contraction)::Int8
+    return is_bosonic(cut.out) ? Int8(1) : Int8(-1)
+end
+
+@inline function _bs_cut_endpoints(cut::Contraction)::Tuple{Position,Position}
+    if is_self_conjugate(cut.out)
+        return (position(cut.in), position(cut.out))
+    end
+    return (position(cut.out), position(cut.in))
+end
+
+function _canonical_bs_diagram_with_sign(
+    rem::Vector{Contraction{S}},
+    ext_positions::Vector{Position},
+    keldysh::NTuple{4,KeldyshIndex.T},
+    ::Val{O},
+    ::Val{ER},
+    ::Val{E2},
+)::Tuple{BetheSalpeterDiagram{S,ER,E2},Int8} where {S<:Statistics,O,ER,E2}
+    canon_ext, canon_rem, _ = _canonicalize_open_graph(ext_positions, rem, Val(O))
+    endpoint_sign = _canonicalize_symmetric_endpoints!(canon_rem)
+    sort!(canon_rem; lt=wick_contraction_isless)
+    fixed_rem = _fixed_vector(canon_rem, Val(ER))
+    topo = _safe_topology_signature(canon_rem, Val(O), Val(E2))
+    attachments = (canon_ext[1], canon_ext[2], canon_ext[3], canon_ext[4])
+    return BetheSalpeterDiagram{S,ER,E2}(fixed_rem, attachments, keldysh, topo),
+    endpoint_sign
+end
+
 function _canonical_bs_diagram(
     rem::Vector{Contraction{S}},
     ext_positions::Vector{Position},
@@ -285,12 +323,76 @@ function _canonical_bs_diagram(
     ::Val{ER},
     ::Val{E2},
 ) where {S<:Statistics,O,ER,E2}
-    canon_ext, canon_rem, _ = _canonicalize_open_graph(ext_positions, rem, Val(O))
-    sort!(canon_rem; lt=wick_contraction_isless)
-    fixed_rem = _fixed_vector(canon_rem, Val(ER))
-    topo = _safe_topology_signature(canon_rem, Val(O), Val(E2))
-    attachments = (canon_ext[1], canon_ext[2], canon_ext[3], canon_ext[4])
-    return BetheSalpeterDiagram{S,ER,E2}(fixed_rem, attachments, keldysh, topo)
+    return first(
+        _canonical_bs_diagram_with_sign(
+            rem, ext_positions, keldysh, Val(O), Val(ER), Val(E2)
+        ),
+    )
+end
+
+function _accumulate_bs_diagram!(
+    diagrams::Dict{BetheSalpeterDiagram{S,ER,E2},C},
+    rem::Vector{Contraction{S}},
+    out1::Position,
+    in1::Position,
+    row1::KeldyshIndex.T,
+    col1::KeldyshIndex.T,
+    cut2::Contraction{S},
+    weight::C,
+    ::Val{O},
+    ::Val{ER},
+    ::Val{E2},
+) where {C<:Number,S<:Statistics,O,ER,E2}
+    out2, in2 = _bs_cut_endpoints(cut2)
+    ext_positions = Position[out1, in1, out2, in2]
+    keldysh = (row1, col1, keldysh_index(cut2.in), keldysh_index(cut2.out))
+    bs_diag, endpoint_sign = _canonical_bs_diagram_with_sign(
+        rem, ext_positions, keldysh, Val(O), Val(ER), Val(E2)
+    )
+    contribution = _simplify(weight * Int(endpoint_sign))
+    combined = _simplify(get(diagrams, bs_diag, zero(C)) + contribution)
+    if iszero(combined)
+        delete!(diagrams, bs_diag)
+    else
+        diagrams[bs_diag] = combined
+    end
+    return nothing
+end
+
+function _accumulate_bs_cut2!(
+    diagrams::Dict{BetheSalpeterDiagram{S,ER,E2},C},
+    rem::Vector{Contraction{S}},
+    out1::Position,
+    in1::Position,
+    row1::KeldyshIndex.T,
+    col1::KeldyshIndex.T,
+    cut2::Contraction{S},
+    weight::C,
+    ::Val{O},
+    ::Val{ER},
+    ::Val{E2},
+) where {C<:Number,S<:Statistics,O,ER,E2}
+    _accumulate_bs_diagram!(
+        diagrams, rem, out1, in1, row1, col1, cut2, weight, Val(O), Val(ER), Val(E2)
+    )
+    if _bs_is_symmetric_line(cut2)
+        rev_cut2 = Contraction(cut2.in, cut2.out)
+        rev_weight = _simplify(weight * Int(_bs_swap_sign(cut2)))
+        _accumulate_bs_diagram!(
+            diagrams,
+            rem,
+            out1,
+            in1,
+            row1,
+            col1,
+            rev_cut2,
+            rev_weight,
+            Val(O),
+            Val(ER),
+            Val(E2),
+        )
+    end
+    return nothing
 end
 
 """
@@ -306,11 +408,14 @@ Compute the 2PI four-point irreducible Bethe-Salpeter kernel
 
 by cutting every ordered pair of distinct internal propagator lines `(i, j)` of `Γ₂` matching
 `(target1, target2)`. The four open endpoints remain distinguished during canonicalization so
-all distinct exchange and ladder channels are preserved with exact symmetry factors.
+all distinct exchange and ladder channels are preserved with exact symmetry factors. Self-conjugate
+and anomalous propagator lines are cut in both endpoint orientations with the statistics exchange
+sign (`+1` for bosons, `-1` for fermions), matching [`twopi_self_energy`](@ref) and
+[`nambu_twopi_self_energy`](@ref).
 
-When `physical=false` (the default), formal full-propagator components are retained (matching
-[`twopi_self_energy`](@ref)). Set `physical=true` or call
-[`physical_bethe_salpeter_kernel`](@ref) to project onto the physical Keldysh manifold.
+When `physical=false` (the default), formal full-propagator components are retained. Set
+`physical=true` or call [`physical_bethe_salpeter_kernel`](@ref) to project onto the physical
+Keldysh manifold.
 """
 function bethe_salpeter_kernel(
     Γ::TwoPIEffectiveAction{C,S,O,E,E2},
@@ -329,7 +434,7 @@ function bethe_salpeter_kernel(
     (t1 in fams && t2 in fams) ||
         throw(ArgumentError("target field family is absent from the 2PI effective action"))
 
-    derivative_factor = _twopi_derivative_factor(S, t1, C)
+    derivative_factor = _nambu_derivative_factor(t1, C)
     ER = E - 2
     diagrams = Dict{BetheSalpeterDiagram{S,ER,E2},C}()
 
@@ -338,6 +443,8 @@ function bethe_salpeter_kernel(
         for i in eachindex(cs)
             cut1 = cs[i]
             isequal(field_family(cut1.out), t1) || continue
+            base_weight = _simplify(derivative_factor * coeff)
+            sym1 = _bs_is_symmetric_line(cut1)
             for j in eachindex(cs)
                 j == i && continue
                 cut2 = cs[j]
@@ -350,27 +457,37 @@ function bethe_salpeter_kernel(
                     push!(rem, cs[k])
                 end
 
-                ext_positions = Position[
-                    position(cut1.out),
-                    position(cut1.in),
-                    position(cut2.out),
-                    position(cut2.in),
-                ]
-                keldysh = (
+                out1, in1 = _bs_cut_endpoints(cut1)
+                _accumulate_bs_cut2!(
+                    diagrams,
+                    rem,
+                    out1,
+                    in1,
                     keldysh_index(cut1.in),
                     keldysh_index(cut1.out),
-                    keldysh_index(cut2.in),
-                    keldysh_index(cut2.out),
+                    cut2,
+                    base_weight,
+                    Val(O),
+                    Val(ER),
+                    Val(E2),
                 )
-                bs_diag = _canonical_bs_diagram(
-                    rem, ext_positions, keldysh, Val(O), Val(ER), Val(E2)
-                )
-                contribution = _simplify(derivative_factor * coeff)
-                combined = _simplify(get(diagrams, bs_diag, zero(C)) + contribution)
-                if iszero(combined)
-                    delete!(diagrams, bs_diag)
-                else
-                    diagrams[bs_diag] = combined
+                if sym1
+                    rev_cut1 = Contraction(cut1.in, cut1.out)
+                    rev_out1, rev_in1 = _bs_cut_endpoints(rev_cut1)
+                    rev_weight = _simplify(base_weight * Int(_bs_swap_sign(cut1)))
+                    _accumulate_bs_cut2!(
+                        diagrams,
+                        rem,
+                        rev_out1,
+                        rev_in1,
+                        keldysh_index(rev_cut1.in),
+                        keldysh_index(rev_cut1.out),
+                        cut2,
+                        rev_weight,
+                        Val(O),
+                        Val(ER),
+                        Val(E2),
+                    )
                 end
             end
         end
@@ -407,40 +524,109 @@ function _infer_self_energy_anchors(
 )::Tuple{Position,Position} where {S<:Statistics,O}
     O == 1 && return (Bulk(1), Bulk(1))
 
-    # Check oriented degree imbalance for `target`: cutting an edge `out -> in` reduces
-    # `out_count[out]` by 1 and `in_count[in]` by 1, so `out - in` is -1 at `out` and +1 at `in`.
-    out_counts = zeros(Int, O)
-    in_counts = zeros(Int, O)
-    for c in cs
-        isequal(field_family(c.out), target) || continue
-        out_counts[Int(index(position(c.out)))] += 1
-        in_counts[Int(index(position(c.in)))] += 1
-    end
-    imbalance = out_counts .- in_counts
-    if count(==(-1), imbalance) == 1 && count(==(1), imbalance) == 1
-        v_out = findfirst(==(-1), imbalance)
-        v_in = findfirst(==(1), imbalance)
-        return (Bulk(v_out), Bulk(v_in))
+    # 1. For oriented (non-self-conjugate) targets, check oriented degree imbalance on
+    #    `target` edges: cutting an edge `out -> in` leaves `out - in == -1` at `out`
+    #    and `+1` at `in`.
+    if !is_self_conjugate(target)
+        out_counts = zeros(Int, O)
+        in_counts = zeros(Int, O)
+        for c in cs
+            isequal(field_family(c.out), target) || continue
+            out_counts[Int(index(position(c.out)))] += 1
+            in_counts[Int(index(position(c.in)))] += 1
+        end
+        v_out = 0
+        v_in = 0
+        n_neg = 0
+        n_pos = 0
+        @inbounds for v in 1:O
+            d = out_counts[v] - in_counts[v]
+            if d == -1
+                v_out = v
+                n_neg += 1
+            elseif d == 1
+                v_in = v
+                n_pos += 1
+            end
+        end
+        if n_neg == 1 && n_pos == 1
+            return (Bulk(v_out), Bulk(v_in))
+        end
     end
 
-    # Fallback: check total degree deficit across all families (uniform-valence vertices).
-    total_out = zeros(Int, O)
-    total_in = zeros(Int, O)
+    # 2. Check undirected total degree deficit across all families for uniform-valence
+    #    interactions (total internal half-edges + 2 amputated legs = O * valence).
+    deg = zeros(Int, O)
     for c in cs
-        total_out[Int(index(position(c.out)))] += 1
-        total_in[Int(index(position(c.in)))] += 1
+        deg[Int(index(position(c.out)))] += 1
+        deg[Int(index(position(c.in)))] += 1
     end
-    valence, rem = divrem(length(cs) + 1, O)
-    if iszero(rem) && count(<(valence), total_out) == 1 && count(<(valence), total_in) == 1
-        v_out = findfirst(<(valence), total_out)
-        v_in = findfirst(<(valence), total_in)
-        return (Bulk(v_out), Bulk(v_in))
+    valence, rem = divrem(2 * length(cs) + 2, O)
+    if iszero(rem)
+        v_double = 0
+        n_double = 0
+        v_first = 0
+        v_second = 0
+        n_single = 0
+        valid = true
+        @inbounds for v in 1:O
+            def = valence - deg[v]
+            if def < 0
+                valid = false
+                break
+            elseif def == 2
+                v_double = v
+                n_double += 1
+            elseif def == 1
+                if n_single == 0
+                    v_first = v
+                else
+                    v_second = v
+                end
+                n_single += 1
+            elseif def != 0
+                valid = false
+                break
+            end
+        end
+        if valid && n_double == 1 && n_single == 0
+            return (Bulk(v_double), Bulk(v_double))
+        elseif valid && n_double == 0 && n_single == 2
+            if !is_self_conjugate(target)
+                total_out = zeros(Int, O)
+                total_in = zeros(Int, O)
+                for c in cs
+                    total_out[Int(index(position(c.out)))] += 1
+                    total_in[Int(index(position(c.in)))] += 1
+                end
+                half_val, half_rem = divrem(valence, 2)
+                if iszero(half_rem)
+                    v_out = 0
+                    v_in = 0
+                    n_out = 0
+                    n_in = 0
+                    @inbounds for v in 1:O
+                        if total_out[v] < half_val
+                            v_out = v
+                            n_out += 1
+                        end
+                        if total_in[v] < half_val
+                            v_in = v
+                            n_in += 1
+                        end
+                    end
+                    if n_out == 1 && n_in == 1
+                        return (Bulk(v_out), Bulk(v_in))
+                    end
+                end
+            end
+            # Canonicalization of the 2PI self-energy places the Out-anchored vertex at
+            # Bulk(1), so when one of the two deficit-1 vertices is Bulk(1), it is the Out
+            # anchor and the other is the In anchor.
+            v_first == 1 && return (Bulk(v_first), Bulk(v_second))
+        end
     end
 
-    # For O == 2 with symmetric vertices (e.g. bosonic polarization in Yukawa/HS),
-    # canonicalization of the 2PI self-energy places the Out-anchored vertex at Bulk(1)
-    # and the In-anchored vertex at Bulk(2).
-    O == 2 && return (Bulk(1), Bulk(2))
     return throw(
         ArgumentError(
             "cannot uniquely infer amputated external attachment vertices for self-energy of order $O",
@@ -483,19 +669,19 @@ function bethe_salpeter_kernel(
                 push!(rem, cs[k])
             end
 
-            ext_positions = Position[out1, in1, position(cut2.out), position(cut2.in)]
-            keldysh = (
-                se_diag.row, se_diag.column, keldysh_index(cut2.in), keldysh_index(cut2.out)
+            _accumulate_bs_cut2!(
+                diagrams,
+                rem,
+                out1,
+                in1,
+                se_diag.row,
+                se_diag.column,
+                cut2,
+                coeff,
+                Val(O),
+                Val(ER),
+                Val(E2),
             )
-            bs_diag = _canonical_bs_diagram(
-                rem, ext_positions, keldysh, Val(O), Val(ER), Val(E2)
-            )
-            combined = _simplify(get(diagrams, bs_diag, zero(C)) + coeff)
-            if iszero(combined)
-                delete!(diagrams, bs_diag)
-            else
-                diagrams[bs_diag] = combined
-            end
         end
     end
 
@@ -514,6 +700,14 @@ function _se_component_keldysh(
         else
             return (Quantum, Quantum)
         end
+    elseif is_self_conjugate(target)
+        if prop_type === PropagatorType.Retarded
+            return (Two, One)
+        elseif prop_type === PropagatorType.Advanced
+            return (One, Two)
+        else
+            return (Two, Two)
+        end
     else
         if prop_type === PropagatorType.Retarded
             return (One, One)
@@ -528,14 +722,26 @@ end
 """
     bethe_salpeter_kernel(Σ::SelfEnergy, target2::FieldFamily)
 
-Compute the physical Bethe-Salpeter kernel ``\\Lambda = \\delta \\Sigma / \\delta G^{(b)}`` by
-cutting one internal propagator line matching `target2` from a physical [`SelfEnergy`](@ref).
+Compute the subset of physical Bethe-Salpeter kernel diagrams
+``\\Lambda = \\delta \\Sigma / \\delta G^{(b)}`` obtained by cutting one internal propagator
+line matching `target2` from an already-projected physical [`SelfEnergy`](@ref).
+
+!!! warning "Incomplete physical kernel when cutting breaks causal zero loops"
+    Because `Σ::SelfEnergy` has already discarded diagrams containing causal zero loops on
+    the physical Keldysh manifold, cutting a second propagator line from `Σ` silently omits
+    every valid Bethe-Salpeter diagram whose parent self-energy diagram contained a causal
+    zero loop that is broken by removing `target2` (for example, cutting one causal line of
+    a two-line causal loop in a 2-loop basketball or Yukawa self-energy).
+
+    For the complete physical 2PI Bethe-Salpeter kernel, differentiate the formal 2PI action
+    or formal 2PI self-energy first and project afterward:
+    `physical_bethe_salpeter_kernel(bethe_salpeter_kernel(Γ₂, target1, target2))` (or
+    `bethe_salpeter_kernel(Γ₂, target1, target2; physical=true)`).
 
 Because a lowered physical `SelfEnergy` does not retain external attachment labels explicitly,
-attachment vertices are inferred from U(1)-balanced vertex degrees (or the canonical
-`Bulk(1)` / `Bulk(2)` convention at order 2). For general higher-order charged interactions,
-differentiate the formal self-energy returned by [`twopi_self_energy`](@ref) or
-[`TwoPIEffectiveAction`](@ref) directly.
+attachment vertices are inferred from oriented `target1` degree imbalance or uniform-valence
+bulk vertex degree deficits. For non-uniform or higher-order interactions where anchors cannot
+be inferred uniquely, differentiate `Γ₂` or [`twopi_self_energy`](@ref) directly.
 """
 function bethe_salpeter_kernel(
     Σ::SelfEnergy{C,S,O,E,E2}, target2::FieldFamily
@@ -571,17 +777,19 @@ function bethe_salpeter_kernel(
                     push!(rem, cs[k])
                 end
 
-                ext_positions = Position[out1, in1, position(cut2.out), position(cut2.in)]
-                keldysh = (row1, col1, keldysh_index(cut2.in), keldysh_index(cut2.out))
-                bs_diag = _canonical_bs_diagram(
-                    rem, ext_positions, keldysh, Val(O), Val(ER), Val(E2)
+                _accumulate_bs_cut2!(
+                    diagrams,
+                    rem,
+                    out1,
+                    in1,
+                    row1,
+                    col1,
+                    cut2,
+                    coeff,
+                    Val(O),
+                    Val(ER),
+                    Val(E2),
                 )
-                combined = _simplify(get(diagrams, bs_diag, zero(C)) + coeff)
-                if iszero(combined)
-                    delete!(diagrams, bs_diag)
-                else
-                    diagrams[bs_diag] = combined
-                end
             end
         end
     end

@@ -173,6 +173,8 @@ end
         :matsubara_component,
         :right_mixing_component,
         :left_mixing_component,
+        :branch_component,
+        :keldysh_matrix,
         :langreth_product,
         :langreth_convolution,
         :asymptotic_keldysh_block,

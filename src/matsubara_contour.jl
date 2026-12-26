@@ -16,6 +16,78 @@ Branches:
     Matsubara = 2
 end
 
+_validate_block_shapes(r, a, l, g, m, rm, lm) = nothing
+
+function _validate_block_shapes(
+    r::AbstractMatrix,
+    a::AbstractMatrix,
+    l::AbstractMatrix,
+    g::AbstractMatrix,
+    m::AbstractMatrix,
+    rm::AbstractMatrix,
+    lm::AbstractMatrix,
+)
+    sr = size(r)
+    if size(a) != sr || size(l) != sr || size(g) != sr
+        throw(
+            DimensionMismatch(
+                "real-time components must have identical matrix sizes; got retarded=$sr, advanced=$(size(a)), lesser=$(size(l)), greater=$(size(g))",
+            ),
+        )
+    end
+    sm = size(m)
+    expected_rm = (sr[1], sm[2])
+    if size(rm) != expected_rm
+        throw(
+            DimensionMismatch(
+                "right_mixing matrix size $(size(rm)) does not match expected size $expected_rm from retarded ($sr) and matsubara ($sm)",
+            ),
+        )
+    end
+    expected_lm = (sm[1], sr[2])
+    if size(lm) != expected_lm
+        throw(
+            DimensionMismatch(
+                "left_mixing matrix size $(size(lm)) does not match expected size $expected_lm from matsubara ($sm) and retarded ($sr)",
+            ),
+        )
+    end
+    return nothing
+end
+
+_default_right_mixing(retarded, matsubara) = zero(retarded)
+_default_left_mixing(retarded, matsubara) = zero(retarded)
+
+function _default_right_mixing(retarded::AbstractMatrix, matsubara::AbstractMatrix)
+    out = similar(retarded, size(retarded, 1), size(matsubara, 2))
+    fill!(out, zero(eltype(retarded)))
+    return out
+end
+
+function _default_left_mixing(retarded::AbstractMatrix, matsubara::AbstractMatrix)
+    out = similar(retarded, size(matsubara, 1), size(retarded, 2))
+    fill!(out, zero(eltype(retarded)))
+    return out
+end
+
+function _default_right_mixing(retarded::AbstractArray, matsubara::AbstractArray)
+    size(retarded) == size(matsubara) && return zero(retarded)
+    return throw(
+        ArgumentError(
+            "cannot infer default right_mixing shape when retarded ($(size(retarded))) and matsubara ($(size(matsubara))) have different sizes; pass right_mixing explicitly",
+        ),
+    )
+end
+
+function _default_left_mixing(retarded::AbstractArray, matsubara::AbstractArray)
+    size(retarded) == size(matsubara) && return zero(retarded)
+    return throw(
+        ArgumentError(
+            "cannot infer default left_mixing shape when retarded ($(size(retarded))) and matsubara ($(size(matsubara))) have different sizes; pass left_mixing explicitly",
+        ),
+    )
+end
+
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -52,6 +124,20 @@ struct MatsubaraKeldyshBlock{S<:Statistics,T}
     right_mixing::T
     "Left-mixing component ``A^\\lceil(\\tau, t)``."
     left_mixing::T
+
+    function MatsubaraKeldyshBlock{S,T}(
+        retarded, advanced, lesser, greater, matsubara, right_mixing, left_mixing
+    ) where {S<:Statistics,T}
+        r = convert(T, retarded)
+        a = convert(T, advanced)
+        l = convert(T, lesser)
+        g = convert(T, greater)
+        m = convert(T, matsubara)
+        rm = convert(T, right_mixing)
+        lm = convert(T, left_mixing)
+        _validate_block_shapes(r, a, l, g, m, rm, lm)
+        return new{S,T}(r, a, l, g, m, rm, lm)
+    end
 end
 
 function _promote_block_components(r, a, l, g, m, rm, lm)
@@ -85,11 +171,60 @@ function MatsubaraKeldyshBlock(
     lesser,
     greater=lesser + retarded - advanced,
     matsubara=zero(retarded),
-    right_mixing=zero(retarded),
-    left_mixing=zero(retarded),
+    right_mixing=_default_right_mixing(retarded, matsubara),
+    left_mixing=_default_left_mixing(retarded, matsubara),
 ) where {S<:Statistics}
     return MatsubaraKeldyshBlock{S}(
         retarded, advanced, lesser, greater, matsubara, right_mixing, left_mixing
+    )
+end
+
+Base.eltype(::Type{MatsubaraKeldyshBlock{S,T}}) where {S<:Statistics,T} = T
+
+function Base.zero(A::MatsubaraKeldyshBlock{S,T}) where {S<:Statistics,T}
+    return MatsubaraKeldyshBlock{S,T}(
+        zero(A.retarded),
+        zero(A.advanced),
+        zero(A.lesser),
+        zero(A.greater),
+        zero(A.matsubara),
+        zero(A.right_mixing),
+        zero(A.left_mixing),
+    )
+end
+
+function Base.zero(::Type{MatsubaraKeldyshBlock{S,T}}) where {S<:Statistics,T}
+    z = zero(T)
+    return MatsubaraKeldyshBlock{S,T}(z, z, z, z, z, z, z)
+end
+
+function Base.iszero(A::MatsubaraKeldyshBlock)
+    return iszero(A.retarded) &&
+           iszero(A.advanced) &&
+           iszero(A.lesser) &&
+           iszero(A.greater) &&
+           iszero(A.matsubara) &&
+           iszero(A.right_mixing) &&
+           iszero(A.left_mixing)
+end
+
+function Base.convert(
+    ::Type{MatsubaraKeldyshBlock{S,T}}, A::MatsubaraKeldyshBlock{S,T}
+) where {S<:Statistics,T}
+    return A
+end
+
+function Base.convert(
+    ::Type{MatsubaraKeldyshBlock{S,T}}, A::MatsubaraKeldyshBlock{S}
+) where {S<:Statistics,T}
+    return MatsubaraKeldyshBlock{S,T}(
+        convert(T, A.retarded),
+        convert(T, A.advanced),
+        convert(T, A.lesser),
+        convert(T, A.greater),
+        convert(T, A.matsubara),
+        convert(T, A.right_mixing),
+        convert(T, A.left_mixing),
     )
 end
 
@@ -136,6 +271,79 @@ Return the left-mixing component ``A^\\lceil(\\tau, t)`` connecting the vertical
 branch to the real-time branches.
 """
 left_mixing_component(A::MatsubaraKeldyshBlock) = A.left_mixing
+
+"""
+    branch_component(block::MatsubaraKeldyshBlock, b1::ContourBranch.T, b2::ContourBranch.T)
+
+Return the contour component of `block` for branch pair `(b1, b2)` on the three-branch
+Konstantinov-Perel contour in the Stefanucci and van Leeuwen convention:
+- `(Forward, Forward)` -> time-ordered component ``A^{++} = A^< + A^R``
+- `(Backward, Backward)` -> anti-time-ordered component ``A^{--} = A^< - A^A``
+- `(Forward, Backward)` -> lesser component ``A^<``
+- `(Backward, Forward)` -> greater component ``A^>``
+- `(Forward, Matsubara)` and `(Backward, Matsubara)` -> right-mixing component ``A^\\rceil``
+- `(Matsubara, Forward)` and `(Matsubara, Backward)` -> left-mixing component ``A^\\lceil``
+- `(Matsubara, Matsubara)` -> Matsubara component ``A^M``
+
+Also accessible via indexing `block[b1, b2]`.
+"""
+function branch_component(
+    block::MatsubaraKeldyshBlock, b1::ContourBranch.T, b2::ContourBranch.T
+)
+    if b1 === ContourBranch.Forward
+        if b2 === ContourBranch.Forward
+            return block.lesser + block.retarded
+        elseif b2 === ContourBranch.Backward
+            return block.lesser
+        else
+            return block.right_mixing
+        end
+    elseif b1 === ContourBranch.Backward
+        if b2 === ContourBranch.Forward
+            return block.greater
+        elseif b2 === ContourBranch.Backward
+            return block.lesser - block.advanced
+        else
+            return block.right_mixing
+        end
+    else
+        if b2 === ContourBranch.Matsubara
+            return block.matsubara
+        else
+            return block.left_mixing
+        end
+    end
+end
+
+function Base.getindex(
+    block::MatsubaraKeldyshBlock, b1::ContourBranch.T, b2::ContourBranch.T
+)
+    return branch_component(block, b1, b2)
+end
+
+"""
+    keldysh_matrix(block::MatsubaraKeldyshBlock)
+
+Return the 2x2 Retarded-Advanced-Keldysh matrix
+```math
+\\hat{A} = \\begin{pmatrix} A^K & A^R \\\\ A^A & 0 \\end{pmatrix}
+```
+obtained from the real-time `(Forward, Backward)` contour block by the Keldysh rotation
+``L A_{\\pm} L^T`` with ``L = \\frac{1}{\\sqrt{2}} \\begin{pmatrix} 1 & 1 \\\\ 1 & -1 \\end{pmatrix}``.
+"""
+function keldysh_matrix(block::MatsubaraKeldyshBlock)
+    K = keldysh_component(block)
+    R = block.retarded
+    A = block.advanced
+    Z = zero(R)
+    M = promote_type(typeof(K), typeof(R), typeof(A), typeof(Z))
+    result = Matrix{M}(undef, 2, 2)
+    result[1, 1] = convert(M, K)
+    result[1, 2] = convert(M, R)
+    result[2, 1] = convert(M, A)
+    result[2, 2] = convert(M, Z)
+    return result
+end
 
 function Base.isequal(
     A::MatsubaraKeldyshBlock{S}, B::MatsubaraKeldyshBlock{S}
@@ -343,24 +551,31 @@ end
 """
     kms_statistics_sign(::Type{Boson}) -> 1
     kms_statistics_sign(::Type{Fermion}) -> -1
+    kms_statistics_sign(family::FieldFamily) -> Int
 
 Return the Kubo-Martin-Schwinger (KMS) periodicity sign ``\\xi = +1`` for bosons and
-``\\xi = -1`` for fermions.
+``\\xi = -1`` for fermions, including individual field families inside `Mixed` theories.
 """
 kms_statistics_sign(::Type{Boson}) = 1
 kms_statistics_sign(::Type{Fermion}) = -1
+kms_statistics_sign(stats::FieldStatistics.T) = stats === FieldStatistics.Bosonic ? 1 : -1
+kms_statistics_sign(family::FieldFamily) = kms_statistics_sign(field_statistics(family))
 
 """
     check_kms_boundary(::Type{S}, gm_tau, gm_tau_plus_beta; rtol=1e-9, atol=1e-12) -> Bool
+    check_kms_boundary(family::FieldFamily, gm_tau, gm_tau_plus_beta; rtol=1e-9, atol=1e-12) -> Bool
     check_kms_boundary(::Type{S}; gm_tau, gm_tau_plus_beta,
                        g_rm_0=nothing, g_lesser_t0=nothing,
                        g_rm_beta=nothing, g_greater_t0=nothing,
                        g_lm_0=nothing, g_greater_t0_left=nothing,
                        g_lm_beta=nothing, g_lesser_t0_left=nothing,
                        rtol=1e-9, atol=1e-12) -> Bool
+    check_kms_boundary(family::FieldFamily; ...) -> Bool
 
 Verify Kubo-Martin-Schwinger (KMS) boundary conditions on the three-branch contour for
-statistics `S` (`Boson` with ``\\xi = +1`` or `Fermion` with ``\\xi = -1``):
+statistics `S` (`Boson` with ``\\xi = +1`` or `Fermion` with ``\\xi = -1``) or a physical
+`FieldFamily` (including `FieldFamily{Mixed}`, whose per-family statistics determine
+``\\xi``):
 
 1. Matsubara periodicity: ``G^M(\\tau + \\beta) = \\xi\\, G^M(\\tau)``.
 2. Right-mixing boundaries (when supplied): ``G^\\rceil(t, 0) = G^<(t, t_0)`` and
@@ -375,6 +590,13 @@ function check_kms_boundary(
     return isapprox(gm_tau_plus_beta, ξ * gm_tau; rtol=rtol, atol=atol)
 end
 
+function check_kms_boundary(
+    family::FieldFamily, gm_tau, gm_tau_plus_beta; rtol::Real=1e-9, atol::Real=1e-12
+)::Bool
+    ξ = kms_statistics_sign(family)
+    return isapprox(gm_tau_plus_beta, ξ * gm_tau; rtol=rtol, atol=atol)
+end
+
 function _kms_pair_ok(
     lhs, rhs, name_lhs::String, name_rhs::String, rtol::Real, atol::Real
 )::Bool
@@ -385,22 +607,21 @@ function _kms_pair_ok(
     return isapprox(lhs, rhs; rtol=rtol, atol=atol)
 end
 
-function check_kms_boundary(
-    ::Type{S};
+function _check_kms_boundary_with_sign(
+    ξ::Int,
     gm_tau,
     gm_tau_plus_beta,
-    g_rm_0=nothing,
-    g_lesser_t0=nothing,
-    g_rm_beta=nothing,
-    g_greater_t0=nothing,
-    g_lm_0=nothing,
-    g_greater_t0_left=nothing,
-    g_lm_beta=nothing,
-    g_lesser_t0_left=nothing,
-    rtol::Real=1e-9,
-    atol::Real=1e-12,
-)::Bool where {S<:Union{Boson,Fermion}}
-    ξ = kms_statistics_sign(S)
+    g_rm_0,
+    g_lesser_t0,
+    g_rm_beta,
+    g_greater_t0,
+    g_lm_0,
+    g_greater_t0_left,
+    g_lm_beta,
+    g_lesser_t0_left,
+    rtol::Real,
+    atol::Real,
+)::Bool
     ok = isapprox(gm_tau_plus_beta, ξ * gm_tau; rtol=rtol, atol=atol)
     ok &= _kms_pair_ok(g_rm_0, g_lesser_t0, "g_rm_0", "g_lesser_t0", rtol, atol)
     ok &= _kms_pair_ok(
@@ -421,4 +642,68 @@ function check_kms_boundary(
         atol,
     )
     return ok
+end
+
+function check_kms_boundary(
+    ::Type{S};
+    gm_tau,
+    gm_tau_plus_beta,
+    g_rm_0=nothing,
+    g_lesser_t0=nothing,
+    g_rm_beta=nothing,
+    g_greater_t0=nothing,
+    g_lm_0=nothing,
+    g_greater_t0_left=nothing,
+    g_lm_beta=nothing,
+    g_lesser_t0_left=nothing,
+    rtol::Real=1e-9,
+    atol::Real=1e-12,
+)::Bool where {S<:Union{Boson,Fermion}}
+    return _check_kms_boundary_with_sign(
+        kms_statistics_sign(S),
+        gm_tau,
+        gm_tau_plus_beta,
+        g_rm_0,
+        g_lesser_t0,
+        g_rm_beta,
+        g_greater_t0,
+        g_lm_0,
+        g_greater_t0_left,
+        g_lm_beta,
+        g_lesser_t0_left,
+        rtol,
+        atol,
+    )
+end
+
+function check_kms_boundary(
+    family::FieldFamily;
+    gm_tau,
+    gm_tau_plus_beta,
+    g_rm_0=nothing,
+    g_lesser_t0=nothing,
+    g_rm_beta=nothing,
+    g_greater_t0=nothing,
+    g_lm_0=nothing,
+    g_greater_t0_left=nothing,
+    g_lm_beta=nothing,
+    g_lesser_t0_left=nothing,
+    rtol::Real=1e-9,
+    atol::Real=1e-12,
+)::Bool
+    return _check_kms_boundary_with_sign(
+        kms_statistics_sign(family),
+        gm_tau,
+        gm_tau_plus_beta,
+        g_rm_0,
+        g_lesser_t0,
+        g_rm_beta,
+        g_greater_t0,
+        g_lm_0,
+        g_greater_t0_left,
+        g_lm_beta,
+        g_lesser_t0_left,
+        rtol,
+        atol,
+    )
 end

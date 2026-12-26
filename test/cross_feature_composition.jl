@@ -244,6 +244,235 @@ end
         _, χ_c = _only_graph_contribs(KC.retarded_component(iΣ_χ))
         @test only(χ_c).index_tensor == KC.IndexTensor(N_poly)
     end
+
+    @testset "2-loop (O=2) non-local RPA bubble, sunset exchange, and double-tadpole" begin
+        c, q = cf_ϕ[Classical], cf_ϕ[Quantum]
+        ρb_cl = bar(c) * c + bar(q) * q
+        ρb_qu = bar(c) * q + bar(q) * c
+
+        ψ1, ψ2 = cf_ψ[One], cf_ψ[Two]
+        ρf_cl = bar(ψ2) * ψ1 + bar(ψ1) * ψ2
+        ρf_qu = bar(ψ1) * ψ1 + bar(ψ2) * ψ2
+
+        yukawa(p) = 1.0 / (p^2 + 0.8^2)
+        V = KC.transfer_kernel(:Vyuk2, yukawa; transfer_slots=[1, 2], symmetric=true)
+        L_b =
+            (-1 // 4) * KC.nonlocal_vertex(V, ρb_cl, ρb_qu) +
+            (-1 // 4) * KC.nonlocal_vertex(V, ρb_qu, ρb_cl)
+        L_f =
+            (-1 // 4) * KC.nonlocal_vertex(V, ρf_cl, ρf_qu) +
+            (-1 // 4) * KC.nonlocal_vertex(V, ρf_qu, ρf_cl)
+
+        GF2_b = KC.fourier_dressed_propagator(L_b, Val(2), Val(5))
+        ΣF2_b = SelfEnergy(GF2_b)
+        GF2_f = KC.fourier_dressed_propagator(L_f, Val(2), Val(5))
+        ΣF2_f = SelfEnergy(GF2_f)
+
+        model_sun = KC.SUNModel(:N)
+        iΣF2_b = @inferred KC.contract_internal_indices(ΣF2_b, model_sun)
+        iΣF2_f = @inferred KC.contract_internal_indices(ΣF2_f, model_sun)
+        iGF2_f = @inferred KC.contract_internal_indices(GF2_f, model_sun)
+        @test KC.order(iΣF2_b) == 2
+        @test KC.order(iΣF2_f) == 2
+        @test KC.order(iGF2_f) == 2
+
+        target_types = [
+            KC.PropagatorType.Retarded,
+            KC.PropagatorType.Retarded,
+            KC.PropagatorType.Advanced,
+        ]
+        is_rra_sunset(g) =
+            collect(g.coordinate.topology) == [3] &&
+            [KC.propagator_type(e) for e in KC.contractions(g.coordinate)] == target_types
+        is_rpa(contrib) = begin
+            vfs = KC.vertex_factors(contrib)
+            only(KC.vertex_arguments(vfs[1])) == only(KC.vertex_arguments(vfs[2]))
+        end
+
+        _, b_sunset_cs = only(
+            filter(p -> is_rra_sunset(p[1]), collect(KC.retarded_component(iΣF2_b)))
+        )
+        _, f_sunset_cs = only(
+            filter(p -> is_rra_sunset(p[1]), collect(KC.retarded_component(iΣF2_f)))
+        )
+        @test length(b_sunset_cs) == 3
+        @test length(f_sunset_cs) == 3
+
+        for cs in (b_sunset_cs, f_sunset_cs)
+            for contrib in cs
+                @test length(KC.vertex_factors(contrib)) == 2
+                @test_throws ArgumentError contrib.vertex_factor
+            end
+            rpa_terms = filter(is_rpa, cs)
+            exch_terms = filter(!is_rpa, cs)
+            @test length(rpa_terms) == 2
+            @test length(exch_terms) == 1
+            @test all(x -> x.index_tensor == N_poly * delta_ab, rpa_terms)
+            @test only(exch_terms).index_tensor == delta_ab
+        end
+
+        # Quantitative numeric @inferred evaluation of 2-loop Boson and Fermion sunsets.
+        k_val, q1_val, q2_val = 2.1, -0.7, 1.3
+        basis_vals = [k_val, q1_val, q2_val]
+        v1 = yukawa(k_val - q1_val)
+        v2 = yukawa(k_val - q2_val)
+        for N_val in (1, 2, 4)
+            b_val = sum(
+                @inferred(KC.evaluate_nonlocal_contribution(V, x, basis_vals, N_val)) for
+                x in b_sunset_cs
+            )
+            f_val = sum(
+                @inferred(KC.evaluate_nonlocal_contribution(V, x, basis_vals, N_val)) for
+                x in f_sunset_cs
+            )
+            @test isapprox(
+                b_val, (-1 // 8) * (N_val * (v1^2 + v2^2) + 2 * v1 * v2); rtol=1e-12
+            )
+            @test isapprox(
+                f_val, (1 // 8) * (N_val * (v1^2 + v2^2) - 2 * v1 * v2); rtol=1e-12
+            )
+        end
+
+        # N = 1 matches unindexed 2-loop evaluate_nonlocal_contribution identically.
+        _, raw_f_cs = only(
+            filter(p -> is_rra_sunset(p[1]), collect(KC.retarded_component(ΣF2_f)))
+        )
+        raw_f_val = sum(
+            KC.evaluate_nonlocal_contribution(V, x, basis_vals) for x in raw_f_cs
+        )
+        n1_f_val = sum(
+            KC.evaluate_nonlocal_contribution(V, x, basis_vals, 1) for x in f_sunset_cs
+        )
+        @test isapprox(n1_f_val, raw_f_val; rtol=1e-12)
+
+        # Concrete SUNModel(2) evaluates without explicit flavor_value.
+        iΣF2_f2 = @inferred KC.contract_internal_indices(ΣF2_f, KC.SUNModel(2))
+        _, f2_sunset_cs = only(
+            filter(p -> is_rra_sunset(p[1]), collect(KC.retarded_component(iΣF2_f2)))
+        )
+        f2_val = sum(
+            @inferred(KC.evaluate_nonlocal_contribution(V, x, basis_vals)) for
+            x in f2_sunset_cs
+        )
+        @test isapprox(f2_val, (1 // 8) * (2 * (v1^2 + v2^2) - 2 * v1 * v2); rtol=1e-12)
+
+        # Fermion 2-loop contact limit: N = 1 vanishes by Pauli exclusion, N = 2 survives.
+        const_V = KC.transfer_kernel(:V02, _ -> 2.5; transfer_slots=[1, 2], symmetric=true)
+        c_n1 = sum(
+            KC.evaluate_nonlocal_contribution(const_V, x, basis_vals, 1) for
+            x in f_sunset_cs
+        )
+        c_n2 = sum(
+            KC.evaluate_nonlocal_contribution(const_V, x, basis_vals, 2) for
+            x in f_sunset_cs
+        )
+        @test iszero(c_n1)
+        @test isapprox(c_n2, (1 // 4) * 2.5^2; rtol=1e-12)
+
+        # PauliSpinModel(:exchange) on 2-loop Fermion sunset: RPA -> 6 delta_ab, exchange -> -3 delta_ab.
+        delta_spin = KC.IndexTensor(KC.KroneckerDelta(:a, :b, :spin))
+        iΣF2_pauli = @inferred KC.contract_internal_indices(
+            ΣF2_f, KC.PauliSpinModel(:exchange)
+        )
+        _, p_sunset_cs = only(
+            filter(p -> is_rra_sunset(p[1]), collect(KC.retarded_component(iΣF2_pauli)))
+        )
+        @test length(p_sunset_cs) == 3
+        @test all(x -> x.index_tensor == 6 * delta_spin, filter(is_rpa, p_sunset_cs))
+        @test only(filter(!is_rpa, p_sunset_cs)).index_tensor == -3 * delta_spin
+        p_val = sum(
+            @inferred(KC.evaluate_nonlocal_contribution(V, x, basis_vals)) for
+            x in p_sunset_cs
+        )
+        @test isapprox(p_val, (3 // 4) * (v1^2 + v2^2 + v1 * v2); rtol=1e-12)
+
+        # 2-loop O(N) large-N hierarchy with coupling_power = -1 (N^-2 per 2-vertex diagram):
+        # LO O(N^0) = Hartree-Hartree snowman (including unsimplified equal-time Keldysh
+        # snowmen, zero sunset topologies); NLO O(N^-1) adds Hartree-Fock & RPA bubble
+        # sunsets; NNLO O(N^-2) adds Fock-Fock & exchange sunsets.
+        iΣF2_on = @inferred KC.contract_internal_indices(
+            ΣF2_b, KC.ONModel(:N; coupling_power=-1)
+        )
+        @test KC.large_n_order(iΣF2_on) == 0
+        lo2 = KC.filter_large_n(iΣF2_on; max_subleading=0)
+        nlo2 = KC.filter_large_n(iΣF2_on; max_subleading=1)
+        nnlo2 = KC.filter_large_n(iΣF2_on; max_subleading=2)
+        is_sunset_graph(g) = collect(g.coordinate.topology) == [3]
+        @test !isempty(KC.retarded_component(lo2))
+        for comp in (
+            KC.retarded_component(lo2),
+            KC.advanced_component(lo2),
+            KC.keldysh_component(lo2),
+        )
+            for (g, cs) in comp
+                @test !is_sunset_graph(g)
+                for contrib in cs
+                    @test all(
+                        vf -> iszero(only(KC.vertex_arguments(vf))),
+                        KC.vertex_factors(contrib),
+                    )
+                    @test KC.large_n_factor(contrib) == KC.FlavorPolynomial(1, :N)
+                end
+            end
+        end
+        nlo_k_sunsets = [
+            (g, cs) for (g, cs) in KC.keldysh_component(nlo2) if is_sunset_graph(g)
+        ]
+        nnlo_k_sunsets = [
+            (g, cs) for (g, cs) in KC.keldysh_component(nnlo2) if is_sunset_graph(g)
+        ]
+        @test !isempty(nlo_k_sunsets)
+        for (_, cs) in nlo_k_sunsets
+            for contrib in cs
+                @test is_rpa(contrib)
+                @test KC.large_n_factor(contrib) == N_poly^(-1)
+            end
+        end
+        @test sum(length(cs) for (_, cs) in nlo_k_sunsets) <
+            sum(length(cs) for (_, cs) in nnlo_k_sunsets)
+
+        # 1PR double-tadpoles in 2nd-order DressedPropagator: HH -> N^2, HF -> N, FF -> 1
+        # (and under PauliSpinModel(:exchange), only FF survives with 9 delta_spin).
+        f_1pr = [
+            (g, cs) for (g, cs) in KC.retarded_component(iGF2_f) if
+            !KC.is_irreducible(KC.contractions(g.coordinate))
+        ]
+        @test !isempty(f_1pr)
+        for (_, cs) in f_1pr
+            seen_zeros = Set{Int}()
+            for contrib in cs
+                n_zero = count(
+                    vf -> iszero(only(KC.vertex_arguments(vf))), KC.vertex_factors(contrib)
+                )
+                push!(seen_zeros, n_zero)
+                if n_zero == 2
+                    @test contrib.index_tensor == (N_poly^2) * delta_ab
+                elseif n_zero == 1
+                    @test contrib.index_tensor == N_poly * delta_ab
+                else
+                    @test contrib.index_tensor == delta_ab
+                end
+            end
+            @test seen_zeros == Set([0, 1, 2])
+        end
+
+        iGF2_pauli = @inferred KC.contract_internal_indices(
+            GF2_f, KC.PauliSpinModel(:exchange)
+        )
+        p_1pr = [
+            (g, cs) for (g, cs) in KC.retarded_component(iGF2_pauli) if
+            !KC.is_irreducible(KC.contractions(g.coordinate))
+        ]
+        @test !isempty(p_1pr)
+        for (_, cs) in p_1pr
+            @test length(cs) == 1
+            ff = only(cs)
+            @test all(vf -> !iszero(only(KC.vertex_arguments(vf))), KC.vertex_factors(ff))
+            @test ff.index_tensor == 9 * delta_spin
+        end
+
+        @test_throws ArgumentError KC.contract_internal_indices(ΣF2_f, KC.ONModel(:N))
+    end
 end
 
 @testset "Part B: Flavorless-Boson + O(N)/SU(N)-Fermion Mixed Yukawa Models" begin

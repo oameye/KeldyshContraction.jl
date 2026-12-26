@@ -367,6 +367,7 @@ function _wick_contraction(
         else
             contractions, 1
         end
+        iszero(simplification_sign) && continue
         canonical = canonicalize(final_contractions)
         canonical_key = sorted_wick_key(canonical, Val(E))
         final_weight = weight * Int(simplification_sign)
@@ -636,6 +637,7 @@ function _general_wick_contraction(
         else
             contractions, 1
         end
+        iszero(simplification_sign) && return nothing
         canonical = canonicalize(final_contractions)
         endpoint_sign = _canonicalize_symmetric_endpoints!(canonical)
         canonical_key = sorted_wick_key(canonical, Val(E))

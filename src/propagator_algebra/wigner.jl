@@ -422,10 +422,37 @@ function matrix(
 ) where {C<:Number,O,E1,E2,Ord,Ctx<:AbstractWignerContext}
     D = WignerDiagrams{C,Fermion,E1,E2,Ord,Ctx}
     result = Matrix{D}(undef, 2, 2)
-    result[1, 1] = G.retarded
-    result[1, 2] = G.keldysh
-    result[2, 1] = _empty_wigner_diagrams(D, G.context)
-    result[2, 2] = G.advanced
+    if is_self_conjugate(target_family(G))
+        result[1, 1] = G.keldysh
+        result[1, 2] = G.retarded
+        result[2, 1] = G.advanced
+        result[2, 2] = _empty_wigner_diagrams(D, G.context)
+    else
+        result[1, 1] = G.retarded
+        result[1, 2] = G.keldysh
+        result[2, 1] = _empty_wigner_diagrams(D, G.context)
+        result[2, 2] = G.advanced
+    end
+    return result
+end
+
+function matrix(
+    G::WignerDressedPropagator{C,Mixed,O,E1,E2,Ord,Ctx}
+) where {C<:Number,O,E1,E2,Ord,Ctx<:AbstractWignerContext}
+    D = WignerDiagrams{C,Mixed,E1,E2,Ord,Ctx}
+    result = Matrix{D}(undef, 2, 2)
+    target = target_family(G)
+    if is_bosonic(target) || is_self_conjugate(target)
+        result[1, 1] = G.keldysh
+        result[1, 2] = G.retarded
+        result[2, 1] = G.advanced
+        result[2, 2] = _empty_wigner_diagrams(D, G.context)
+    else
+        result[1, 1] = G.retarded
+        result[1, 2] = G.keldysh
+        result[2, 1] = _empty_wigner_diagrams(D, G.context)
+        result[2, 2] = G.advanced
+    end
     return result
 end
 
@@ -446,10 +473,37 @@ function matrix(
 ) where {C<:Number,O,E1,E2,Ord,Ctx<:AbstractWignerContext}
     D = WignerDiagrams{C,Fermion,E1,E2,Ord,Ctx}
     result = Matrix{D}(undef, 2, 2)
-    result[1, 1] = Σ.retarded
-    result[1, 2] = Σ.keldysh
-    result[2, 1] = _empty_wigner_diagrams(D, Σ.context)
-    result[2, 2] = Σ.advanced
+    if is_self_conjugate(target_family(Σ))
+        result[1, 1] = _empty_wigner_diagrams(D, Σ.context)
+        result[1, 2] = Σ.advanced
+        result[2, 1] = Σ.retarded
+        result[2, 2] = Σ.keldysh
+    else
+        result[1, 1] = Σ.retarded
+        result[1, 2] = Σ.keldysh
+        result[2, 1] = _empty_wigner_diagrams(D, Σ.context)
+        result[2, 2] = Σ.advanced
+    end
+    return result
+end
+
+function matrix(
+    Σ::WignerSelfEnergy{C,Mixed,O,E1,E2,Ord,Ctx}
+) where {C<:Number,O,E1,E2,Ord,Ctx<:AbstractWignerContext}
+    D = WignerDiagrams{C,Mixed,E1,E2,Ord,Ctx}
+    result = Matrix{D}(undef, 2, 2)
+    target = target_family(Σ)
+    if is_bosonic(target) || is_self_conjugate(target)
+        result[1, 1] = _empty_wigner_diagrams(D, Σ.context)
+        result[1, 2] = Σ.advanced
+        result[2, 1] = Σ.retarded
+        result[2, 2] = Σ.keldysh
+    else
+        result[1, 1] = Σ.retarded
+        result[1, 2] = Σ.keldysh
+        result[2, 1] = _empty_wigner_diagrams(D, Σ.context)
+        result[2, 2] = Σ.advanced
+    end
     return result
 end
 
@@ -567,7 +621,8 @@ end
     vlasov_drift_term(H0::WignerPhaseSpaceJet, Σ_re::WignerPhaseSpaceJet, F::WignerPhaseSpaceJet)
 
 Evaluate the inhomogeneous quasiparticle Vlasov / streaming drift term on the left-hand side of
-the kinetic equation:
+the kinetic equation from evaluated [`WignerPhaseSpaceJet`](@ref) objects at a phase-space
+point `(X, p)`:
 
 ```math
 v_{\\mathrm{eff}} \\cdot \\nabla_X F + F_{\\mathrm{eff}} \\cdot \\nabla_p F
@@ -576,7 +631,8 @@ v_{\\mathrm{eff}} \\cdot \\nabla_X F + F_{\\mathrm{eff}} \\cdot \\nabla_p F
 ```
 
 where `H_eff = H0 + Σ_re` combines the bare dispersion/trap Hamiltonian `H0` with the real
-mean-field self-energy `Re Σ^R`.
+mean-field self-energy `Re Σ^R`. This operates directly on evaluated `WignerPhaseSpaceJet`
+inputs and does not perform a symbolic Moyal expansion on [`WignerSelfEnergy`](@ref).
 """
 function vlasov_drift_term(H_eff::WignerPhaseSpaceJet, F::WignerPhaseSpaceJet)
     return moyal_poisson_bracket(F, H_eff)
@@ -589,20 +645,29 @@ function vlasov_drift_term(
 end
 
 """
-    kadanoff_baym_gradient_lhs(G0_inv, Σ_re, G_K, Σ_K, G_re)
+    kadanoff_baym_gradient_lhs(
+        G0_inv::WignerPhaseSpaceJet,
+        Σ_re::WignerPhaseSpaceJet,
+        G_K::WignerPhaseSpaceJet,
+        Σ_K::WignerPhaseSpaceJet,
+        G_re::WignerPhaseSpaceJet,
+    )
 
 Evaluate the first-order Wigner gradient left-hand side of the Kadanoff-Baym kinetic equation
-from phase-space jets `(G0_inv, Re Σ^R, G^K, Σ^K, Re G^R)`:
+from evaluated [`WignerPhaseSpaceJet`](@ref) objects `(G0_inv, Re Σ^R, G^K, Σ^K, Re G^R)` at
+a phase-space point `(X, p)`:
 
 ```math
 \\{G_0^{-1} - \\mathrm{Re}\\,\\Sigma^R, G^K\\}_{PB} - \\{\\Sigma^K, \\mathrm{Re}\\,G^R\\}_{PB}.
 ```
 
-The first bracket is the inhomogeneous Vlasov/streaming drift with self-energy renormalization;
-the second bracket is the off-shell Botermans-Malfliet backflow term (equivalently
-`+ {Re G^R, Σ^K}_{PB}`), which cancels against the first bracket in an inhomogeneous off-shell
-equilibrium state with constant distribution `F`. In the quasiparticle limit (`G_re = 0`,
-`G0_inv = ω - H0`), this reduces identically to `vlasov_drift_term(H0, Σ_re, G_K)`.
+This operates directly on evaluated `WignerPhaseSpaceJet` inputs rather than performing a
+symbolic Moyal expansion on [`WignerSelfEnergy`](@ref). The first bracket is the
+inhomogeneous Vlasov/streaming drift with self-energy renormalization; the second bracket is
+the off-shell Botermans-Malfliet backflow term (equivalently `+ {Re G^R, Σ^K}_{PB}`), which
+cancels against the first bracket in an inhomogeneous off-shell equilibrium state with
+constant distribution `F`. In the quasiparticle limit (`G_re = 0`, `G0_inv = ω - H0`), this
+reduces identically to `vlasov_drift_term(H0, Σ_re, G_K)`.
 
 Phase-space derivatives in each `WignerPhaseSpaceJet` are assumed to be canonically paired
 (`(r, p)` for spatial coordinates, and `(t, -ω)` if time-frequency is included so that

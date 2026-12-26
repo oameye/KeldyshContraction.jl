@@ -181,8 +181,8 @@ $(DocStringExtensions.TYPEDEF)
 Canonical finite polynomial in [`BackgroundField`](@ref) atoms with numeric coefficients `C`.
 
 `BackgroundPolynomial{C} <: Number`, so shifted condensate coefficients flow directly through
-`QMul`, `QAdd`, `InteractionLagrangian`, `DressedPropagator`, `SelfEnergy`, and
-`TwoPIEffectiveAction` while remaining concretely typed and exact.
+`QMul`, `QAdd`, `ShiftedInteractionLagrangian`, `TwoPIEffectiveAction`, `twopi_self_energy`,
+and `one_point_eom` while remaining concretely typed and exact.
 
 # Fields
 $(DocStringExtensions.FIELDS)
@@ -398,6 +398,38 @@ end
 
 Base.adjoint(p::BackgroundPolynomial) = conj(p)
 bar(p::BackgroundPolynomial) = conj(p)
+
+Base.isreal(p::BackgroundPolynomial) = isequal(p, conj(p))
+
+function Base.real(::Type{BackgroundPolynomial{C}}) where {C<:Number}
+    return BackgroundPolynomial{promote_type(C, Rational{Int})}
+end
+
+function Base.real(p::BackgroundPolynomial{C}) where {C<:Number}
+    R = promote_type(C, Rational{Int})
+    iszero(p) && return BackgroundPolynomial{R}()
+    half = convert(R, 1 // 2)
+    terms = Vector{Pair{BackgroundMonomial,R}}(undef, 2 * length(p.terms))
+    @inbounds for i in eachindex(p.terms)
+        monomial, coeff = p.terms[i]
+        terms[2 * i - 1] = monomial => (convert(R, coeff) * half)
+        terms[2 * i] = conj(monomial) => (convert(R, conj(coeff)) * half)
+    end
+    return _canonical_background_polynomial(terms)
+end
+
+function Base.imag(p::BackgroundPolynomial{C}) where {C<:Number}
+    R = promote_type(C, ComplexRationals)
+    iszero(p) && return BackgroundPolynomial{R}()
+    neg_half_im = convert(R, -im // 2)
+    terms = Vector{Pair{BackgroundMonomial,R}}(undef, 2 * length(p.terms))
+    @inbounds for i in eachindex(p.terms)
+        monomial, coeff = p.terms[i]
+        terms[2 * i - 1] = monomial => (convert(R, coeff) * neg_half_im)
+        terms[2 * i] = conj(monomial) => -(convert(R, conj(coeff)) * neg_half_im)
+    end
+    return _canonical_background_polynomial(terms)
+end
 
 function Base.show(io::IO, p::BackgroundPolynomial)
     if iszero(p)
@@ -820,6 +852,22 @@ function _normalize_shift_bg(
     )
 end
 
+function _push_shift_rule!(
+    out::Vector{_FieldShiftRule{C,S}}, rule::_FieldShiftRule{C,S}
+) where {C<:Number,S<:Statistics}
+    for existing in out
+        if isequal(existing.family, rule.family) && existing.keldysh === rule.keldysh
+            throw(
+                ArgumentError(
+                    "duplicate shift rule for field family $(name(rule.family)) with Keldysh index $(rule.keldysh)",
+                ),
+            )
+        end
+    end
+    push!(out, rule)
+    return out
+end
+
 function _append_shift_rule!(
     out::Vector{_FieldShiftRule{C,S}}, rule::Pair{Field{SF},R}, ::Bool, is_real::Bool
 ) where {C<:Number,S<:Statistics,SF<:Statistics,R}
@@ -839,8 +887,9 @@ function _append_shift_rule!(
     eff_real = is_real || is_self_conjugate(fam)
     bg = _normalize_shift_bg(C, rhs, keldysh_index(lhs), eff_real)
     unbarred_bg = is_unbarred(lhs) ? bg : conj(bg)
-    push!(out, _FieldShiftRule{C,S}(fam, keldysh_index(lhs), unbarred_bg))
-    return out
+    return _push_shift_rule!(
+        out, _FieldShiftRule{C,S}(fam, keldysh_index(lhs), unbarred_bg)
+    )
 end
 
 function _append_shift_rule!(
@@ -865,8 +914,8 @@ function _append_shift_rule!(
     eff_real = is_real || is_self_conjugate(fam)
     bg_c = _normalize_shift_bg(C, rhs[1], Classical, eff_real)
     bg_q = _normalize_shift_bg(C, rhs[2], Quantum, eff_real)
-    push!(out, _FieldShiftRule{C,S}(fam, Classical, bg_c))
-    push!(out, _FieldShiftRule{C,S}(fam, Quantum, bg_q))
+    _push_shift_rule!(out, _FieldShiftRule{C,S}(fam, Classical, bg_c))
+    _push_shift_rule!(out, _FieldShiftRule{C,S}(fam, Quantum, bg_q))
     return out
 end
 
@@ -891,10 +940,10 @@ function _append_shift_rule!(
     )
     eff_real = is_real || is_self_conjugate(fam)
     bg_c = _normalize_shift_bg(C, rhs, Classical, eff_real)
-    push!(out, _FieldShiftRule{C,S}(fam, Classical, bg_c))
+    _push_shift_rule!(out, _FieldShiftRule{C,S}(fam, Classical, bg_c))
     if quantum && (rhs isa Symbol || rhs isa CSym)
         bg_q = _normalize_shift_bg(C, rhs, Quantum, eff_real)
-        push!(out, _FieldShiftRule{C,S}(fam, Quantum, bg_q))
+        _push_shift_rule!(out, _FieldShiftRule{C,S}(fam, Quantum, bg_q))
     end
     return out
 end

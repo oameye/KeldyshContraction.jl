@@ -19,6 +19,8 @@ struct _DiagramEdge
     momentum::String
     multiplicity_index::Int
     multiplicity_total::Int
+    self_conjugate::Bool
+    anomalous_kind::UInt8
 end
 
 struct _DiagramGraph
@@ -27,7 +29,35 @@ struct _DiagramGraph
     caption::String
 end
 
-const _RAW_EDGE_TUPLE = Tuple{Position,Position,FieldStatistics.T,String,String,String}
+const _RAW_EDGE_TUPLE = Tuple{
+    Position,Position,FieldStatistics.T,String,String,String,Bool,UInt8
+}
+
+const _TOPOLOGY_DICT =
+    AbstractDict{FixedVector{E2,Int},V} where {E2,V<:AbstractVector{<:Diagram}}
+
+const _EXPORTABLE_DIAGRAM = Union{
+    Contraction,
+    Edge,
+    Diagram,
+    Pair{<:Diagram,<:Number},
+    TwoPIDiagram,
+    Pair{<:TwoPIDiagram,<:Number},
+    Diagrams,
+    TwoPIEffectiveAction,
+    AbstractVector{<:Diagram},
+    _TOPOLOGY_DICT,
+}
+
+@inline function _edge_anomalous_kind(out::Field, in::Field)::UInt8
+    is_self_conjugate(out) && return 0x00
+    if is_unbarred(out) && is_unbarred(in)
+        return 0x01
+    elseif is_barred(out) && is_barred(in)
+        return 0x02
+    end
+    return 0x00
+end
 
 function _propagator_component_label(pt::PropagatorType.T)::String
     if pt === PropagatorType.Retarded
@@ -42,31 +72,15 @@ function _propagator_component_label(pt::PropagatorType.T)::String
 end
 
 function _contraction_component_label(c::Contraction)::String
-    if is_bosonic(c.out)
-        k_out = keldysh_index(c.out)
-        k_in = keldysh_index(c.in)
-        if k_out === Classical && k_in === Classical
-            return "K"
-        elseif k_out === Classical && k_in === Quantum
-            return "R"
-        elseif k_out === Quantum && k_in === Classical
-            return "A"
-        else
+    if _nambu_structural_zero(c)
+        if is_bosonic(c.out)
             return "qq"
         end
-    else
-        k_out = keldysh_index(c.out)
-        k_in = keldysh_index(c.in)
-        if k_out === One && k_in === One
-            return "R"
-        elseif k_out === One && k_in === Two
-            return "K"
-        elseif k_out === Two && k_in === Two
-            return "A"
-        else
-            return "21"
-        end
+        k_out = keldysh_index(c.out) === One ? "1" : "2"
+        k_in = keldysh_index(c.in) === One ? "1" : "2"
+        return string(k_out, k_in)
     end
+    return _propagator_component_label(_nambu_propagator_type(c))
 end
 
 function _position_label(p::Position)::String
@@ -109,7 +123,9 @@ function _raw_edge(e::Edge)::_RAW_EDGE_TUPLE
     fname = string(name(e.out))
     comp = _propagator_component_label(propagator_type(e))
     mom = has_momenta(e) ? repr(e.momenta) : ""
-    return (src, dst, stats, fname, comp, mom)
+    self_conj = is_self_conjugate(e.out)
+    anom = _edge_anomalous_kind(e.out, e.in)
+    return (src, dst, stats, fname, comp, mom, self_conj, anom)
 end
 
 function _raw_edge(c::Contraction)::_RAW_EDGE_TUPLE
@@ -118,14 +134,16 @@ function _raw_edge(c::Contraction)::_RAW_EDGE_TUPLE
     stats = field_statistics(field_family(c.out))
     fname = string(name(c.out))
     comp = _contraction_component_label(c)
-    return (src, dst, stats, fname, comp, "")
+    self_conj = is_self_conjugate(c.out)
+    anom = _edge_anomalous_kind(c.out, c.in)
+    return (src, dst, stats, fname, comp, "", self_conj, anom)
 end
 
 function _build_diagram_graph(
     raw_edges::Vector{_RAW_EDGE_TUPLE}, caption::String
 )::_DiagramGraph
     pos_set = Position[]
-    for (src, dst, _, _, _, _) in raw_edges
+    for (src, dst, _, _, _, _, _, _) in raw_edges
         src in pos_set || push!(pos_set, src)
         dst in pos_set || push!(pos_set, dst)
     end
@@ -144,7 +162,7 @@ function _build_diagram_graph(
     end
 
     pair_totals = Dict{Tuple{Int,Int},Int}()
-    for (src, dst, _, _, _, _) in raw_edges
+    for (src, dst, _, _, _, _, _, _) in raw_edges
         u = pos_to_id[index(src)]
         v = pos_to_id[index(dst)]
         key = u <= v ? (u, v) : (v, u)
@@ -154,14 +172,16 @@ function _build_diagram_graph(
     pair_seen = Dict{Tuple{Int,Int},Int}()
     edges = _DiagramEdge[]
     sizehint!(edges, length(raw_edges))
-    for (src, dst, stats, fname, comp, mom) in raw_edges
+    for (src, dst, stats, fname, comp, mom, self_conj, anom) in raw_edges
         u = pos_to_id[index(src)]
         v = pos_to_id[index(dst)]
         key = u <= v ? (u, v) : (v, u)
         idx = get(pair_seen, key, 0) + 1
         pair_seen[key] = idx
         total = pair_totals[key]
-        push!(edges, _DiagramEdge(u, v, stats, fname, comp, mom, idx, total))
+        push!(
+            edges, _DiagramEdge(u, v, stats, fname, comp, mom, idx, total, self_conj, anom)
+        )
     end
 
     return _DiagramGraph(vertices, edges, caption)
@@ -205,10 +225,12 @@ function _extract_graphs(
     ds::Diagrams; caption::String="", prefix::String=""
 )::Vector{_DiagramGraph}
     entries = collect(ds.diagrams)
-    sort!(entries; by=p -> repr(p.first))
+    sort_keys = String[repr(p.first) for p in entries]
+    perm = sortperm(sort_keys)
     graphs = _DiagramGraph[]
     sizehint!(graphs, length(entries))
-    for (idx, (d, coeff)) in enumerate(entries)
+    for (idx, pos) in enumerate(perm)
+        d, coeff = entries[pos]
         base_cap = string("coeff = ", _format_coefficient(coeff))
         cap = if !isempty(caption)
             string(caption, " [", idx, "]: ", base_cap)
@@ -223,7 +245,9 @@ function _extract_graphs(
     return graphs
 end
 
-function _extract_graphs(ds::Vector{<:Diagram}; caption::String="")::Vector{_DiagramGraph}
+function _extract_graphs(
+    ds::AbstractVector{<:Diagram}; caption::String=""
+)::Vector{_DiagramGraph}
     graphs = _DiagramGraph[]
     sizehint!(graphs, length(ds))
     for (idx, d) in enumerate(ds)
@@ -235,8 +259,9 @@ function _extract_graphs(ds::Vector{<:Diagram}; caption::String="")::Vector{_Dia
 end
 
 function _extract_graphs(
-    topo_map::Dict{FixedVector{E2,Int},Vector{Diagram{S,E1,E2}}}; caption::String=""
-)::Vector{_DiagramGraph} where {S<:Statistics,E1,E2}
+    topo_map::AbstractDict{FixedVector{E2,Int},<:AbstractVector{<:Diagram}};
+    caption::String="",
+)::Vector{_DiagramGraph} where {E2}
     keys_sorted = sort!(collect(keys(topo_map)); by=Tuple)
     graphs = _DiagramGraph[]
     for topo in keys_sorted
@@ -280,10 +305,12 @@ end
 
 function _extract_graphs(Γ::TwoPIEffectiveAction; caption::String="")::Vector{_DiagramGraph}
     entries = collect(Γ.diagrams)
-    sort!(entries; by=p -> repr(p.first))
+    sort_keys = String[repr(p.first) for p in entries]
+    perm = sortperm(sort_keys)
     graphs = _DiagramGraph[]
     sizehint!(graphs, length(entries))
-    for (idx, (d, coeff)) in enumerate(entries)
+    for (idx, pos) in enumerate(perm)
+        d, coeff = entries[pos]
         base_cap = string("Γ2 [", idx, "]: coeff = ", _format_coefficient(coeff))
         cap = isempty(caption) ? base_cap : string(caption, " ", base_cap)
         raw = _RAW_EDGE_TUPLE[_raw_edge(c) for c in twopi_contractions(d)]
@@ -347,15 +374,173 @@ function _layout_vertices(vertices::Vector{_DiagramVertex})::Vector{Tuple{Float6
     return coords
 end
 
+const _LATEX_GREEK_CHARS = Dict{Char,String}(
+    'α' => "\\alpha",
+    'β' => "\\beta",
+    'γ' => "\\gamma",
+    'δ' => "\\delta",
+    'ϵ' => "\\epsilon",
+    'ε' => "\\varepsilon",
+    'ζ' => "\\zeta",
+    'η' => "\\eta",
+    'θ' => "\\theta",
+    'ϑ' => "\\vartheta",
+    'ι' => "\\iota",
+    'κ' => "\\kappa",
+    'λ' => "\\lambda",
+    'μ' => "\\mu",
+    'ν' => "\\nu",
+    'ξ' => "\\xi",
+    'π' => "\\pi",
+    'ϖ' => "\\varpi",
+    'ρ' => "\\rho",
+    'ϱ' => "\\varrho",
+    'σ' => "\\sigma",
+    'ς' => "\\varsigma",
+    'τ' => "\\tau",
+    'υ' => "\\upsilon",
+    'ϕ' => "\\phi",
+    'φ' => "\\varphi",
+    'χ' => "\\chi",
+    'ψ' => "\\psi",
+    'ω' => "\\omega",
+    'Γ' => "\\Gamma",
+    'Δ' => "\\Delta",
+    'Θ' => "\\Theta",
+    'Λ' => "\\Lambda",
+    'Ξ' => "\\Xi",
+    'Π' => "\\Pi",
+    'Σ' => "\\Sigma",
+    'Υ' => "\\Upsilon",
+    'Φ' => "\\Phi",
+    'Ψ' => "\\Psi",
+    'Ω' => "\\Omega",
+)
+
+const _LATEX_SUBSCRIPT_DIGITS = Dict{Char,Char}(
+    '₀' => '0',
+    '₁' => '1',
+    '₂' => '2',
+    '₃' => '3',
+    '₄' => '4',
+    '₅' => '5',
+    '₆' => '6',
+    '₇' => '7',
+    '₈' => '8',
+    '₉' => '9',
+)
+
+function _write_escaped_latex_char(io::IO, ch::Char)
+    if ch == '\\'
+        print(io, "\\textbackslash{}")
+    elseif ch == '{'
+        print(io, "\\{")
+    elseif ch == '}'
+        print(io, "\\}")
+    elseif ch == '#'
+        print(io, "\\#")
+    elseif ch == '$'
+        print(io, "\\\$")
+    elseif ch == '%'
+        print(io, "\\%")
+    elseif ch == '&'
+        print(io, "\\&")
+    elseif ch == '_'
+        print(io, "\\_")
+    elseif ch == '^'
+        print(io, "\\textasciicircum{}")
+    elseif ch == '~'
+        print(io, "\\textasciitilde{}")
+    else
+        print(io, ch)
+    end
+    return nothing
+end
+
+function _escape_latex_text(s::String)::String
+    io = IOBuffer()
+    for ch in s
+        _write_escaped_latex_char(io, ch)
+    end
+    return String(take!(io))
+end
+
+function _format_latex_field_name(s::String)::String
+    io = IOBuffer()
+    text_buf = IOBuffer()
+    has_text = false
+    for ch in s
+        greek = get(_LATEX_GREEK_CHARS, ch, "")
+        if !isempty(greek)
+            if has_text
+                print(io, "\\mathrm{", String(take!(text_buf)), "}")
+                has_text = false
+            end
+            print(io, greek)
+        else
+            _write_escaped_latex_char(text_buf, ch)
+            has_text = true
+        end
+    end
+    if has_text
+        print(io, "\\mathrm{", String(take!(text_buf)), "}")
+    end
+    return String(take!(io))
+end
+
+function _format_latex_momentum(s::String)::String
+    io = IOBuffer()
+    in_sub = false
+    for ch in s
+        digit = get(_LATEX_SUBSCRIPT_DIGITS, ch, '\0')
+        if digit != '\0'
+            if !in_sub
+                print(io, "_{")
+                in_sub = true
+            end
+            print(io, digit)
+        else
+            if in_sub
+                print(io, "}")
+                in_sub = false
+            end
+            greek = get(_LATEX_GREEK_CHARS, ch, "")
+            if !isempty(greek)
+                print(io, greek)
+            else
+                _write_escaped_latex_char(io, ch)
+            end
+        end
+    end
+    if in_sub
+        print(io, "}")
+    end
+    return String(take!(io))
+end
+
 function _edge_plain_label(e::_DiagramEdge)::String
-    base = string(e.field_name, "^", e.component)
+    base = if e.anomalous_kind == 0x01
+        string("F_", e.field_name, "^", e.component)
+    elseif e.anomalous_kind == 0x02
+        string("F̄_", e.field_name, "^", e.component)
+    else
+        string(e.field_name, "^", e.component)
+    end
     return isempty(e.momentum) ? base : string(base, "(", e.momentum, ")")
 end
 
 function _edge_latex_label(e::_DiagramEdge)::String
-    escaped_name = _escape_latex_text(e.field_name)
-    base = string("G^{", e.component, "}_{\\mathrm{", escaped_name, "}}")
-    return isempty(e.momentum) ? base : string(base, "(", e.momentum, ")")
+    sym = if e.anomalous_kind == 0x01
+        "F"
+    elseif e.anomalous_kind == 0x02
+        "\\bar{F}"
+    else
+        "G"
+    end
+    field_tex = _format_latex_field_name(e.field_name)
+    base = string(sym, "^{", e.component, "}_{", field_tex, "}")
+    isempty(e.momentum) && return base
+    return string(base, "(", _format_latex_momentum(e.momentum), ")")
 end
 
 function _round2(x::Float64)::String
@@ -366,34 +551,20 @@ end
 # TikZ-Feynman Export
 ############################################################
 
-function _escape_latex_text(s::String)::String
-    io = IOBuffer()
-    for ch in s
-        if ch == '\\'
-            print(io, "\\textbackslash{}")
-        elseif ch == '{'
-            print(io, "\\{")
-        elseif ch == '}'
-            print(io, "\\}")
-        elseif ch == '#'
-            print(io, "\\#")
-        elseif ch == '$'
-            print(io, "\\\$")
-        elseif ch == '%'
-            print(io, "\\%")
-        elseif ch == '&'
-            print(io, "\\&")
-        elseif ch == '_'
-            print(io, "\\_")
-        elseif ch == '^'
-            print(io, "\\textasciicircum{}")
-        elseif ch == '~'
-            print(io, "\\textasciitilde{}")
-        else
-            print(io, ch)
-        end
+function _tikz_edge_style(e::_DiagramEdge, boson_style::String)::String
+    if e.stats === FieldStatistics.Fermionic
+        return e.self_conjugate ? "plain" : "fermion"
     end
-    return String(take!(io))
+    e.self_conjugate && return boson_style
+    if boson_style == "boson"
+        return "charged boson"
+    elseif boson_style == "scalar"
+        return "charged scalar"
+    elseif startswith(boson_style, "charged ") || occursin("with arrow", boson_style)
+        return boson_style
+    else
+        return string(boson_style, ", with arrow=0.5")
+    end
 end
 
 function _render_tikz_graph(
@@ -423,7 +594,7 @@ function _render_tikz_graph(
     for e in g.edges
         src_lbl = g.vertices[e.source].label
         dst_lbl = g.vertices[e.target].label
-        style = e.stats === FieldStatistics.Fermionic ? "fermion" : boson_style
+        style = _tikz_edge_style(e, boson_style)
         opts = String[style]
         if e.source == e.target
             base_angle = 90 + (e.multiplicity_index - 1) * 75
@@ -486,25 +657,15 @@ Export a Feynman diagram or diagram collection (`Contraction`, `Edge`, `Diagram`
 `Diagrams`, `TwoPIDiagram`, `TwoPIEffectiveAction`, `DressedPropagator`, `SelfEnergy`, or
 the output of `topologies`) as a `tikz-feynman` LaTeX string.
 
-Bosonic lines use `boson_style` (default `"boson"`, or e.g. `"scalar"`, `"photon"`,
-`"dashed"` for auxiliary fields) and fermionic lines use `"fermion"` with directional
-arrows. Multi-edges are curved automatically and self-loops are rendered as tadpole loops.
-Set `standalone=true` to wrap the output in a compilable `standalone` LaTeX document
+Non-self-conjugate fields carry orientation arrows (`"fermion"` for Dirac fermions and
+directed `"charged boson"` / `"charged scalar"` for complex bosons), while self-conjugate
+real fields omit orientation arrows (`"plain"` for Majorana fermions and `boson_style` for
+real bosons). Multi-edges are curved automatically and self-loops are rendered as tadpole
+loops. Set `standalone=true` to wrap the output in a compilable `standalone` LaTeX document
 (targeting `lualatex`, as required by `tikz-feynman`).
 """
 function to_tikz(
-    obj::Union{
-        Contraction,
-        Edge,
-        Diagram,
-        Pair{<:Diagram,<:Number},
-        TwoPIDiagram,
-        Pair{<:TwoPIDiagram,<:Number},
-        Diagrams,
-        TwoPIEffectiveAction,
-        Vector{<:Diagram},
-        Dict,
-    };
+    obj::_EXPORTABLE_DIAGRAM;
     standalone::Bool=false,
     caption::String="",
     boson_style::String="boson",
@@ -554,6 +715,7 @@ function _write_dot_body(io::IO, g::_DiagramGraph, id_prefix::String, indent::St
         src = string(id_prefix, g.vertices[e.source].label)
         dst = string(id_prefix, g.vertices[e.target].label)
         lbl = _escape_dot(_edge_plain_label(e))
+        arrowhead = e.self_conjugate ? "none" : "normal"
         if e.stats === FieldStatistics.Fermionic
             println(
                 io,
@@ -563,7 +725,9 @@ function _write_dot_body(io::IO, g::_DiagramGraph, id_prefix::String, indent::St
                 dst,
                 " [label=\"",
                 lbl,
-                "\", style=solid, color=\"#111827\", arrowhead=normal];",
+                "\", style=solid, color=\"#111827\", arrowhead=",
+                arrowhead,
+                "];",
             )
         else
             println(
@@ -574,7 +738,9 @@ function _write_dot_body(io::IO, g::_DiagramGraph, id_prefix::String, indent::St
                 dst,
                 " [label=\"",
                 lbl,
-                "\", style=dashed, color=\"#2563eb\", arrowhead=none];",
+                "\", style=dashed, color=\"#2563eb\", arrowhead=",
+                arrowhead,
+                "];",
             )
         end
     end
@@ -616,20 +782,7 @@ Export a Feynman diagram or diagram collection as a Graphviz DOT `digraph` strin
 labeled vertices, distinct bosonic/fermionic edge styles, and symmetry-factor captions.
 """
 function to_dot(
-    obj::Union{
-        Contraction,
-        Edge,
-        Diagram,
-        Pair{<:Diagram,<:Number},
-        TwoPIDiagram,
-        Pair{<:TwoPIDiagram,<:Number},
-        Diagrams,
-        TwoPIEffectiveAction,
-        Vector{<:Diagram},
-        Dict,
-    };
-    graph_name::String="FeynmanDiagram",
-    caption::String="",
+    obj::_EXPORTABLE_DIAGRAM; graph_name::String="FeynmanDiagram", caption::String=""
 )::String
     graphs = _extract_graphs(obj; caption=caption)
     return _render_dot_graphs(graphs; graph_name=graph_name)
@@ -725,6 +878,7 @@ function _write_svg_panel(
         x1, y1 = pts[e.source]
         x2, y2 = pts[e.target]
         is_ferm = e.stats === FieldStatistics.Fermionic
+        has_arrow = !e.self_conjugate
         stroke = is_ferm ? "#111827" : "#2563eb"
         dash = is_ferm ? "" : " stroke-dasharray=\"6,4\""
         lbl = _escape_xml(_edge_plain_label(e))
@@ -763,7 +917,7 @@ function _write_svg_panel(
             )
             lx = x1 + (r * 0.88) * cos(θ)
             ly = y1 + (r * 0.88) * sin(θ)
-            if is_ferm
+            if has_arrow
                 arrow = _svg_arrow_polygon(
                     x1 + (r * 0.72) * cos(θ),
                     y1 + (r * 0.72) * sin(θ),
@@ -843,7 +997,7 @@ function _write_svg_panel(
             # Midpoint on quadratic Bezier: B(0.5) = 0.25*P0 + 0.5*C + 0.25*P1
             bmx = 0.25 * x1 + 0.5 * cx + 0.25 * x2
             bmy = 0.25 * y1 + 0.5 * cy + 0.25 * y2
-            if is_ferm
+            if has_arrow
                 arrow = _svg_arrow_polygon(bmx, bmy, dx, dy, stroke)
                 !isempty(arrow) && println(io, "  ", arrow)
             end
@@ -973,23 +1127,13 @@ end
 Export a Feynman diagram or diagram collection as a zero-dependency standalone SVG string,
 immediately renderable in browsers, notebooks, and Documenter pages.
 
-Bosonic lines are drawn dashed in blue; fermionic lines are drawn solid with directional
-midpoint arrows; multi-edges use symmetric quadratic Bezier curves; self-loops use cubic
-Bezier tadpole loops; and symmetry factors / coefficients appear as panel captions.
+Bosonic lines are drawn dashed in blue and fermionic lines are drawn solid in dark gray;
+non-self-conjugate fields carry directional midpoint arrows while self-conjugate real fields
+omit arrows. Multi-edges use symmetric quadratic Bezier curves; self-loops use cubic Bezier
+tadpole loops; and symmetry factors / coefficients appear as panel captions.
 """
 function to_svg(
-    obj::Union{
-        Contraction,
-        Edge,
-        Diagram,
-        Pair{<:Diagram,<:Number},
-        TwoPIDiagram,
-        Pair{<:TwoPIDiagram,<:Number},
-        Diagrams,
-        TwoPIEffectiveAction,
-        Vector{<:Diagram},
-        Dict,
-    };
+    obj::_EXPORTABLE_DIAGRAM;
     width::Int=360,
     height::Int=220,
     columns::Int=2,
