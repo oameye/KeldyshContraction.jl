@@ -1,4 +1,11 @@
 using KeldyshContraction, Test
+using KeldyshContraction:
+    kinetic_expression,
+    off_shell_collision,
+    spectral_dispersive,
+    reduce_frequencies,
+    reduce_occupations,
+    quotient_momenta
 import KeldyshContraction as KC
 
 @qfields pwave_trotter_ϕ::Boson pwave_loss_ψ::Fermion
@@ -119,11 +126,11 @@ function fermionic_pwave_generated_kernel()
     ΣF = @inferred SelfEnergy(GF)
     ΣW = @inferred wigner_transform(ΣF; gradient_order=Val(0))
     kinetic = @inferred kinetic_expression(ΣW)
-    off_shell = @inferred off_shell_collision_expression(kinetic)
-    collision = @inferred spectral_dispersive_collision(off_shell)
-    reduced = @inferred reduce_frequency_collision(collision)
-    occupation = @inferred occupation_reduced_expression(reduced)
-    quotient = @inferred quotient_loop_momenta(occupation)
+    off_shell = @inferred off_shell_collision(kinetic)
+    collision = @inferred spectral_dispersive(off_shell)
+    reduced = @inferred reduce_frequencies(collision)
+    occupation = @inferred reduce_occupations(reduced)
+    quotient = @inferred quotient_momenta(occupation)
     kernel = @inferred collision_kernel(quotient)
     return L,
     G, GF, ΣF, ΣW, kinetic, off_shell, collision, reduced, occupation, quotient,

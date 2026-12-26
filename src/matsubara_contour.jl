@@ -103,7 +103,7 @@ Following Stefanucci and van Leeuwen, the Matsubara component uses the conventio
 equilibrium mode), so that ``C^M = A^M \\star_M B^M`` has unit prefactor while the
 initial-correlation mixing term in ``C^<`` and ``C^>`` carries the explicit factor ``-i``.
 
-The symmetric Keldysh component is obtained via [`keldysh_component`](@ref) as
+The symmetric Keldysh component is obtained via [`component`](@ref) (`component(block, :keldysh)`) as
 ``A^K = A^> + A^<``.
 
 # Fields

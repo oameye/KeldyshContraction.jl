@@ -11,6 +11,7 @@
 # and combine coherent p-wave scattering with two-body loss.
 
 using KeldyshContraction
+import KeldyshContraction as KC
 using KeldyshContraction: Regularisation
 
 @qfields ψ::Fermion
@@ -68,9 +69,8 @@ loss =
         (Pplus_plus - Pminus_plus) * Pminus_dagger
     )
 
-@syms gp γp
-Lg = InteractionLagrangian(elastic, gp)
-Lγ = InteractionLagrangian(loss, γp)
+Lg = InteractionLagrangian(elastic, :gp)
+Lγ = InteractionLagrangian(loss, :γp)
 L = Lg + Lγ
 
 # The full interaction `L` keeps coherent, dissipative, and mixed perturbative sectors
@@ -82,7 +82,7 @@ L = Lg + Lγ
 # The physical first-order result is obtained from the perturbative propagator with one
 # high-level compiler call.
 
-Gγp = DressedPropagator(Lγ, Val(1), Val(3); preserve_regularisation=true)
+Gγp = DressedPropagator(Lγ, Val(1), Val(3))
 Cγp = collision_kernel(Gγp)
 Cγp
 
@@ -126,7 +126,7 @@ GF
 # G^K=-iFA.
 # ```
 
-KΣ = kinetic_expression(ΣW)
+KΣ = KC.kinetic_expression(ΣW)
 KΣ
 
 # The collision side is assembled using the complete Kadanoff--Baym identity,
@@ -140,7 +140,7 @@ KΣ
 # cancellations and surviving causal sectors are determined by the field theory rather
 # than by a later approximation.
 
-I = off_shell_collision_expression(KΣ)
+I = KC.off_shell_collision(KΣ)
 I
 
 # ## From causal propagators to occupations
@@ -156,7 +156,7 @@ I
 # The object below therefore displays the actual routed `A/D/F` collision expression,
 # including the odd-wave momentum factors and finite-Trotter shifts.
 
-SD = spectral_dispersive_collision(I)
+SD = KC.spectral_dispersive(I)
 SD
 
 # Exact internal-frequency integration then produces the regular shell or
@@ -164,21 +164,21 @@ SD
 # genuine causal pinches are retained explicitly instead of being assigned a finite
 # value.
 
-R = reduce_frequency_collision(SD)
+R = KC.reduce_frequencies(SD)
 R
 
 # Only after the causal reduction do we replace the fermionic statistical function by
 # occupations, `F=1-2n`. This is where the statistical polynomial becomes the physical
 # Pauli gain/loss polynomial.
 
-N = occupation_reduced_expression(R)
+N = KC.reduce_occupations(R)
 N
 
 # Signed permutations of dummy loop variables represent the same integral. The quotient
 # chooses a canonical loop basis while preserving the occupation polynomial and the
 # exact p-wave kinematics.
 
-Q = quotient_loop_momenta(N)
+Q = KC.quotient_momenta(N)
 Q
 
 # The canonical sectors finally lower to the same collision kernel returned by the
@@ -187,15 +187,14 @@ Q
 Cγp_explicit = collision_kernel(Q)
 Cγp_explicit
 
-@assert KeldyshContraction.collision_kernel_terms(Cγp) ==
-    KeldyshContraction.collision_kernel_terms(Cγp_explicit)
+@assert Cγp == Cγp_explicit
 
 # ## Coherent p-wave scattering
 #
 # The regular coherent `g_p^2` sector is compiled by the same route. Two quartic
 # vertices and the external two-point legs give five propagator edges.
 
-Ggp2 = DressedPropagator(Lg, Val(2), Val(5); preserve_regularisation=true)
+Ggp2 = DressedPropagator(Lg, Val(2), Val(5))
 Cgp2 = collision_kernel(Ggp2)
 Cgp2
 

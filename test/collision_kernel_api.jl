@@ -1,4 +1,12 @@
 using KeldyshContraction, Test
+using KeldyshContraction:
+    field_family,
+    kinetic_expression,
+    off_shell_collision,
+    spectral_dispersive,
+    reduce_frequencies,
+    reduce_occupations,
+    quotient_momenta
 import KeldyshContraction as KC
 
 @qfields collision_api_ϕ::Boson
@@ -66,11 +74,11 @@ function explicit_collision_pipeline(G)
     ΣF = SelfEnergy(GF)
     ΣW = wigner_transform(ΣF; gradient_order=Val(0))
     KΣ = kinetic_expression(ΣW)
-    I = off_shell_collision_expression(KΣ)
-    SD = spectral_dispersive_collision(I)
-    R = reduce_frequency_collision(SD)
-    N = occupation_reduced_expression(R)
-    Q = quotient_loop_momenta(N)
+    I = off_shell_collision(KΣ)
+    SD = spectral_dispersive(I)
+    R = reduce_frequencies(SD)
+    N = reduce_occupations(R)
+    Q = quotient_momenta(N)
     C = collision_kernel(Q)
     return (; GF, ΣF, ΣW, KΣ, I, SD, R, N, Q, C)
 end

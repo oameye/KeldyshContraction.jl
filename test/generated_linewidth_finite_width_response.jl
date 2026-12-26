@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: kinetic_expression, off_shell_collision, spectral_dispersive
 import KeldyshContraction as KC
 
 @qfields generated_width_response_ϕ::Boson
@@ -38,8 +39,8 @@ end
 
 function generated_width_response_collision()
     kinetic = generated_width_response_kinetic(Val(2), Val(5))
-    offshell = off_shell_collision_expression(kinetic)
-    spectral = spectral_dispersive_collision(offshell)
+    offshell = off_shell_collision(kinetic)
+    spectral = spectral_dispersive(offshell)
     return KC.finite_width_frequency_collision(spectral)
 end
 

@@ -60,7 +60,7 @@ Fixed-order 2PI Bethe-Salpeter four-point irreducible kernel
 ```
 
 where ``\\eta_a = +i`` for a bosonic first target family `a` and ``\\eta_a = -i`` for a
-fermionic first target family `a` (matching [`twopi_self_energy`](@ref)).
+fermionic first target family `a` (matching [`differentiate`](@ref)).
 
 # Fields
 $(DocStringExtensions.FIELDS)
@@ -410,8 +410,8 @@ by cutting every ordered pair of distinct internal propagator lines `(i, j)` of 
 `(target1, target2)`. The four open endpoints remain distinguished during canonicalization so
 all distinct exchange and ladder channels are preserved with exact symmetry factors. Self-conjugate
 and anomalous propagator lines are cut in both endpoint orientations with the statistics exchange
-sign (`+1` for bosons, `-1` for fermions), matching [`twopi_self_energy`](@ref) and
-[`nambu_twopi_self_energy`](@ref).
+sign (`+1` for bosons, `-1` for fermions), matching [`differentiate`](@ref) and
+[`NambuSelfEnergy`](@ref).
 
 When `physical=false` (the default), formal full-propagator components are retained. Set
 `physical=true` or call [`physical_bethe_salpeter_kernel`](@ref) to project onto the physical
@@ -679,7 +679,7 @@ line matching `target2` from an already-projected physical [`SelfEnergy`](@ref).
 Because a lowered physical `SelfEnergy` does not retain external attachment labels explicitly,
 attachment vertices are inferred from oriented `target1` degree imbalance or uniform-valence
 bulk vertex degree deficits. For non-uniform or higher-order interactions where anchors cannot
-be inferred uniquely, differentiate `Γ₂` or [`twopi_self_energy`](@ref) directly.
+be inferred uniquely, call [`differentiate`](@ref) on `Γ₂` directly.
 """
 function bethe_salpeter_kernel(
     Σ::CoordinateSelfEnergy{C,S,O,E,E2}, target2::FieldFamily
@@ -745,18 +745,15 @@ function bethe_salpeter_kernel(Σ::CoordinateSelfEnergy)
 end
 
 function BetheSalpeterKernel(
-    Γ::TwoPIEffectiveAction,
-    target1::FieldFamily,
-    target2::FieldFamily;
-    physical::Bool=false,
+    Γ::TwoPIEffectiveAction, target1::FieldFamily, target2::FieldFamily; physical::Bool=true
 )
     return bethe_salpeter_kernel(Γ, target1, target2; physical)
 end
-function BetheSalpeterKernel(Γ::TwoPIEffectiveAction; physical::Bool=false)
+function BetheSalpeterKernel(Γ::TwoPIEffectiveAction; physical::Bool=true)
     return bethe_salpeter_kernel(Γ; physical)
 end
 function BetheSalpeterKernel(
-    Σ::TwoPISelfEnergyFunctional, target2::FieldFamily; physical::Bool=false
+    Σ::TwoPISelfEnergyFunctional, target2::FieldFamily; physical::Bool=true
 )
     return bethe_salpeter_kernel(Σ, target2; physical)
 end

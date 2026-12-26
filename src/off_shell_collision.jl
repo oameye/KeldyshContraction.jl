@@ -61,9 +61,9 @@ function Base.hash(collision::OffShellCollisionExpression, h::UInt)
 end
 
 """
-    off_shell_collision_expression(Σ::KineticSelfEnergy)
+    off_shell_collision(Σ::KineticSelfEnergy)
 
-Form the exact homogeneous zeroth-gradient Kadanoff--Baym collision identity
+Form the exact homogeneous zeroth-gradient Kadanoff-Baym collision identity
 `I_coll = iΣᴷ - i F_target(k) (Σᴿ - Σᴬ) = iΣᴷ - F_target(k) A_Σ`.
 
 The complete retarded-minus-advanced self-energy is formed before the external statistical
@@ -73,7 +73,7 @@ or principal-value reduction is performed here.
 The physical target family is the one already selected by `DressedPropagator` and preserved
 through amputation, Fourier transformation, Wigner transformation, and kinetic lowering.
 """
-function off_shell_collision_expression(
+function off_shell_collision(
     Σ::KineticSelfEnergy{C,S,O,E1,E2,0,Ctx}
 ) where {C<:Number,S<:Statistics,O,E1,E2,Ctx<:AbstractWignerContext}
     D = kinetic_coefficient_type(C)
@@ -84,7 +84,7 @@ function off_shell_collision_expression(
     )
 end
 
-function off_shell_collision_expression(
+function off_shell_collision(
     ::KineticSelfEnergy{C,S,O,E1,E2,G,Ctx}
 ) where {C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext}
     return throw(

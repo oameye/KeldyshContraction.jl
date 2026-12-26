@@ -486,7 +486,7 @@ while retaining both normal `G` and anomalous `F, F̄` physical internal lines. 
 with [`physical_self_energy`](@ref).
 
 For purely fermionic non-self-conjugate 2PI effective actions, `twopi_self_energy(Γ₂, target)`
-preserves its `ArgumentError` guard on `channel=:normal`; use [`nambu_twopi_self_energy`](@ref)
+preserves its `ArgumentError` guard on `channel=:normal`; use [`NambuSelfEnergy`](@ref)
 to differentiate all four Nambu--Gor'kov blocks of a purely fermionic `TwoPIEffectiveAction`.
 """
 function twopi_self_energy(
@@ -643,6 +643,30 @@ function nambu_twopi_self_energy(
 end
 
 """
+    NambuSelfEnergy(Γ₂::TwoPIEffectiveAction[, target]; physical=true)
+
+Full 2x2 Nambu-Gor'kov 2PI self-energy block `(Σ₁₁, Σ₁₂, Σ₂₁, Σ₂₂)` obtained by
+differentiating `Γ₂` with respect to normal (`G`, `Gᵀ`) and anomalous (`F`, `F̄`)
+propagators. Defaults to `physical=true`; pass `physical=false` to retain formal unprojected
+`G_qq` lines.
+"""
+const NambuSelfEnergy = NambuTwoPISelfEnergy
+
+function NambuSelfEnergy(Γ::TwoPIEffectiveAction, target::FieldFamily; physical::Bool=true)
+    return nambu_twopi_self_energy(Γ, target; physical)
+end
+
+function NambuSelfEnergy(Γ::TwoPIEffectiveAction; physical::Bool=true)
+    families = field_families(Γ)
+    length(families) == 1 || throw(
+        ArgumentError(
+            "a multi-family 2PI effective action requires an explicit self-energy target",
+        ),
+    )
+    return nambu_twopi_self_energy(Γ, only(families); physical)
+end
+
+"""
     physical_self_energy(Σ₂PI)
 
 Restrict a formal 2PI self-energy derivative to the physical Keldysh propagator manifold.
@@ -650,7 +674,7 @@ The structural zero component is discarded, residual internal nonphysical propag
 causal zero loops vanish, and surviving components (including physical anomalous internal
 lines when present) are converted to the existing [`SelfEnergy`](@ref) representation.
 
-Physical projection is deliberately separate from [`twopi_self_energy`](@ref): cutting a formal
+Physical projection is deliberately separate from [`differentiate`](@ref): cutting a formal
 `G_qq` line is what generates the physical Keldysh self-energy ``Σ_qq``.
 """
 function physical_self_energy(
@@ -703,7 +727,7 @@ Lower a bosonic or self-conjugate fermionic 2PI effective action to KC's ordinar
 [`SelfEnergy`](@ref) representation for `target`.
 
 This is the high-level 2PI counterpart of `SelfEnergy(G::DressedPropagator)`. It is deliberately
-a thin semantic lowering through [`twopi_self_energy`](@ref) followed by
+a thin semantic lowering through [`differentiate`](@ref) followed by
 [`physical_self_energy`](@ref); no separate graph or projection path is introduced.
 """
 function SelfEnergy(

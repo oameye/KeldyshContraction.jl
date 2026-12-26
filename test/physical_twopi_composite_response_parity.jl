@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: kinetic_expression, off_shell_collision, spectral_dispersive
 import KeldyshContraction as KC
 
 @qfields composite_parity_ψ::Boson composite_parity_χ::Boson
@@ -279,8 +280,8 @@ end
 function composite_parity_canonical_collision(ΣF)
     ΣW = wigner_transform(ΣF; gradient_order=Val(0))
     KΣ = kinetic_expression(ΣW)
-    off_shell = off_shell_collision_expression(KΣ)
-    spectral = spectral_dispersive_collision(off_shell)
+    off_shell = off_shell_collision(KΣ)
+    spectral = spectral_dispersive(off_shell)
     return KC.canonical_frequency_collision(spectral)
 end
 

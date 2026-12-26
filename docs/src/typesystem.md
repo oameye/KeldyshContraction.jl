@@ -92,7 +92,7 @@ empty field vector and respectively zero or unit coefficient. This makes operati
 
 Coefficient conversion is explicit. Arithmetic promotes the coefficient type according to
 Julia's normal numeric promotion rules, while `convert_coefficients` and
-`rationalize_coefficients` perform requested representation changes. Constructing an
+`Base.rationalize` perform requested representation changes. Constructing an
 `InteractionLagrangian` does not inspect floating-point values and silently rationalize
 them.
 

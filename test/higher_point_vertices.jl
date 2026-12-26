@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: topologies
 import KeldyshContraction as KC
 
 @qfields hpv_φ::Boson hpv_ψ::Boson hpv_f::Fermion hpv_χ::Boson
@@ -406,7 +407,8 @@ end
     Γ2 = TwoPIEffectiveAction(L, Val(1), Val(2))
 
     Λ_formal = @inferred KC.bethe_salpeter_kernel(Γ2, hpv_φ, hpv_φ)
-    @test KC.BetheSalpeterKernel(Γ2) == Λ_formal
+    @test KC.BetheSalpeterKernel(Γ2; physical=false) == Λ_formal
+    @test KC.BetheSalpeterKernel(Γ2).is_physical
     @test KC.order(Λ_formal) == 1
     @test KC.statistics(Λ_formal) === Boson
     @test KC.parameters(Λ_formal) == KC.parameter_monomial(:λ)

@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: kinetic_expression
 
 @qfields provenance_ψ::Fermion provenance_χ::Fermion
 

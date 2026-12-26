@@ -5,9 +5,9 @@ Lower a completely regular reduced collision to the final `CollisionKernel`.
 
 This method is deliberately strict. Genuine causal-frequency blockers and unresolved
 finite-Trotter states do not have a finite value in the strict quasiparticle reduction and
-are therefore never discarded implicitly. Inspect them with `reduced_blocked_terms` and
-`reduced_trotter_terms`. If only the finite regular branch is wanted explicitly, call
-`collision_kernel(occupation_reduced_expression(result))`.
+are therefore never discarded implicitly. If only the finite regular branch is wanted
+explicitly, call `collision_kernel(resolved_only(result))` or
+`collision_kernel(reduce_occupations(result))`.
 """
 function collision_kernel(result::ReducedFrequencyCollision)
     blocked = reduced_blocked_terms(result)
@@ -17,13 +17,13 @@ function collision_kernel(result::ReducedFrequencyCollision)
             ArgumentError(
                 "cannot construct a complete CollisionKernel: the reduced collision contains " *
                 "$(length(blocked)) causal-frequency blocker(s) and $(length(unresolved)) " *
-                "unresolved finite-Trotter state(s). Inspect reduced_blocked_terms(result) and " *
-                "reduced_trotter_terms(result), or explicitly lower only the finite regular " *
-                "branch with collision_kernel(occupation_reduced_expression(result)).",
+                "unresolved finite-Trotter state(s). Opt in to the finite regular branch " *
+                "explicitly with collision_kernel(resolved_only(result)) or " *
+                "collision_kernel(reduce_occupations(result)).",
             ),
         )
     end
-    return collision_kernel(occupation_reduced_expression(result))
+    return collision_kernel(reduce_occupations(result))
 end
 
 """
@@ -51,8 +51,8 @@ function collision_kernel(G::CoordinateDressedPropagator; gradient_order::Val=Va
     ΣF = SelfEnergy(GF)
     ΣW = wigner_transform(ΣF; gradient_order=gradient_order)
     KΣ = kinetic_expression(ΣW)
-    I = off_shell_collision_expression(KΣ)
-    SD = spectral_dispersive_collision(I)
-    R = reduce_frequency_collision(SD)
+    I = off_shell_collision(KΣ)
+    SD = spectral_dispersive(I)
+    R = reduce_frequencies(SD)
     return collision_kernel(R)
 end

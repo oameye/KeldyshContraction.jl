@@ -247,9 +247,9 @@ function _spectral_dispersive_expression(
 end
 
 """
-    spectral_dispersive_collision(collision::OffShellCollisionExpression)
+    spectral_dispersive(collision::OffShellCollisionExpression)
 
-Apply the exact identities `Gᴿ=D-im*A/2` and `Gᴬ=D+im*A/2` to the complete off-shell
+Apply the exact identities `Gᴿ = D - im*A/2` and `Gᴬ = D + im*A/2` to the complete off-shell
 collision expression. Keldysh-derived spectral factors remain spectral and retain their
 statistical weight.
 
@@ -257,7 +257,7 @@ This transformation performs no quasiparticle, shell, delta-function, principal-
 occupation approximation. Exact routing, equal-time regularisation shifts, derivative
 kinematics, parameter provenance, and the external target family are preserved.
 """
-function spectral_dispersive_collision(
+function spectral_dispersive(
     collision::OffShellCollisionExpression{C,S,O,E1,E2,G,Ctx}
 ) where {C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext}
     return SpectralDispersiveCollision{C,S,O,E1,E2,G,Ctx}(

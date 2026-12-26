@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: topologies
 using KeldyshContraction: Bulk, In, Out, Edge
 import KeldyshContraction as KC
 

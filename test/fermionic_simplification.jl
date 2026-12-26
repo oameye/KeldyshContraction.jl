@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: field_family
 import KeldyshContraction as KC
 
 @testset "fermionic default equal-time LO simplification" begin

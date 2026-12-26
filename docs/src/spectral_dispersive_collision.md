@@ -16,7 +16,7 @@ G^R = D-\frac{i}{2}A,
 G^A = D+\frac{i}{2}A.
 ```
 
-[`spectral_dispersive_collision`](@ref) applies these identities term by term to both affine pieces of a [`KeldyshContraction.OffShellCollisionExpression`](@ref). Keldysh-derived spectral factors remain spectral and keep their statistical weight.
+[`KeldyshContraction.spectral_dispersive`](@ref) applies these identities term by term to both affine pieces of a [`KeldyshContraction.OffShellCollisionExpression`](@ref). Keldysh-derived spectral factors remain spectral and keep their statistical weight.
 
 This transformation is exact. In particular, it does **not** replace `A` by a quasiparticle delta function and it does **not** replace `D` by a principal-value energy denominator. Those operations require an explicit dispersion relation and frequency elimination and belong to the subsequent projection stage.
 

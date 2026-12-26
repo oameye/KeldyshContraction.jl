@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: kinetic_expression, off_shell_collision, spectral_dispersive
 import KeldyshContraction as KC
 
 @qfields external_projection_ϕ::Boson
@@ -49,7 +50,7 @@ function generated_external_projection_collision()
     ΣF = SelfEnergy(fourier_transform(G))
     ΣW = wigner_transform(ΣF; gradient_order=Val(0))
     kinetic = kinetic_expression(ΣW)
-    return spectral_dispersive_collision(off_shell_collision_expression(kinetic))
+    return spectral_dispersive(off_shell_collision(kinetic))
 end
 
 function generated_external_projection_regular_sector(collision)

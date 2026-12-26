@@ -7,7 +7,7 @@ function DressedPropagator(
     edges::Val{E};
     target=nothing,
     simplify=true,
-    preserve_regularisation=false,
+    preserve_regularisation=true,
     kwargs...,
 ) where {C<:Number,O,E}
     fields = propagator_fields(L, target)
@@ -31,7 +31,7 @@ function DressedPropagator(
     edges::Val{E};
     target=nothing,
     simplify=true,
-    preserve_regularisation=false,
+    preserve_regularisation=true,
     kwargs...,
 ) where {C<:Number,O,E}
     fields = propagator_fields(first(arguments(Ls)), target)

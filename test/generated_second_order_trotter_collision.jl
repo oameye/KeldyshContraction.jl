@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: kinetic_expression, off_shell_collision, spectral_dispersive
 import KeldyshContraction as KC
 
 @qfields canonical_trotter_loss2_ϕ::Boson
@@ -25,8 +26,8 @@ function generated_second_order_canonical_trotter_collision()
     ΣF = @inferred SelfEnergy(GF)
     ΣW = @inferred wigner_transform(ΣF; gradient_order=Val(0))
     KΣ = @inferred kinetic_expression(ΣW)
-    off_shell = @inferred off_shell_collision_expression(KΣ)
-    spectral = @inferred spectral_dispersive_collision(off_shell)
+    off_shell = @inferred off_shell_collision(KΣ)
+    spectral = @inferred spectral_dispersive(off_shell)
     return @inferred KC.canonical_frequency_collision(spectral)
 end
 

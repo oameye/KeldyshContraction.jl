@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: kinetic_expression, off_shell_collision, spectral_dispersive
 import KeldyshContraction as KC
 
 function sd_recursively_concrete(@nospecialize(T::Type), seen=Set{Type}())
@@ -123,8 +124,8 @@ end
 
 @testset "complete collision decomposes before shell projection" begin
     KΣ = sd_self_energy(1 // 2)
-    collision = @inferred off_shell_collision_expression(KΣ)
-    decomposed = @inferred spectral_dispersive_collision(collision)
+    collision = @inferred off_shell_collision(KΣ)
+    decomposed = @inferred spectral_dispersive(collision)
 
     @test decomposed isa SpectralDispersiveCollision{
         KC.ComplexRationals,Boson,2,3,1,0,HomogeneousWignerContext
@@ -158,24 +159,20 @@ end
     @test CollisionDispersive in kinds
     @test CollisionSpectral in kinds
 
-    again = @inferred spectral_dispersive_collision(collision)
+    again = @inferred spectral_dispersive(collision)
     @test decomposed == again
     @test isequal(decomposed, again)
     @test hash(decomposed) == hash(again)
 end
 
 @testset "coefficient domain and regularisation provenance are preserved" begin
-    exact = @inferred spectral_dispersive_collision(
-        off_shell_collision_expression(sd_self_energy(1 // 2))
-    )
-    floating = @inferred spectral_dispersive_collision(
-        off_shell_collision_expression(sd_self_energy(0.5))
-    )
+    exact = @inferred spectral_dispersive(off_shell_collision(sd_self_energy(1 // 2)))
+    floating = @inferred spectral_dispersive(off_shell_collision(sd_self_energy(0.5)))
     @test valtype(typeof(collision_offset(exact).terms)) === KC.ComplexRationals
     @test valtype(typeof(collision_distribution_coefficient(floating).terms)) === ComplexF64
 
-    loss_collision = off_shell_collision_expression(sd_self_energy(1 // 2; loss=true))
-    loss_decomposed = @inferred spectral_dispersive_collision(loss_collision)
+    loss_collision = off_shell_collision(sd_self_energy(1 // 2; loss=true))
+    loss_decomposed = @inferred spectral_dispersive(loss_collision)
     source_shifts = Set(
         regularisation_shift(line) for expression in (
             collision_offset(loss_collision),
@@ -202,8 +199,8 @@ end
     G = DressedPropagator(L, Val(1), Val(3); target=sd_ψ, simplify=false)
     ΣW = wigner_transform(SelfEnergy(fourier_transform(G)); gradient_order=Val(0))
     KΣ = @inferred kinetic_expression(ΣW)
-    collision = @inferred off_shell_collision_expression(KΣ)
-    decomposed = @inferred spectral_dispersive_collision(collision)
+    collision = @inferred off_shell_collision(KΣ)
+    decomposed = @inferred spectral_dispersive(collision)
 
     @test KC.statistics(decomposed) === Fermion
     @test @inferred(target_family(decomposed)) === sd_ψ

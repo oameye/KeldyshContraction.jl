@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: kinetic_expression, off_shell_collision, spectral_dispersive
 import KeldyshContraction as KC
 
 @qfields second_order_pwave_ψ::Fermion
@@ -74,12 +75,12 @@ function generated_second_order_pipeline(G, parameter)
     ΣF = SelfEnergy(GF)
     ΣW = wigner_transform(ΣF; gradient_order=Val(0))
     kinetic = kinetic_expression(ΣW)
-    off_shell = off_shell_collision_expression(kinetic)
-    spectral = spectral_dispersive_collision(off_shell)
+    off_shell = off_shell_collision(kinetic)
+    spectral = spectral_dispersive(off_shell)
     canonical = KC.canonical_frequency_collision(spectral)
-    reduced = KC.reduce_frequency_collision(canonical)
-    occupation = KC.occupation_reduced_expression(reduced)
-    quotient = KC.quotient_loop_momenta(occupation)
+    reduced = KC.reduce_frequencies(canonical)
+    occupation = KC.reduce_occupations(reduced)
+    quotient = KC.quotient_momenta(occupation)
     kernel = KC.collision_kernel(quotient)
     return (;
         GF,
@@ -198,7 +199,7 @@ function certify_gp2_elastic(result)
         KC.parameters(result.occupation),
         KC.wigner_context(result.occupation),
     )
-    expected_kernel = KC.collision_kernel(KC.quotient_loop_momenta(expected_occupation))
+    expected_kernel = KC.collision_kernel(KC.quotient_momenta(expected_occupation))
 
     @test KC.collision_kernel_terms(result.kernel) ==
         KC.collision_kernel_terms(expected_kernel)
@@ -273,7 +274,7 @@ function certify_gamma2_loss(result)
         KC.parameters(result.occupation),
         KC.wigner_context(result.occupation),
     )
-    expected_kernel = KC.collision_kernel(KC.quotient_loop_momenta(expected_occupation))
+    expected_kernel = KC.collision_kernel(KC.quotient_momenta(expected_occupation))
 
     @test KC.collision_kernel_terms(result.kernel) ==
         KC.collision_kernel_terms(expected_kernel)

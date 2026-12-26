@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: convert_coefficients, rationalize_coefficients
 using KeldyshContraction: Bulk, In, Out, coefficient, fields, terms
 import KeldyshContraction as KC
 

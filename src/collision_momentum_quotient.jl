@@ -704,7 +704,7 @@ function _kinematic_atom_sector(
 end
 
 """
-    quotient_loop_momenta(expression)
+    quotient_momenta(expression)
 
 Canonicalize each regular integrand atom under signed permutations of dummy loop coordinates and
 merge equivalent classes exactly. Before choosing the loop gauge, each derivative kinematic
@@ -718,7 +718,7 @@ General exact unimodular transforms and external-momentum shifts remain availabl
 `LoopMomentumTransform`; automatic quotienting currently uses the universally safe signed-
 permutation subgroup.
 """
-function quotient_loop_momenta(
+function quotient_momenta(
     expression::OccupationReducedExpression{C,S,O,G,Ctx}
 ) where {C<:Number,S<:Statistics,O,G,Ctx<:AbstractWignerContext}
     D = promote_type(C, ComplexRationals, Rational{Int})
@@ -775,5 +775,5 @@ end
 
 """Quotient dummy loop coordinates and construct the regular strict-QP collision kernel."""
 function collision_kernel(expression::OccupationReducedExpression)
-    return collision_kernel(quotient_loop_momenta(expression))
+    return collision_kernel(quotient_momenta(expression))
 end

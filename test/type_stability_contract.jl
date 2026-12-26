@@ -1,4 +1,11 @@
 using KeldyshContraction, Test
+using KeldyshContraction:
+    field_family,
+    derivatives,
+    topologies,
+    convert_coefficients,
+    rationalize_coefficients,
+    kinetic_expression
 using KeldyshContraction: In, Out, matrix
 import KeldyshContraction as KC
 

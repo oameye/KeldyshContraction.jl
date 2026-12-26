@@ -19,13 +19,6 @@ carries the explicit factor ``-i``.
 ```@docs
 KeldyshContraction.ContourBranch
 KeldyshContraction.MatsubaraKeldyshBlock
-KeldyshContraction.lesser_component
-KeldyshContraction.greater_component
-KeldyshContraction.matsubara_component
-KeldyshContraction.right_mixing_component
-KeldyshContraction.left_mixing_component
-KeldyshContraction.branch_component
-KeldyshContraction.keldysh_matrix
 ```
 
 ### Generalized Langreth rules and KMS boundary conditions
@@ -51,13 +44,7 @@ KeldyshContraction.check_kms_boundary
 
 ## Feynman diagram visualization
 
-`KeldyshContraction.to_tikz`, `KeldyshContraction.to_dot`, and `KeldyshContraction.to_svg`
+`KeldyshContraction.render(x, :tikz)`, `KeldyshContraction.render(x, :dot)`, and `KeldyshContraction.render(x, :svg)`
 export contractions, edges, diagrams, topology groups, dressed propagators, self-energies,
 and 2PI effective actions to `tikz-feynman` LaTeX, Graphviz DOT, and zero-dependency
 standalone SVG strings.
-
-```@docs
-KeldyshContraction.to_tikz
-KeldyshContraction.to_dot
-KeldyshContraction.to_svg
-```

@@ -1,4 +1,6 @@
 using KeldyshContraction, Test
+using KeldyshContraction:
+    kinetic_expression, off_shell_collision, spectral_dispersive, reduce_frequencies
 import KeldyshContraction as KC
 
 @qfields offshell_loss2_ϕ::Boson
@@ -24,7 +26,7 @@ function generated_second_order_off_shell_collision()
     ΣF = @inferred SelfEnergy(fourier_transform(G))
     ΣW = @inferred wigner_transform(ΣF; gradient_order=Val(0))
     KΣ = @inferred kinetic_expression(ΣW)
-    return @inferred off_shell_collision_expression(KΣ)
+    return @inferred off_shell_collision(KΣ)
 end
 
 function spectral_momenta(term)
@@ -55,7 +57,7 @@ end
 
     # This is an exact basis change of the same off-shell collision functional. No shell delta
     # functions, occupation substitution, or finite-width prescription has been introduced.
-    spectral = @inferred spectral_dispersive_collision(collision)
+    spectral = @inferred spectral_dispersive(collision)
     terms = [
         term for expression in
         (KC.collision_offset(spectral), KC.collision_distribution_coefficient(spectral)) for
@@ -121,7 +123,7 @@ end
 
     # Only the strict quasiparticle reduction turns the repeated spectral line into a blocker.
     # The regular sector remains finite and the existing reduction semantics are unchanged.
-    reduced = @inferred reduce_frequency_collision(spectral)
+    reduced = @inferred reduce_frequencies(spectral)
     @test length(KC.reduced_regular_terms(reduced)) == 1
     @test !isempty(KC.reduced_blocked_terms(reduced))
     @test isempty(KC.reduced_trotter_terms(reduced))

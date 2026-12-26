@@ -19,7 +19,9 @@ Fermion
 Mixed
 FieldFamily
 Field
-field_family
+KeldyshContraction.field_family
+Classical
+Quantum
 One
 Two
 ```
@@ -57,16 +59,15 @@ Coordinate derivatives remain symbolic until Fourier transformation.
 
 ```@docs
 partial
-derivatives
+KeldyshContraction.derivatives
 ```
 
 Bosonic products commute. Fermionic products obey Grassmann antisymmetry and nilpotency. Users normally work through ordinary `+`, `-`, `*`, and powers rather than constructing the package's algebra containers directly.
 
-Numeric coefficient conversion is explicit rather than value-dependent:
+Numeric coefficient conversion is explicit (`KeldyshContraction.convert_coefficients` or `Base.rationalize`):
 
 ```@docs
-convert_coefficients
-rationalize_coefficients
+KeldyshContraction.convert_coefficients
 ```
 
 For finite-Trotter vertices, regularisation labels are attached by calling a field with `Regularisation.Plus` or `Regularisation.Minus`.
@@ -77,13 +78,10 @@ KeldyshContraction.Regularisation
 
 See [Equal-time regularisation](../theory/regularisation.md) for the physical meaning of these shifts.
 
-## LaTeX and Typst rendering
+## LaTeX, Typst, TikZ, DOT, and SVG rendering
 
-Symbolic fields, expressions, interaction Lagrangians, edges, and diagrams can be rendered directly to LaTeX or Typst math without AST intermediaries:
+Symbolic fields, expressions, interaction Lagrangians, edges, diagrams, propagators, self-energies, and 2PI effective actions can be rendered via the unified `render` function (`:latex`, `:typst`, `:tikz`, `:dot`, `:svg`):
 
 ```@docs
-KeldyshContraction.write_latex
-KeldyshContraction.write_typst
-KeldyshContraction.latex_string
-KeldyshContraction.typst_string
+KeldyshContraction.render
 ```

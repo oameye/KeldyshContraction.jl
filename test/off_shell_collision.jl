@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: kinetic_expression, off_shell_collision
 import KeldyshContraction as KC
 
 function collision_recursively_concrete(@nospecialize(T::Type), seen=Set{Type}())
@@ -82,7 +83,7 @@ end
 
 @testset "exact off-shell Kadanoff-Baym collision identity" begin
     KΣ = bosonic_loss_kinetic_self_energy(1 // 2)
-    collision = @inferred off_shell_collision_expression(KΣ)
+    collision = @inferred off_shell_collision(KΣ)
 
     @test collision isa OffShellCollisionExpression{
         KC.ComplexRationals,Boson,1,1,0,0,HomogeneousWignerContext
@@ -103,19 +104,15 @@ end
     @test @inferred(collision_distribution_coefficient(collision)) ==
         -spectral_self_energy(KΣ)
 
-    collision_again = @inferred off_shell_collision_expression(KΣ)
+    collision_again = @inferred off_shell_collision(KΣ)
     @test collision == collision_again
     @test isequal(collision, collision_again)
     @test hash(collision) == hash(collision_again)
 end
 
 @testset "collision coefficient domain follows the kinetic self-energy" begin
-    exact = @inferred off_shell_collision_expression(
-        bosonic_loss_kinetic_self_energy(1 // 2)
-    )
-    floating = @inferred off_shell_collision_expression(
-        bosonic_loss_kinetic_self_energy(0.5)
-    )
+    exact = @inferred off_shell_collision(bosonic_loss_kinetic_self_energy(1 // 2))
+    floating = @inferred off_shell_collision(bosonic_loss_kinetic_self_energy(0.5))
 
     @test valtype(typeof(collision_offset(exact).terms)) === KC.ComplexRationals
     @test valtype(typeof(collision_distribution_coefficient(exact).terms)) ===
@@ -178,7 +175,7 @@ end
     G = DressedPropagator(L, Val(1), Val(3); target=collision_ψ, simplify=false)
     ΣW = wigner_transform(SelfEnergy(fourier_transform(G)); gradient_order=Val(0))
     KΣ = @inferred kinetic_expression(ΣW)
-    collision = @inferred off_shell_collision_expression(KΣ)
+    collision = @inferred off_shell_collision(KΣ)
 
     @test collision isa OffShellCollisionExpression{
         KC.ComplexRationals,Fermion,1,1,0,0,HomogeneousWignerContext
@@ -197,7 +194,7 @@ end
         target_family(KΣ),
         KC.wigner_context(KΣ),
     )
-    synthetic_collision = @inferred off_shell_collision_expression(synthetic)
+    synthetic_collision = @inferred off_shell_collision(synthetic)
     source_kinematics = Set(
         KC.kinematic_factor(term) for
         expression in (synthetic.keldysh, synthetic.retarded, synthetic.advanced) for

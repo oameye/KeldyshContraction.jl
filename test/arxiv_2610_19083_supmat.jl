@@ -1,4 +1,5 @@
 using KeldyshContraction, LinearAlgebra, Test
+using KeldyshContraction: kinetic_expression, off_shell_collision, spectral_dispersive
 import KeldyshContraction as KC
 
 @qfields sm_ψ_up::Fermion sm_ψ_dn::Fermion sm_χ::Boson
@@ -198,12 +199,12 @@ end
     )
     wigner = @inferred KC.response_aware_wigner_transform(composite)
     kinetic = @inferred kinetic_expression(wigner)
-    collision = @inferred off_shell_collision_expression(kinetic)
+    collision = @inferred off_shell_collision(kinetic)
 
     @test KC.statistics(collision) === Mixed
     @test KC.target_family(collision) == KC.promote_family(Mixed, sm_ψ_up)
     @test KC.response_family(collision) == KC.promote_family(Mixed, sm_χ)
-    @test_throws ArgumentError spectral_dispersive_collision(collision)
+    @test_throws ArgumentError spectral_dispersive(collision)
 
     # Outer ψ_↑ collision carries only physical ψ_↓ lines; nested pair polarization carries
     # only fermionic ψ_↑ and ψ_↓ lines (no χ statistical lines anywhere).

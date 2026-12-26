@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: kinetic_expression, off_shell_collision, spectral_dispersive
 import KeldyshContraction as KC
 
 @qfields response_collision_ψ::Boson response_collision_χ::Boson
@@ -39,7 +40,7 @@ end
     polarization = KC.response_polarization(kinetic)
     @test polarization isa KC.ResponseAwareKineticPolarization
     @test KC.response_physical_family(polarization) === response_collision_ψ
-    @test !hasmethod(off_shell_collision_expression, Tuple{typeof(polarization)})
+    @test !hasmethod(off_shell_collision, Tuple{typeof(polarization)})
     for expression in (
         KC.keldysh_component(polarization),
         KC.retarded_component(polarization),
@@ -78,7 +79,7 @@ end
         loss_parameter=:γ,
     )
     kinetic = kinetic_expression(KC.response_aware_wigner_transform(composite))
-    collision = @inferred off_shell_collision_expression(kinetic)
+    collision = @inferred off_shell_collision(kinetic)
 
     @test KC.target_family(collision) === response_collision_ψ
     @test KC.response_family(collision) === response_collision_χ
@@ -91,7 +92,7 @@ end
     @test distribution.terms == (-im * (kinetic.retarded - kinetic.advanced)).terms
 
     # The resummed response has no quasiparticle shell for ordinary frequency reduction.
-    @test_throws ArgumentError spectral_dispersive_collision(collision)
+    @test_throws ArgumentError spectral_dispersive(collision)
 
     # No χ line can enter either affine collision coefficient.
     for expression in (offset, distribution)

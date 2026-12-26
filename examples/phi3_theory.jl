@@ -52,8 +52,8 @@ composite = KC.twopi_composite_fourier_self_energy(
     Γ2, ψ, χ; coherent_parameter=:g, loss_parameter=:γ
 )
 wigner_resp = KC.response_aware_wigner_transform(composite)
-kinetic_resp = kinetic_expression(wigner_resp)
-collision_resp = off_shell_collision_expression(kinetic_resp)
+kinetic_resp = KC.kinetic_expression(wigner_resp)
+collision_resp = KC.off_shell_collision(kinetic_resp)
 
 # ## Non-perturbative resummed pair response
 #

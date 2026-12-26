@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: kinetic_expression, off_shell_collision, spectral_dispersive
 import KeldyshContraction as KC
 
 @qfields mixed_pwave_ψ::Fermion
@@ -70,13 +71,11 @@ function mixed_pwave_pipeline()
     parameter = KC.ParameterMonomial(:gp) * KC.ParameterMonomial(:γp)
     GF = fourier_transform(G[parameter])
     ΣW = wigner_transform(SelfEnergy(GF); gradient_order=Val(0))
-    spectral = spectral_dispersive_collision(
-        off_shell_collision_expression(kinetic_expression(ΣW))
-    )
+    spectral = spectral_dispersive(off_shell_collision(kinetic_expression(ΣW)))
     canonical = KC.canonical_frequency_collision(spectral)
-    reduced = KC.reduce_frequency_collision(canonical)
-    occupation = KC.occupation_reduced_expression(reduced)
-    quotient = KC.quotient_loop_momenta(occupation)
+    reduced = KC.reduce_frequencies(canonical)
+    occupation = KC.reduce_occupations(reduced)
+    quotient = KC.quotient_momenta(occupation)
     kernel = KC.collision_kernel(quotient)
     return (; parameter, spectral, canonical, reduced, occupation, quotient, kernel)
 end
@@ -147,7 +146,7 @@ function expected_mixed_pwave_kernel(result)
         result.parameter,
         KC.wigner_context(result.occupation),
     )
-    return KC.collision_kernel(KC.quotient_loop_momenta(expected_occupation))
+    return KC.collision_kernel(KC.quotient_momenta(expected_occupation))
 end
 
 @testset "research: spinless-fermion p-wave mixed gpγp regular kernel" begin

@@ -393,7 +393,7 @@ function DressedPropagator(
     edges::Val{E};
     target=nothing,
     simplify=true,
-    preserve_regularisation=false,
+    preserve_regularisation=true,
     kwargs...,
 ) where {C<:Number,O,E}
     isnothing(target) && throw(
@@ -422,7 +422,7 @@ function DressedPropagator(
     edges::Val{E};
     target=nothing,
     simplify=true,
-    preserve_regularisation=false,
+    preserve_regularisation=true,
     kwargs...,
 ) where {C<:Number,O,E}
     isnothing(target) && throw(

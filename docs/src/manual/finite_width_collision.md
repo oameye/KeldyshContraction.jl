@@ -32,6 +32,8 @@ After structural classification, an explicit `LorentzianSpectralModel` can evalu
 Resolved and unsupported terms remain separate and both retain their original `FiniteWidthFrequencyTerm` key. Missing spectral data are therefore an error rather than an implicit sharp-shell limit or cutoff. This operation still does not lower statistical factors to occupations, integrate loop momenta, or introduce collective-mode dynamics; `ω_external` is not the center-time collective response frequency.
 
 ```@docs
+KeldyshContraction.FixedFrequency
+KeldyshContraction.IntegrateExternal
 KeldyshContraction.FiniteWidthEvaluatedExpression
 KeldyshContraction.FiniteWidthEvaluatedCollision
 KeldyshContraction.finite_width_resolved_terms

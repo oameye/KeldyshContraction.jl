@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: topologies
 using KeldyshContraction: Regularisation.Plus as Plus
 using KeldyshContraction: Regularisation.Minus as Minus
 
@@ -63,13 +64,18 @@ end
     L_no_reg = InteractionLagrangian(loss2boson_unregular)
 
     GF_reg2 = DressedPropagator(L_reg, Val(2), Val(5); simplify=true)
+    GF_reg2_stripped = DressedPropagator(
+        L_reg, Val(2), Val(5); simplify=true, preserve_regularisation=false
+    )
     GF_no_reg2 = DressedPropagator(L_no_reg, Val(2), Val(5); simplify=true)
 
-    topology_reg = topologies(GF_reg2.keldysh)
+    topology_reg = topologies(GF_reg2_stripped.keldysh)
     topology_no_reg = topologies(GF_no_reg2.keldysh)
 
-    # The [3] multiplicity doesn't contain equal-time propagators, so the regularisation
-    # should not have any effect.
+    # Default preserves regularisation shifts; stripping them matches unregularised non-equal-time topologies.
+    @test isequal(
+        set_reg_to_zero(GF_reg2.keldysh), set_reg_to_zero(GF_reg2_stripped.keldysh)
+    )
     @test isequal(Set(topology_reg[[3]]), Set(topology_no_reg[[3]]))
     @test !isequal(Set(topology_reg[[2]]), Set(topology_no_reg[[2]]))
     @test !isequal(Set(topology_reg[[1]]), Set(topology_no_reg[[1]]))

@@ -2,6 +2,7 @@ using KeldyshContraction
 import KeldyshContraction as KC
 using KeldyshContraction: Regularisation.Plus as Plus
 using KeldyshContraction: Regularisation.Minus as Minus
+using SymbolicUtils: @syms
 
 #
 
@@ -38,8 +39,8 @@ GF1_inelastic = GF1[Γ]
 
 GF2 = DressedPropagator(L, Val(2), Val(5); simplify=true)
 mixed_G = GF2[g * Γ]
-mixed_K = KC.keldysh_component(mixed_G)
-topo = topologies(mixed_K)
+mixed_K = KC.component(mixed_G, :keldysh)
+topo = KC.topologies(mixed_K)
 
 #
 
@@ -53,16 +54,16 @@ topo = topologies(mixed_K)
 
 Σ2 = SelfEnergy(GF2)
 mixed_Σ = Σ2[g * Γ]
-KC.keldysh_component(mixed_Σ)
+KC.component(mixed_Σ, :keldysh)
 
 #
 
-mixed_R = KC.retarded_component(mixed_Σ)
-topo = topologies(mixed_R)
+mixed_R = KC.component(mixed_Σ, :retarded)
+topo = KC.topologies(mixed_R)
 [(diagram, coefficient) for (diagram, coefficient) in mixed_R if diagram in topo[[2]]]
 
 #
 
-mixed_KΣ = KC.keldysh_component(mixed_Σ)
-topo = topologies(mixed_KΣ)
+mixed_KΣ = KC.component(mixed_Σ, :keldysh)
+topo = KC.topologies(mixed_KΣ)
 [(diagram, coefficient) for (diagram, coefficient) in mixed_KΣ if diagram in topo[[3]]]

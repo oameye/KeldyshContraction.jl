@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: kinetic_expression, off_shell_collision
 import KeldyshContraction as KC
 
 @qfields c6_ψ::Boson c6_χ::Boson
@@ -90,7 +91,7 @@ end
     composite = KC.twopi_composite_fourier_self_energy(
         Γ2, c6_ψ, c6_χ; coherent_parameter=:g, loss_parameter=:γ
     )
-    response_collision = off_shell_collision_expression(
+    response_collision = off_shell_collision(
         kinetic_expression(KC.response_aware_wigner_transform(composite))
     )
     pol = KC.response_polarization(response_collision)

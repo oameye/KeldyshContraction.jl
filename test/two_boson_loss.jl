@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: topologies
 using KeldyshContraction: In, Out, Diagram, Diagrams, Edge
 using KeldyshContraction: set_reg_to_zero
 using KeldyshContraction: is_physical, is_conserved, _wick_contraction
@@ -124,7 +125,9 @@ end
         end
 
         L = InteractionLagrangian(L_int)
-        GF = DressedPropagator(L, Val(1), Val(3); simplify=false)
+        GF = DressedPropagator(
+            L, Val(1), Val(3); simplify=false, preserve_regularisation=false
+        )
         @test isequal(GF.keldysh, diagrams_result)
     end
 
@@ -227,7 +230,9 @@ end
         using KeldyshContraction: construct_self_energy!, PropagatorType, Diagrams
 
         L = InteractionLagrangian(L_int)
-        GF = DressedPropagator(L, Val(1), Val(3); simplify=false)
+        GF = DressedPropagator(
+            L, Val(1), Val(3); simplify=false, preserve_regularisation=false
+        )
         Σ = SelfEnergy(GF)
 
         expr_K = c(Out()) * bar(c)(In()) * L_int
@@ -249,7 +254,7 @@ end
 
 @testset "second order" begin
     L = InteractionLagrangian(L_int)
-    GF = DressedPropagator(L, Val(2), Val(5); simplify=true)
+    GF = DressedPropagator(L, Val(2), Val(5); simplify=true, preserve_regularisation=false)
 
     @testset "vacuum" begin
         using KeldyshContraction: filter_nonzero!

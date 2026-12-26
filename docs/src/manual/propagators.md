@@ -6,7 +6,7 @@
 G = DressedPropagator(L, Val(2), Val(5))
 ```
 
-Use `preserve_regularisation=true` when the interaction contains finite-Trotter shifts.
+Equal-time/Trotter shifts are preserved by default (`preserve_regularisation=true`); pass `preserve_regularisation=false` to strip them after Wick contraction.
 
 ```@docs
 DressedPropagator
@@ -15,19 +15,17 @@ DressedPropagator
 The retarded, advanced, and Keldysh components are accessed semantically rather than through storage fields.
 
 ```@docs
-KeldyshContraction.retarded_component
-KeldyshContraction.advanced_component
-KeldyshContraction.keldysh_component
+KeldyshContraction.component
 KeldyshContraction.matrix
 KeldyshContraction.order
 KeldyshContraction.statistics
 ```
 
-For direct diagrammatic work, `wick_contraction` exposes the underlying Wick expansion and `topologies` groups diagrams by graph topology.
+For direct diagrammatic work, `wick_contraction` exposes the underlying Wick expansion and `KeldyshContraction.topologies` groups diagrams by graph topology.
 
 ```@docs
 wick_contraction
-topologies
+KeldyshContraction.topologies
 ```
 
 `SelfEnergy` amputates the external lines and retains the irreducible two-point diagrams. If the dressed propagator is already needed, extract the self-energy from it directly,

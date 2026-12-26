@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using SymbolicUtils: @syms, arguments
 using KeldyshContraction: In, Out, Diagram, Diagrams, Edge
 using KeldyshContraction: is_physical, is_conserved, _wick_contraction
 using KeldyshContraction: Regularisation.Plus as Plus

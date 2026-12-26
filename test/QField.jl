@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: field_family, convert_coefficients, rationalize_coefficients
 using KeldyshContraction: In, Out, Bulk
 using KeldyshContraction: Regularisation.Plus as Plus
 using KeldyshContraction: Regularisation.Minus as Minus
