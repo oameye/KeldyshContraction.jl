@@ -93,9 +93,4 @@ No operation on this page performs any of the following:
 
 Those operations belong to the subsequent quasiparticle/on-shell projection. Keeping them separate is required so that the mixed `gγ` sector can retain its principal-value contribution instead of being forced into a delta-shell representation.
 
-```@docs
-KeldyshContraction.OffShellCollisionExpression
-off_shell_collision_expression
-KeldyshContraction.collision_offset
-KeldyshContraction.collision_distribution_coefficient
-```
+See [`OffShellCollisionExpression`](@ref KeldyshContraction.OffShellCollisionExpression), [`collision_offset`](@ref KeldyshContraction.collision_offset) and [`collision_distribution_coefficient`](@ref KeldyshContraction.collision_distribution_coefficient).
