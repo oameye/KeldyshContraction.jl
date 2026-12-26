@@ -10,13 +10,6 @@ function _skeleton_fourier_diagrams(
     return out
 end
 
-"""
-    skeleton_self_energy(G::FourierDressedPropagator)
-
-Extract the 2PI/skeleton subset of the ordinary Fourier-space 1PI self-energy. The graph filter is
-applied to the amputated coordinate graph carried by each exact Fourier diagram, with its external legs retained; momentum routing,
-derivative-generated kinematic factors, and diagram coefficients are left untouched.
-"""
 function skeleton_self_energy(G::FourierDressedPropagator)
     Σ = SelfEnergy(G)
     return typeof(Σ)(

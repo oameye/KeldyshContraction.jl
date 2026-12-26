@@ -110,7 +110,9 @@ function spectral_self_energy_kernel(
     Σ::KineticSelfEnergy{C,S,O,E1,E2,G,Ctx}
 ) where {C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext}
     reduced = reduce_frequency_collision(_spectral_self_energy_frequency_problem(Σ))
-    occupation = _occupation_reduced_expression(reduced, occupation_substitute)
+    occupation = _occupation_reduced_expression(
+        reduced, occupation_substitute; collision_normalized=false
+    )
     quotient = quotient_loop_momenta(occupation)
 
     D = promote_type(C, ComplexRationals, Rational{Int})

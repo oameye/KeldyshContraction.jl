@@ -32,17 +32,20 @@ function _projected_collision_row(
 end
 
 """
-    projected_collision_matrix(kernel, basis, closure, functional)
+    projected_collision_matrix(kernel_or_response, basis, closure, functional)
 
-Assemble the finite-dimensional projection of a supplied-background collision response.
+Assemble the finite-dimensional projection `K_ij` of a background-linearized collision operator
+onto an explicit [`CollisionProjectionBasis`](@ref).
 
-For a background-linearized kernel `δC = Σ_{s,a} c_{s,a} δn_a`, a right-basis closure provides
-`ψ_j(a)` and the left functional evaluates the projected response. The resulting entries are
-`K_ij = Σ_{s,a} P_i[s,a,c_{s,a} ψ_j(a)]`.
+Supports:
+- strict-QP `BackgroundLinearizedCollisionKernel` with `CollisionPerturbationClosure` and
+  `CollisionProjectionFunctional` (pointwise or momentum-independent background);
+- momentum-dependent `LinearizedCollisionIntegrandKernel` with `MomentumPerturbationClosure`
+  and `MomentumProjectionFunctional` (phase-space integration after pointwise evaluation);
+- finite-width `FiniteWidthCollisionLinearization` and `ExternalSpectralCollisionLinearization`
+  (rejected if unresolved finite-width offset or distribution sectors remain).
 
-The phase-space projection is therefore explicit and user controlled rather than encoded in the
-collision IR. The coefficients `c_{s,a}` carry the scope of [`OccupationBackground`](@ref): they
-are exact for a momentum-independent background or at one fixed phase-space point.
+The phase-space projection, trap model, and quadrature rule remain explicit and user supplied.
 """
 function projected_collision_matrix(
     kernel::BackgroundLinearizedCollisionKernel{C,S},

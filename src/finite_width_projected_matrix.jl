@@ -63,21 +63,6 @@ function _projected_finite_width_matrix(
     return ProjectedCollisionMatrix{V,L,R}(left, right, values)
 end
 
-"""
-    projected_collision_matrix(response, basis, closure, functional)
-
-Assemble the finite-dimensional projection of a fully resolved self-consistent finite-width
-collision response.
-
-Both fixed-microscopic-frequency [`FiniteWidthCollisionLinearization`](@ref) and fully externally
-projected [`ExternalSpectralCollisionLinearization`](@ref) use the same response-agnostic basis,
-right perturbation closure, and left projection functional. The supplied response already contains
-its exact occupation and spectral-data chain rule.
-
-No trap model, quadrature, Chapman--Enskog closure, collective frequency, or pole condition is
-hidden here. Projection is rejected if unresolved finite-width offset or distribution sectors
-remain, so unsupported collision physics cannot be silently discarded.
-"""
 function projected_collision_matrix(
     response::FiniteWidthCollisionLinearization,
     basis::CollisionProjectionBasis,

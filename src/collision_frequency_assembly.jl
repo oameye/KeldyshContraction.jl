@@ -264,15 +264,26 @@ end
 """
 Regular strict-QP expression after exact `F -> n` substitution.
 
-The normalization is fixed by the construction path. Public collision reduction applies
-`C_n = σ I_package/2`; other physical observables can reuse the same occupation and loop-momentum
-algebra without acquiring that collision-specific factor.
+`collision_normalized` records whether the collision-specific factor `C_n = σ I_package/2`
+was applied. Public [`occupation_reduced_expression`](@ref) sets `collision_normalized = true`;
+non-collision observables such as [`spectral_self_energy_kernel`](@ref) set
+`collision_normalized = false`, and [`collision_kernel`](@ref) rejects unnormalized expressions.
 """
 struct OccupationReducedExpression{C<:Number,S<:Statistics,O,G,Ctx<:AbstractWignerContext}
     terms::Dict{ReducedCollisionSector{S},OccupationPolynomial{C,S}}
     target::FieldFamily{S}
     parameter::ParameterMonomial
     context::Ctx
+    collision_normalized::Bool
+end
+
+function OccupationReducedExpression{C,S,O,G,Ctx}(
+    terms::Dict{ReducedCollisionSector{S},OccupationPolynomial{C,S}},
+    target::FieldFamily{S},
+    parameter::ParameterMonomial,
+    context::Ctx,
+) where {C<:Number,S<:Statistics,O,G,Ctx<:AbstractWignerContext}
+    return OccupationReducedExpression{C,S,O,G,Ctx}(terms, target, parameter, context, true)
 end
 
 order(::OccupationReducedExpression{C,S,O}) where {C,S,O} = O
@@ -286,7 +297,9 @@ Base.length(expression::OccupationReducedExpression) = length(expression.terms)
 Base.isempty(expression::OccupationReducedExpression) = isempty(expression.terms)
 
 function _occupation_reduced_expression(
-    collision::ReducedFrequencyCollision{C,S,O,E1,E2,G,Ctx}, lower::F
+    collision::ReducedFrequencyCollision{C,S,O,E1,E2,G,Ctx},
+    lower::F;
+    collision_normalized::Bool=true,
 ) where {C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext,F}
     D = promote_type(C, Rational{Int})
     terms = Dict{ReducedCollisionSector{S},OccupationPolynomial{D,S}}()
@@ -295,7 +308,11 @@ function _occupation_reduced_expression(
         iszero(occupation) || (terms[sector] = occupation)
     end
     return OccupationReducedExpression{D,S,O,G,Ctx}(
-        terms, target_family(collision), parameters(collision), wigner_context(collision)
+        terms,
+        target_family(collision),
+        parameters(collision),
+        wigner_context(collision),
+        collision_normalized,
     )
 end
 
