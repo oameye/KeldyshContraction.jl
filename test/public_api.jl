@@ -138,6 +138,23 @@ end
         :twopi_composite_fourier_self_energy,
         :response_aware_wigner_transform,
         :response_polarization,
+        :BackgroundField,
+        :BackgroundPolynomial,
+        :ShiftedInteractionLagrangian,
+        :TadpoleKind,
+        :TadpoleTerm,
+        :OnePointEOM,
+        :TwoPIOnePointEOM,
+        :shift_field,
+        :classical_lagrangian,
+        :fluctuation_sector,
+        :differentiate_background,
+        :set_quantum_background_zero,
+        :substitute_background,
+        :one_point_eom,
+        :tree_level_eom,
+        :tadpole_terms,
+        :twopi_eom_terms,
     )
         @test !is_exported(name)
         VERSION >= v"1.11" && @test Base.ispublic(KC, name)
