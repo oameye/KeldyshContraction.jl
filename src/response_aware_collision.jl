@@ -176,7 +176,7 @@ nested response input and is never interpreted as a χ distribution or χ quasip
 """
 struct ResponseAwareKineticSelfEnergy{
     C<:Number,S<:Statistics,O,E1,E2,R,P,Ctx<:AbstractWignerContext
-}
+} <: AbstractTwoPointFunction{S}
     keldysh::ResponseAwareKineticExpression{C,S,E1,E2,Ctx}
     retarded::ResponseAwareKineticExpression{C,S,E1,E2,Ctx}
     advanced::ResponseAwareKineticExpression{C,S,E1,E2,Ctx}
@@ -186,9 +186,7 @@ struct ResponseAwareKineticSelfEnergy{
     context::Ctx
 end
 
-statistics(::ResponseAwareKineticSelfEnergy{C,S}) where {C,S} = S
 order(::ResponseAwareKineticSelfEnergy{C,S,O}) where {C,S,O} = O
-target_family(self_energy::ResponseAwareKineticSelfEnergy) = self_energy.target
 function response_family(self_energy::ResponseAwareKineticSelfEnergy)
     return response_family(self_energy.response)
 end
@@ -201,9 +199,6 @@ end
 function response_loss_parameter(self_energy::ResponseAwareKineticSelfEnergy)
     return response_loss_parameter(self_energy.response)
 end
-keldysh_component(self_energy::ResponseAwareKineticSelfEnergy) = self_energy.keldysh
-retarded_component(self_energy::ResponseAwareKineticSelfEnergy) = self_energy.retarded
-advanced_component(self_energy::ResponseAwareKineticSelfEnergy) = self_energy.advanced
 gradient_order(::ResponseAwareKineticSelfEnergy) = Val(0)
 wigner_context(self_energy::ResponseAwareKineticSelfEnergy) = self_energy.context
 
@@ -267,7 +262,7 @@ function _response_aware_kinetic_polarization(
         polarization.advanced,
         polarization.parameter,
         family,
-        polarization.context,
+        wigner_context(polarization),
     )
 end
 

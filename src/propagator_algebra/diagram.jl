@@ -173,21 +173,59 @@ balanced_orientation(c::Contraction)::Bool = balanced_orientation(fields(c))
 """Return whether a diagram carries external `In` and `Out` legs."""
 has_external_legs(d::Diagram) = any(e -> is_in(Contraction(fields(e))), contractions(d))
 
-function _amputated_leg_indices_undirected(
-    _contractions::AbstractVector{<:Edge}, verts::Vector{Int}
+function _infer_oriented_imbalance(
+    verts::Vector{Int}, outgoing::Vector{Int}, incoming::Vector{Int}
 )::Tuple{Int,Int}
-    degree_per_vertex, remainder = divrem(2 * length(_contractions) + 2, length(verts))
-    iszero(remainder) || return (0, 0)
-    degrees = zeros(Int, length(verts))
-    for e in _contractions
-        _out, _in = fields(e)
-        degrees[searchsortedfirst(verts, Int(index(_out)))] += 1
-        degrees[searchsortedfirst(verts, Int(index(_in)))] += 1
-    end
     out_leg = 0
     in_leg = 0
-    for i in eachindex(verts)
-        deficit = degree_per_vertex - degrees[i]
+    @inbounds for i in eachindex(verts)
+        delta = outgoing[i] - incoming[i]
+        if delta == 1
+            iszero(out_leg) ? (out_leg = verts[i]) : return (0, 0)
+        elseif delta == -1
+            iszero(in_leg) ? (in_leg = verts[i]) : return (0, 0)
+        elseif delta != 0
+            return (0, 0)
+        end
+    end
+    return (iszero(out_leg) || iszero(in_leg)) ? (0, 0) : (out_leg, in_leg)
+end
+
+function _infer_directed_valence(
+    verts::Vector{Int}, outgoing::Vector{Int}, incoming::Vector{Int}, n_edges::Int
+)::Tuple{Int,Int}
+    n_verts = length(verts)
+    n_verts == 0 && return (0, 0)
+    valence, remainder = divrem(n_edges + 1, n_verts)
+    iszero(remainder) || return (0, 0)
+    out_leg = 0
+    in_leg = 0
+    n_out = 0
+    n_in = 0
+    @inbounds for i in eachindex(verts)
+        if incoming[i] < valence
+            out_leg = verts[i]
+            n_out += 1
+        end
+        if outgoing[i] < valence
+            in_leg = verts[i]
+            n_in += 1
+        end
+    end
+    return (n_out == 1 && n_in == 1) ? (out_leg, in_leg) : (0, 0)
+end
+
+function _infer_undirected_deficit(
+    verts::Vector{Int}, outgoing::Vector{Int}, incoming::Vector{Int}, n_edges::Int
+)::Tuple{Int,Int}
+    n_verts = length(verts)
+    n_verts == 0 && return (0, 0)
+    degree_per_vertex, remainder = divrem(2 * n_edges + 2, n_verts)
+    iszero(remainder) || return (0, 0)
+    out_leg = 0
+    in_leg = 0
+    @inbounds for i in eachindex(verts)
+        deficit = degree_per_vertex - (outgoing[i] + incoming[i])
         deficit < 0 && return (0, 0)
         if deficit == 2
             (iszero(out_leg) && iszero(in_leg)) || return (0, 0)
@@ -208,58 +246,69 @@ function _amputated_leg_indices_undirected(
     return (iszero(out_leg) || iszero(in_leg)) ? (0, 0) : (out_leg, in_leg)
 end
 
+"""
+Infer amputated `(out_leg, in_leg)` attachment vertices from bulk half-edge counts.
+
+`out_leg` is the vertex missing an incoming half-edge (anchored to `Out`); `in_leg` is the
+vertex missing an outgoing half-edge (anchored to `In`). Returns `(0, 0)` when no unique
+pair can be inferred.
+"""
+function _infer_endpoints_from_degrees(
+    verts::Vector{Int},
+    outgoing::Vector{Int},
+    incoming::Vector{Int},
+    n_edges::Int;
+    undirected::Bool=false,
+)::Tuple{Int,Int}
+    isempty(verts) && return (0, 0)
+    if undirected
+        return _infer_undirected_deficit(verts, outgoing, incoming, n_edges)
+    end
+    imbalance = _infer_oriented_imbalance(verts, outgoing, incoming)
+    imbalance != (0, 0) && return imbalance
+    return _infer_directed_valence(verts, outgoing, incoming, n_edges)
+end
+
 """Infer the bulk attachment vertices of an amputated diagram."""
 function amputated_leg_indices(d::Diagram)
     _contractions = contractions(d)
     verts = sort!(unique(Int(index(f)) for e in _contractions for f in fields(e)))
     isempty(verts) && return (0, 0)
+    n_verts = length(verts)
+    outgoing = zeros(Int, n_verts)
+    incoming = zeros(Int, n_verts)
     if any(e -> is_self_conjugate(e.out), _contractions)
         # In Mixed theories with an internal real boson and an oriented complex target,
         # oriented degree imbalance uniquely determines (out_leg, in_leg).
-        n_verts = length(verts)
         dir_out = zeros(Int, n_verts)
         dir_in = zeros(Int, n_verts)
         has_oriented = false
         for e in _contractions
             _out, _in = fields(e)
-            is_self_conjugate(_out) && continue
-            has_oriented = true
-            dir_out[searchsortedfirst(verts, Int(index(_out)))] += 1
-            dir_in[searchsortedfirst(verts, Int(index(_in)))] += 1
+            i_out = searchsortedfirst(verts, Int(index(_out)))
+            i_in = searchsortedfirst(verts, Int(index(_in)))
+            outgoing[i_out] += 1
+            incoming[i_in] += 1
+            if !is_self_conjugate(_out)
+                has_oriented = true
+                dir_out[i_out] += 1
+                dir_in[i_in] += 1
+            end
         end
         if has_oriented
-            out_leg = 0
-            in_leg = 0
-            valid = true
-            for i in 1:n_verts
-                delta = dir_out[i] - dir_in[i]
-                if delta == 1
-                    iszero(out_leg) ? (out_leg = verts[i]) : (valid=false; break)
-                elseif delta == -1
-                    iszero(in_leg) ? (in_leg = verts[i]) : (valid=false; break)
-                elseif delta != 0
-                    valid = false
-                    break
-                end
-            end
-            if valid && !iszero(out_leg) && !iszero(in_leg)
-                return (out_leg, in_leg)
-            end
+            imbalance = _infer_oriented_imbalance(verts, dir_out, dir_in)
+            imbalance != (0, 0) && return imbalance
         end
-        return _amputated_leg_indices_undirected(_contractions, verts)
+        return _infer_endpoints_from_degrees(
+            verts, outgoing, incoming, length(_contractions); undirected=true
+        )
     end
-    valence, remainder = divrem(length(_contractions) + 1, length(verts))
-    iszero(remainder) || return (0, 0)
-    outgoing = zeros(Int, length(verts))
-    incoming = zeros(Int, length(verts))
     for e in _contractions
         _out, _in = fields(e)
         outgoing[searchsortedfirst(verts, Int(index(_out)))] += 1
         incoming[searchsortedfirst(verts, Int(index(_in)))] += 1
     end
-    out_leg = count(<(valence), incoming) == 1 ? verts[findfirst(<(valence), incoming)] : 0
-    in_leg = count(<(valence), outgoing) == 1 ? verts[findfirst(<(valence), outgoing)] : 0
-    return (out_leg, in_leg)
+    return _infer_directed_valence(verts, outgoing, incoming, length(_contractions))
 end
 
 """Restore inferable external contractions of an amputated diagram."""

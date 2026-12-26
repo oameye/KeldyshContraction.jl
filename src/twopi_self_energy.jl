@@ -686,10 +686,11 @@ function physical_self_energy(
     _simplify_prefactors!(components[PropagatorType.Keldysh])
     _simplify_prefactors!(components[PropagatorType.Retarded])
     _simplify_prefactors!(components[PropagatorType.Advanced])
-    return SelfEnergy{C,S,O,E,E2}(
+    return SelfEnergy(
         components[PropagatorType.Keldysh],
         components[PropagatorType.Retarded],
         components[PropagatorType.Advanced],
+        Val(O),
         parameters(Σ),
         target,
     )

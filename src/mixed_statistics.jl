@@ -445,61 +445,8 @@ function DressedPropagator(
     )
 end
 
-function matrix(G::DressedPropagator{C,Mixed,O,E1,E2}) where {C<:Number,O,E1,E2}
-    D = Diagrams{C,Mixed,E1,E2}
-    return assemble_keldysh_matrix(
-        keldysh_basis(G.target),
-        PropagatorRole(),
-        G.keldysh,
-        G.retarded,
-        G.advanced,
-        structural_zero(Mixed, D),
-    )
-end
-
 function self_energy_type(::Type{Mixed}, dict::SmallCollections.SmallDict)
     return self_energy_type(Boson, dict)
-end
-
-function _self_energy(
-    G::DressedPropagator{C,Mixed,O,E1,E2}, keep::F
-) where {C<:Number,O,E1,E2,F}
-    SE = E1 - 2
-    ST = max_edges(O)
-    D = Diagrams{C,Mixed,SE,ST}
-    self_energy = SmallCollections.SmallDict{3,PropagatorType.T,D}((
-        PropagatorType.Advanced => D(),
-        PropagatorType.Retarded => D(),
-        PropagatorType.Keldysh => D(),
-    ))
-    construct_self_energy!(self_energy, G.keldysh, keep)
-
-    _simplify_prefactors!(self_energy[PropagatorType.Keldysh])
-    _simplify_prefactors!(self_energy[PropagatorType.Retarded])
-    _simplify_prefactors!(self_energy[PropagatorType.Advanced])
-    return SelfEnergy{C,Mixed,O,SE,ST}(
-        self_energy[PropagatorType.Keldysh],
-        self_energy[PropagatorType.Retarded],
-        self_energy[PropagatorType.Advanced],
-        G.parameter,
-        G.target,
-    )
-end
-
-function _self_energy(G::DressedPropagator{C,Mixed}) where {C<:Number}
-    return _self_energy(G, is_irreducible)
-end
-
-function matrix(Σ::SelfEnergy{C,Mixed,O,E1,E2}) where {C<:Number,O,E1,E2}
-    D = Diagrams{C,Mixed,E1,E2}
-    return assemble_keldysh_matrix(
-        keldysh_basis(Σ.target),
-        SelfEnergyRole(),
-        Σ.keldysh,
-        Σ.retarded,
-        Σ.advanced,
-        structural_zero(Mixed, D),
-    )
 end
 
 ########################

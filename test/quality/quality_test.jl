@@ -25,12 +25,12 @@ using ExplicitImports
         },
     )
     all_concrete(
-        KeldyshContraction.DressedPropagator{
+        KeldyshContraction.CoordinateDressedPropagator{
             KeldyshContraction.ComplexRationals,KeldyshContraction.Boson,2,5,1
         },
     )
     all_concrete(
-        KeldyshContraction.SelfEnergy{
+        KeldyshContraction.CoordinateSelfEnergy{
             KeldyshContraction.ComplexRationals,KeldyshContraction.Boson,2,3,1
         },
     )

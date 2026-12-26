@@ -188,8 +188,14 @@ end
     @test @inferred(target_family(collision)) === collision_ψ
     @test collision_recursively_concrete(typeof(collision))
 
-    synthetic = @inferred typeof(KΣ)(
-        KΣ.retarded, KΣ.retarded, KΣ.advanced, KΣ.parameter, target_family(KΣ), KΣ.context
+    synthetic = @inferred SelfEnergy(
+        KΣ.retarded,
+        KΣ.retarded,
+        KΣ.advanced,
+        Val(KC.order(KΣ)),
+        KΣ.parameter,
+        target_family(KΣ),
+        KC.wigner_context(KΣ),
     )
     synthetic_collision = @inferred off_shell_collision_expression(synthetic)
     source_kinematics = Set(

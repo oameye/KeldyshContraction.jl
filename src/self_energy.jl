@@ -49,75 +49,18 @@ function construct_self_energy!(self_energy::SmallCollections.SmallDict, diagram
     return construct_self_energy!(self_energy, diagrams, is_irreducible)
 end
 
-"""
-$(DocStringExtensions.TYPEDEF)
-
-Fixed-order one-particle-irreducible two-point self-energy in the
-Retarded-Advanced-Keldysh basis. The result stores semantic Keldysh, retarded, and advanced
-components and preserves the perturbative parameter and external physical field family of the
-input propagator.
-
-Use [`keldysh_component`](@ref), [`retarded_component`](@ref), and
-[`advanced_component`](@ref) for component access. `SelfEnergy` constructs the explicit
-perturbative 1PI kernel; it does not solve a self-consistent Dyson equation.
-
-# Fields
-$(DocStringExtensions.FIELDS)
-"""
-struct SelfEnergy{C<:Number,S<:Statistics,O,E1,E2}
-    "The Keldysh component of the self-energy."
-    keldysh::Diagrams{C,S,E1,E2}
-    "The retarded component of the self-energy."
-    retarded::Diagrams{C,S,E1,E2}
-    "The advanced component of the self-energy."
-    advanced::Diagrams{C,S,E1,E2}
-    "Canonical perturbation-parameter monomial"
-    parameter::ParameterMonomial
-    "Physical field family of the amputated external two-point function"
-    target::FieldFamily{S}
-end
-
-order(::SelfEnergy{C,S,O}) where {C,S,O} = O
-statistics(::SelfEnergy{C,S}) where {C,S} = S
-parameters(Σ::SelfEnergy) = Σ.parameter
-target_family(Σ::SelfEnergy) = Σ.target
-
-function Base.isequal(
-    a::SelfEnergy{C1,S,O1,E1,E2}, b::SelfEnergy{C2,S,O2,E1,E2}
-) where {C1<:Number,C2<:Number,S<:Statistics,O1,O2,E1,E2}
-    return O1 == O2 &&
-           isequal(a.keldysh, b.keldysh) &&
-           isequal(a.retarded, b.retarded) &&
-           isequal(a.advanced, b.advanced) &&
-           isequal(a.parameter, b.parameter) &&
-           isequal(a.target, b.target)
-end
-Base.:(==)(a::SelfEnergy, b::SelfEnergy) = isequal(a, b)
-function Base.hash(Σ::SelfEnergy{C,S,O}, h::UInt) where {C,S,O}
-    return hash(
-        SelfEnergy,
-        hash(
-            O,
-            hash(
-                Σ.target,
-                hash(Σ.parameter, hash(Σ.advanced, hash(Σ.retarded, hash(Σ.keldysh, h)))),
-            ),
-        ),
-    )
-end
-
 function self_energy_result_type(
-    ::Type{DressedPropagator{C,S,O,E1,E2}}
+    ::Type{CoordinateDressedPropagator{C,S,O,E1,E2}}
 ) where {C<:Number,S<:Statistics,O,E1,E2}
-    return SelfEnergy{C,S,O,E1 - 2,max_edges(O)}
+    return CoordinateSelfEnergy{C,S,O,E1 - 2,max_edges(O)}
 end
 
 function _self_energy(
-    G::DressedPropagator{C,Boson,O,E1,E2}, keep::F
-) where {C<:Number,O,E1,E2,F}
+    G::CoordinateDressedPropagator{C,S,O,E1,E2}, keep::F
+) where {C<:Number,S<:Statistics,O,E1,E2,F}
     SE = E1 - 2
     ST = max_edges(O)
-    D = Diagrams{C,Boson,SE,ST}
+    D = Diagrams{C,S,SE,ST}
     self_energy = SmallCollections.SmallDict{3,PropagatorType.T,D}((
         PropagatorType.Advanced => D(),
         PropagatorType.Retarded => D(),
@@ -128,16 +71,17 @@ function _self_energy(
     _simplify_prefactors!(self_energy[PropagatorType.Keldysh])
     _simplify_prefactors!(self_energy[PropagatorType.Retarded])
     _simplify_prefactors!(self_energy[PropagatorType.Advanced])
-    return SelfEnergy{C,Boson,O,SE,ST}(
+    return SelfEnergy(
         self_energy[PropagatorType.Keldysh],
         self_energy[PropagatorType.Retarded],
         self_energy[PropagatorType.Advanced],
+        Val(O),
         G.parameter,
         G.target,
     )
 end
 
-function _self_energy(G::DressedPropagator{C,Boson}) where {C<:Number}
+function _self_energy(G::CoordinateDressedPropagator)
     return _self_energy(G, is_irreducible)
 end
 
@@ -148,7 +92,7 @@ Extract the fixed-order 1PI self-energy from the perturbative dressed two-point 
 The two external propagator lines are amputated, reducible two-point diagrams are discarded,
 and the exact diagrammatic prefactors and statistics are retained.
 """
-SelfEnergy(G::DressedPropagator) = _self_energy(G)
+SelfEnergy(G::CoordinateDressedPropagator) = _self_energy(G)
 
 """
     skeleton_self_energy(G::DressedPropagator)
@@ -165,29 +109,8 @@ The returned representation is the ordinary [`SelfEnergy`](@ref) (or `SelfEnergy
 `FourierSelfEnergy`), so all downstream Fourier, Wigner, and kinetic transformations remain
 unchanged. `SelfEnergy(G)` itself keeps its existing 1PI semantics.
 """
-skeleton_self_energy(G::DressedPropagator) = _self_energy(G, is_self_energy_skeleton)
-
-"""
-    matrix(Σ::SelfEnergy)
-
-Return the bosonic Retarded-Advanced-Keldysh self-energy matrix
-```math
-\\hat{\\Sigma}=\\begin{pmatrix}0&\\Sigma^A\\\\\\Sigma^R&\\Sigma^K\\end{pmatrix}.
-```
-"""
-function matrix(Σ::SelfEnergy{C,Boson,O,E1,E2}) where {C<:Number,O,E1,E2}
-    return matrix(Boson, Σ)
-end
-function matrix(::Type{Boson}, Σ::SelfEnergy{C,Boson,O,E1,E2}) where {C<:Number,O,E1,E2}
-    D = Diagrams{C,Boson,E1,E2}
-    return assemble_keldysh_matrix(
-        keldysh_basis(Σ.target),
-        SelfEnergyRole(),
-        Σ.keldysh,
-        Σ.retarded,
-        Σ.advanced,
-        structural_zero(Boson, D),
-    )
+function skeleton_self_energy(G::CoordinateDressedPropagator)
+    return _self_energy(G, is_self_energy_skeleton)
 end
 
 """Collection of self-energies with distinct perturbation-parameter monomials."""

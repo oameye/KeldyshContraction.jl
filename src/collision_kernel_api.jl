@@ -46,7 +46,7 @@ unresolved finite-Trotter states are reported rather than silently dropped.
 
 Only gradient order zero is currently implemented by the Wigner/kinetic stack.
 """
-function collision_kernel(G::DressedPropagator; gradient_order::Val=Val(0))
+function collision_kernel(G::CoordinateDressedPropagator; gradient_order::Val=Val(0))
     GF = fourier_transform(G)
     ΣF = SelfEnergy(GF)
     ΣW = wigner_transform(ΣF; gradient_order=gradient_order)

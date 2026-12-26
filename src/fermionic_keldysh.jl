@@ -137,30 +137,6 @@ end
     return fermionic_structural_zero(c.out, c.in) ? -1 : Int(propagator_type(c...))
 end
 
-function structural_zero(
-    ::Type{Fermion}, ::Type{Diagrams{C,Fermion,E1,E2}}
-) where {C<:Number,E1,E2}
-    return Diagrams{C,Fermion,E1,E2}()
-end
-
-"""Return the fermionic triangular LO propagator matrix `[[R,K],[0,A]]`."""
-function matrix(G::DressedPropagator{C,Fermion,O,E1,E2}) where {C<:Number,O,E1,E2}
-    return matrix(Fermion, G)
-end
-function matrix(
-    ::Type{Fermion}, G::DressedPropagator{C,Fermion,O,E1,E2}
-) where {C<:Number,O,E1,E2}
-    D = Diagrams{C,Fermion,E1,E2}
-    return assemble_keldysh_matrix(
-        keldysh_basis(G.target),
-        PropagatorRole(),
-        G.keldysh,
-        G.retarded,
-        G.advanced,
-        structural_zero(Fermion, D),
-    )
-end
-
 function propagator_fields(L::InteractionLagrangian{C,Fermion}, ::Nothing) where {C<:Number}
     family = target_family(L)
     return family[One], family[Two]
@@ -199,49 +175,4 @@ function self_energy_type(::Type{Fermion}, dict::SmallCollections.SmallDict)
     else
         error("Fermionic LO self-energy external propagator combination is zero")
     end
-end
-
-function _self_energy(
-    G::DressedPropagator{C,Fermion,O,E1,E2}, keep::F
-) where {C<:Number,O,E1,E2,F}
-    SE = E1 - 2
-    ST = max_edges(O)
-    D = Diagrams{C,Fermion,SE,ST}
-    self_energy = SmallCollections.SmallDict{3,PropagatorType.T,D}((
-        PropagatorType.Advanced => D(),
-        PropagatorType.Retarded => D(),
-        PropagatorType.Keldysh => D(),
-    ))
-    construct_self_energy!(self_energy, G.keldysh, keep)
-
-    _simplify_prefactors!(self_energy[PropagatorType.Keldysh])
-    _simplify_prefactors!(self_energy[PropagatorType.Retarded])
-    _simplify_prefactors!(self_energy[PropagatorType.Advanced])
-    return SelfEnergy{C,Fermion,O,SE,ST}(
-        self_energy[PropagatorType.Keldysh],
-        self_energy[PropagatorType.Retarded],
-        self_energy[PropagatorType.Advanced],
-        G.parameter,
-        G.target,
-    )
-end
-
-function _self_energy(G::DressedPropagator{C,Fermion}) where {C<:Number}
-    return _self_energy(G, is_irreducible)
-end
-
-"""Return the fermionic triangular LO self-energy matrix `[[R,K],[0,A]]`."""
-function matrix(Σ::SelfEnergy{C,Fermion,O,E1,E2}) where {C<:Number,O,E1,E2}
-    return matrix(Fermion, Σ)
-end
-function matrix(::Type{Fermion}, Σ::SelfEnergy{C,Fermion,O,E1,E2}) where {C<:Number,O,E1,E2}
-    D = Diagrams{C,Fermion,E1,E2}
-    return assemble_keldysh_matrix(
-        keldysh_basis(Σ.target),
-        SelfEnergyRole(),
-        Σ.keldysh,
-        Σ.retarded,
-        Σ.advanced,
-        structural_zero(Fermion, D),
-    )
 end

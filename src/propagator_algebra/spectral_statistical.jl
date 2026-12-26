@@ -379,48 +379,30 @@ function kinetic_expression(
 end
 
 """Exact post-Wigner self-energy with semantic R/A/K components in one kinetic IR."""
-struct KineticSelfEnergy{C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext}
-    keldysh::KineticExpression{C,S,E1,E2,G,Ctx}
-    retarded::KineticExpression{C,S,E1,E2,G,Ctx}
-    advanced::KineticExpression{C,S,E1,E2,G,Ctx}
-    parameter::ParameterMonomial
-    target::FieldFamily{S}
-    context::Ctx
-end
+const KineticSelfEnergy{C,S,O,E1,E2,G,Ctx} = SelfEnergy{
+    KineticExpression{C,S,E1,E2,G,Ctx},S,O,Ctx
+}
 
-order(::KineticSelfEnergy{C,S,O}) where {C,S,O} = O
-statistics(::KineticSelfEnergy{C,S}) where {C,S} = S
-parameters(Σ::KineticSelfEnergy) = Σ.parameter
-target_family(Σ::KineticSelfEnergy) = Σ.target
 gradient_order(::KineticSelfEnergy{C,S,O,E1,E2,G}) where {C,S,O,E1,E2,G} = Val(G)
-wigner_context(Σ::KineticSelfEnergy) = Σ.context
+wigner_context(Σ::KineticSelfEnergy) = Σ.meta
 
-function Base.isequal(
-    a::KineticSelfEnergy{C,S,O,E1,E2,G,Ctx}, b::KineticSelfEnergy{C,S,O,E1,E2,G,Ctx}
-) where {C,S,O,E1,E2,G,Ctx}
-    return isequal(a.keldysh, b.keldysh) &&
-           isequal(a.retarded, b.retarded) &&
-           isequal(a.advanced, b.advanced) &&
-           isequal(a.parameter, b.parameter) &&
-           isequal(a.target, b.target) &&
-           isequal(a.context, b.context)
-end
-Base.:(==)(a::KineticSelfEnergy, b::KineticSelfEnergy) = isequal(a, b)
-function Base.hash(Σ::KineticSelfEnergy, h::UInt)
-    return hash((Σ.keldysh, Σ.retarded, Σ.advanced, Σ.parameter, Σ.target, Σ.context), h)
+function _empty_two_point_component(
+    ::Type{KineticExpression{C,S,E1,E2,G,Ctx}}, context::Ctx
+) where {C<:Number,S<:Statistics,E1,E2,G,Ctx<:AbstractWignerContext}
+    return KineticExpression{C,S,E1,E2,G,Ctx}(context)
 end
 
 function kinetic_expression(
     Σ::WignerSelfEnergy{C,S,O,E1,E2,0,Ctx}
 ) where {C<:Number,S<:Statistics,O,E1,E2,Ctx<:AbstractWignerContext}
-    D = kinetic_coefficient_type(C)
-    return KineticSelfEnergy{D,S,O,E1,E2,0,Ctx}(
+    return SelfEnergy(
         kinetic_expression(Σ.keldysh),
         kinetic_expression(Σ.retarded),
         kinetic_expression(Σ.advanced),
+        Val(O),
         Σ.parameter,
         Σ.target,
-        Σ.context,
+        wigner_context(Σ),
     )
 end
 

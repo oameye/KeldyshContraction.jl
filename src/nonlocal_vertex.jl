@@ -136,7 +136,7 @@ Non-local or momentum-dependent interaction vertex carrying ordered field-leg te
 local spacetime point, bilocal interactions such as `V(x - y) ψ̄(x) ψ(x) ψ̄(y) ψ(y)` keep
 Hartree (`V(0)`) and Fock (`V(k - q)`) contractions distinct for both bosons and fermions.
 """
-struct NonLocalVertex{C<:Number,S<:Statistics,F,A}
+struct NonLocalVertex{C<:Number,S<:Statistics,F,A} <: AbstractInteraction{S}
     terms::Vector{NonLocalTerm{C,S}}
     kernel::VertexKernel{F,A}
     families::Vector{FieldFamily{S}}
@@ -492,75 +492,19 @@ function _push_nonlocal_fourier!(
 end
 
 """Exact Fourier-space dressed propagator with a non-local vertex kernel."""
-struct NonLocalFourierDressedPropagator{C<:Number,S<:Statistics,O,E1,E2,F,A}
-    keldysh::NonLocalFourierDiagrams{C,S,O,E1,E2}
-    retarded::NonLocalFourierDiagrams{C,S,O,E1,E2}
-    advanced::NonLocalFourierDiagrams{C,S,O,E1,E2}
-    kernel::VertexKernel{F,A}
-    parameter::ParameterMonomial
-    target::FieldFamily{S}
-end
-
-order(::NonLocalFourierDressedPropagator{C,S,O}) where {C,S,O} = O
-statistics(::NonLocalFourierDressedPropagator{C,S}) where {C,S} = S
-parameters(G::NonLocalFourierDressedPropagator) = G.parameter
-target_family(G::NonLocalFourierDressedPropagator) = G.target
-vertex_kernel(G::NonLocalFourierDressedPropagator) = G.kernel
-function Base.isequal(
-    a::NonLocalFourierDressedPropagator{C,S,O,E1,E2,F1,A1},
-    b::NonLocalFourierDressedPropagator{C,S,O,E1,E2,F2,A2},
-) where {C,S,O,E1,E2,F1,F2,A1,A2}
-    return isequal(a.keldysh, b.keldysh) &&
-           isequal(a.retarded, b.retarded) &&
-           isequal(a.advanced, b.advanced) &&
-           isequal(a.kernel, b.kernel) &&
-           isequal(a.parameter, b.parameter) &&
-           isequal(a.target, b.target)
-end
-function Base.:(==)(
-    a::NonLocalFourierDressedPropagator, b::NonLocalFourierDressedPropagator
-)
-    return isequal(a, b)
-end
-function Base.hash(G::NonLocalFourierDressedPropagator, h::UInt)
-    return hash(
-        NonLocalFourierDressedPropagator,
-        hash((G.keldysh, G.retarded, G.advanced, G.kernel, G.parameter, G.target), h),
-    )
-end
+const NonLocalFourierDressedPropagator{C,S,O,E1,E2,F,A} = DressedPropagator{
+    NonLocalFourierDiagrams{C,S,O,E1,E2},S,O,VertexKernel{F,A}
+}
 
 """Exact Fourier-space self-energy with a non-local vertex kernel."""
-struct NonLocalFourierSelfEnergy{C<:Number,S<:Statistics,O,E1,E2,F,A}
-    keldysh::NonLocalFourierDiagrams{C,S,O,E1,E2}
-    retarded::NonLocalFourierDiagrams{C,S,O,E1,E2}
-    advanced::NonLocalFourierDiagrams{C,S,O,E1,E2}
-    kernel::VertexKernel{F,A}
-    parameter::ParameterMonomial
-    target::FieldFamily{S}
-end
+const NonLocalFourierSelfEnergy{C,S,O,E1,E2,F,A} = SelfEnergy{
+    NonLocalFourierDiagrams{C,S,O,E1,E2},S,O,VertexKernel{F,A}
+}
 
-order(::NonLocalFourierSelfEnergy{C,S,O}) where {C,S,O} = O
-statistics(::NonLocalFourierSelfEnergy{C,S}) where {C,S} = S
-parameters(Σ::NonLocalFourierSelfEnergy) = Σ.parameter
-target_family(Σ::NonLocalFourierSelfEnergy) = Σ.target
-vertex_kernel(Σ::NonLocalFourierSelfEnergy) = Σ.kernel
-function Base.isequal(
-    a::NonLocalFourierSelfEnergy{C,S,O,E1,E2,F1,A1},
-    b::NonLocalFourierSelfEnergy{C,S,O,E1,E2,F2,A2},
-) where {C,S,O,E1,E2,F1,F2,A1,A2}
-    return isequal(a.keldysh, b.keldysh) &&
-           isequal(a.retarded, b.retarded) &&
-           isequal(a.advanced, b.advanced) &&
-           isequal(a.kernel, b.kernel) &&
-           isequal(a.parameter, b.parameter) &&
-           isequal(a.target, b.target)
-end
-Base.:(==)(a::NonLocalFourierSelfEnergy, b::NonLocalFourierSelfEnergy) = isequal(a, b)
-function Base.hash(Σ::NonLocalFourierSelfEnergy, h::UInt)
-    return hash(
-        NonLocalFourierSelfEnergy,
-        hash((Σ.keldysh, Σ.retarded, Σ.advanced, Σ.kernel, Σ.parameter, Σ.target), h),
-    )
+function vertex_kernel(
+    x::Union{DressedPropagator{R,S,O,<:VertexKernel},SelfEnergy{R,S,O,<:VertexKernel}}
+) where {R,S,O}
+    return x.meta
 end
 
 ############################################################
@@ -959,8 +903,8 @@ function fourier_dressed_propagator(
         )
     end
 
-    return NonLocalFourierDressedPropagator{CD,S,O,E,E2,F,A}(
-        keldysh, retarded, advanced, L.kernel, L.parameter^O, selected_target
+    return DressedPropagator(
+        keldysh, retarded, advanced, Val(O), L.parameter^O, selected_target, L.kernel
     )
 end
 
@@ -1024,47 +968,14 @@ function SelfEnergy(
         PropagatorType.Keldysh => D(),
     ))
     _construct_nonlocal_fourier_self_energy!(self_energy, G.keldysh, Val(SE), Val(ST))
-    return NonLocalFourierSelfEnergy{C,S,O,SE,ST,F,A}(
+    return SelfEnergy(
         self_energy[PropagatorType.Keldysh],
         self_energy[PropagatorType.Retarded],
         self_energy[PropagatorType.Advanced],
-        G.kernel,
+        Val(O),
         G.parameter,
         G.target,
-    )
-end
-
-function _nonlocal_fourier_zero(
-    ::Type{NonLocalFourierDiagrams{C,S,O,E1,E2}}
-) where {C,S,O,E1,E2}
-    return NonLocalFourierDiagrams{C,S,O,E1,E2}()
-end
-
-function matrix(
-    G::NonLocalFourierDressedPropagator{C,S,O,E1,E2}
-) where {C<:Number,S<:Statistics,O,E1,E2}
-    D = NonLocalFourierDiagrams{C,S,O,E1,E2}
-    return assemble_keldysh_matrix(
-        keldysh_basis(G.target),
-        PropagatorRole(),
-        G.keldysh,
-        G.retarded,
-        G.advanced,
-        _nonlocal_fourier_zero(D),
-    )
-end
-
-function matrix(
-    Σ::NonLocalFourierSelfEnergy{C,S,O,E1,E2}
-) where {C<:Number,S<:Statistics,O,E1,E2}
-    D = NonLocalFourierDiagrams{C,S,O,E1,E2}
-    return assemble_keldysh_matrix(
-        keldysh_basis(Σ.target),
-        SelfEnergyRole(),
-        Σ.keldysh,
-        Σ.retarded,
-        Σ.advanced,
-        _nonlocal_fourier_zero(D),
+        vertex_kernel(G),
     )
 end
 

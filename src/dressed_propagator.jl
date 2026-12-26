@@ -1,92 +1,169 @@
 ##########################################
-#       dressed green's function
+#    Two-Point Functions & Propagators
 ##########################################
+
+"""Abstract supertype for Keldysh two-point functions (propagators and self-energies)."""
+abstract type AbstractTwoPointFunction{S<:Statistics} end
+
 """
 $(DocStringExtensions.TYPEDEF)
 
-A structure representing a dressed propagator in the Retarded-Advanced-Keldysh basis.
-Its coefficient representation, statistics, perturbation order, and diagram shape are
-encoded in the type. The selected external physical field family is retained explicitly.
+A dressed propagator in the statistics-specific Keldysh basis. Its component representation
+type `R` (coordinate, Fourier, Wigner, non-local, or indexed), statistics `S`, perturbation
+order `O`, and optional stage metadata `M` are encoded in the type.
 
 # Fields
 $(DocStringExtensions.FIELDS)
 """
-struct DressedPropagator{C<:Number,S<:Statistics,O,E1,E2}
+struct DressedPropagator{R,S<:Statistics,O,M} <: AbstractTwoPointFunction{S}
     "The Keldysh component of the propagator"
-    keldysh::Diagrams{C,S,E1,E2}
+    keldysh::R
     "The retarded component of the propagator"
-    retarded::Diagrams{C,S,E1,E2}
+    retarded::R
     "The advanced component of the propagator"
-    advanced::Diagrams{C,S,E1,E2}
+    advanced::R
     "Canonical perturbation-parameter monomial"
     parameter::ParameterMonomial
     "Physical field family selected for the external two-point function"
     target::FieldFamily{S}
+    "Stage-specific metadata (`nothing`, Wigner context, or non-local vertex kernel)"
+    meta::M
 end
 
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Fixed-order two-point self-energy in the statistics-specific Keldysh basis. Its component
+representation type `R` (coordinate, Fourier, Wigner, kinetic, non-local, or indexed),
+statistics `S`, perturbation order `O`, and optional stage metadata `M` are encoded in the
+type.
+
+# Fields
+$(DocStringExtensions.FIELDS)
+"""
+struct SelfEnergy{R,S<:Statistics,O,M} <: AbstractTwoPointFunction{S}
+    "The Keldysh component of the self-energy."
+    keldysh::R
+    "The retarded component of the self-energy."
+    retarded::R
+    "The advanced component of the self-energy."
+    advanced::R
+    "Canonical perturbation-parameter monomial"
+    parameter::ParameterMonomial
+    "Physical field family of the amputated external two-point function"
+    target::FieldFamily{S}
+    "Stage-specific metadata (`nothing`, Wigner context, or non-local vertex kernel)"
+    meta::M
+end
+
+const CoordinateDressedPropagator{C,S,O,E1,E2} = DressedPropagator{
+    Diagrams{C,S,E1,E2},S,O,Nothing
+}
+const CoordinateSelfEnergy{C,S,O,E1,E2} = SelfEnergy{Diagrams{C,S,E1,E2},S,O,Nothing}
+
 function DressedPropagator(
-    keldysh::Diagrams{C,S,E1,E2},
-    retarded::Diagrams{C,S,E1,E2},
-    advanced::Diagrams{C,S,E1,E2},
+    keldysh::R,
+    retarded::R,
+    advanced::R,
     ::Val{O},
     parameter::ParameterMonomial,
     target::FieldFamily{S},
-) where {C<:Number,S<:Statistics,O,E1,E2}
-    return DressedPropagator{C,S,O,E1,E2}(keldysh, retarded, advanced, parameter, target)
+    meta::M=nothing,
+) where {R,S<:Statistics,O,M}
+    return DressedPropagator{R,S,O,M}(keldysh, retarded, advanced, parameter, target, meta)
 end
 
+function SelfEnergy(
+    keldysh::R,
+    retarded::R,
+    advanced::R,
+    ::Val{O},
+    parameter::ParameterMonomial,
+    target::FieldFamily{S},
+    meta::M=nothing,
+) where {R,S<:Statistics,O,M}
+    return SelfEnergy{R,S,O,M}(keldysh, retarded, advanced, parameter, target, meta)
+end
+
+two_point_role(::DressedPropagator) = PropagatorRole()
+two_point_role(::SelfEnergy) = SelfEnergyRole()
+
+order(::DressedPropagator{R,S,O}) where {R,S,O} = O
+order(::SelfEnergy{R,S,O}) where {R,S,O} = O
+statistics(::AbstractTwoPointFunction{S}) where {S<:Statistics} = S
+parameters(x::Union{DressedPropagator,SelfEnergy}) = x.parameter
+target_family(x::AbstractTwoPointFunction) = x.target
+keldysh_component(x::AbstractTwoPointFunction) = x.keldysh
+retarded_component(x::AbstractTwoPointFunction) = x.retarded
+advanced_component(x::AbstractTwoPointFunction) = x.advanced
+
 function Base.isequal(
-    a::DressedPropagator{C,S,O,E1,E2}, b::DressedPropagator{C,S,O,E1,E2}
-) where {C,S,O,E1,E2}
-    return isequal(a.keldysh, b.keldysh) &&
+    a::DressedPropagator{R1,S,O1,M1}, b::DressedPropagator{R2,S,O2,M2}
+) where {R1,R2,S<:Statistics,O1,O2,M1,M2}
+    return O1 == O2 &&
+           isequal(a.keldysh, b.keldysh) &&
            isequal(a.retarded, b.retarded) &&
            isequal(a.advanced, b.advanced) &&
            isequal(a.parameter, b.parameter) &&
-           isequal(a.target, b.target)
+           isequal(a.target, b.target) &&
+           isequal(a.meta, b.meta)
 end
-function Base.:(==)(
-    a::DressedPropagator{C,S,O,E1,E2}, b::DressedPropagator{C,S,O,E1,E2}
-) where {C,S,O,E1,E2}
-    return isequal(a, b)
-end
-function Base.hash(d::DressedPropagator, h::UInt)
-    return hash((d.keldysh, d.retarded, d.advanced, d.parameter, d.target), h)
+Base.:(==)(a::DressedPropagator, b::DressedPropagator) = isequal(a, b)
+function Base.hash(d::DressedPropagator{R,S,O}, h::UInt) where {R,S,O}
+    return hash(
+        DressedPropagator,
+        hash((O, d.keldysh, d.retarded, d.advanced, d.parameter, d.target, d.meta), h),
+    )
 end
 
-order(::DressedPropagator{C,S,O}) where {C,S,O} = O
-statistics(::DressedPropagator{C,S}) where {C,S} = S
-parameters(d::DressedPropagator) = d.parameter
-target_family(d::DressedPropagator) = d.target
+function Base.isequal(
+    a::SelfEnergy{R1,S,O1,M1}, b::SelfEnergy{R2,S,O2,M2}
+) where {R1,R2,S<:Statistics,O1,O2,M1,M2}
+    return O1 == O2 &&
+           isequal(a.keldysh, b.keldysh) &&
+           isequal(a.retarded, b.retarded) &&
+           isequal(a.advanced, b.advanced) &&
+           isequal(a.parameter, b.parameter) &&
+           isequal(a.target, b.target) &&
+           isequal(a.meta, b.meta)
+end
+Base.:(==)(a::SelfEnergy, b::SelfEnergy) = isequal(a, b)
+function Base.hash(Σ::SelfEnergy{R,S,O}, h::UInt) where {R,S,O}
+    return hash(
+        SelfEnergy,
+        hash((O, Σ.keldysh, Σ.retarded, Σ.advanced, Σ.parameter, Σ.target, Σ.meta), h),
+    )
+end
 
 function structural_zero(
-    ::Type{Boson}, ::Type{Diagrams{C,Boson,E1,E2}}
-) where {C<:Number,E1,E2}
-    return Diagrams{C,Boson,E1,E2}()
+    ::Type{S}, ::Type{Diagrams{C,S,E1,E2}}
+) where {S<:Statistics,C<:Number,E1,E2}
+    return Diagrams{C,S,E1,E2}()
 end
 
-"""
-    matrix(G::DressedPropagator)
+_empty_two_point_component(::Type{R}, ::Any) where {R} = R()
 
-Return the bosonic Retarded-Advanced-Keldysh matrix
-```math
-\\hat{G}=\\begin{pmatrix}G^K&G^R\\\\G^A&0\\end{pmatrix}.
-```
 """
-function matrix(G::DressedPropagator{C,Boson,O,E1,E2}) where {C<:Number,O,E1,E2}
-    return matrix(Boson, G)
+    matrix(x::Union{DressedPropagator,SelfEnergy})
+
+Return the statistics-specific 2x2 Keldysh matrix of a propagator or self-energy:
+- Bosonic and self-conjugate Majorana targets: `[[G^K, G^R], [G^A, 0]]` / `[[0, Σ^A], [Σ^R, Σ^K]]`
+- Complex Dirac fermionic targets (Larkin-Ovchinnikov): `[[G^R, G^K], [0, G^A]]` / `[[Σ^R, Σ^K], [0, Σ^A]]`
+"""
+function matrix(x::Union{DressedPropagator{R},SelfEnergy{R}}) where {R}
+    return assemble_keldysh_matrix(
+        keldysh_basis(target_family(x)),
+        two_point_role(x),
+        x.keldysh,
+        x.retarded,
+        x.advanced,
+        _empty_two_point_component(R, x.meta),
+    )
 end
 function matrix(
-    ::Type{Boson}, G::DressedPropagator{C,Boson,O,E1,E2}
-) where {C<:Number,O,E1,E2}
-    D = Diagrams{C,Boson,E1,E2}
-    return assemble_keldysh_matrix(
-        keldysh_basis(G.target),
-        PropagatorRole(),
-        G.keldysh,
-        G.retarded,
-        G.advanced,
-        structural_zero(Boson, D),
-    )
+    ::Type{S}, x::Union{DressedPropagator{R,S},SelfEnergy{R,S}}
+) where {R,S<:Statistics}
+    return matrix(x)
 end
 
 function propagator_fields(L::InteractionLagrangian{C,Boson}, ::Nothing) where {C<:Number}
@@ -251,7 +328,7 @@ function _dressed_propagator_sum(
     )
 
     D = diagram_coefficient_type(C)
-    GS = DressedPropagator{D,S,O,E,max_edges(O)}
+    GS = CoordinateDressedPropagator{D,S,O,E,max_edges(O)}
     dict = Dict{ParameterMonomial,GS}()
     for idx in eachindex(keldysh_pairs)
         components = last.((keldysh_pairs[idx], retarded_pairs[idx], advanced_pairs[idx]))

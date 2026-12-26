@@ -125,7 +125,7 @@ atom, occupation, or dispersion object is constructed at this boundary.
 """
 struct ResponseAwareWignerSelfEnergy{
     C<:Number,S<:Statistics,O,E1,E2,R,Ctx<:AbstractWignerContext
-}
+} <: AbstractTwoPointFunction{S}
     keldysh::ResponseAwareWignerDiagrams{C,S,E1,E2,Ctx}
     retarded::ResponseAwareWignerDiagrams{C,S,E1,E2,Ctx}
     advanced::ResponseAwareWignerDiagrams{C,S,E1,E2,Ctx}
@@ -134,9 +134,7 @@ struct ResponseAwareWignerSelfEnergy{
     context::Ctx
 end
 
-statistics(::ResponseAwareWignerSelfEnergy{C,S}) where {C,S} = S
 order(::ResponseAwareWignerSelfEnergy{C,S,O}) where {C,S,O} = O
-target_family(self_energy::ResponseAwareWignerSelfEnergy) = self_energy.target
 function response_family(self_energy::ResponseAwareWignerSelfEnergy)
     return response_family(self_energy.response)
 end
@@ -149,9 +147,6 @@ end
 function response_loss_parameter(self_energy::ResponseAwareWignerSelfEnergy)
     return response_loss_parameter(self_energy.response)
 end
-keldysh_component(self_energy::ResponseAwareWignerSelfEnergy) = self_energy.keldysh
-retarded_component(self_energy::ResponseAwareWignerSelfEnergy) = self_energy.retarded
-advanced_component(self_energy::ResponseAwareWignerSelfEnergy) = self_energy.advanced
 gradient_order(::ResponseAwareWignerSelfEnergy) = Val(0)
 wigner_context(self_energy::ResponseAwareWignerSelfEnergy) = self_energy.context
 

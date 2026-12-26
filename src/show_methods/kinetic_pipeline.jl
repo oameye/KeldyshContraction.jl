@@ -496,7 +496,7 @@ function _blocked_summary(result::ReducedFrequencyCollision, latex::Bool)
            string(length(unresolved))
 end
 
-function Base.show(io::IO, ::MIME"text/latex", G::DressedPropagator)
+function Base.show(io::IO, ::MIME"text/latex", G::CoordinateDressedPropagator)
     return _latex_display(io) do
         write(io, "G^{R,A,K}(x_1,x_2)")
         return _write_latex_stage_metadata(io, G)

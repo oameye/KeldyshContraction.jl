@@ -155,10 +155,11 @@ function _direct_self_energy_from_keldysh(
     _simplify_prefactors!(self_energy[PropagatorType.Retarded])
     _simplify_prefactors!(self_energy[PropagatorType.Advanced])
 
-    return SelfEnergy{C,S,O,SE,ST}(
+    return SelfEnergy(
         self_energy[PropagatorType.Keldysh],
         self_energy[PropagatorType.Retarded],
         self_energy[PropagatorType.Advanced],
+        Val(O),
         parameter,
         target,
     )
@@ -214,7 +215,7 @@ function _direct_self_energy(
     )
 
     D = diagram_coefficient_type(C)
-    ΣT = SelfEnergy{D,S,O,E - 2,max_edges(O)}
+    ΣT = CoordinateSelfEnergy{D,S,O,E - 2,max_edges(O)}
     dict = Dict{ParameterMonomial,ΣT}()
     for (parameter, keldysh) in pairs
         filter_nonzero!(keldysh)

@@ -12,10 +12,11 @@ end
 
 function skeleton_self_energy(G::FourierDressedPropagator)
     Σ = SelfEnergy(G)
-    return typeof(Σ)(
+    return SelfEnergy(
         _skeleton_fourier_diagrams(Σ.keldysh),
         _skeleton_fourier_diagrams(Σ.retarded),
         _skeleton_fourier_diagrams(Σ.advanced),
+        Val(order(Σ)),
         Σ.parameter,
         Σ.target,
     )

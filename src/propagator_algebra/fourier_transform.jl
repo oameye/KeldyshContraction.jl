@@ -253,70 +253,25 @@ function fourier_transform(
 end
 
 """Exact Fourier-space dressed propagator."""
-struct FourierDressedPropagator{C<:Number,S<:Statistics,O,E1,E2}
-    keldysh::FourierDiagrams{C,S,E1,E2}
-    retarded::FourierDiagrams{C,S,E1,E2}
-    advanced::FourierDiagrams{C,S,E1,E2}
-    parameter::ParameterMonomial
-    target::FieldFamily{S}
-end
-
-order(::FourierDressedPropagator{C,S,O}) where {C,S,O} = O
-statistics(::FourierDressedPropagator{C,S}) where {C,S} = S
-parameters(G::FourierDressedPropagator) = G.parameter
-target_family(G::FourierDressedPropagator) = G.target
-function Base.isequal(
-    a::FourierDressedPropagator{C,S,O,E1,E2}, b::FourierDressedPropagator{C,S,O,E1,E2}
-) where {C,S,O,E1,E2}
-    return isequal(a.keldysh, b.keldysh) &&
-           isequal(a.retarded, b.retarded) &&
-           isequal(a.advanced, b.advanced) &&
-           isequal(a.parameter, b.parameter) &&
-           isequal(a.target, b.target)
-end
-Base.:(==)(a::FourierDressedPropagator, b::FourierDressedPropagator) = isequal(a, b)
-function Base.hash(G::FourierDressedPropagator, h::UInt)
-    return hash((G.keldysh, G.retarded, G.advanced, G.parameter, G.target), h)
-end
+const FourierDressedPropagator{C,S,O,E1,E2} = DressedPropagator{
+    FourierDiagrams{C,S,E1,E2},S,O,Nothing
+}
 
 function fourier_transform(
-    G::DressedPropagator{C,S,O,E1,E2}
+    G::CoordinateDressedPropagator{C,S,O,E1,E2}
 ) where {C<:Number,S<:Statistics,O,E1,E2}
-    return FourierDressedPropagator{C,S,O,E1,E2}(
+    return DressedPropagator(
         fourier_transform(G.keldysh),
         fourier_transform(G.retarded),
         fourier_transform(G.advanced),
+        Val(O),
         G.parameter,
         G.target,
     )
 end
 
 """Exact Fourier-space self-energy."""
-struct FourierSelfEnergy{C<:Number,S<:Statistics,O,E1,E2}
-    keldysh::FourierDiagrams{C,S,E1,E2}
-    retarded::FourierDiagrams{C,S,E1,E2}
-    advanced::FourierDiagrams{C,S,E1,E2}
-    parameter::ParameterMonomial
-    target::FieldFamily{S}
-end
-
-order(::FourierSelfEnergy{C,S,O}) where {C,S,O} = O
-statistics(::FourierSelfEnergy{C,S}) where {C,S} = S
-parameters(Σ::FourierSelfEnergy) = Σ.parameter
-target_family(Σ::FourierSelfEnergy) = Σ.target
-function Base.isequal(
-    a::FourierSelfEnergy{C,S,O,E1,E2}, b::FourierSelfEnergy{C,S,O,E1,E2}
-) where {C,S,O,E1,E2}
-    return isequal(a.keldysh, b.keldysh) &&
-           isequal(a.retarded, b.retarded) &&
-           isequal(a.advanced, b.advanced) &&
-           isequal(a.parameter, b.parameter) &&
-           isequal(a.target, b.target)
-end
-Base.:(==)(a::FourierSelfEnergy, b::FourierSelfEnergy) = isequal(a, b)
-function Base.hash(Σ::FourierSelfEnergy, h::UInt)
-    return hash((Σ.keldysh, Σ.retarded, Σ.advanced, Σ.parameter, Σ.target), h)
-end
+const FourierSelfEnergy{C,S,O,E1,E2} = SelfEnergy{FourierDiagrams{C,S,E1,E2},S,O,Nothing}
 
 function _amputate_fourier_graph(
     graph::FourierDiagram{S,E,E2,Nothing}, ::Val{SE}, ::Val{ST}
@@ -389,10 +344,11 @@ function _fourier_self_energy(
         PropagatorType.Keldysh => D(),
     ))
     construct_fourier_self_energy!(self_energy, G.keldysh, Val(SE), Val(ST))
-    return FourierSelfEnergy{C,S,O,SE,ST}(
+    return SelfEnergy(
         self_energy[PropagatorType.Keldysh],
         self_energy[PropagatorType.Retarded],
         self_energy[PropagatorType.Advanced],
+        Val(O),
         G.parameter,
         G.target,
     )
@@ -407,40 +363,10 @@ Reject direct transformation of an amputated coordinate-space self-energy.
 before amputation. Transform the `DressedPropagator` first, then construct
 `SelfEnergy(fourier_transform(G))` so all external momentum factors are preserved exactly.
 """
-function fourier_transform(::SelfEnergy)
+function fourier_transform(::CoordinateSelfEnergy)
     return throw(
         ArgumentError(
             "cannot safely Fourier-transform an amputated coordinate SelfEnergy; transform the DressedPropagator first and construct SelfEnergy(fourier_transform(G))",
         ),
-    )
-end
-
-function _fourier_zero(::Type{FourierDiagrams{C,S,E1,E2}}) where {C,S,E1,E2}
-    return FourierDiagrams{C,S,E1,E2}()
-end
-
-function matrix(
-    G::FourierDressedPropagator{C,S,O,E1,E2}
-) where {C<:Number,S<:Statistics,O,E1,E2}
-    D = FourierDiagrams{C,S,E1,E2}
-    return assemble_keldysh_matrix(
-        keldysh_basis(G.target),
-        PropagatorRole(),
-        G.keldysh,
-        G.retarded,
-        G.advanced,
-        _fourier_zero(D),
-    )
-end
-
-function matrix(Σ::FourierSelfEnergy{C,S,O,E1,E2}) where {C<:Number,S<:Statistics,O,E1,E2}
-    D = FourierDiagrams{C,S,E1,E2}
-    return assemble_keldysh_matrix(
-        keldysh_basis(Σ.target),
-        SelfEnergyRole(),
-        Σ.keldysh,
-        Σ.retarded,
-        Σ.advanced,
-        _fourier_zero(D),
     )
 end
