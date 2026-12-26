@@ -11,6 +11,22 @@ struct FieldFamily{S<:Statistics}
 end
 
 default_field_statistics(::Type{Boson}) = FieldStatistics.Bosonic
+default_field_statistics(::Type{Fermion}) = FieldStatistics.Fermionic
+function default_field_statistics(::Type{Mixed})
+    return throw(
+        ArgumentError(
+            "individual field families must be declared as Boson or Fermion; Mixed is produced automatically by algebra promotion",
+        ),
+    )
+end
+
+promote_statistics(::Type{S}, ::Type{S}) where {S<:Statistics} = S
+promote_statistics(::Type{<:Statistics}, ::Type{<:Statistics}) = Mixed
+
+promote_family(::Type{S}, f::FieldFamily{S}) where {S<:Statistics} = f
+function promote_family(::Type{Mixed}, f::FieldFamily{S}) where {S<:Statistics}
+    return FieldFamily{Mixed}(f.name, f.indices, f.stats, f.self_conjugate)
+end
 
 function FieldFamily{S}(
     name::Symbol, indices::FieldIndices, stats::FieldStatistics.T
@@ -101,6 +117,18 @@ end
 Base.getindex(family::FieldFamily, keldysh::KeldyshIndex.T) = Field(family, keldysh)
 
 FieldFamily(f::Field) = f.family
+
+promote_field(::Type{S}, f::Field{S}) where {S<:Statistics} = f
+function promote_field(::Type{Mixed}, f::Field{S}) where {S<:Statistics}
+    return Field{Mixed}(
+        promote_family(Mixed, field_family(f)),
+        orientation(f),
+        keldysh_index(f),
+        position(f),
+        regularisation(f),
+        derivative_multiindex(f),
+    )
+end
 
 """Return the physical `FieldFamily` shared by a field's Keldysh components."""
 field_family(f::Field) = f.family

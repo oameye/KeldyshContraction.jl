@@ -556,7 +556,7 @@ end
 end
 
 @testset "printing covers every expression shape" begin
-    using KeldyshContraction: QAdd, QMul, Momenta, Momentum
+    using KeldyshContraction: QAdd, QMul
     @qfields family::Boson
     ϕ, ψ = family[Classical], family[Quantum]
 
@@ -573,11 +573,6 @@ end
     # A coefficient-only monomial has no fields left to print.
     @test repr(zero(ϕ)) == "0"
     @test repr(one(ϕ)) == "1"
-
-    # No momenta at all prints as nothing; a stored zero prefactor prints as a bare "0".
-    @test repr(Momenta()) == ""
-    @test repr(Momenta([0], [Momentum(1)], Val(:raw))) == "0"
-    @test repr(Momenta(1)) == repr(Momenta([1], [Momentum(1)]))
 
     @test !isempty(repr(2 * ϕ * ψ + 3 * ψ))
     @test !isempty(sprint(show, ϕ + ψ))

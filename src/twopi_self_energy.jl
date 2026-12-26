@@ -149,65 +149,6 @@ function _twopi_canonical_cut(
     return diagram
 end
 
-@inline function _twopi_contraction_kind(c::Contraction)::Symbol
-    if is_self_conjugate(c.out)
-        return :self_conjugate
-    elseif is_unbarred(c.out) && is_barred(c.in)
-        return :normal
-    elseif is_unbarred(c.out) && is_unbarred(c.in)
-        return :anomalous
-    else
-        return :anomalous_bar
-    end
-end
-
-@inline function _nambu_structural_zero(c::Contraction)::Bool
-    if is_bosonic(c.out)
-        return keldysh_index(c.out) === Quantum && keldysh_index(c.in) === Quantum
-    end
-    kind = _twopi_contraction_kind(c)
-    k1, k2 = keldysh_index(c.out), keldysh_index(c.in)
-    if kind === :normal
-        return k1 === Two && k2 === One
-    elseif kind === :anomalous || kind === :self_conjugate
-        return k1 === Two && k2 === Two
-    else
-        return k1 === One && k2 === One
-    end
-end
-
-@inline function _nambu_propagator_type(c::Contraction)::PropagatorType.T
-    if is_bosonic(c.out)
-        k1, k2 = keldysh_index(c.out), keldysh_index(c.in)
-        if k1 === Classical
-            return k2 === Classical ? PropagatorType.Keldysh : PropagatorType.Retarded
-        else
-            return PropagatorType.Advanced
-        end
-    end
-    kind = _twopi_contraction_kind(c)
-    k1, k2 = keldysh_index(c.out), keldysh_index(c.in)
-    if kind === :normal
-        if k1 === One
-            return k2 === One ? PropagatorType.Retarded : PropagatorType.Keldysh
-        else
-            return PropagatorType.Advanced
-        end
-    elseif kind === :anomalous || kind === :self_conjugate
-        if k1 === One
-            return k2 === One ? PropagatorType.Keldysh : PropagatorType.Retarded
-        else
-            return PropagatorType.Advanced
-        end
-    else
-        if k1 === Two
-            return k2 === Two ? PropagatorType.Keldysh : PropagatorType.Retarded
-        else
-            return PropagatorType.Advanced
-        end
-    end
-end
-
 function _nambu_visit_causal_position(
     vs::AbstractVector{<:Contraction}, current::Int8, visited::UInt128, active::UInt128
 )::Tuple{Bool,UInt128}
@@ -701,25 +642,6 @@ function nambu_twopi_self_energy(
     return NambuTwoPISelfEnergy{C,S,O,E - 1,E2}(s11, s12, s21, s22, parameters(Γ), target)
 end
 
-function _twopi_physical_component(row::KeldyshIndex.T, column::KeldyshIndex.T)::UInt8
-    if row === Classical && column === Classical
-        return 0x00
-    elseif row === Quantum && column === Classical
-        return 0x01
-    elseif row === Classical && column === Quantum
-        return 0x02
-    elseif row === Quantum && column === Quantum
-        return 0x03
-    end
-    return error("unknown Keldysh self-energy component")
-end
-
-function _twopi_internal_is_physical(contractions::AbstractVector{<:Contraction})::Bool
-    all(contraction_filter, contractions) || return false
-    all(regular, contractions) || return false
-    return !has_zero_loop(contractions)
-end
-
 """
     physical_self_energy(Σ₂PI)
 
@@ -732,26 +654,29 @@ Physical projection is deliberately separate from [`twopi_self_energy`](@ref): c
 `G_qq` line is what generates the physical Keldysh self-energy ``Σ_qq``.
 """
 function physical_self_energy(
-    Σ::TwoPISelfEnergyFunctional{C,Boson,O,E,E2}
-) where {C<:Number,O,E,E2}
-    D = Diagrams{C,Boson,E,E2}
+    Σ::TwoPISelfEnergyFunctional{C,S,O,E,E2}
+) where {C<:Number,S<:Statistics,O,E,E2}
+    D = Diagrams{C,S,E,E2}
     components = SmallCollections.SmallDict{3,PropagatorType.T,D}((
         PropagatorType.Advanced => D(),
         PropagatorType.Retarded => D(),
         PropagatorType.Keldysh => D(),
     ))
 
+    target = target_family(Σ)
     for (formal_diagram, coefficient) in Σ
-        component = _twopi_physical_component(formal_diagram.row, formal_diagram.column)
-        iszero(component) && continue
+        component = self_energy_physical_component(
+            target, formal_diagram.row, formal_diagram.column
+        )
+        component === PhysicalComponent.Zero && continue
         internal = formal_diagram.contractions
         _twopi_nambu_internal_is_physical(internal) || continue
         E > 0 || throw(ArgumentError("cannot project a zero-line 2PI self-energy diagram"))
-        edges = Edge{Boson}[Edge(c.out, c.in, _nambu_propagator_type(c)) for c in internal]
+        edges = Edge{S}[Edge(c.out, c.in, _nambu_propagator_type(c)) for c in internal]
         diagram = Diagram(edges, Val(E), Val(E2))
-        if component == 0x01
+        if component === PhysicalComponent.Retarded
             push!(components[PropagatorType.Retarded], diagram, coefficient)
-        elseif component == 0x02
+        elseif component === PhysicalComponent.Advanced
             push!(components[PropagatorType.Advanced], diagram, coefficient)
         else
             push!(components[PropagatorType.Keldysh], diagram, coefficient)
@@ -761,66 +686,12 @@ function physical_self_energy(
     _simplify_prefactors!(components[PropagatorType.Keldysh])
     _simplify_prefactors!(components[PropagatorType.Retarded])
     _simplify_prefactors!(components[PropagatorType.Advanced])
-    return SelfEnergy{C,Boson,O,E,E2}(
+    return SelfEnergy{C,S,O,E,E2}(
         components[PropagatorType.Keldysh],
         components[PropagatorType.Retarded],
         components[PropagatorType.Advanced],
         parameters(Σ),
-        target_family(Σ),
-    )
-end
-
-"""
-    physical_self_energy(Σ::TwoPISelfEnergyFunctional{C,Fermion})
-
-Project a normal (`channel=:normal`) or self-conjugate Majorana fermionic 2PI self-energy
-functional onto the physical [`SelfEnergy`](@ref) representation. For anomalous or
-transposed complex-fermion Nambu blocks (which carry distinct Larkin-Ovchinnikov structural
-zeros), use [`nambu_twopi_self_energy`](@ref) with `physical=true`.
-"""
-function physical_self_energy(
-    Σ::TwoPISelfEnergyFunctional{C,Fermion,O,E,E2}
-) where {C<:Number,O,E,E2}
-    D = Diagrams{C,Fermion,E,E2}
-    components = SmallCollections.SmallDict{3,PropagatorType.T,D}((
-        PropagatorType.Advanced => D(),
-        PropagatorType.Retarded => D(),
-        PropagatorType.Keldysh => D(),
-    ))
-
-    majorana_target = is_self_conjugate(target_family(Σ))
-    for (formal_diagram, coefficient) in Σ
-        component = if majorana_target
-            _twopi_physical_component_majorana(formal_diagram.row, formal_diagram.column)
-        else
-            _twopi_physical_component_fermion(formal_diagram.row, formal_diagram.column)
-        end
-        iszero(component) && continue
-        internal = formal_diagram.contractions
-        _twopi_nambu_internal_is_physical(internal) || continue
-        E > 0 || throw(ArgumentError("cannot project a zero-line 2PI self-energy diagram"))
-        edges = Edge{Fermion}[
-            Edge(c.out, c.in, _nambu_propagator_type(c)) for c in internal
-        ]
-        diagram = Diagram(edges, Val(E), Val(E2))
-        if component == 0x01
-            push!(components[PropagatorType.Retarded], diagram, coefficient)
-        elseif component == 0x02
-            push!(components[PropagatorType.Advanced], diagram, coefficient)
-        else
-            push!(components[PropagatorType.Keldysh], diagram, coefficient)
-        end
-    end
-
-    _simplify_prefactors!(components[PropagatorType.Keldysh])
-    _simplify_prefactors!(components[PropagatorType.Retarded])
-    _simplify_prefactors!(components[PropagatorType.Advanced])
-    return SelfEnergy{C,Fermion,O,E,E2}(
-        components[PropagatorType.Keldysh],
-        components[PropagatorType.Retarded],
-        components[PropagatorType.Advanced],
-        parameters(Σ),
-        target_family(Σ),
+        target,
     )
 end
 

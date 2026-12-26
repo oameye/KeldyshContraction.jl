@@ -215,14 +215,15 @@ import KeldyshContraction as KC
         )
         @test lhs_mat ≈ rhs_mat
 
-        # Matrix keldysh_matrix keeps 2x2 block structure rather than concatenating
-        Kmat_block = @inferred KC.keldysh_matrix(A)
+        # Matrix matrix/keldysh_matrix keeps 2x2 block structure and uses fermionic LO layout [[R, K], [0, A]]
+        Kmat_block = @inferred KC.matrix(A)
+        @test Kmat_block == @inferred KC.keldysh_matrix(A)
         @test size(Kmat_block) == (2, 2)
-        @test Kmat_block[1, 1] ≈ KC.keldysh_component(A)
-        @test Kmat_block[1, 2] == KC.retarded_component(A)
-        @test Kmat_block[2, 1] == KC.advanced_component(A)
-        @test iszero(Kmat_block[2, 2])
-        @test size(Kmat_block[2, 2]) == size(KC.retarded_component(A))
+        @test Kmat_block[1, 1] == KC.retarded_component(A)
+        @test Kmat_block[1, 2] ≈ KC.keldysh_component(A)
+        @test iszero(Kmat_block[2, 1])
+        @test size(Kmat_block[2, 1]) == size(KC.retarded_component(A))
+        @test Kmat_block[2, 2] == KC.advanced_component(A)
 
         # Rectangular real-time (Nt=2) vs Matsubara (Ntau=3) grids
         A_rect = KC.MatsubaraKeldyshBlock(
@@ -506,13 +507,7 @@ end
     @test occursin("G^{R}_{\\Psi}", tikz_Psi)
 
     # Momentum LaTeX formatting (Unicode subscripts & special characters)
-    e_mom = KC.Edge(
-        KC.Edge(ϕ[Classical](v2), bar(ϕ[Quantum])(v1)),
-        KC.Momenta([1, -1], [KC.Momentum(0), KC.Momentum(1)]),
-    )
-    tikz_mom = KC.to_tikz(e_mom)
-    @test occursin("G^{R}_{\\phi}(k - q_{1})", tikz_mom)
-    @test !occursin("q₁", tikz_mom)
+    @test KC._format_latex_momentum("k - q₁") == "k - q_{1}"
     @test KC._format_latex_momentum("k_ext#1\$a") == "k\\_ext\\#1\\\$a"
 
     # Majorana fermion component labels (symmetric Keldysh basis) and arrowless styling

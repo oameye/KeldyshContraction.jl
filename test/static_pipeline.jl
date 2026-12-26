@@ -29,7 +29,6 @@ end
     KΣ = @inferred kinetic_expression(ΣW)
     ΔΣ = @inferred retarded_minus_advanced(KΣ)
     AΣ = @inferred spectral_self_energy(KΣ)
-    collision = @inferred KC.CollisionIntegral(Σ)
 
     GT = typeof(G)
     ΣT = typeof(Σ)
@@ -61,7 +60,6 @@ end
     @test recursively_concrete(typeof(KΣ))
     @test recursively_concrete(typeof(ΔΣ))
     @test recursively_concrete(typeof(AΣ))
-    @test recursively_concrete(typeof(collision))
     @test parameters(G) isa ParameterMonomial
     @test parameters(Σ) == parameters(G)
     @test parameters(Gk) == parameters(G)
@@ -105,4 +103,85 @@ end
     @test ΣWm[1, 2] === ΣW.advanced
     @test ΣWm[2, 1] === ΣW.retarded
     @test ΣWm[2, 2] === ΣW.keldysh
+end
+
+@testset "KeldyshBasis, protocols, and ArgumentError invariants" begin
+    @qfields ϕ::Boson
+    c, q = ϕ[Classical], ϕ[Quantum]
+    elastic = -(
+        (1 // 2) * (c^2 + q^2) * bar(c) * bar(q) + (1 // 2) * c * q * (bar(c)^2 + bar(q)^2)
+    )
+    L1 = InteractionLagrangian(elastic, :g)
+    L2 = InteractionLagrangian(elastic, :g)
+    @test L1 == L2
+    @test hash(L1) == hash(L2)
+
+    Ls1 = L1 + InteractionLagrangian(elastic, :h)
+    Ls2 = L2 + InteractionLagrangian(elastic, :h)
+    @test Ls1 == Ls2
+    @test hash(Ls1) == hash(Ls2)
+
+    G1 = DressedPropagator(L1, Val(1), Val(3))
+    G2 = DressedPropagator(L2, Val(1), Val(3))
+    Σ1 = SelfEnergy(G1)
+    Σ2 = SelfEnergy(G2)
+    @test Σ1 == Σ2
+    @test hash(Σ1) == hash(Σ2)
+
+    Gs1 = DressedPropagator(Ls1, Val(1), Val(3))
+    Gs2 = DressedPropagator(Ls2, Val(1), Val(3))
+    @test Gs1 == Gs2
+    @test hash(Gs1) == hash(Gs2)
+    @test SelfEnergy(Gs1) == SelfEnergy(Gs2)
+    @test hash(SelfEnergy(Gs1)) == hash(SelfEnergy(Gs2))
+
+    Γ1 = TwoPIEffectiveAction(L1, Val(1), Val(2))
+    Γ2 = TwoPIEffectiveAction(L2, Val(1), Val(2))
+    @test Γ1 == Γ2
+    @test hash(Γ1) == hash(Γ2)
+
+    # Caller-supplied edge mismatch raises ArgumentError, not AssertionError
+    @test_throws ArgumentError DressedPropagator(L1, Val(1), Val(4))
+    @test_throws ArgumentError wick_contraction(
+        c(KC.Out()) * bar(q)(KC.In()), L1, Val(1), Val(4)
+    )
+
+    # Indexed propagator & self-energy support matrix() and ==/hash
+    iG = KC.contract_internal_indices(G1, KC.ONModel(:N))
+    iΣ = KC.contract_internal_indices(Σ1, KC.ONModel(:N))
+    @test iG == KC.contract_internal_indices(G2, KC.ONModel(:N))
+    @test hash(iG) == hash(KC.contract_internal_indices(G2, KC.ONModel(:N)))
+    @test iΣ == KC.contract_internal_indices(Σ2, KC.ONModel(:N))
+    @test hash(iΣ) == hash(KC.contract_internal_indices(Σ2, KC.ONModel(:N)))
+    iGm = @inferred KC.matrix(iG)
+    @test iGm[1, 1] === iG.keldysh && iszero(iGm[2, 2])
+    iΣm = @inferred KC.matrix(iΣ)
+    @test iszero(iΣm[1, 1]) && iΣm[2, 2] === iΣ.keldysh
+
+    # NonLocalFourierDressedPropagator & SelfEnergy use symmetric RAK for Majorana fermions
+    χ = KC.real_field(:χ, Fermion)
+    χ1, χ2 = χ[One], χ[Two]
+    V = KC.transfer_kernel(:V, p -> 1.0 / (p^2 + 1.0))
+    NL = KC.NonLocalFourierDiagrams{KC.ComplexRationals,Fermion,1,1,0}()
+    G_maj = KC.NonLocalFourierDressedPropagator{
+        KC.ComplexRationals,Fermion,1,1,0,typeof(V.evaluator),Val{:transfer}
+    }(
+        NL, NL, NL, V, KC.ParameterMonomial(:g), χ
+    )
+    Σ_maj = KC.NonLocalFourierSelfEnergy{
+        KC.ComplexRationals,Fermion,1,1,0,typeof(V.evaluator),Val{:transfer}
+    }(
+        NL, NL, NL, V, KC.ParameterMonomial(:g), χ
+    )
+    @test @inferred(KC.keldysh_basis(χ)) === KC.KeldyshBasis.MajoranaRAK
+    Gm_maj = @inferred KC.matrix(G_maj)
+    @test Gm_maj[1, 1] === G_maj.keldysh
+    @test Gm_maj[1, 2] === G_maj.retarded
+    @test Gm_maj[2, 1] === G_maj.advanced
+    @test isempty(Gm_maj[2, 2])
+    Σm_maj = @inferred KC.matrix(Σ_maj)
+    @test isempty(Σm_maj[1, 1])
+    @test Σm_maj[1, 2] === Σ_maj.advanced
+    @test Σm_maj[2, 1] === Σ_maj.retarded
+    @test Σm_maj[2, 2] === Σ_maj.keldysh
 end

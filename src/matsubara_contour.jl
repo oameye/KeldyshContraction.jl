@@ -321,29 +321,30 @@ function Base.getindex(
     return branch_component(block, b1, b2)
 end
 
-"""
-    keldysh_matrix(block::MatsubaraKeldyshBlock)
-
-Return the 2x2 Retarded-Advanced-Keldysh matrix
-```math
-\\hat{A} = \\begin{pmatrix} A^K & A^R \\\\ A^A & 0 \\end{pmatrix}
-```
-obtained from the real-time `(Forward, Backward)` contour block by the Keldysh rotation
-``L A_{\\pm} L^T`` with ``L = \\frac{1}{\\sqrt{2}} \\begin{pmatrix} 1 & 1 \\\\ 1 & -1 \\end{pmatrix}``.
-"""
-function keldysh_matrix(block::MatsubaraKeldyshBlock)
+function matrix(block::MatsubaraKeldyshBlock{S}) where {S<:Statistics}
     K = keldysh_component(block)
     R = block.retarded
     A = block.advanced
     Z = zero(R)
     M = promote_type(typeof(K), typeof(R), typeof(A), typeof(Z))
-    result = Matrix{M}(undef, 2, 2)
-    result[1, 1] = convert(M, K)
-    result[1, 2] = convert(M, R)
-    result[2, 1] = convert(M, A)
-    result[2, 2] = convert(M, Z)
-    return result
+    return assemble_keldysh_matrix(
+        keldysh_basis(S),
+        PropagatorRole(),
+        convert(M, K),
+        convert(M, R),
+        convert(M, A),
+        convert(M, Z),
+    )
 end
+
+"""
+    keldysh_matrix(block::MatsubaraKeldyshBlock{S})
+
+Return the statistics-specific 2x2 real-time Keldysh matrix of `block`:
+- `Boson` (symmetric RAK rotation): `[[A^K, A^R], [A^A, 0]]`
+- `Fermion` (Larkin-Ovchinnikov rotation): `[[A^R, A^K], [0, A^A]]`
+"""
+keldysh_matrix(block::MatsubaraKeldyshBlock) = matrix(block)
 
 function Base.isequal(
     A::MatsubaraKeldyshBlock{S}, B::MatsubaraKeldyshBlock{S}

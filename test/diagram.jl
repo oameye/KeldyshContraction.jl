@@ -43,8 +43,8 @@ end
     @test self_energy isa SelfEnergy{KC.ComplexRationals,Boson,1,1,0}
     @test @inferred(matrix(self_energy)) isa Matrix{Diagrams{KC.ComplexRationals,Boson,1,0}}
 
-    @test_throws AssertionError DressedPropagator(L, Val(1), Val(2))
-    @test_throws AssertionError wick_contraction(inout, L, Val(1), Val(2))
+    @test_throws ArgumentError DressedPropagator(L, Val(1), Val(2))
+    @test_throws ArgumentError wick_contraction(inout, L, Val(1), Val(2))
     @test_throws MethodError SelfEnergy(propagator, Val(1))
     @test_throws MethodError SelfEnergy(propagator, Val(2))
     @test @inferred(topologies(propagator.keldysh)) isa

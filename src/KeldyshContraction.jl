@@ -51,6 +51,7 @@ const ComplexRationals = Complex{Rational{Int64}}
     include("keldysh_algebra/QTerm.jl")
     include("keldysh_algebra/field_math.jl")
     include("keldysh_algebra/hashing.jl")
+    include("keldysh_basis.jl")
     include("parameters.jl")
     include("InteractionLagrangian.jl")
     include("charged_interaction_lagrangian.jl")
@@ -67,8 +68,8 @@ const ComplexRationals = Complex{Rational{Int64}}
     include("propagator_algebra/momentum_polynomial.jl")
     include("dressed_propagator.jl")
 
-    include("wick_contractions.jl")
     include("filters.jl")
+    include("wick_contractions.jl")
     include("twopi_effective_action.jl")
     include("self_energy.jl")
 
@@ -115,9 +116,9 @@ const ComplexRationals = Complex{Rational{Int64}}
     include("trotter_frequency_reduction.jl")
     include("trotter_frequency_collision.jl")
     include("collision_frequency_assembly.jl")
-    include("spectral_self_energy_kernel.jl")
     include("finite_width_occupation_reduction.jl")
     include("collision_momentum_quotient.jl")
+    include("spectral_self_energy_kernel.jl")
     include("collision_momentum_projective.jl")
     include("collision_kernel_api.jl")
     include("collision_linear_response.jl")
@@ -132,10 +133,6 @@ const ComplexRationals = Complex{Rational{Int64}}
     include("collective_mode_poles.jl")
     include("internal_indices.jl")
     include("diagram_internal_indices.jl")
-
-    # Legacy private routing used only by the pre-Fourier collision reducer.
-    include("propagator_algebra/legacy_momentum_routing.jl")
-    include("collision_integral.jl")
 
     # show methods
     include("show_methods/latexify_recipes.jl")

@@ -79,12 +79,14 @@ function matrix(
     ::Type{Boson}, G::DressedPropagator{C,Boson,O,E1,E2}
 ) where {C<:Number,O,E1,E2}
     D = Diagrams{C,Boson,E1,E2}
-    result = Matrix{D}(undef, 2, 2)
-    result[1, 1] = G.keldysh
-    result[1, 2] = G.retarded
-    result[2, 1] = G.advanced
-    result[2, 2] = structural_zero(Boson, D)
-    return result
+    return assemble_keldysh_matrix(
+        keldysh_basis(G.target),
+        PropagatorRole(),
+        G.keldysh,
+        G.retarded,
+        G.advanced,
+        structural_zero(Boson, D),
+    )
 end
 
 function propagator_fields(L::InteractionLagrangian{C,Boson}, ::Nothing) where {C<:Number}
@@ -118,7 +120,11 @@ function _dressed_propagator(
     _set_reg_to_zero=true,
     kwargs...,
 ) where {C<:Number,S<:Statistics,P1<:Number,P2<:Number,P3<:Number,O,E}
-    @assert _valid_propagator_edges(L, Val(O), Val(E)) "The supplied Val{edges} must satisfy 2*edges == order*fields_per_vertex + 2"
+    _valid_propagator_edges(L, Val(O), Val(E)) || throw(
+        ArgumentError(
+            "The supplied Val{edges} must satisfy 2*edges == order*fields_per_vertex + 2",
+        ),
+    )
     keldysh_inout, retarded_inout, advanced_inout = external_products
 
     keldysh = wick_contraction(
@@ -188,6 +194,16 @@ end
 order(::DressedPropagatorSum{GS,O}) where {GS,O} = O
 parameters(d::DressedPropagatorSum) = collect(keys(d.arguments))
 
+function Base.isequal(
+    a::DressedPropagatorSum{GS1,O1}, b::DressedPropagatorSum{GS2,O2}
+) where {GS1,GS2,O1,O2}
+    return O1 == O2 && isequal(a.arguments, b.arguments)
+end
+Base.:(==)(a::DressedPropagatorSum, b::DressedPropagatorSum) = isequal(a, b)
+function Base.hash(d::DressedPropagatorSum{GS,O}, h::UInt) where {GS,O}
+    return hash(DressedPropagatorSum, hash(O, hash(d.arguments, h)))
+end
+
 function _dressed_propagator_sum(
     Ls::LagrangianSum{C,S},
     external_products::Tuple{QMul{P1,S},QMul{P2,S},QMul{P3,S}},
@@ -198,7 +214,11 @@ function _dressed_propagator_sum(
     _set_reg_to_zero=true,
     kwargs...,
 ) where {C<:Number,S<:Statistics,P1<:Number,P2<:Number,P3<:Number,O,E}
-    @assert all(L -> _valid_propagator_edges(L, Val(O), Val(E)), arguments(Ls)) "All LagrangianSum terms must produce the supplied number of propagator edges"
+    all(L -> _valid_propagator_edges(L, Val(O), Val(E)), arguments(Ls)) || throw(
+        ArgumentError(
+            "All LagrangianSum terms must produce the supplied number of propagator edges",
+        ),
+    )
     keldysh_inout, retarded_inout, advanced_inout = external_products
     simplify_flags = isa(simplify, Bool) ? fill(simplify, length(Ls)) : simplify
 

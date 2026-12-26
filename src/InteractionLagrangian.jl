@@ -37,6 +37,22 @@ struct InteractionLagrangian{C<:Number,S<:Statistics} <: Lagrangian
     parameter::ParameterMonomial
 end
 
+function Base.isequal(
+    a::InteractionLagrangian{C1,S}, b::InteractionLagrangian{C2,S}
+) where {C1<:Number,C2<:Number,S<:Statistics}
+    return isequal(a.lagrangian, b.lagrangian) &&
+           isequal(a.families, b.families) &&
+           isequal(a.position, b.position) &&
+           isequal(a.parameter, b.parameter)
+end
+Base.:(==)(a::InteractionLagrangian, b::InteractionLagrangian) = isequal(a, b)
+function Base.hash(L::InteractionLagrangian, h::UInt)
+    return hash(
+        InteractionLagrangian,
+        hash(L.parameter, hash(L.position, hash(L.families, hash(L.lagrangian, h)))),
+    )
+end
+
 normalize_interaction(expr::QAdd) = expr
 function normalize_interaction(expr::QMul{C,S}) where {C<:Number,S<:Statistics}
     return QAdd(QMul{C,S}[expr])
@@ -231,6 +247,14 @@ SymbolicUtils.arguments(Ls::LagrangianSum) = Ls.arguments
 parameters(Ls::LagrangianSum) = ParameterMonomial[L.parameter for L in arguments(Ls)]
 Base.length(a::LagrangianSum) = length(arguments(a))
 SymbolicUtils.operation(::LagrangianSum) = (+)
+
+function Base.isequal(
+    a::LagrangianSum{C1,S}, b::LagrangianSum{C2,S}
+) where {C1<:Number,C2<:Number,S<:Statistics}
+    return isequal(a.arguments, b.arguments)
+end
+Base.:(==)(a::LagrangianSum, b::LagrangianSum) = isequal(a, b)
+Base.hash(Ls::LagrangianSum, h::UInt) = hash(LagrangianSum, hash(Ls.arguments, h))
 
 function Base.:+(
     a::InteractionLagrangian{C1,S}, b::InteractionLagrangian{C2,S}

@@ -127,6 +127,28 @@ position(L::ChargedInteractionLagrangian) = L.position
 parameters(L::ChargedInteractionLagrangian) = L.parameter
 field_families(L::ChargedInteractionLagrangian) = copy(L.families)
 
+function Base.isequal(
+    a::ChargedInteractionLagrangian{C1,S,N}, b::ChargedInteractionLagrangian{C2,S,N}
+) where {C1<:Number,C2<:Number,S<:Statistics,N}
+    return isequal(a.lagrangian, b.lagrangian) &&
+           isequal(a.families, b.families) &&
+           isequal(a.charges, b.charges) &&
+           isequal(a.position, b.position) &&
+           isequal(a.parameter, b.parameter)
+end
+function Base.:(==)(a::ChargedInteractionLagrangian, b::ChargedInteractionLagrangian)
+    return isequal(a, b)
+end
+function Base.hash(L::ChargedInteractionLagrangian, h::UInt)
+    return hash(
+        ChargedInteractionLagrangian,
+        hash(
+            L.parameter,
+            hash(L.position, hash(L.charges, hash(L.families, hash(L.lagrangian, h)))),
+        ),
+    )
+end
+
 """Return the integer U(1) charge assigned to `family` in a charged interaction."""
 function field_charge(
     L::ChargedInteractionLagrangian{C,S,N}, family::FieldFamily{S}

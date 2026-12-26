@@ -82,6 +82,30 @@ statistics(::SelfEnergy{C,S}) where {C,S} = S
 parameters(Σ::SelfEnergy) = Σ.parameter
 target_family(Σ::SelfEnergy) = Σ.target
 
+function Base.isequal(
+    a::SelfEnergy{C1,S,O1,E1,E2}, b::SelfEnergy{C2,S,O2,E1,E2}
+) where {C1<:Number,C2<:Number,S<:Statistics,O1,O2,E1,E2}
+    return O1 == O2 &&
+           isequal(a.keldysh, b.keldysh) &&
+           isequal(a.retarded, b.retarded) &&
+           isequal(a.advanced, b.advanced) &&
+           isequal(a.parameter, b.parameter) &&
+           isequal(a.target, b.target)
+end
+Base.:(==)(a::SelfEnergy, b::SelfEnergy) = isequal(a, b)
+function Base.hash(Σ::SelfEnergy{C,S,O}, h::UInt) where {C,S,O}
+    return hash(
+        SelfEnergy,
+        hash(
+            O,
+            hash(
+                Σ.target,
+                hash(Σ.parameter, hash(Σ.advanced, hash(Σ.retarded, hash(Σ.keldysh, h)))),
+            ),
+        ),
+    )
+end
+
 function self_energy_result_type(
     ::Type{DressedPropagator{C,S,O,E1,E2}}
 ) where {C<:Number,S<:Statistics,O,E1,E2}
@@ -156,12 +180,14 @@ function matrix(Σ::SelfEnergy{C,Boson,O,E1,E2}) where {C<:Number,O,E1,E2}
 end
 function matrix(::Type{Boson}, Σ::SelfEnergy{C,Boson,O,E1,E2}) where {C<:Number,O,E1,E2}
     D = Diagrams{C,Boson,E1,E2}
-    result = Matrix{D}(undef, 2, 2)
-    result[1, 1] = structural_zero(Boson, D)
-    result[1, 2] = Σ.advanced
-    result[2, 1] = Σ.retarded
-    result[2, 2] = Σ.keldysh
-    return result
+    return assemble_keldysh_matrix(
+        keldysh_basis(Σ.target),
+        SelfEnergyRole(),
+        Σ.keldysh,
+        Σ.retarded,
+        Σ.advanced,
+        structural_zero(Boson, D),
+    )
 end
 
 """Collection of self-energies with distinct perturbation-parameter monomials."""
@@ -173,6 +199,16 @@ SymbolicUtils.arguments(d::SelfEnergySum) = d.arguments
 Base.getindex(d::SelfEnergySum, parameter) = d.arguments[parameter_monomial(parameter)]
 order(::SelfEnergySum{ΣT,O}) where {ΣT,O} = O
 parameters(d::SelfEnergySum) = collect(keys(d.arguments))
+
+function Base.isequal(
+    a::SelfEnergySum{ΣT1,O1}, b::SelfEnergySum{ΣT2,O2}
+) where {ΣT1,ΣT2,O1,O2}
+    return O1 == O2 && isequal(a.arguments, b.arguments)
+end
+Base.:(==)(a::SelfEnergySum, b::SelfEnergySum) = isequal(a, b)
+function Base.hash(d::SelfEnergySum{ΣT,O}, h::UInt) where {ΣT,O}
+    return hash(SelfEnergySum, hash(O, hash(d.arguments, h)))
+end
 
 """
     SelfEnergy(G::DressedPropagatorSum)

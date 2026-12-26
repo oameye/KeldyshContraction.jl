@@ -265,7 +265,6 @@ function twopi_composite_fourier_self_energy(
     derivative_factor = _twopi_derivative_factor(S, target, C)
     bosonic_target = is_bosonic(target)
     self_conj = is_self_conjugate(target)
-    majorana_target = !bosonic_target && self_conj
     swap_sign = bosonic_target ? Int8(1) : Int8(-1)
 
     for (vacuum, coefficient) in Γ
@@ -278,7 +277,7 @@ function twopi_composite_fourier_self_energy(
                 contractions_source[index] for
                 index in eachindex(contractions_source) if index != cut_index
             ]
-            _twopi_internal_is_physical(internal) || continue
+            _twopi_nambu_internal_is_physical(internal) || continue
 
             base = _simplify(derivative_factor * coefficient)
             _accumulate_composite_twopi_cut!(
@@ -289,8 +288,6 @@ function twopi_composite_fourier_self_energy(
                 base,
                 target,
                 response_family_field,
-                bosonic_target,
-                majorana_target,
                 Val(SE),
                 Val(ST),
             )
@@ -304,8 +301,6 @@ function twopi_composite_fourier_self_energy(
                     _simplify(base * swap_sign),
                     target,
                     response_family_field,
-                    bosonic_target,
-                    majorana_target,
                     Val(SE),
                     Val(ST),
                 )
@@ -332,15 +327,13 @@ function _accumulate_composite_twopi_cut!(
     prefactor::C,
     target::FieldFamily{S},
     response_family_field::FieldFamily{S},
-    bosonic_target::Bool,
-    majorana_target::Bool,
     ::Val{SE},
     ::Val{ST},
 ) where {C<:Number,S<:Statistics,E,SE,ST}
-    component = _twopi_fourier_physical_component(
-        keldysh_index(cut.in), keldysh_index(cut.out), bosonic_target, majorana_target
+    component = self_energy_physical_component(
+        target, keldysh_index(cut.in), keldysh_index(cut.out)
     )
-    iszero(component) && return nothing
+    component === PhysicalComponent.Zero && return nothing
 
     source, endpoint_sign = _twopi_fourier_anchored_diagram(
         contractions_source, cut_index, cut, target, component, Val(ST)
@@ -355,15 +348,9 @@ function _accumulate_composite_twopi_cut!(
         physical_contractions(graph),
     ) || throw(ArgumentError("composite outer graph contains a nonphysical field family"))
 
-    destination = if component == 0x01
-        components[PropagatorType.Retarded]
-    elseif component == 0x02
-        components[PropagatorType.Advanced]
-    else
-        components[PropagatorType.Keldysh]
-    end
+    _, _, destination_type = twopi_external_propagator_types(component)
     _push_composite_fourier!(
-        destination, graph, _simplify(prefactor * endpoint_sign), kinematic
+        components[destination_type], graph, _simplify(prefactor * endpoint_sign), kinematic
     )
     return nothing
 end

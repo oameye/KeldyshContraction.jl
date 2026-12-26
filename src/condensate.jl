@@ -743,6 +743,24 @@ end
 
 position(L::ShiftedInteractionLagrangian) = L.position
 parameters(L::ShiftedInteractionLagrangian) = L.parameter
+
+function Base.isequal(
+    a::ShiftedInteractionLagrangian{C1,S}, b::ShiftedInteractionLagrangian{C2,S}
+) where {C1<:Number,C2<:Number,S<:Statistics}
+    return isequal(a.lagrangian, b.lagrangian) &&
+           isequal(a.families, b.families) &&
+           isequal(a.position, b.position) &&
+           isequal(a.parameter, b.parameter)
+end
+function Base.:(==)(a::ShiftedInteractionLagrangian, b::ShiftedInteractionLagrangian)
+    return isequal(a, b)
+end
+function Base.hash(L::ShiftedInteractionLagrangian, h::UInt)
+    return hash(
+        ShiftedInteractionLagrangian,
+        hash(L.parameter, hash(L.position, hash(L.families, hash(L.lagrangian, h)))),
+    )
+end
 field_families(L::ShiftedInteractionLagrangian) = copy(L.families)
 statistics(::ShiftedInteractionLagrangian{C,S}) where {C,S} = S
 
@@ -1338,6 +1356,22 @@ tadpole_terms(eom::OnePointEOM) = copy(eom.tadpoles)
 parameters(eom::OnePointEOM) = eom.parameter
 statistics(::OnePointEOM{C,S}) where {C,S} = S
 
+function Base.isequal(
+    a::OnePointEOM{C1,S}, b::OnePointEOM{C2,S}
+) where {C1<:Number,C2<:Number,S<:Statistics}
+    return isequal(a.tree, b.tree) &&
+           isequal(a.tadpoles, b.tadpoles) &&
+           isequal(a.variable, b.variable) &&
+           isequal(a.parameter, b.parameter)
+end
+Base.:(==)(a::OnePointEOM, b::OnePointEOM) = isequal(a, b)
+function Base.hash(eom::OnePointEOM, h::UInt)
+    return hash(
+        OnePointEOM,
+        hash(eom.parameter, hash(eom.variable, hash(eom.tadpoles, hash(eom.tree, h)))),
+    )
+end
+
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -1368,6 +1402,28 @@ parameters(eom::TwoPIOnePointEOM) = eom.parameter
 field_families(eom::TwoPIOnePointEOM) = copy(eom.families)
 Base.length(eom::TwoPIOnePointEOM) = length(eom.diagrams)
 Base.iszero(eom::TwoPIOnePointEOM) = isempty(eom.diagrams)
+
+function Base.isequal(
+    a::TwoPIOnePointEOM{C1,S,O1,E,E2}, b::TwoPIOnePointEOM{C2,S,O2,E,E2}
+) where {C1<:Number,C2<:Number,S<:Statistics,O1,O2,E,E2}
+    return O1 == O2 &&
+           isequal(a.diagrams, b.diagrams) &&
+           isequal(a.variable, b.variable) &&
+           isequal(a.parameter, b.parameter) &&
+           isequal(a.families, b.families)
+end
+Base.:(==)(a::TwoPIOnePointEOM, b::TwoPIOnePointEOM) = isequal(a, b)
+function Base.hash(eom::TwoPIOnePointEOM{C,S,O}, h::UInt) where {C,S,O}
+    return hash(
+        TwoPIOnePointEOM,
+        hash(
+            O,
+            hash(
+                eom.families, hash(eom.parameter, hash(eom.variable, hash(eom.diagrams, h)))
+            ),
+        ),
+    )
+end
 
 """
     one_point_eom(L_shifted, var::BackgroundField; physical=true)
@@ -1434,7 +1490,7 @@ function one_point_eom(
     for (diagram, coeff) in Γ.diagrams
         dcoeff = set_quantum_background_zero(differentiate_background(coeff, var))
         iszero(dcoeff) && continue
-        if physical && !_twopi_internal_is_physical(twopi_contractions(diagram))
+        if physical && !_twopi_nambu_internal_is_physical(twopi_contractions(diagram))
             continue
         end
         diagrams[diagram] = dcoeff

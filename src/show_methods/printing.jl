@@ -105,12 +105,7 @@ const reg_string = Dict(
 )
 
 function Base.show(io::IO, x::Edge)
-    if !has_momenta(x)
-        s = construct_position_basis(x)
-    else
-        s = construct_momentum_basis(x)
-    end
-    write(io, s)
+    write(io, construct_position_basis(x))
     return nothing
 end
 function construct_position_basis(x::Edge)
@@ -128,11 +123,6 @@ function construct_position_basis(x::Edge)
         reg_string[r1],
         ")",
     )
-end
-function construct_momentum_basis(x::Edge)
-    type = propagator_type(x)
-    m = repr(x.momenta)
-    return string(is_spectral(type) ? "A" : "G", prop_type[type], "(", m, ")")
 end
 
 function Base.show(io::IO, d::Diagram)
@@ -212,78 +202,4 @@ function pos_string(p::Position)
     else
         return "y" * underscore_dict[p.index]
     end
-end
-
-function Base.show(io::IO, mime::MIME"text/plain", Σ::Union{SelfEnergy,DressedPropagator})
-    Σ isa SelfEnergy ? print(io, "Self Energy:\n") : print(io, "Dressed Propagator:\n")
-    write(io, "keldysh:  ")
-    show(io, Σ.keldysh)
-    write(io, "\nretarded: ")
-    show(io, Σ.retarded)
-    write(io, "\nadvanced: ")
-    show(io, Σ.advanced)
-    return nothing
-end
-
-function momentum_string(p::Momentum)
-    if iszero(p.index)
-        return "k"
-    else
-        return "q" * underscore_dict[p.index]
-    end
-end
-
-function Base.show(io::IO, p::Momentum)
-    write(io, momentum_string(p))
-    return nothing
-end
-
-function Base.show(io::IO, ms::Momenta)
-    if length(ms.prefactors) == 1 && iszero(ms.prefactors[1])
-        write(io, "0")
-        return nothing
-    end
-
-    for (i, (p, m)) in enumerate(zip(ms.prefactors, ms.momenta))
-        if i > 1
-            if p < 0
-                write(io, " - ")
-            else
-                write(io, " + ")
-            end
-        end
-        show(io, m)
-    end
-    return nothing
-end
-
-function Base.show(io::IO, ds::BosonicDistributions)
-    bd_terms = collect(keys(ds.terms))
-    l = length(bd_terms)
-    for idx in eachindex(bd_terms)
-        if idx == l
-            show_key(io, ds.terms, bd_terms[idx])
-        else
-            show_key(io, ds.terms, bd_terms[idx])
-            write(io, " + ")
-        end
-    end
-    return nothing
-end
-
-function Base.show(io::IO, bds::BosonicDistributionTerm)
-    for (i, ms) in enumerate(bds.momenta)
-        i > 1 && write(io, "*")
-        write(io, "F(")
-        show(io, ms)
-        write(io, ")")
-    end
-    return nothing
-end
-
-function Base.show(io::IO, ci::CollisionIntegral)
-    write(io, "Collision integral ")
-    write(io, ":\n")
-    show(io, ci.terms)
-    return nothing
 end
