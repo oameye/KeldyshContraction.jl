@@ -162,3 +162,162 @@ Return finite-Trotter states that remain unresolved after structural equal-time 
 
 Return the canonical sector-to-occupation-polynomial mapping of a final `CollisionKernel`.
 """ collision_kernel_terms
+
+@doc """
+    spectral_line_family(line)
+
+Return the physical field family defining a finite-width spectral-line identity.
+""" spectral_line_family
+
+@doc """
+    spectral_line_momentum(line)
+
+Return the exact routed momentum defining a finite-width spectral-line identity.
+""" spectral_line_momentum
+
+@doc """
+    spectral_data(model, line)
+
+Return the explicit Lorentzian spectral data assigned to `line`. Missing line data is an error;
+finite-width reduction never supplies an implicit cutoff or sharp-shell value.
+""" spectral_data
+
+@doc """
+    spectral_energy(x[, line])
+
+Inspect the dispersion center of Lorentzian spectral data, directly or through a line-resolved
+spectral model.
+""" spectral_energy
+
+@doc """
+    spectral_linewidth(x[, line])
+
+Inspect the positive linewidth of Lorentzian spectral data, directly or through a line-resolved
+spectral model.
+""" spectral_linewidth
+
+@doc """
+    spectral_residue(x[, line])
+
+Inspect the residue of Lorentzian spectral data, directly or through a line-resolved spectral
+model.
+""" spectral_residue
+
+@doc """
+    spectral_normalization(data)
+
+Return the exact Lorentzian normalization `∫A dω/(2π) = Z`.
+""" spectral_normalization
+
+@doc """
+    spectral_squared_weight(data)
+
+Return the exact repeated-line integral `∫A² dω/(2π) = 2Z²/Γ`.
+
+This is a Dyson iterate of the line: do not add it on top of dressed Lorentzian lines, whose width
+already resums the self-energy insertions (see [`lorentzian_integrated_power`](@ref)).
+""" spectral_squared_weight
+
+@doc """
+    spectral_jacobian(weight_or_reduction)
+
+Return the exact affine-frequency Jacobian of a resolved analytic Lorentzian spectral weight.
+An unsupported reduction raises an `ArgumentError` rather than supplying a fictitious value.
+""" spectral_jacobian
+
+@doc """
+    spectral_factors(weight_or_reduction)
+
+Return the canonical repeated-line factors of a resolved analytic Lorentzian spectral weight.
+An unsupported reduction raises an `ArgumentError`.
+""" spectral_factors
+
+@doc """
+    spectral_reduction_kind(reduction)
+
+Return `LorentzianResolved` or `LorentzianUnsupported` for a concrete finite-width reduction
+result.
+""" spectral_reduction_kind
+
+@doc """
+    spectral_reduction_resolved(reduction)
+
+Return whether an analytic Lorentzian repeated-line reduction was resolved exactly.
+""" spectral_reduction_resolved
+
+@doc """
+    convolution_reduction_kind(reduction)
+
+Return `LorentzianConvolutionResolved` or `LorentzianConvolutionUnsupported` for a concrete
+one-residual-shell reduction result.
+""" convolution_reduction_kind
+
+@doc """
+    convolution_reduction_resolved(reduction)
+
+Return whether the one-residual-shell Lorentzian convolution was resolved exactly.
+""" convolution_reduction_resolved
+
+@doc """
+    convolution_jacobian(reduction)
+
+Return the exact independent-frequency Jacobian of a resolved Lorentzian convolution.
+""" convolution_jacobian
+
+@doc """
+    convolution_pivot_lines(reduction)
+
+Return the spectral-line identities used as independent frequency coordinates.
+""" convolution_pivot_lines
+
+@doc """
+    convolution_dependent_line(reduction)
+
+Return the single residual spectral-line identity of a resolved Lorentzian convolution.
+""" convolution_dependent_line
+
+@doc """
+    convolution_coefficients(reduction)
+
+Return the exact rational coefficients expressing the dependent line frequency in the pivot
+frequency coordinates.
+""" convolution_coefficients
+
+@doc """
+    convolution_external_coefficient(reduction)
+
+Return the exact coefficient multiplying the projected external frequency in the residual line.
+""" convolution_external_coefficient
+
+@doc """
+    convolution_energy_mismatch(reduction)
+
+Return the exact residual quasiparticle `EnergyForm`. Its zero-width limit is the strict
+quasiparticle energy shell.
+""" convolution_energy_mismatch
+
+@doc """
+    spectral_line(x)
+
+Return the physical spectral-line identity carried by a finite-width factor or power-counting
+entry.
+""" spectral_line
+
+@doc """
+    spectral_multiplicity(factor)
+
+Return the repeated spectral multiplicity of one Lorentzian factor.
+""" spectral_multiplicity
+
+@doc """
+    linewidth_exponent(x)
+
+Return the linewidth exponent induced by one finite-width factor or power-counting entry.
+""" linewidth_exponent
+
+@doc """
+    linewidth_powers(counting)
+
+Return the explicit nonzero linewidth exponents retained separately from perturbative coupling
+order in width-aware power counting.
+""" linewidth_powers
