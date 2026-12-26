@@ -22,9 +22,10 @@ kinematic_factor(sector::CanonicalFrequencySector) = sector.kinematic
 statistical_monomial(sector::CanonicalFrequencySector) = sector.statistical
 
 function Base.isequal(
-    a::CanonicalFrequencySector{S}, b::CanonicalFrequencySector{S}
-) where {S}
-    return isequal(a.parameter, b.parameter) &&
+    a::CanonicalFrequencySector{S1}, b::CanonicalFrequencySector{S2}
+) where {S1<:Statistics,S2<:Statistics}
+    return S1 === S2 &&
+           isequal(a.parameter, b.parameter) &&
            isequal(a.basis, b.basis) &&
            isequal(a.external_momentum, b.external_momentum) &&
            isequal(a.kinematic, b.kinematic) &&

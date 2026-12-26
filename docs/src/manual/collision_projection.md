@@ -36,13 +36,14 @@ was replaced by one scalar before any phase-space integration. A functional that
 the routed momenta is therefore exact only for a momentum-independent background.
 
 For a momentum-dependent background (such as a Maxwell-Boltzmann or Bose-Einstein distribution),
-use `MomentumOccupationBackground`, `MomentumPerturbationClosure`, and
-`MomentumProjectionFunctional`. Evaluating a linearized collision kernel or spectral self-energy
-kernel with `MomentumOccupationBackground` preserves the momentum routing and returns callable
-integrands (`OccupationLinearizationIntegrand`, `OccupationPolynomialIntegrand`) over numeric
-`basis_momenta`. `projected_collision_matrix` then supplies each sector's
-`ClosedCollisionResponseIntegrand` to `MomentumProjectionFunctional`, so phase-space integration
-is performed after pointwise evaluation at numeric loop momenta.
+use `OccupationBackground(f, V, Val(:momentum))` (aliased as `MomentumOccupationBackground`),
+`MomentumPerturbationClosure`, and `MomentumProjectionFunctional`. Evaluating a linearized
+collision kernel or spectral self-energy kernel with a momentum-dependent `OccupationBackground`
+preserves the momentum routing and returns callable integrands (`OccupationLinearizationIntegrand`,
+`OccupationPolynomialIntegrand`) over numeric `basis_momenta`. `project` (or
+`projected_collision_matrix`) then supplies each sector's `ClosedCollisionResponseIntegrand` to
+`MomentumProjectionFunctional`, so phase-space integration is performed after pointwise evaluation
+at numeric loop momenta.
 
 The formal moment layer of the kinetics manual is the single-row special case of this
 construction. `CollisionMomentProjection` attaches one test function, `NumberMoment` or

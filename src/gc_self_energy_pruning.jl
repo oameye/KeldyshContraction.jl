@@ -308,6 +308,49 @@ function wick_contraction!(
     return nothing
 end
 
+function _wick_contraction(
+    a::QAdd{C,S}, ::Val{E}, ::Val{E2}; kwargs...
+) where {C<:Number,S<:Statistics,E,E2}
+    args = terms(a)
+    @assert all(number_of_propagators(arg) == E for arg in args)
+
+    D = diagram_coefficient_type(C)
+    diagrams = Diagrams{D,S,E,E2}()
+    regularise = should_regularise(a)
+    for arg in args
+        wick_contraction!(diagrams, arg; regularise, kwargs...)
+    end
+    return diagrams
+end
+
+function _wick_contraction(
+    a::QMul{C,S}, ::Val{E}, ::Val{E2}; kwargs...
+) where {C<:Number,S<:Statistics,E,E2}
+    @assert is_conserved(a)
+    @assert is_physical(a)
+    @assert number_of_propagators(a) == E
+
+    D = diagram_coefficient_type(C)
+    diagrams = Diagrams{D,S,E,E2}()
+    regularise = should_regularise(a)
+    wick_contraction!(diagrams, a; regularise, kwargs...)
+    return diagrams
+end
+
+function _wick_contraction(
+    a::QAdd{C,S}, ::Val{E}; kwargs...
+) where {C<:Number,S<:Statistics,E}
+    @assert is_bulk(a) "The private two-argument _wick_contraction entry point is for vacuum terms"
+    return _wick_contraction(a, Val(E), Val(topology_length(E + 1)); kwargs...)
+end
+
+function _wick_contraction(
+    a::QMul{C,S}, ::Val{E}; kwargs...
+) where {C<:Number,S<:Statistics,E}
+    @assert is_bulk(a) "The private two-argument _wick_contraction entry point is for vacuum terms"
+    return _wick_contraction(a, Val(E), Val(topology_length(E + 1)); kwargs...)
+end
+
 @inline function _wick_contraction(
     in_out::QMul{CI,S}, a::QAdd{CA,S}, ::Val{E}, ::Val{O}; kwargs...
 ) where {CI<:Number,CA<:Number,S<:Statistics,E,O}

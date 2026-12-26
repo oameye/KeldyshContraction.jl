@@ -105,7 +105,7 @@ For example,
 4n_q\;\longrightarrow\;4\bar n_q
 ```
 
-is still the coefficient of the explicit loop integral when the background is momentum independent. For a momentum-dependent background, replacing `n_q` by one scalar is only a pointwise evaluation of the integrand at a fixed phase-space point; integrating such a background under the routed integral is not supported yet ([#447](https://github.com/oameye/KeldyshContraction.jl/issues/447)). The scalar linewidth
+is still the coefficient of the explicit loop integral when the background is momentum independent. For a momentum-dependent background, a pointwise `OccupationBackground` evaluates the integrand at one fixed phase-space point; to preserve loop-momentum dependence for downstream integration, pass `OccupationBackground(f, V, Val(:momentum))` (see the projection manual). The scalar linewidth
 
 ```math
 \Gamma_\gamma(k)=4\gamma\int_q\bar n_q
@@ -137,7 +137,7 @@ In particular,
 
 The repeated-line weight `2Z^2/\Gamma` is the exact integral of a squared line, i.e. a Dyson iterate of that line. It must not be added on top of dressed Lorentzian lines: the width `\Gamma` already resums the self-energy insertions, so the extra term would count them twice.
 
-`finite_width_frequency_collision` applies this identity via `LorentzianSpectralReduction` only when an all-spectral term factorizes into independent full-rank line-frequency coordinates. Repeated lines are identified by exact physical `(field family, routed momentum)` identity. Resolved terms are tagged `LorentzianResolved`, while dispersive factors, finite Trotter shifts, rank-deficient routing, and nonfactorized structures are tagged `LorentzianUnsupported`. The analytic backend does not assign unsupported structures a cutoff value.
+`reduce_frequencies(collision, LorentzianSpectralModel)` applies this identity via `LorentzianSpectralReduction` only when an all-spectral term factorizes into independent full-rank line-frequency coordinates. Repeated lines are identified by exact physical `(field family, routed momentum)` identity. Resolved terms are tagged `LorentzianResolved`, while dispersive factors, finite Trotter shifts, rank-deficient routing, and nonfactorized structures are tagged `LorentzianUnsupported`. The analytic backend does not assign unsupported structures a cutoff value.
 
 The regular `L + 1`-line / `L`-loop case is handled separately as a `LorentzianConvolutionReduction`. The same exact frequency-routing matrix used by the strict quasiparticle reducer chooses a full-rank set of pivot lines and expresses the remaining line as
 
@@ -247,7 +247,7 @@ A supplied background is a separate operation. `OccupationBackground(f, V)` decl
 
 while retaining the exact variation atom and collision sector. Vanishing channels and sectors are removed canonically. The background evaluator may return numerical or symbolic numbers; it does not choose a phase-space measure, closure, or trap model.
 
-The evaluator replaces each occupation atom by one scalar, so the momentum dependence of the background is lost before any phase-space integration. The result is therefore exact only for a momentum-independent background, or as a pointwise evaluation of the integrand at one fixed phase-space point. Momentum-dependent backgrounds under the routed integral are not supported yet; see [#447](https://github.com/oameye/KeldyshContraction.jl/issues/447).
+The pointwise evaluator replaces each occupation atom by one scalar, so the momentum dependence of the background is lost before any phase-space integration. The result is therefore exact only for a momentum-independent background, or as a pointwise evaluation of the integrand at one fixed phase-space point. For momentum-dependent backgrounds integrated over loop momenta, use `OccupationBackground(f, V, Val(:momentum))` (see the projection manual).
 
 Moment projection remains separate from phase-space integration. `CollisionMomentProjection` attaches an explicit test-function descriptor to nonlinear, symbolic-linearized, or background-evaluated collision data. The package provides exact built-in descriptors for
 

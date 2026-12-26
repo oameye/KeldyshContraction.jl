@@ -30,6 +30,7 @@ end
     Normal = 0
     Anomalous = 1
     AnomalousBar = 2
+    NormalTranspose = 3
 end
 
 # Internal propagator tag used by R/A/K/spectral edges.
@@ -63,6 +64,8 @@ end
 @inline function pairing_kind(out::Field, in::Field)::PairingKind.T
     if is_self_conjugate(out) || (is_unbarred(out) && is_barred(in))
         return PairingKind.Normal
+    elseif is_barred(out) && is_unbarred(in)
+        return PairingKind.NormalTranspose
     elseif is_unbarred(out) && is_unbarred(in)
         return PairingKind.Anomalous
     else
@@ -79,6 +82,8 @@ end
         return k1 === Two && k2 === Two
     elseif pairing === PairingKind.Normal
         return k1 === Two && k2 === One
+    elseif pairing === PairingKind.NormalTranspose
+        return k1 === One && k2 === Two
     elseif pairing === PairingKind.Anomalous
         return k1 === Two && k2 === Two
     else
@@ -116,6 +121,13 @@ end
             return PropagatorType.Advanced
         end
         return throw(ArgumentError("the fermionic (Two, One) propagator is zero"))
+    elseif pairing === PairingKind.NormalTranspose
+        if k1 === Two
+            return k2 === Two ? PropagatorType.Retarded : PropagatorType.Keldysh
+        elseif k2 === One
+            return PropagatorType.Advanced
+        end
+        return throw(ArgumentError("the normal-transpose (One, Two) propagator is zero"))
     else
         if k1 === Two
             return k2 === Two ? PropagatorType.Keldysh : PropagatorType.Retarded
@@ -158,9 +170,9 @@ end
         if row === One && column === Two
             return PhysicalComponent.Zero
         elseif row === One && column === One
-            return PhysicalComponent.Retarded
-        elseif row === Two && column === Two
             return PhysicalComponent.Advanced
+        elseif row === Two && column === Two
+            return PhysicalComponent.Retarded
         elseif row === Two && column === One
             return PhysicalComponent.Keldysh
         end
@@ -174,7 +186,7 @@ end
         elseif row === One && column === One
             return PhysicalComponent.Keldysh
         end
-    else
+    elseif channel === :anomalous_bar
         if row === One && column === One
             return PhysicalComponent.Zero
         elseif row === Two && column === One
@@ -184,6 +196,12 @@ end
         elseif row === Two && column === Two
             return PhysicalComponent.Keldysh
         end
+    else
+        return throw(
+            ArgumentError(
+                "unknown 2PI self-energy channel :$channel; expected :normal, :normal_transpose, :anomalous, or :anomalous_bar",
+            ),
+        )
     end
     return error("unknown Larkin-Ovchinnikov self-energy component")
 end
@@ -231,6 +249,20 @@ function twopi_external_propagator_types(component::PhysicalComponent.T)
     return throw(
         ArgumentError("structural zero self-energy component has no physical external legs")
     )
+end
+
+"Compute the self-energy component from the external propagator types."
+function self_energy_type(::Type{<:Statistics}, dict::SmallCollections.SmallDict)
+    out_t = dict[:out]
+    in_t = dict[:in]
+    if out_t === PropagatorType.Keldysh && in_t === PropagatorType.Advanced
+        return PropagatorType.Advanced
+    elseif out_t === PropagatorType.Retarded && in_t === PropagatorType.Keldysh
+        return PropagatorType.Retarded
+    elseif out_t === PropagatorType.Retarded && in_t === PropagatorType.Advanced
+        return PropagatorType.Keldysh
+    end
+    return error("external propagator combination for self-energy should be zero.")
 end
 
 function assemble_keldysh_matrix(

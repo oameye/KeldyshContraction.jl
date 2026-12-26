@@ -273,6 +273,8 @@ struct _LoopGraphColor
     kind::UInt8
     name::Symbol
     indices::NTuple{4,Int16}
+    statistics_tag::UInt8
+    self_conjugate::Bool
     axis::Symbol
     a::MomentumCoefficient
     b::MomentumCoefficient
@@ -285,6 +287,8 @@ function Base.isequal(a::_LoopGraphColor, b::_LoopGraphColor)
     return a.kind == b.kind &&
            a.name === b.name &&
            a.indices == b.indices &&
+           a.statistics_tag == b.statistics_tag &&
+           a.self_conjugate == b.self_conjugate &&
            a.axis === b.axis &&
            a.a == b.a &&
            a.b == b.b
@@ -294,6 +298,8 @@ function Base.hash(color::_LoopGraphColor, h::UInt)
     h = hash(color.kind, h)
     h = hash(color.name, h)
     h = hash(color.indices, h)
+    h = hash(color.statistics_tag, h)
+    h = hash(color.self_conjugate, h)
     h = hash(color.axis, h)
     h = hash(color.a, h)
     return hash(color.b, h)
@@ -302,6 +308,8 @@ function Base.isless(a::_LoopGraphColor, b::_LoopGraphColor)
     a.kind == b.kind || return a.kind < b.kind
     a.name === b.name || return isless(a.name, b.name)
     a.indices == b.indices || return a.indices < b.indices
+    a.statistics_tag == b.statistics_tag || return a.statistics_tag < b.statistics_tag
+    a.self_conjugate == b.self_conjugate || return a.self_conjugate < b.self_conjugate
     a.axis === b.axis || return isless(a.axis, b.axis)
     a.a == b.a || return a.a < b.a
     return a.b < b.b
@@ -312,6 +320,8 @@ function _loop_graph_color(kind::Integer)
         UInt8(kind),
         _LOOP_COLOR_NONE,
         _LOOP_COLOR_NO_INDICES,
+        UInt8(0),
+        false,
         _LOOP_COLOR_NONE,
         0 // 1,
         0 // 1,
@@ -325,13 +335,27 @@ function _loop_family_color(
     b::MomentumCoefficient=0 // 1,
 )
     return _LoopGraphColor(
-        UInt8(kind), name(family), slots(field_indices(family)), _LOOP_COLOR_NONE, a, b
+        UInt8(kind),
+        name(family),
+        slots(field_indices(family)),
+        UInt8(field_statistics(family)),
+        is_self_conjugate(family),
+        _LOOP_COLOR_NONE,
+        a,
+        b,
     )
 end
 
 function _loop_axis_color(kind::Integer, axis::Symbol, a::MomentumCoefficient=0 // 1)
     return _LoopGraphColor(
-        UInt8(kind), _LOOP_COLOR_NONE, _LOOP_COLOR_NO_INDICES, axis, a, 0 // 1
+        UInt8(kind),
+        _LOOP_COLOR_NONE,
+        _LOOP_COLOR_NO_INDICES,
+        UInt8(0),
+        false,
+        axis,
+        a,
+        0 // 1,
     )
 end
 
@@ -400,6 +424,8 @@ function _add_loop_momentum_incidence!(
                 UInt8(4),
                 _LOOP_COLOR_NONE,
                 _LOOP_COLOR_NO_INDICES,
+                UInt8(0),
+                false,
                 _LOOP_COLOR_NONE,
                 abs(coefficient),
                 0 // 1,

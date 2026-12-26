@@ -66,9 +66,26 @@ loop_momentum_count(diagram::WignerDiagram) = loop_momentum_count(diagram.fourie
 kinematic_factor(diagram::WignerDiagram) = kinematic_factor(diagram.fourier)
 
 function Base.isequal(
-    a::WignerDiagram{S,E1,E2,G,K,Ctx}, b::WignerDiagram{S,E1,E2,G,K,Ctx}
-) where {S,E1,E2,G,K,Ctx}
-    return isequal(a.fourier, b.fourier) &&
+    a::WignerDiagram{S1,E1a,E2a,G1,K1,Ctx1}, b::WignerDiagram{S2,E1b,E2b,G2,K2,Ctx2}
+) where {
+    S1<:Statistics,
+    S2<:Statistics,
+    E1a,
+    E2a,
+    E1b,
+    E2b,
+    G1,
+    G2,
+    K1,
+    K2,
+    Ctx1<:AbstractWignerContext,
+    Ctx2<:AbstractWignerContext,
+}
+    return S1 === S2 &&
+           E1a == E1b &&
+           E2a == E2b &&
+           G1 == G2 &&
+           isequal(a.fourier, b.fourier) &&
            isequal(a.external_momentum, b.external_momentum) &&
            isequal(a.context, b.context)
 end
@@ -86,7 +103,9 @@ struct WignerContribution{C<:Number}
     kinematic::MomentumPolynomial{ComplexRationals}
 end
 
-function Base.isequal(a::WignerContribution{C}, b::WignerContribution{C}) where {C<:Number}
+function Base.isequal(
+    a::WignerContribution{C1}, b::WignerContribution{C2}
+) where {C1<:Number,C2<:Number}
     return isequal(a.coefficient, b.coefficient) && isequal(a.kinematic, b.kinematic)
 end
 Base.:(==)(a::WignerContribution, b::WignerContribution) = isequal(a, b)
@@ -126,9 +145,27 @@ function Base.eltype(::Type{WignerDiagrams{C,S,E1,E2,G,Ctx}}) where {C,S,E1,E2,G
     return Pair{WignerDiagram{S,E1,E2,G,Nothing,Ctx},Vector{WignerContribution{C}}}
 end
 function Base.isequal(
-    a::WignerDiagrams{C,S,E1,E2,G,Ctx}, b::WignerDiagrams{C,S,E1,E2,G,Ctx}
-) where {C,S,E1,E2,G,Ctx}
-    return isequal(a.diagrams, b.diagrams) && isequal(a.context, b.context)
+    a::WignerDiagrams{C1,S1,E1a,E2a,G1,Ctx1}, b::WignerDiagrams{C2,S2,E1b,E2b,G2,Ctx2}
+) where {
+    C1<:Number,
+    C2<:Number,
+    S1<:Statistics,
+    S2<:Statistics,
+    E1a,
+    E2a,
+    E1b,
+    E2b,
+    G1,
+    G2,
+    Ctx1<:AbstractWignerContext,
+    Ctx2<:AbstractWignerContext,
+}
+    return S1 === S2 &&
+           E1a == E1b &&
+           E2a == E2b &&
+           G1 == G2 &&
+           isequal(a.diagrams, b.diagrams) &&
+           isequal(a.context, b.context)
 end
 Base.:(==)(a::WignerDiagrams, b::WignerDiagrams) = isequal(a, b)
 function Base.hash(collection::WignerDiagrams, h::UInt)
@@ -408,6 +445,14 @@ function WignerPhaseSpaceJet(
     isempty(dX) && throw(ArgumentError("phase-space gradient vector must be non-empty"))
     T = promote_type(T1, T2)
     return WignerPhaseSpaceJet{V,Vector{T}}(value, Vector{T}(dX), Vector{T}(dp))
+end
+
+function Base.isequal(a::WignerPhaseSpaceJet, b::WignerPhaseSpaceJet)
+    return isequal(a.value, b.value) && isequal(a.dX, b.dX) && isequal(a.dp, b.dp)
+end
+Base.:(==)(a::WignerPhaseSpaceJet, b::WignerPhaseSpaceJet) = isequal(a, b)
+function Base.hash(j::WignerPhaseSpaceJet, h::UInt)
+    return hash(WignerPhaseSpaceJet, hash((j.value, j.dX, j.dp), h))
 end
 
 @inline _wigner_dot(a::Number, b::Number) = a * b

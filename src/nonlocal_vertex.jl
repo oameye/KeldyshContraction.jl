@@ -120,8 +120,10 @@ struct NonLocalTerm{C<:Number,S<:Statistics}
     legs::Vector{Field{S}}
 end
 
-function Base.isequal(a::NonLocalTerm{C1,S}, b::NonLocalTerm{C2,S}) where {C1,C2,S}
-    return isequal(a.coefficient, b.coefficient) && isequal(a.legs, b.legs)
+function Base.isequal(
+    a::NonLocalTerm{C1,S1}, b::NonLocalTerm{C2,S2}
+) where {C1<:Number,C2<:Number,S1<:Statistics,S2<:Statistics}
+    return S1 === S2 && isequal(a.coefficient, b.coefficient) && isequal(a.legs, b.legs)
 end
 Base.:(==)(a::NonLocalTerm, b::NonLocalTerm) = isequal(a, b)
 function Base.hash(t::NonLocalTerm, h::UInt)
@@ -302,9 +304,10 @@ Base.:-(L::NonLocalVertex) = -1 * L
 Base.:-(a::NonLocalVertex, b::NonLocalVertex) = a + (-b)
 
 function Base.isequal(
-    a::NonLocalVertex{C1,S,F1,A1}, b::NonLocalVertex{C2,S,F2,A2}
-) where {C1,C2,S,F1,F2,A1,A2}
-    return isequal(a.terms, b.terms) &&
+    a::NonLocalVertex{C1,S1,F1,A1}, b::NonLocalVertex{C2,S2,F2,A2}
+) where {C1<:Number,C2<:Number,S1<:Statistics,S2<:Statistics,F1,F2,A1,A2}
+    return S1 === S2 &&
+           isequal(a.terms, b.terms) &&
            isequal(a.kernel, b.kernel) &&
            isequal(a.families, b.families) &&
            isequal(a.parameter, b.parameter)
@@ -440,9 +443,10 @@ function vertex_arguments(c::NonLocalFourierContribution{C,1}) where {C}
 end
 
 function Base.isequal(
-    a::NonLocalFourierContribution{C,O}, b::NonLocalFourierContribution{C,O}
-) where {C<:Number,O}
-    return isequal(a.coefficient, b.coefficient) &&
+    a::NonLocalFourierContribution{C1,O1}, b::NonLocalFourierContribution{C2,O2}
+) where {C1<:Number,C2<:Number,O1,O2}
+    return O1 == O2 &&
+           isequal(a.coefficient, b.coefficient) &&
            isequal(a.kinematic, b.kinematic) &&
            isequal(a.vertex_factors, b.vertex_factors)
 end
@@ -481,9 +485,14 @@ function Base.eltype(::Type{NonLocalFourierDiagrams{C,S,O,E1,E2}}) where {C,S,O,
     return Pair{FourierDiagram{S,E1,E2,Nothing},Vector{NonLocalFourierContribution{C,O}}}
 end
 function Base.isequal(
-    a::NonLocalFourierDiagrams{C,S,O,E1,E2}, b::NonLocalFourierDiagrams{C,S,O,E1,E2}
-) where {C,S,O,E1,E2}
-    return isequal(a.diagrams, b.diagrams)
+    a::NonLocalFourierDiagrams{C1,S1,O1,E1a,E2a},
+    b::NonLocalFourierDiagrams{C2,S2,O2,E1b,E2b},
+) where {C1<:Number,C2<:Number,S1<:Statistics,S2<:Statistics,O1,O2,E1a,E2a,E1b,E2b}
+    return S1 === S2 &&
+           O1 == O2 &&
+           E1a == E1b &&
+           E2a == E2b &&
+           isequal(a.diagrams, b.diagrams)
 end
 Base.:(==)(a::NonLocalFourierDiagrams, b::NonLocalFourierDiagrams) = isequal(a, b)
 Base.hash(c::NonLocalFourierDiagrams, h::UInt) = hash(c.diagrams, h)

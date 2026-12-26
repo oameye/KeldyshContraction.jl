@@ -1,16 +1,3 @@
-"Compute the self-energy component from the external propagator types."
-function self_energy_type(::Type{Boson}, dict::SmallCollections.SmallDict)
-    if is_keldysh(dict[:out]) && is_advanced(dict[:in])
-        return PropagatorType.Advanced
-    elseif is_retarded(dict[:out]) && is_keldysh(dict[:in])
-        return PropagatorType.Retarded
-    elseif is_retarded(dict[:out]) && is_advanced(dict[:in])
-        return PropagatorType.Keldysh
-    else
-        error("Classical-Classical for self-energy should be zero.")
-    end
-end
-
 "Construct the self-energy from diagrams accepted by `keep`."
 function construct_self_energy!(
     self_energy::SmallCollections.SmallDict, diagrams::Diagrams{C,S,E,E2}, keep::F

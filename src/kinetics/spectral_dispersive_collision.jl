@@ -79,9 +79,13 @@ end
 topology(term::SpectralDispersiveTerm) = term.carrier.topology
 
 function Base.isequal(
-    a::SpectralDispersiveTerm{S,E1,E2}, b::SpectralDispersiveTerm{S,E1,E2}
-) where {S,E1,E2}
-    return isequal(a.carrier, b.carrier) && isequal(a.kinds, b.kinds)
+    a::SpectralDispersiveTerm{S1,E1a,E2a}, b::SpectralDispersiveTerm{S2,E1b,E2b}
+) where {S1<:Statistics,S2<:Statistics,E1a,E2a,E1b,E2b}
+    return S1 === S2 &&
+           E1a == E1b &&
+           E2a == E2b &&
+           isequal(a.carrier, b.carrier) &&
+           isequal(a.kinds, b.kinds)
 end
 Base.:(==)(a::SpectralDispersiveTerm, b::SpectralDispersiveTerm) = isequal(a, b)
 function Base.hash(term::SpectralDispersiveTerm, h::UInt)

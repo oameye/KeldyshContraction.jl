@@ -25,9 +25,12 @@ loop_momentum_count(diagram::FourierDiagram) = Int(diagram.loop_count)
 kinematic_factor(diagram::FourierDiagram) = diagram.kinematic
 
 function Base.isequal(
-    a::FourierDiagram{S,E1,E2,K1}, b::FourierDiagram{S,E1,E2,K2}
-) where {S,E1,E2,K1,K2}
-    return isequal(a.coordinate, b.coordinate) &&
+    a::FourierDiagram{S1,E1a,E2a,K1}, b::FourierDiagram{S2,E1b,E2b,K2}
+) where {S1<:Statistics,S2<:Statistics,E1a,E2a,E1b,E2b,K1,K2}
+    return S1 === S2 &&
+           E1a == E1b &&
+           E2a == E2b &&
+           isequal(a.coordinate, b.coordinate) &&
            isequal(a.basis, b.basis) &&
            isequal(a.edge_momenta, b.edge_momenta) &&
            a.external_count == b.external_count &&

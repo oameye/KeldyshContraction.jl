@@ -15,7 +15,10 @@ ChargedInteractionLagrangian(expr, ψ => 1, χ => 2; parameter=:h)
 ```
 
 A barred field contributes the negative of its family's charge and an unbarred field the positive
-charge. Every monomial must have total charge zero.
+charge. Every monomial must have total charge zero. `ChargedInteractionLagrangian` supports
+[`TwoPIEffectiveAction`](@ref) (for Hubbard--Stratonovich cubic vertices); use
+[`InteractionLagrangian`](@ref) for direct [`DressedPropagator`](@ref) / [`SelfEnergy`](@ref)
+perturbation theory.
 """
 struct ChargedInteractionLagrangian{C<:Number,S<:Statistics,N} <:
        AbstractSingleInteraction{C,S}

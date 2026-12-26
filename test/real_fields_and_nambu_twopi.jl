@@ -588,4 +588,37 @@ end
         @test !iszero(Σ_L4.anomalous)
         @test !iszero(Σ_L4.anomalous_bar)
     end
+
+    @testset "Larkin-Ovchinnikov normal_transpose R/A and PairingKind.NormalTranspose" begin
+        @qfields lo_ψ::Fermion
+        ψ1, ψ2 = lo_ψ[One], lo_ψ[Two]
+        lo = KC.KeldyshBasis.LarkinOvchinnikov
+
+        # Hole-hole Σ₂₂(t₁, t₂) = -Σ₁₁ᵀ(t₂, t₁): (1,1) is Advanced, (2,2) is Retarded
+        @test KC.self_energy_physical_component(lo, One, One, :normal_transpose) ===
+            KC.PhysicalComponent.Advanced
+        @test KC.self_energy_physical_component(lo, Two, Two, :normal_transpose) ===
+            KC.PhysicalComponent.Retarded
+        @test KC.self_energy_physical_component(lo, Two, One, :normal_transpose) ===
+            KC.PhysicalComponent.Keldysh
+        @test KC.self_energy_physical_component(lo, One, Two, :normal_transpose) ===
+            KC.PhysicalComponent.Zero
+        @test_throws ArgumentError KC.self_energy_physical_component(
+            lo, One, One, :unknown_channel
+        )
+
+        # (bar(ψ), ψ) is NormalTranspose, never AnomalousBar
+        @test KC.pairing_kind(bar(ψ1), ψ1) === KC.PairingKind.NormalTranspose
+        @test KC.is_structural_zero(bar(ψ1), ψ2)
+        @test !KC.is_structural_zero(bar(ψ1), ψ1)
+        @test !KC.is_structural_zero(bar(ψ2), ψ2)
+        @test !KC.is_structural_zero(bar(ψ2), ψ1)
+        @test KC.propagator_type(bar(ψ1), ψ1) === KC.PropagatorType.Advanced
+        @test KC.propagator_type(bar(ψ2), ψ2) === KC.PropagatorType.Retarded
+        @test KC.propagator_type(bar(ψ2), ψ1) === KC.PropagatorType.Keldysh
+        @test KC.contraction_filter(KC.Contraction(bar(ψ1)(KC.Bulk(1)), ψ1(KC.Bulk(2))))
+        @test KC.contraction_filter(KC.Contraction(bar(ψ2)(KC.Bulk(1)), ψ2(KC.Bulk(2))))
+        @test KC.contraction_filter(KC.Contraction(bar(ψ2)(KC.Bulk(1)), ψ1(KC.Bulk(2))))
+        @test !KC.contraction_filter(KC.Contraction(bar(ψ1)(KC.Bulk(1)), ψ2(KC.Bulk(2))))
+    end
 end

@@ -424,7 +424,7 @@ endpoint orientations with the exact Nambu symmetry factor and exchange sign. Us
 Set `physical=true` to filter out structural-zero Keldysh components and causal zero loops
 while retaining both normal `G` and anomalous `F, F̄` physical internal lines. When
 `physical=false` (the default), internal `G_qq` lines are retained for subsequent projection
-with [`physical_self_energy`](@ref).
+with [`physical_project`](@ref).
 
 For purely fermionic non-self-conjugate 2PI effective actions, `twopi_self_energy(Γ₂, target)`
 preserves its `ArgumentError` guard on `channel=:normal`; use [`NambuSelfEnergy`](@ref)
@@ -696,7 +696,7 @@ Lower a bosonic or self-conjugate fermionic 2PI effective action to KC's ordinar
 
 This is the high-level 2PI counterpart of `SelfEnergy(G::DressedPropagator)`. It is deliberately
 a thin semantic lowering through [`differentiate`](@ref) followed by
-[`physical_self_energy`](@ref); no separate graph or projection path is introduced.
+[`physical_project`](@ref); no separate graph or projection path is introduced.
 """
 function SelfEnergy(
     Γ::TwoPIEffectiveAction{C,Boson,O,E,E2}, target::FieldFamily{Boson}

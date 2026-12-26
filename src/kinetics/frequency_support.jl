@@ -81,8 +81,10 @@ Base.iterate(form::EnergyForm, state) = iterate(form.terms, state)
 Base.eltype(::Type{EnergyForm{S}}) where {S} = Pair{DispersionAtom{S},EnergyCoefficient}
 Base.zero(form::EnergyForm{S}) where {S} = EnergyForm{S}(energy_basis_size(form))
 
-function Base.isequal(a::EnergyForm{S}, b::EnergyForm{S}) where {S<:Statistics}
-    return a.basis_size == b.basis_size && isequal(a.terms, b.terms)
+function Base.isequal(
+    a::EnergyForm{S1}, b::EnergyForm{S2}
+) where {S1<:Statistics,S2<:Statistics}
+    return S1 === S2 && a.basis_size == b.basis_size && isequal(a.terms, b.terms)
 end
 Base.:(==)(a::EnergyForm, b::EnergyForm) = isequal(a, b)
 function Base.hash(form::EnergyForm, h::UInt)
@@ -153,7 +155,11 @@ function energy_shell(form::EnergyForm{S}) where {S<:Statistics}
     return EnergyShell{S}(canonical, Val(:canonical)), inv(abs(scale))
 end
 
-Base.isequal(a::EnergyShell{S}, b::EnergyShell{S}) where {S} = isequal(a.energy, b.energy)
+function Base.isequal(
+    a::EnergyShell{S1}, b::EnergyShell{S2}
+) where {S1<:Statistics,S2<:Statistics}
+    return S1 === S2 && isequal(a.energy, b.energy)
+end
 Base.:(==)(a::EnergyShell, b::EnergyShell) = isequal(a, b)
 Base.hash(shell::EnergyShell, h::UInt) = hash(shell.energy, hash(EnergyShell, h))
 Base.isless(a::EnergyShell, b::EnergyShell) = isless(a.energy, b.energy)
@@ -178,8 +184,10 @@ function principal_value_support(form::EnergyForm{S}) where {S<:Statistics}
     return PrincipalValueSupport{S}(canonical, Val(:canonical)), inv(scale)
 end
 
-function Base.isequal(a::PrincipalValueSupport{S}, b::PrincipalValueSupport{S}) where {S}
-    return isequal(a.energy, b.energy)
+function Base.isequal(
+    a::PrincipalValueSupport{S1}, b::PrincipalValueSupport{S2}
+) where {S1<:Statistics,S2<:Statistics}
+    return S1 === S2 && isequal(a.energy, b.energy)
 end
 Base.:(==)(a::PrincipalValueSupport, b::PrincipalValueSupport) = isequal(a, b)
 function Base.hash(support::PrincipalValueSupport, h::UInt)
@@ -210,8 +218,12 @@ function FrequencySupport(
     return FrequencySupport{S}(canonical_shells, canonical_pv, Val(:canonical))
 end
 
-function Base.isequal(a::FrequencySupport{S}, b::FrequencySupport{S}) where {S}
-    return isequal(a.shells, b.shells) && isequal(a.principal_values, b.principal_values)
+function Base.isequal(
+    a::FrequencySupport{S1}, b::FrequencySupport{S2}
+) where {S1<:Statistics,S2<:Statistics}
+    return S1 === S2 &&
+           isequal(a.shells, b.shells) &&
+           isequal(a.principal_values, b.principal_values)
 end
 Base.:(==)(a::FrequencySupport, b::FrequencySupport) = isequal(a, b)
 function Base.hash(support::FrequencySupport, h::UInt)

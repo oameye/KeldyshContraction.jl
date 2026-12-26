@@ -306,7 +306,34 @@ function write_latex(io::IO, diagrams::Diagrams)
     return nothing
 end
 
-function write_latex(io::IO, L::InteractionLagrangian)
+function write_latex(io::IO, L::AbstractLocalInteraction)
     write_latex(io, L.lagrangian)
     return nothing
+end
+
+function _write_mime_latex_body(io::IO, x)::Nothing
+    buf = IOBuffer()
+    show(buf, MIME"text/latex"(), x)
+    s = strip(String(take!(buf)))
+    if startswith(s, "\$\$") && endswith(s, "\$\$") && length(s) >= 4
+        s = strip(s[3:(end - 2)])
+    elseif startswith(s, "\$") && endswith(s, "\$") && length(s) >= 2
+        s = strip(s[2:(end - 1)])
+    end
+    write(io, s)
+    return nothing
+end
+
+function write_latex(
+    io::IO,
+    x::Union{
+        AbstractTwoPointFunction,
+        AffineCollision,
+        ReducedFrequencyCollision,
+        OccupationReducedExpression,
+        LoopQuotientedExpression,
+        CollisionKernel,
+    },
+)::Nothing
+    return _write_mime_latex_body(io, x)
 end

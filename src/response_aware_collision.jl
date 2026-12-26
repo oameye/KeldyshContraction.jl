@@ -15,9 +15,12 @@ response_component(term::ResponseAwareKineticTerm) = term.response_component
 response_momentum(term::ResponseAwareKineticTerm) = term.response_momentum
 
 function Base.isequal(
-    a::ResponseAwareKineticTerm{S,E1,E2}, b::ResponseAwareKineticTerm{S,E1,E2}
-) where {S<:Statistics,E1,E2}
-    return isequal(a.physical, b.physical) &&
+    a::ResponseAwareKineticTerm{S1,E1a,E2a}, b::ResponseAwareKineticTerm{S2,E1b,E2b}
+) where {S1<:Statistics,S2<:Statistics,E1a,E2a,E1b,E2b}
+    return S1 === S2 &&
+           E1a == E1b &&
+           E2a == E2b &&
+           isequal(a.physical, b.physical) &&
            a.response_component === b.response_component &&
            isequal(a.response_momentum, b.response_momentum)
 end

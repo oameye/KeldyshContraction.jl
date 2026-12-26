@@ -292,7 +292,7 @@ function write_typst(io::IO, diagrams::Diagrams)::Nothing
     return nothing
 end
 
-function write_typst(io::IO, L::InteractionLagrangian)::Nothing
+function write_typst(io::IO, L::AbstractLocalInteraction)::Nothing
     write_typst(io, L.lagrangian)
     return nothing
 end
@@ -304,7 +304,7 @@ function Base.show(io::IO, ::MIME"text/typst", x::T_LATEX)::Nothing
     return nothing
 end
 
-function Base.show(io::IO, ::MIME"text/typst", L::InteractionLagrangian)::Nothing
+function Base.show(io::IO, ::MIME"text/typst", L::AbstractLocalInteraction)::Nothing
     write(io, "\$")
     write_typst(io, L)
     write(io, "\$")
@@ -315,7 +315,6 @@ end
     latex_string(x) -> String
 
 Return the LaTeX math representation of `x` as a `String` without enclosing `\$` delimiters.
-Delegates directly to [`write_latex`](@ref).
 """
 function latex_string(x)::String
     io = IOBuffer()

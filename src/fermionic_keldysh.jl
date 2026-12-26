@@ -97,15 +97,3 @@ function propagator_external_products(
         twofield(Out()) * bar(twofield)(In()),
     )
 end
-
-function self_energy_type(::Type{Fermion}, dict::SmallCollections.SmallDict)
-    if is_keldysh(dict[:out]) && is_advanced(dict[:in])
-        return PropagatorType.Advanced
-    elseif is_retarded(dict[:out]) && is_keldysh(dict[:in])
-        return PropagatorType.Retarded
-    elseif is_retarded(dict[:out]) && is_advanced(dict[:in])
-        return PropagatorType.Keldysh
-    else
-        error("Fermionic LO self-energy external propagator combination is zero")
-    end
-end

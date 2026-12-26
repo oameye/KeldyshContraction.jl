@@ -86,6 +86,10 @@ Select a semantic component from any multi-component object:
   `:lesser`, `:greater`, `:matsubara`, `:right_mixing`, `:left_mixing`, or a pair of
   `ContourBranch.T` branches.
 - `NambuSelfEnergy`: `:normal`, `:anomalous`, `:anomalous_bar`, or `:normal_transpose`.
+- Affine collision containers (`OffShellCollisionExpression`, `SpectralDispersiveCollision`,
+  `FiniteWidthFrequencyCollision`, `FiniteWidthEvaluatedCollision`): `:offset` or
+  `:distribution`.
+- Finite-width linearizations: `:total`, `:occupation`, or `:spectral`.
 - `EffectiveVertex` and `BetheSalpeterKernel`: an `NTuple` of `KeldyshIndex.T` indices.
 """
 function component(x::AbstractTwoPointFunction, which::Symbol)
@@ -157,6 +161,34 @@ function component(Σ::NambuTwoPISelfEnergy, which::Symbol)
     )
 end
 
+function component(collision::AffineCollision, which::Symbol)
+    if which === :offset
+        return collision_offset(collision)
+    elseif which === :distribution
+        return collision_distribution_coefficient(collision)
+    end
+    return throw(
+        ArgumentError(
+            "unknown affine collision component :$which; expected :offset or :distribution"
+        ),
+    )
+end
+
+function component(response::FiniteWidthLinearization, which::Symbol)
+    if which === :total
+        return response.terms
+    elseif which === :occupation
+        return response.occupation
+    elseif which === :spectral
+        return response.spectral
+    end
+    return throw(
+        ArgumentError(
+            "unknown finite-width linearization component :$which; expected :total, :occupation, or :spectral",
+        ),
+    )
+end
+
 #########################
 #  Unified `render`
 #########################
@@ -165,11 +197,12 @@ end
     render(x, format::Symbol; kwargs...) -> String
     render(io::IO, x, format::Symbol; kwargs...) -> Nothing
 
-Render a Keldysh expression, diagram, propagator, self-energy, or 2PI effective action to a
-supported format:
-- `:latex`: LaTeX math expression.
-- `:typst`: Typst math expression.
-- `:tikz`: `tikz-feynman` LaTeX diagram (`standalone`, `component`, `caption`, `boson_style`).
+Render a Keldysh object to a supported format:
+- `:latex`: LaTeX math representation (expressions, Lagrangians, diagrams, propagators,
+  self-energies, and kinetic/collision stages).
+- `:typst`: Typst math representation (expressions, Lagrangians, and coordinate diagrams).
+- `:tikz`: `tikz-feynman` LaTeX diagram (`standalone`, `component`, `caption`, `boson_style`)
+  for diagram, propagator, self-energy, and 2PI effective-action containers.
 - `:dot`: Graphviz DOT diagram (`graph_name`, `component`, `caption`).
 - `:svg`: standalone zero-dependency SVG diagram (`width`, `height`, `columns`, `component`, `caption`).
 """
@@ -239,51 +272,6 @@ function render(
         ),
     )
     return nothing
-end
-
-#########################
-#  Finite-Width Policy Tags & Dispatch
-#########################
-
-"""
-    FixedFrequency(ω)
-
-Concrete frequency policy tag selecting evaluation or linearization of a finite-width
-collision expression at a fixed microscopic external frequency `ω`.
-"""
-struct FixedFrequency{T<:Real}
-    ω::T
-end
-
-"""
-    IntegrateExternal()
-
-Concrete frequency policy tag selecting evaluation or linearization of a finite-width
-collision expression with the microscopic external spectral line integrated over frequency.
-"""
-struct IntegrateExternal end
-
-"""
-    reduce_frequencies(collision::SpectralDispersiveCollision, ::Type{LorentzianSpectralModel})
-
-Classify every term of `collision` for analytic finite-width Lorentzian frequency reduction
-(factorized repeated/independent lines or one-residual-shell Cauchy convolutions), returning
-a finite-width frequency collision ready for [`evaluate`](@ref) or [`linearize`](@ref).
-"""
-function reduce_frequencies(
-    collision::SpectralDispersiveCollision, ::Type{LorentzianSpectralModel}
-)
-    return finite_width_frequency_collision(collision)
-end
-
-"""
-    reduce_occupations(collision::FiniteWidthEvaluatedCollision)
-
-Lower the analytically resolved branch of an evaluated finite-width collision to occupation
-variables using `F_S = 1 + 2σ_S n_S` and `C_n = σ_S I_package/2`.
-"""
-function reduce_occupations(collision::FiniteWidthEvaluatedCollision)
-    return finite_width_occupation_collision(collision)
 end
 
 #########################
@@ -363,6 +351,16 @@ function evaluate(vf::VertexFactor, kernel::VertexKernel, basis_momenta)
 end
 function evaluate(
     kernel::VertexKernel,
+    contribution::NonLocalFourierContribution,
+    basis_momenta;
+    vertex_momenta=basis_momenta,
+)
+    return evaluate_nonlocal_contribution(
+        kernel, contribution, basis_momenta; vertex_momenta
+    )
+end
+function evaluate(
+    kernel::VertexKernel,
     contribution::IndexedNonLocalFourierContribution,
     basis_momenta;
     vertex_momenta=basis_momenta,
@@ -436,12 +434,14 @@ Linearize an occupation polynomial, collision kernel, collision moment projectio
 finite-width collision expression around a background state:
 - `linearize(kernel)` / `linearize(kernel, bg)`: symbolic or background-evaluated Fréchet
   derivative of a strict-QP `CollisionKernel`.
+- `linearize(projection)` / `linearize(projection, bg)`: symbolic or background-evaluated
+  linearization of a `CollisionMomentProjection`.
 - `linearize(fw, model, bg, FixedFrequency(ω))` / `linearize(fw, model, bg, IntegrateExternal())`:
   fixed-model finite-width linearization (zero spectral-model response).
-- `linearize(fw, model, bg, response_fn, FixedFrequency(ω); response_type=M)` /
-  `linearize(fw, model, bg, response_fn, IntegrateExternal(); response_type=M)`:
+- `linearize(fw, model, bg, response_fn, FixedFrequency(ω)[, R])` /
+  `linearize(fw, model, bg, response_fn, IntegrateExternal()[, R])`:
   self-consistent finite-width linearization where `response_fn(atom, line) -> (δE, δΓ, δZ)`
-  supplies the spectral response per occupation channel.
+  supplies the spectral response per occupation channel (default scalar type `R = M`).
 """
 linearize(poly::OccupationPolynomial) = occupation_linearization(poly)
 linearize(kernel::CollisionKernel) = linearize_collision_kernel(kernel)
@@ -449,17 +449,17 @@ function linearize(kernel::CollisionKernel, bg::OccupationBackground)
     return linearize_collision_kernel(kernel, bg)
 end
 linearize(projection::CollisionMomentProjection) = linearize_collision_moment(projection)
+function linearize(projection::CollisionMomentProjection, bg::OccupationBackground)
+    return linearize_collision_moment(projection, bg)
+end
 function linearize(
     collision::FiniteWidthFrequencyCollision,
     model::LorentzianSpectralModel{M,S},
     background::PointwiseOccupationBackground,
     freq::FixedFrequency,
 ) where {M<:Real,S<:Statistics}
-    empty_response = OccupationSpectralResponse{M,S}(
-        Pair{OccupationAtom{S},LorentzianSpectralModelVariation{M,S}}[], Val(:raw)
-    )
     return linearize_finite_width_collision(
-        collision, model, background, empty_response, freq.ω
+        collision, model, background, _empty_occupation_spectral_response(M, S), freq.ω
     )
 end
 function linearize(
@@ -468,11 +468,8 @@ function linearize(
     background::PointwiseOccupationBackground,
     ω_external::Real,
 ) where {M<:Real,S<:Statistics}
-    empty_response = OccupationSpectralResponse{M,S}(
-        Pair{OccupationAtom{S},LorentzianSpectralModelVariation{M,S}}[], Val(:raw)
-    )
     return linearize_finite_width_collision(
-        collision, model, background, empty_response, ω_external
+        collision, model, background, _empty_occupation_spectral_response(M, S), ω_external
     )
 end
 function linearize(
@@ -481,11 +478,8 @@ function linearize(
     background::PointwiseOccupationBackground,
     ::IntegrateExternal,
 ) where {M<:Real,S<:Statistics}
-    empty_response = OccupationSpectralResponse{M,S}(
-        Pair{OccupationAtom{S},LorentzianSpectralModelVariation{M,S}}[], Val(:raw)
-    )
     return linearize_external_spectral_collision(
-        collision, model, background, empty_response
+        collision, model, background, _empty_occupation_spectral_response(M, S)
     )
 end
 function linearize(
@@ -522,8 +516,8 @@ function linearize(
     model::LorentzianSpectralModel{M,S},
     background::PointwiseOccupationBackground,
     response_fn::F,
-    freq::FixedFrequency;
-    response_type::Type{R}=M,
+    freq::FixedFrequency,
+    ::Type{R}=M,
 ) where {C<:Number,S<:Statistics,M<:Real,F,R<:Real}
     response = _build_occupation_spectral_response(collision, response_fn, R)
     return linearize_finite_width_collision(collision, model, background, response, freq.ω)
@@ -533,8 +527,8 @@ function linearize(
     model::LorentzianSpectralModel{M,S},
     background::PointwiseOccupationBackground,
     response_fn::F,
-    ω_external::Real;
-    response_type::Type{R}=M,
+    ω_external::Real,
+    ::Type{R}=M,
 ) where {C<:Number,S<:Statistics,M<:Real,F,R<:Real}
     response = _build_occupation_spectral_response(collision, response_fn, R)
     return linearize_finite_width_collision(
@@ -546,29 +540,35 @@ function linearize(
     model::LorentzianSpectralModel{M,S},
     background::PointwiseOccupationBackground,
     response_fn::F,
-    ::IntegrateExternal;
-    response_type::Type{R}=M,
+    ::IntegrateExternal,
+    ::Type{R}=M,
 ) where {C<:Number,S<:Statistics,M<:Real,F,R<:Real}
     response = _build_occupation_spectral_response(collision, response_fn, R)
     return linearize_external_spectral_collision(collision, model, background, response)
 end
 
-"""
-    project(kernel::CollisionKernel, ::NumberMoment)
-    project(kernel::CollisionKernel, ::EnergyMoment)
-    project(kernel::CollisionKernel, descriptor)
-    project(linearized, basis, closure, functional)
-    project(linearized, left::Tuple, right::Tuple, closure_fn, functional_fn; closure_type=Float64, value_type=Float64)
+const _MomentProjectablePublic = Union{
+    _MomentProjectableCollision,LinearizedCollisionIntegrandKernel
+}
 
-Project a collision kernel onto a moment (`NumberMoment()`, `EnergyMoment()`, or custom
-descriptor) or project a background-linearized collision operator onto a finite-dimensional
-matrix `K_ij`. Plain callables `(right_mode, atom) -> amplitude` and
-`(left_mode, sector, atom, response) -> entry` may be passed directly without constructing
-wrapper structs.
 """
-project(kernel::CollisionKernel, ::NumberMoment) = number_moment_projection(kernel)
-project(kernel::CollisionKernel, ::EnergyMoment) = energy_moment_projection(kernel)
-project(kernel::CollisionKernel, descriptor) = project_collision_moment(kernel, descriptor)
+    project(kernel, ::NumberMoment)
+    project(kernel, ::EnergyMoment)
+    project(kernel, descriptor)
+    project(linearized, basis, closure, functional)
+    project(linearized, left::Tuple, right::Tuple, closure_fn, functional_fn[, closure_type=Float64[, value_type=Float64]])
+
+Project a collision kernel (nonlinear, linearized, background-evaluated, or integrand) onto
+a moment (`NumberMoment()`, `EnergyMoment()`, or custom descriptor), or project a
+background-linearized collision operator onto a finite-dimensional matrix `K_ij`. Plain
+callables `(right_mode, atom) -> amplitude` and `(left_mode, sector, atom, response) -> entry`
+may be passed directly without constructing wrapper structs.
+"""
+project(kernel::_MomentProjectablePublic, ::NumberMoment) = number_moment_projection(kernel)
+project(kernel::_MomentProjectablePublic, ::EnergyMoment) = energy_moment_projection(kernel)
+function project(kernel::_MomentProjectablePublic, descriptor)
+    return project_collision_moment(kernel, descriptor)
+end
 function project(
     kernel_or_response::Union{BackgroundLinearizedCollisionKernel,FiniteWidthLinearization},
     basis::CollisionProjectionBasis,
@@ -590,9 +590,9 @@ function project(
     left::Tuple,
     right::Tuple,
     closure_fn::F1,
-    functional_fn::F2;
-    closure_type::Type{A}=Float64,
-    value_type::Type{V}=Float64,
+    functional_fn::F2,
+    ::Type{A}=Float64,
+    ::Type{V}=Float64,
 ) where {F1,F2,A<:Number,V<:Number}
     return projected_collision_matrix(
         kernel_or_response,
@@ -606,9 +606,9 @@ function project(
     left::Tuple,
     right::Tuple,
     closure_fn::F1,
-    functional_fn::F2;
-    closure_type::Type{A}=Float64,
-    value_type::Type{V}=Float64,
+    functional_fn::F2,
+    ::Type{A}=Float64,
+    ::Type{V}=Float64,
 ) where {F1,F2,A<:Number,V<:Number}
     return projected_collision_matrix(
         kernel,
