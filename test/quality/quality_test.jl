@@ -15,8 +15,6 @@ using ExplicitImports
     all_concrete(KeldyshContraction.QAdd)
     all_concrete(KeldyshContraction.InteractionLagrangian)
 
-    all_concrete(KeldyshContraction.Momentum)
-    all_concrete(KeldyshContraction.Momenta)
     all_concrete(KeldyshContraction.LinearMomentum)
     all_concrete(KeldyshContraction.Contraction{KeldyshContraction.Boson})
     all_concrete(KeldyshContraction.Edge{KeldyshContraction.Boson})
@@ -224,9 +222,6 @@ using ExplicitImports
         KeldyshContraction.ExceptionalFrequencyClassification{KeldyshContraction.Boson,2,0}
     )
 
-    all_concrete(KeldyshContraction.BosonicDistributionTerm)
-    all_concrete(KeldyshContraction.BosonicDistributions{ComplexF64})
-    all_concrete(KeldyshContraction.CollisionIntegral{ComplexF64,1})
     all_concrete(KeldyshContraction.ResummedPairResponseValue{ComplexF64})
     all_concrete(KeldyshContraction.PhysicalPropagatorData{ComplexF64,Float64})
     all_concrete(
@@ -440,6 +435,9 @@ end
         KeldyshContraction.Orientation,
         KeldyshContraction.IndexKind,
         KeldyshContraction.FieldStatistics,
+        KeldyshContraction.KeldyshBasis,
+        KeldyshContraction.PhysicalComponent,
+        KeldyshContraction.PairingKind,
         KeldyshContraction.TadpoleKind,
         KeldyshContraction.ContourBranch,
     )

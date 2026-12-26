@@ -183,3 +183,78 @@ function (policy::_GCOnePIPruningPolicy)(state::ColoredPortState)::Bool
     end
     return true
 end
+
+function _gc_wick_contraction_with_stats(
+    args_nc::Vector{Field{S}},
+    ::Val{E},
+    ::Val{E2};
+    regularise=true,
+    _set_reg_to_zero=false,
+    simplify=false,
+    causal_pruning=true,
+    onepi_pruning=false,
+) where {S<:Statistics,E,E2}
+    problem, lookup, wick_transport = _gc_build_wick_problem(
+        args_nc, Val(E); regularise, _set_reg_to_zero, causal_pruning
+    )
+    transport = if onepi_pruning
+        _gc_with_rule(wick_transport, _GCOnePIRule(wick_transport.rule, lookup, Val(E)))
+    else
+        wick_transport
+    end
+    completions, stats = generation_statistics(problem, AnyConnectivity, transport)
+
+    canonical_weights = Dict{FixedVector{E,Contraction{S}},BigInt}()
+    for completion in completions
+        contractions = _gc_completion_contractions(
+            completion.port_edges, lookup, Val(E)
+        )::Vector{Contraction{S}}
+        if causal_pruning
+            is_connected(contractions) || continue
+        else
+            passes_wick_filters(contractions) || continue
+        end
+        onepi_pruning && !is_irreducible(contractions) && continue
+
+        final_contractions, simplification_sign = if simplify
+            advanced_to_retarded(contractions, 1)
+        else
+            contractions, 1
+        end
+        canonical = canonicalize(final_contractions)
+        canonical_key = sorted_wick_key(canonical, Val(E))
+        final_weight = completion.weight * Int(simplification_sign)
+        canonical_weights[canonical_key] =
+            get(canonical_weights, canonical_key, big(0)) + final_weight
+    end
+
+    wick_pairings = Tuple{WickPairing{S,E},FixedVector{E2,Int},Int}[]
+    sizehint!(wick_pairings, length(canonical_weights))
+    for (canonical, weight) in canonical_weights
+        iszero(weight) && continue
+        contractions = Contraction{S}[contraction for contraction in canonical]
+        topology = topology_signature(contractions, Val(E2))
+        pairing = WickPairing(contractions, Int8(sign(weight)), Val(E))
+        push!(wick_pairings, (pairing, topology, Int(abs(weight))))
+    end
+    return wick_pairings, stats
+end
+
+######################
+# Production routing
+######################
+
+# The direct matcher remains the low-order path. At five edges the GraphCombinations path wins for
+# coherent bosons but not robustly for lossy or fermionic workloads; from seven edges on it wins in
+# time and allocations across all measured workloads.
+@inline _use_gc_wick(::Val{E}) where {E} = E >= 7
+
+function _production_wick_pairings(
+    args_nc::Vector{Field{S}}, ::Val{E}, ::Val{E2}; kwargs...
+) where {S<:Statistics,E,E2}
+    if _use_gc_wick(Val(E)) && !any(is_self_conjugate, args_nc)
+        pairings, _ = _gc_wick_contraction_with_stats(args_nc, Val(E), Val(E2); kwargs...)
+        return pairings
+    end
+    return _wick_contraction(args_nc, Val(E), Val(E2); kwargs...)
+end

@@ -97,10 +97,7 @@ end
 
 function _without_derivatives(edge::Edge{S})::Edge{S} where {S<:Statistics}
     return Edge{S}(
-        _without_derivatives(edge.out),
-        _without_derivatives(edge.in),
-        edge.edgetype,
-        Momenta(),
+        _without_derivatives(edge.out), _without_derivatives(edge.in), edge.edgetype
     )
 end
 
@@ -165,7 +162,6 @@ end
         _relabel_fourier_field(edge.out, mapping),
         _relabel_fourier_field(edge.in, mapping),
         edge.edgetype,
-        edge.momenta,
     )
 end
 
@@ -206,9 +202,8 @@ function _canonical_fourier_source(
     stripped = Vector{Edge{S}}(undef, E1)
     @inbounds for i in 1:E1
         edge = source_edges[i]
-        copied = Edge{S}(edge.out, edge.in, edge.edgetype, Momenta())
-        decorated[i] = copied
-        stripped[i] = _without_derivatives(copied)
+        decorated[i] = edge
+        stripped[i] = _without_derivatives(edge)
     end
 
     graph_positions = canonicalization_positions(stripped)
@@ -424,90 +419,28 @@ function _fourier_zero(::Type{FourierDiagrams{C,S,E1,E2}}) where {C,S,E1,E2}
     return FourierDiagrams{C,S,E1,E2}()
 end
 
-function matrix(G::FourierDressedPropagator{C,Boson,O,E1,E2}) where {C<:Number,O,E1,E2}
-    D = FourierDiagrams{C,Boson,E1,E2}
-    result = Matrix{D}(undef, 2, 2)
-    result[1, 1] = G.keldysh
-    result[1, 2] = G.retarded
-    result[2, 1] = G.advanced
-    result[2, 2] = _fourier_zero(D)
-    return result
+function matrix(
+    G::FourierDressedPropagator{C,S,O,E1,E2}
+) where {C<:Number,S<:Statistics,O,E1,E2}
+    D = FourierDiagrams{C,S,E1,E2}
+    return assemble_keldysh_matrix(
+        keldysh_basis(G.target),
+        PropagatorRole(),
+        G.keldysh,
+        G.retarded,
+        G.advanced,
+        _fourier_zero(D),
+    )
 end
 
-function matrix(G::FourierDressedPropagator{C,Fermion,O,E1,E2}) where {C<:Number,O,E1,E2}
-    D = FourierDiagrams{C,Fermion,E1,E2}
-    result = Matrix{D}(undef, 2, 2)
-    if is_self_conjugate(G.target)
-        result[1, 1] = G.keldysh
-        result[1, 2] = G.retarded
-        result[2, 1] = G.advanced
-        result[2, 2] = _fourier_zero(D)
-    else
-        result[1, 1] = G.retarded
-        result[1, 2] = G.keldysh
-        result[2, 1] = _fourier_zero(D)
-        result[2, 2] = G.advanced
-    end
-    return result
-end
-
-function matrix(Σ::FourierSelfEnergy{C,Boson,O,E1,E2}) where {C<:Number,O,E1,E2}
-    D = FourierDiagrams{C,Boson,E1,E2}
-    result = Matrix{D}(undef, 2, 2)
-    result[1, 1] = _fourier_zero(D)
-    result[1, 2] = Σ.advanced
-    result[2, 1] = Σ.retarded
-    result[2, 2] = Σ.keldysh
-    return result
-end
-
-function matrix(Σ::FourierSelfEnergy{C,Fermion,O,E1,E2}) where {C<:Number,O,E1,E2}
-    D = FourierDiagrams{C,Fermion,E1,E2}
-    result = Matrix{D}(undef, 2, 2)
-    if is_self_conjugate(Σ.target)
-        result[1, 1] = _fourier_zero(D)
-        result[1, 2] = Σ.advanced
-        result[2, 1] = Σ.retarded
-        result[2, 2] = Σ.keldysh
-    else
-        result[1, 1] = Σ.retarded
-        result[1, 2] = Σ.keldysh
-        result[2, 1] = _fourier_zero(D)
-        result[2, 2] = Σ.advanced
-    end
-    return result
-end
-
-function matrix(G::FourierDressedPropagator{C,Mixed,O,E1,E2}) where {C<:Number,O,E1,E2}
-    D = FourierDiagrams{C,Mixed,E1,E2}
-    result = Matrix{D}(undef, 2, 2)
-    if is_bosonic(G.target) || is_self_conjugate(G.target)
-        result[1, 1] = G.keldysh
-        result[1, 2] = G.retarded
-        result[2, 1] = G.advanced
-        result[2, 2] = _fourier_zero(D)
-    else
-        result[1, 1] = G.retarded
-        result[1, 2] = G.keldysh
-        result[2, 1] = _fourier_zero(D)
-        result[2, 2] = G.advanced
-    end
-    return result
-end
-
-function matrix(Σ::FourierSelfEnergy{C,Mixed,O,E1,E2}) where {C<:Number,O,E1,E2}
-    D = FourierDiagrams{C,Mixed,E1,E2}
-    result = Matrix{D}(undef, 2, 2)
-    if is_bosonic(Σ.target) || is_self_conjugate(Σ.target)
-        result[1, 1] = _fourier_zero(D)
-        result[1, 2] = Σ.advanced
-        result[2, 1] = Σ.retarded
-        result[2, 2] = Σ.keldysh
-    else
-        result[1, 1] = Σ.retarded
-        result[1, 2] = Σ.keldysh
-        result[2, 1] = _fourier_zero(D)
-        result[2, 2] = Σ.advanced
-    end
-    return result
+function matrix(Σ::FourierSelfEnergy{C,S,O,E1,E2}) where {C<:Number,S<:Statistics,O,E1,E2}
+    D = FourierDiagrams{C,S,E1,E2}
+    return assemble_keldysh_matrix(
+        keldysh_basis(Σ.target),
+        SelfEnergyRole(),
+        Σ.keldysh,
+        Σ.retarded,
+        Σ.advanced,
+        _fourier_zero(D),
+    )
 end

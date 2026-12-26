@@ -890,6 +890,9 @@ function Base.isequal(a::IndexedDiagramTerm{D,C}, b::IndexedDiagramTerm{D,C}) wh
            isequal(a.index_tensor, b.index_tensor)
 end
 Base.:(==)(a::IndexedDiagramTerm, b::IndexedDiagramTerm) = isequal(a, b)
+function Base.hash(t::IndexedDiagramTerm, h::UInt)
+    return hash(IndexedDiagramTerm, hash((t.diagram, t.coefficient, t.index_tensor), h))
+end
 
 """
     IndexedDiagrams{D,C}
@@ -909,6 +912,9 @@ Base.isempty(ds::IndexedDiagrams) = isempty(ds.terms)
 Base.iszero(ds::IndexedDiagrams) = isempty(ds.terms)
 Base.iterate(ds::IndexedDiagrams) = iterate(ds.terms)
 Base.iterate(ds::IndexedDiagrams, state) = iterate(ds.terms, state)
+Base.isequal(a::IndexedDiagrams, b::IndexedDiagrams) = isequal(a.terms, b.terms)
+Base.:(==)(a::IndexedDiagrams, b::IndexedDiagrams) = isequal(a, b)
+Base.hash(ds::IndexedDiagrams, h::UInt) = hash(IndexedDiagrams, hash(ds.terms, h))
 
 """
     IndexedSelfEnergy
@@ -931,6 +937,33 @@ target_family(Σ::IndexedSelfEnergy) = Σ.target
 keldysh_component(Σ::IndexedSelfEnergy) = Σ.keldysh
 retarded_component(Σ::IndexedSelfEnergy) = Σ.retarded
 advanced_component(Σ::IndexedSelfEnergy) = Σ.advanced
+function Base.isequal(
+    a::IndexedSelfEnergy{D1,C1,S,O1}, b::IndexedSelfEnergy{D2,C2,S,O2}
+) where {D1,D2,C1,C2,S,O1,O2}
+    return O1 == O2 &&
+           isequal(a.keldysh, b.keldysh) &&
+           isequal(a.retarded, b.retarded) &&
+           isequal(a.advanced, b.advanced) &&
+           isequal(a.parameter, b.parameter) &&
+           isequal(a.target, b.target)
+end
+Base.:(==)(a::IndexedSelfEnergy, b::IndexedSelfEnergy) = isequal(a, b)
+function Base.hash(Σ::IndexedSelfEnergy{D,C,S,O}, h::UInt) where {D,C,S,O}
+    return hash(
+        IndexedSelfEnergy,
+        hash((O, Σ.keldysh, Σ.retarded, Σ.advanced, Σ.parameter, Σ.target), h),
+    )
+end
+function matrix(Σ::IndexedSelfEnergy{D,C,S,O}) where {D,C<:Number,S<:Statistics,O}
+    return assemble_keldysh_matrix(
+        keldysh_basis(Σ.target),
+        SelfEnergyRole(),
+        Σ.keldysh,
+        Σ.retarded,
+        Σ.advanced,
+        IndexedDiagrams{D,C}(IndexedDiagramTerm{D,C}[]),
+    )
+end
 
 """
     IndexedDressedPropagator
@@ -953,6 +986,33 @@ target_family(G::IndexedDressedPropagator) = G.target
 keldysh_component(G::IndexedDressedPropagator) = G.keldysh
 retarded_component(G::IndexedDressedPropagator) = G.retarded
 advanced_component(G::IndexedDressedPropagator) = G.advanced
+function Base.isequal(
+    a::IndexedDressedPropagator{D1,C1,S,O1}, b::IndexedDressedPropagator{D2,C2,S,O2}
+) where {D1,D2,C1,C2,S,O1,O2}
+    return O1 == O2 &&
+           isequal(a.keldysh, b.keldysh) &&
+           isequal(a.retarded, b.retarded) &&
+           isequal(a.advanced, b.advanced) &&
+           isequal(a.parameter, b.parameter) &&
+           isequal(a.target, b.target)
+end
+Base.:(==)(a::IndexedDressedPropagator, b::IndexedDressedPropagator) = isequal(a, b)
+function Base.hash(G::IndexedDressedPropagator{D,C,S,O}, h::UInt) where {D,C,S,O}
+    return hash(
+        IndexedDressedPropagator,
+        hash((O, G.keldysh, G.retarded, G.advanced, G.parameter, G.target), h),
+    )
+end
+function matrix(G::IndexedDressedPropagator{D,C,S,O}) where {D,C<:Number,S<:Statistics,O}
+    return assemble_keldysh_matrix(
+        keldysh_basis(G.target),
+        PropagatorRole(),
+        G.keldysh,
+        G.retarded,
+        G.advanced,
+        IndexedDiagrams{D,C}(IndexedDiagramTerm{D,C}[]),
+    )
+end
 
 """
     IndexedTwoPIEffectiveAction
@@ -975,6 +1035,18 @@ Base.isempty(Γ::IndexedTwoPIEffectiveAction) = isempty(Γ.terms)
 Base.iszero(Γ::IndexedTwoPIEffectiveAction) = iszero(Γ.terms)
 Base.iterate(Γ::IndexedTwoPIEffectiveAction) = iterate(Γ.terms)
 Base.iterate(Γ::IndexedTwoPIEffectiveAction, state) = iterate(Γ.terms, state)
+function Base.isequal(
+    a::IndexedTwoPIEffectiveAction{D1,C1,S,O1}, b::IndexedTwoPIEffectiveAction{D2,C2,S,O2}
+) where {D1,D2,C1,C2,S,O1,O2}
+    return O1 == O2 &&
+           isequal(a.terms, b.terms) &&
+           isequal(a.parameter, b.parameter) &&
+           isequal(a.families, b.families)
+end
+Base.:(==)(a::IndexedTwoPIEffectiveAction, b::IndexedTwoPIEffectiveAction) = isequal(a, b)
+function Base.hash(Γ::IndexedTwoPIEffectiveAction{D,C,S,O}, h::UInt) where {D,C,S,O}
+    return hash(IndexedTwoPIEffectiveAction, hash((O, Γ.terms, Γ.parameter, Γ.families), h))
+end
 
 function _contract_diagrams_with_target(
     ds::Diagrams{C,S,E1,E2},
@@ -1363,6 +1435,18 @@ function Base.hash(G::IndexedNonLocalFourierDressedPropagator, h::UInt)
         hash((G.keldysh, G.retarded, G.advanced, G.kernel, G.parameter, G.target), h),
     )
 end
+function matrix(
+    G::IndexedNonLocalFourierDressedPropagator{C,S,O,E1,E2}
+) where {C<:Number,S<:Statistics,O,E1,E2}
+    return assemble_keldysh_matrix(
+        keldysh_basis(G.target),
+        PropagatorRole(),
+        G.keldysh,
+        G.retarded,
+        G.advanced,
+        IndexedNonLocalFourierDiagrams{C,S,E1,E2}(),
+    )
+end
 
 """
     IndexedNonLocalFourierSelfEnergy
@@ -1408,6 +1492,18 @@ function Base.hash(Σ::IndexedNonLocalFourierSelfEnergy, h::UInt)
     return hash(
         IndexedNonLocalFourierSelfEnergy,
         hash((Σ.keldysh, Σ.retarded, Σ.advanced, Σ.kernel, Σ.parameter, Σ.target), h),
+    )
+end
+function matrix(
+    Σ::IndexedNonLocalFourierSelfEnergy{C,S,O,E1,E2}
+) where {C<:Number,S<:Statistics,O,E1,E2}
+    return assemble_keldysh_matrix(
+        keldysh_basis(Σ.target),
+        SelfEnergyRole(),
+        Σ.keldysh,
+        Σ.retarded,
+        Σ.advanced,
+        IndexedNonLocalFourierDiagrams{C,S,E1,E2}(),
     )
 end
 

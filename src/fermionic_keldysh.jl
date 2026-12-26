@@ -1,14 +1,3 @@
-"""Fermionic field statistics."""
-struct Fermion <: Statistics end
-
-default_field_statistics(::Type{Fermion}) = FieldStatistics.Fermionic
-
-"""First fermionic Larkin-Ovchinnikov component."""
-const One = KeldyshIndex.First
-
-"""Second fermionic Larkin-Ovchinnikov component."""
-const Two = KeldyshIndex.Second
-
 is_one(f::Field{Fermion}) = keldysh_index(f) === One
 is_two(f::Field{Fermion}) = keldysh_index(f) === Two
 
@@ -141,7 +130,7 @@ function Base.adjoint(c::Contraction{Fermion})
 end
 function Base.adjoint(e::Edge{Fermion})
     c = adjoint(Contraction(e.out, e.in))
-    return Edge{Fermion}(c.out, c.in, propagator_type(Fermion, c.out, c.in), e.momenta)
+    return Edge{Fermion}(c.out, c.in, propagator_type(Fermion, c.out, c.in))
 end
 
 @inline function _propagator_color_type(c::Contraction{Fermion})
@@ -162,19 +151,14 @@ function matrix(
     ::Type{Fermion}, G::DressedPropagator{C,Fermion,O,E1,E2}
 ) where {C<:Number,O,E1,E2}
     D = Diagrams{C,Fermion,E1,E2}
-    result = Matrix{D}(undef, 2, 2)
-    if is_self_conjugate(G.target)
-        result[1, 1] = G.keldysh
-        result[1, 2] = G.retarded
-        result[2, 1] = G.advanced
-        result[2, 2] = structural_zero(Fermion, D)
-    else
-        result[1, 1] = G.retarded
-        result[1, 2] = G.keldysh
-        result[2, 1] = structural_zero(Fermion, D)
-        result[2, 2] = G.advanced
-    end
-    return result
+    return assemble_keldysh_matrix(
+        keldysh_basis(G.target),
+        PropagatorRole(),
+        G.keldysh,
+        G.retarded,
+        G.advanced,
+        structural_zero(Fermion, D),
+    )
 end
 
 function propagator_fields(L::InteractionLagrangian{C,Fermion}, ::Nothing) where {C<:Number}
@@ -252,17 +236,12 @@ function matrix(Σ::SelfEnergy{C,Fermion,O,E1,E2}) where {C<:Number,O,E1,E2}
 end
 function matrix(::Type{Fermion}, Σ::SelfEnergy{C,Fermion,O,E1,E2}) where {C<:Number,O,E1,E2}
     D = Diagrams{C,Fermion,E1,E2}
-    result = Matrix{D}(undef, 2, 2)
-    if is_self_conjugate(Σ.target)
-        result[1, 1] = structural_zero(Fermion, D)
-        result[1, 2] = Σ.advanced
-        result[2, 1] = Σ.retarded
-        result[2, 2] = Σ.keldysh
-    else
-        result[1, 1] = Σ.retarded
-        result[1, 2] = Σ.keldysh
-        result[2, 1] = structural_zero(Fermion, D)
-        result[2, 2] = Σ.advanced
-    end
-    return result
+    return assemble_keldysh_matrix(
+        keldysh_basis(Σ.target),
+        SelfEnergyRole(),
+        Σ.keldysh,
+        Σ.retarded,
+        Σ.advanced,
+        structural_zero(Fermion, D),
+    )
 end

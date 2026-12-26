@@ -251,31 +251,6 @@ function write_latex_position(io::IO, position::Position, reg::Regularisation.T)
     return nothing
 end
 
-function write_latex(io::IO, momentum::Momentum)
-    if iszero(momentum.index)
-        write(io, "k")
-    else
-        write(io, "q_", string(Int(momentum.index)))
-    end
-    return nothing
-end
-
-function write_latex(io::IO, momenta::Momenta)
-    if length(momenta.prefactors) == 1 && iszero(momenta.prefactors[1])
-        write(io, "0")
-        return nothing
-    end
-    for (i, (prefactor, momentum)) in enumerate(zip(momenta.prefactors, momenta.momenta))
-        if i > 1
-            write(io, prefactor < 0 ? " - " : " + ")
-        elseif prefactor < 0
-            write(io, "-")
-        end
-        write_latex(io, momentum)
-    end
-    return nothing
-end
-
 function write_latex(io::IO, edge::Edge)
     type = propagator_type(edge)
     write(io, is_spectral(type) ? "A" : "G")
@@ -287,15 +262,11 @@ function write_latex(io::IO, edge::Edge)
         write(io, "^K")
     end
     write(io, "\\left( ")
-    if has_momenta(edge)
-        write_latex(io, edge.momenta)
-    else
-        out, in = positions(edge)
-        r2, r1 = regularisations(edge)
-        write_latex_position(io, out, r2)
-        write(io, ", ")
-        write_latex_position(io, in, r1)
-    end
+    out, in = positions(edge)
+    r2, r1 = regularisations(edge)
+    write_latex_position(io, out, r2)
+    write(io, ", ")
+    write_latex_position(io, in, r1)
     write(io, " \\right)")
     return nothing
 end

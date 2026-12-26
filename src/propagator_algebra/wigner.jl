@@ -406,105 +406,31 @@ function _empty_wigner_diagrams(
 end
 
 function matrix(
-    G::WignerDressedPropagator{C,Boson,O,E1,E2,Ord,Ctx}
-) where {C<:Number,O,E1,E2,Ord,Ctx<:AbstractWignerContext}
-    D = WignerDiagrams{C,Boson,E1,E2,Ord,Ctx}
-    result = Matrix{D}(undef, 2, 2)
-    result[1, 1] = G.keldysh
-    result[1, 2] = G.retarded
-    result[2, 1] = G.advanced
-    result[2, 2] = _empty_wigner_diagrams(D, G.context)
-    return result
+    G::WignerDressedPropagator{C,S,O,E1,E2,Ord,Ctx}
+) where {C<:Number,S<:Statistics,O,E1,E2,Ord,Ctx<:AbstractWignerContext}
+    D = WignerDiagrams{C,S,E1,E2,Ord,Ctx}
+    return assemble_keldysh_matrix(
+        keldysh_basis(target_family(G)),
+        PropagatorRole(),
+        G.keldysh,
+        G.retarded,
+        G.advanced,
+        _empty_wigner_diagrams(D, G.context),
+    )
 end
 
 function matrix(
-    G::WignerDressedPropagator{C,Fermion,O,E1,E2,Ord,Ctx}
-) where {C<:Number,O,E1,E2,Ord,Ctx<:AbstractWignerContext}
-    D = WignerDiagrams{C,Fermion,E1,E2,Ord,Ctx}
-    result = Matrix{D}(undef, 2, 2)
-    if is_self_conjugate(target_family(G))
-        result[1, 1] = G.keldysh
-        result[1, 2] = G.retarded
-        result[2, 1] = G.advanced
-        result[2, 2] = _empty_wigner_diagrams(D, G.context)
-    else
-        result[1, 1] = G.retarded
-        result[1, 2] = G.keldysh
-        result[2, 1] = _empty_wigner_diagrams(D, G.context)
-        result[2, 2] = G.advanced
-    end
-    return result
-end
-
-function matrix(
-    G::WignerDressedPropagator{C,Mixed,O,E1,E2,Ord,Ctx}
-) where {C<:Number,O,E1,E2,Ord,Ctx<:AbstractWignerContext}
-    D = WignerDiagrams{C,Mixed,E1,E2,Ord,Ctx}
-    result = Matrix{D}(undef, 2, 2)
-    target = target_family(G)
-    if is_bosonic(target) || is_self_conjugate(target)
-        result[1, 1] = G.keldysh
-        result[1, 2] = G.retarded
-        result[2, 1] = G.advanced
-        result[2, 2] = _empty_wigner_diagrams(D, G.context)
-    else
-        result[1, 1] = G.retarded
-        result[1, 2] = G.keldysh
-        result[2, 1] = _empty_wigner_diagrams(D, G.context)
-        result[2, 2] = G.advanced
-    end
-    return result
-end
-
-function matrix(
-    Σ::WignerSelfEnergy{C,Boson,O,E1,E2,Ord,Ctx}
-) where {C<:Number,O,E1,E2,Ord,Ctx<:AbstractWignerContext}
-    D = WignerDiagrams{C,Boson,E1,E2,Ord,Ctx}
-    result = Matrix{D}(undef, 2, 2)
-    result[1, 1] = _empty_wigner_diagrams(D, Σ.context)
-    result[1, 2] = Σ.advanced
-    result[2, 1] = Σ.retarded
-    result[2, 2] = Σ.keldysh
-    return result
-end
-
-function matrix(
-    Σ::WignerSelfEnergy{C,Fermion,O,E1,E2,Ord,Ctx}
-) where {C<:Number,O,E1,E2,Ord,Ctx<:AbstractWignerContext}
-    D = WignerDiagrams{C,Fermion,E1,E2,Ord,Ctx}
-    result = Matrix{D}(undef, 2, 2)
-    if is_self_conjugate(target_family(Σ))
-        result[1, 1] = _empty_wigner_diagrams(D, Σ.context)
-        result[1, 2] = Σ.advanced
-        result[2, 1] = Σ.retarded
-        result[2, 2] = Σ.keldysh
-    else
-        result[1, 1] = Σ.retarded
-        result[1, 2] = Σ.keldysh
-        result[2, 1] = _empty_wigner_diagrams(D, Σ.context)
-        result[2, 2] = Σ.advanced
-    end
-    return result
-end
-
-function matrix(
-    Σ::WignerSelfEnergy{C,Mixed,O,E1,E2,Ord,Ctx}
-) where {C<:Number,O,E1,E2,Ord,Ctx<:AbstractWignerContext}
-    D = WignerDiagrams{C,Mixed,E1,E2,Ord,Ctx}
-    result = Matrix{D}(undef, 2, 2)
-    target = target_family(Σ)
-    if is_bosonic(target) || is_self_conjugate(target)
-        result[1, 1] = _empty_wigner_diagrams(D, Σ.context)
-        result[1, 2] = Σ.advanced
-        result[2, 1] = Σ.retarded
-        result[2, 2] = Σ.keldysh
-    else
-        result[1, 1] = Σ.retarded
-        result[1, 2] = Σ.keldysh
-        result[2, 1] = _empty_wigner_diagrams(D, Σ.context)
-        result[2, 2] = Σ.advanced
-    end
-    return result
+    Σ::WignerSelfEnergy{C,S,O,E1,E2,Ord,Ctx}
+) where {C<:Number,S<:Statistics,O,E1,E2,Ord,Ctx<:AbstractWignerContext}
+    D = WignerDiagrams{C,S,E1,E2,Ord,Ctx}
+    return assemble_keldysh_matrix(
+        keldysh_basis(target_family(Σ)),
+        SelfEnergyRole(),
+        Σ.keldysh,
+        Σ.retarded,
+        Σ.advanced,
+        _empty_wigner_diagrams(D, Σ.context),
+    )
 end
 
 """
@@ -632,7 +558,7 @@ v_{\\mathrm{eff}} \\cdot \\nabla_X F + F_{\\mathrm{eff}} \\cdot \\nabla_p F
 
 where `H_eff = H0 + Σ_re` combines the bare dispersion/trap Hamiltonian `H0` with the real
 mean-field self-energy `Re Σ^R`. This operates directly on evaluated `WignerPhaseSpaceJet`
-inputs and does not perform a symbolic Moyal expansion on [`WignerSelfEnergy`](@ref).
+inputs and does not perform a symbolic Moyal expansion on `WignerSelfEnergy`.
 """
 function vlasov_drift_term(H_eff::WignerPhaseSpaceJet, F::WignerPhaseSpaceJet)
     return moyal_poisson_bracket(F, H_eff)
@@ -662,7 +588,7 @@ a phase-space point `(X, p)`:
 ```
 
 This operates directly on evaluated `WignerPhaseSpaceJet` inputs rather than performing a
-symbolic Moyal expansion on [`WignerSelfEnergy`](@ref). The first bracket is the
+symbolic Moyal expansion on `WignerSelfEnergy`. The first bracket is the
 inhomogeneous Vlasov/streaming drift with self-energy renormalization; the second bracket is
 the off-shell Botermans-Malfliet backflow term (equivalently `+ {Re G^R, Σ^K}_{PB}`), which
 cancels against the first bracket in an inhomogeneous off-shell equilibrium state with

@@ -42,7 +42,7 @@ function canonicalize_equal_time_regularisation(edge::Edge{S}) where {S<:Statist
     out_reg, in_reg = _canonical_equal_time_regularisations(relative)
     out = reconstruct(edge.out; regularisation=out_reg)
     incoming = reconstruct(edge.in; regularisation=in_reg)
-    return Edge{S}(out, incoming, edge.edgetype, edge.momenta)
+    return Edge{S}(out, incoming, edge.edgetype)
 end
 
 function canonicalize_equal_time_regularisation(

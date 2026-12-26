@@ -356,7 +356,6 @@ function relabel_bulk_positions(e::Edge{S}, mapping::Dict{Position,Position}) wh
         relabel_bulk_position(e.out, mapping),
         relabel_bulk_position(e.in, mapping),
         e.edgetype,
-        e.momenta,
     )
 end
 

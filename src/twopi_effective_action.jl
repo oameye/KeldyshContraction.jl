@@ -48,6 +48,22 @@ Base.iszero(Γ::TwoPIEffectiveAction) = isempty(Γ.diagrams)
 Base.iterate(Γ::TwoPIEffectiveAction) = iterate(Γ.diagrams)
 Base.iterate(Γ::TwoPIEffectiveAction, state) = iterate(Γ.diagrams, state)
 
+function Base.isequal(
+    a::TwoPIEffectiveAction{C1,S,O1,E,E2}, b::TwoPIEffectiveAction{C2,S,O2,E,E2}
+) where {C1<:Number,C2<:Number,S<:Statistics,O1,O2,E,E2}
+    return O1 == O2 &&
+           isequal(a.diagrams, b.diagrams) &&
+           isequal(a.parameter, b.parameter) &&
+           isequal(a.families, b.families)
+end
+Base.:(==)(a::TwoPIEffectiveAction, b::TwoPIEffectiveAction) = isequal(a, b)
+function Base.hash(Γ::TwoPIEffectiveAction{C,S,O}, h::UInt) where {C,S,O}
+    return hash(
+        TwoPIEffectiveAction,
+        hash(O, hash(Γ.families, hash(Γ.parameter, hash(Γ.diagrams, h)))),
+    )
+end
+
 """Return a copy of the exact canonical ``Γ₂`` diagram map."""
 twopi_terms(Γ::TwoPIEffectiveAction) = copy(Γ.diagrams)
 

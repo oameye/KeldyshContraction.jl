@@ -5,34 +5,6 @@
 # Statistics Promotion
 ########################
 
-function default_field_statistics(::Type{Mixed})
-    return throw(
-        ArgumentError(
-            "individual field families must be declared as Boson or Fermion; Mixed is produced automatically by algebra promotion",
-        ),
-    )
-end
-
-promote_statistics(::Type{S}, ::Type{S}) where {S<:Statistics} = S
-promote_statistics(::Type{<:Statistics}, ::Type{<:Statistics}) = Mixed
-
-promote_family(::Type{S}, f::FieldFamily{S}) where {S<:Statistics} = f
-function promote_family(::Type{Mixed}, f::FieldFamily{S}) where {S<:Statistics}
-    return FieldFamily{Mixed}(f.name, f.indices, f.stats, f.self_conjugate)
-end
-
-promote_field(::Type{S}, f::Field{S}) where {S<:Statistics} = f
-function promote_field(::Type{Mixed}, f::Field{S}) where {S<:Statistics}
-    return Field{Mixed}(
-        promote_family(Mixed, field_family(f)),
-        orientation(f),
-        keldysh_index(f),
-        position(f),
-        regularisation(f),
-        derivative_multiindex(f),
-    )
-end
-
 function promote_qmul(
     ::Type{C}, ::Type{S}, q::QMul{D,S}
 ) where {C<:Number,D<:Number,S<:Statistics}
@@ -475,19 +447,14 @@ end
 
 function matrix(G::DressedPropagator{C,Mixed,O,E1,E2}) where {C<:Number,O,E1,E2}
     D = Diagrams{C,Mixed,E1,E2}
-    result = Matrix{D}(undef, 2, 2)
-    if is_bosonic(G.target) || is_self_conjugate(G.target)
-        result[1, 1] = G.keldysh
-        result[1, 2] = G.retarded
-        result[2, 1] = G.advanced
-        result[2, 2] = structural_zero(Mixed, D)
-    else
-        result[1, 1] = G.retarded
-        result[1, 2] = G.keldysh
-        result[2, 1] = structural_zero(Mixed, D)
-        result[2, 2] = G.advanced
-    end
-    return result
+    return assemble_keldysh_matrix(
+        keldysh_basis(G.target),
+        PropagatorRole(),
+        G.keldysh,
+        G.retarded,
+        G.advanced,
+        structural_zero(Mixed, D),
+    )
 end
 
 function self_energy_type(::Type{Mixed}, dict::SmallCollections.SmallDict)
@@ -525,19 +492,14 @@ end
 
 function matrix(Σ::SelfEnergy{C,Mixed,O,E1,E2}) where {C<:Number,O,E1,E2}
     D = Diagrams{C,Mixed,E1,E2}
-    result = Matrix{D}(undef, 2, 2)
-    if is_bosonic(Σ.target) || is_self_conjugate(Σ.target)
-        result[1, 1] = structural_zero(Mixed, D)
-        result[1, 2] = Σ.advanced
-        result[2, 1] = Σ.retarded
-        result[2, 2] = Σ.keldysh
-    else
-        result[1, 1] = Σ.retarded
-        result[1, 2] = Σ.keldysh
-        result[2, 1] = structural_zero(Mixed, D)
-        result[2, 2] = Σ.advanced
-    end
-    return result
+    return assemble_keldysh_matrix(
+        keldysh_basis(Σ.target),
+        SelfEnergyRole(),
+        Σ.keldysh,
+        Σ.retarded,
+        Σ.advanced,
+        structural_zero(Mixed, D),
+    )
 end
 
 ########################
@@ -548,36 +510,6 @@ function _twopi_derivative_factor(
     ::Type{Mixed}, target::FieldFamily{Mixed}, ::Type{C}
 ) where {C<:Number}
     return is_bosonic(target) ? convert(C, im) : convert(C, -im)
-end
-
-function _twopi_physical_component_fermion(
-    row::KeldyshIndex.T, column::KeldyshIndex.T
-)::UInt8
-    if row === Two && column === One
-        return 0x00
-    elseif row === One && column === One
-        return 0x01
-    elseif row === Two && column === Two
-        return 0x02
-    elseif row === One && column === Two
-        return 0x03
-    end
-    return error("unknown fermionic Keldysh self-energy component")
-end
-
-function _twopi_physical_component_majorana(
-    row::KeldyshIndex.T, column::KeldyshIndex.T
-)::UInt8
-    if row === One && column === One
-        return 0x00
-    elseif row === Two && column === One
-        return 0x01
-    elseif row === One && column === Two
-        return 0x02
-    elseif row === Two && column === Two
-        return 0x03
-    end
-    return error("unknown Majorana Keldysh self-energy component")
 end
 
 function twopi_self_energy(
@@ -593,52 +525,6 @@ function nambu_twopi_self_energy(
     Γ::TwoPIEffectiveAction{C,Mixed,O,E,E2}, target::FieldFamily{S}; physical::Bool=false
 ) where {C<:Number,S<:Union{Boson,Fermion},O,E,E2}
     return nambu_twopi_self_energy(Γ, promote_family(Mixed, target); physical)
-end
-
-function physical_self_energy(
-    Σ::TwoPISelfEnergyFunctional{C,Mixed,O,E,E2}
-) where {C<:Number,O,E,E2}
-    D = Diagrams{C,Mixed,E,E2}
-    components = SmallCollections.SmallDict{3,PropagatorType.T,D}((
-        PropagatorType.Advanced => D(),
-        PropagatorType.Retarded => D(),
-        PropagatorType.Keldysh => D(),
-    ))
-
-    bosonic_target = is_bosonic(target_family(Σ))
-    majorana_target = !bosonic_target && is_self_conjugate(target_family(Σ))
-    for (formal_diagram, coefficient) in Σ
-        component = if bosonic_target
-            _twopi_physical_component(formal_diagram.row, formal_diagram.column)
-        elseif majorana_target
-            _twopi_physical_component_majorana(formal_diagram.row, formal_diagram.column)
-        else
-            _twopi_physical_component_fermion(formal_diagram.row, formal_diagram.column)
-        end
-        iszero(component) && continue
-        internal = formal_diagram.contractions
-        _twopi_internal_is_physical(internal) || continue
-        E > 0 || throw(ArgumentError("cannot project a zero-line 2PI self-energy diagram"))
-        diagram = Diagram(collect(internal), Val(E), Val(E2))
-        if component == 0x01
-            push!(components[PropagatorType.Retarded], diagram, coefficient)
-        elseif component == 0x02
-            push!(components[PropagatorType.Advanced], diagram, coefficient)
-        else
-            push!(components[PropagatorType.Keldysh], diagram, coefficient)
-        end
-    end
-
-    _simplify_prefactors!(components[PropagatorType.Keldysh])
-    _simplify_prefactors!(components[PropagatorType.Retarded])
-    _simplify_prefactors!(components[PropagatorType.Advanced])
-    return SelfEnergy{C,Mixed,O,E,E2}(
-        components[PropagatorType.Keldysh],
-        components[PropagatorType.Retarded],
-        components[PropagatorType.Advanced],
-        parameters(Σ),
-        target_family(Σ),
-    )
 end
 
 function SelfEnergy(

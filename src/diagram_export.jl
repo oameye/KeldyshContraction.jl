@@ -20,7 +20,7 @@ struct _DiagramEdge
     multiplicity_index::Int
     multiplicity_total::Int
     self_conjugate::Bool
-    anomalous_kind::UInt8
+    anomalous_kind::PairingKind.T
 end
 
 struct _DiagramGraph
@@ -30,7 +30,7 @@ struct _DiagramGraph
 end
 
 const _RAW_EDGE_TUPLE = Tuple{
-    Position,Position,FieldStatistics.T,String,String,String,Bool,UInt8
+    Position,Position,FieldStatistics.T,String,String,String,Bool,PairingKind.T
 }
 
 const _TOPOLOGY_DICT =
@@ -49,14 +49,14 @@ const _EXPORTABLE_DIAGRAM = Union{
     _TOPOLOGY_DICT,
 }
 
-@inline function _edge_anomalous_kind(out::Field, in::Field)::UInt8
-    is_self_conjugate(out) && return 0x00
+@inline function _edge_anomalous_kind(out::Field, in::Field)::PairingKind.T
+    is_self_conjugate(out) && return PairingKind.Normal
     if is_unbarred(out) && is_unbarred(in)
-        return 0x01
+        return PairingKind.Anomalous
     elseif is_barred(out) && is_barred(in)
-        return 0x02
+        return PairingKind.AnomalousBar
     end
-    return 0x00
+    return PairingKind.Normal
 end
 
 function _propagator_component_label(pt::PropagatorType.T)::String
@@ -122,10 +122,9 @@ function _raw_edge(e::Edge)::_RAW_EDGE_TUPLE
     stats = field_statistics(field_family(e.out))
     fname = string(name(e.out))
     comp = _propagator_component_label(propagator_type(e))
-    mom = has_momenta(e) ? repr(e.momenta) : ""
     self_conj = is_self_conjugate(e.out)
     anom = _edge_anomalous_kind(e.out, e.in)
-    return (src, dst, stats, fname, comp, mom, self_conj, anom)
+    return (src, dst, stats, fname, comp, "", self_conj, anom)
 end
 
 function _raw_edge(c::Contraction)::_RAW_EDGE_TUPLE
@@ -519,9 +518,9 @@ function _format_latex_momentum(s::String)::String
 end
 
 function _edge_plain_label(e::_DiagramEdge)::String
-    base = if e.anomalous_kind == 0x01
+    base = if e.anomalous_kind === PairingKind.Anomalous
         string("F_", e.field_name, "^", e.component)
-    elseif e.anomalous_kind == 0x02
+    elseif e.anomalous_kind === PairingKind.AnomalousBar
         string("F̄_", e.field_name, "^", e.component)
     else
         string(e.field_name, "^", e.component)
@@ -530,9 +529,9 @@ function _edge_plain_label(e::_DiagramEdge)::String
 end
 
 function _edge_latex_label(e::_DiagramEdge)::String
-    sym = if e.anomalous_kind == 0x01
+    sym = if e.anomalous_kind === PairingKind.Anomalous
         "F"
-    elseif e.anomalous_kind == 0x02
+    elseif e.anomalous_kind === PairingKind.AnomalousBar
         "\\bar{F}"
     else
         "G"

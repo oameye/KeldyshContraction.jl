@@ -23,6 +23,9 @@ abstract type Statistics end
 """Bosonic field statistics."""
 struct Boson <: Statistics end
 
+"""Fermionic field statistics."""
+struct Fermion <: Statistics end
+
 # Internal per-family statistics tag used to preserve Boson/Fermion identity inside `Mixed`.
 @enumx FieldStatistics::UInt8 begin
     Bosonic = 0
@@ -46,6 +49,12 @@ end
 
 const Quantum = KeldyshIndex.First
 const Classical = KeldyshIndex.Second
+
+"""First fermionic Larkin-Ovchinnikov component."""
+const One = KeldyshIndex.First
+
+"""Second fermionic Larkin-Ovchinnikov component."""
+const Two = KeldyshIndex.Second
 
 # Internal field-index kind used by `FieldIndices`.
 @enumx IndexKind::UInt8 begin

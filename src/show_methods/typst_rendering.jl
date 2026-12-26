@@ -233,35 +233,6 @@ function write_typst_position(io::IO, position::Position, reg::Regularisation.T)
     return nothing
 end
 
-function write_typst(io::IO, momentum::Momentum)::Nothing
-    if iszero(momentum.index)
-        write(io, "k")
-    else
-        write(io, "q_", string(Int(momentum.index)))
-    end
-    return nothing
-end
-
-function write_typst(io::IO, momenta::Momenta)::Nothing
-    if length(momenta.prefactors) == 1 && iszero(momenta.prefactors[1])
-        write(io, "0")
-        return nothing
-    end
-    for (i, (prefactor, momentum)) in enumerate(zip(momenta.prefactors, momenta.momenta))
-        if i > 1
-            write(io, prefactor < 0 ? " - " : " + ")
-        elseif prefactor < 0
-            write(io, "-")
-        end
-        ap = abs(prefactor)
-        if !isone(ap)
-            write(io, string(ap), " ")
-        end
-        write_typst(io, momentum)
-    end
-    return nothing
-end
-
 function write_typst(io::IO, edge::Edge)::Nothing
     type = propagator_type(edge)
     write(io, is_spectral(type) ? "A" : "G")
@@ -273,15 +244,11 @@ function write_typst(io::IO, edge::Edge)::Nothing
         write(io, "^K")
     end
     write(io, "(")
-    if has_momenta(edge)
-        write_typst(io, edge.momenta)
-    else
-        out, in = positions(edge)
-        r2, r1 = regularisations(edge)
-        write_typst_position(io, out, r2)
-        write(io, ", ")
-        write_typst_position(io, in, r1)
-    end
+    out, in = positions(edge)
+    r2, r1 = regularisations(edge)
+    write_typst_position(io, out, r2)
+    write(io, ", ")
+    write_typst_position(io, in, r1)
     write(io, ")")
     return nothing
 end

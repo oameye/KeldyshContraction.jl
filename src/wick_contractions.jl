@@ -51,7 +51,11 @@ Compute Wick-contracted diagrams of an interaction with the supplied external fi
 function wick_contraction(
     in_out::QMul{CI,S}, L::InteractionLagrangian{CL,S}, ::Val{O}, ::Val{E}; kwargs...
 ) where {CI<:Number,CL<:Number,S<:Statistics,O,E}
-    @assert _valid_propagator_edges(L, Val(O), Val(E)) "The supplied Val{edges} must satisfy 2*edges == order*fields_per_vertex + 2"
+    _valid_propagator_edges(L, Val(O), Val(E)) || throw(
+        ArgumentError(
+            "The supplied Val{edges} must satisfy 2*edges == order*fields_per_vertex + 2",
+        ),
+    )
     return _wick_contraction(in_out, L, Val(E), Val(O); kwargs...)
 end
 
@@ -82,7 +86,11 @@ function wick_contraction(
     simplify::Vector{Bool},
     kwargs...,
 ) where {CI<:Number,CL<:Number,S<:Statistics,O,E}
-    @assert all(L -> _valid_propagator_edges(L, Val(O), Val(E)), arguments(Ls)) "All LagrangianSum terms must produce the supplied number of propagator edges"
+    all(L -> _valid_propagator_edges(L, Val(O), Val(E)), arguments(Ls)) || throw(
+        ArgumentError(
+            "All LagrangianSum terms must produce the supplied number of propagator edges",
+        ),
+    )
     ps = parameters(Ls)
     exponents = Combinatorics.multiexponents(length(Ls), O)
     L_args = arguments(Ls)

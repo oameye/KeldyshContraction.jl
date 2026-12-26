@@ -73,10 +73,10 @@ function weak_coupling_component(Σ, kind::Symbol)
     return error("unexpected Keldysh component")
 end
 
-function weak_coupling_component_kind(component::UInt8)
-    component == 0x01 && return :R
-    component == 0x02 && return :A
-    component == 0x03 && return :K
+function weak_coupling_component_kind(component::KC.PhysicalComponent.T)
+    component === KC.PhysicalComponent.Retarded && return :R
+    component === KC.PhysicalComponent.Advanced && return :A
+    component === KC.PhysicalComponent.Keldysh && return :K
     return error("unexpected physical 2PI component")
 end
 
@@ -126,15 +126,15 @@ function weak_coupling_twopi_cut_terms(Γ2, target)
             cut = contractions[cut_index]
             KC.field_family(cut.out) == target || continue
 
-            component = KC._twopi_physical_component(
-                KC.keldysh_index(cut.in), KC.keldysh_index(cut.out)
+            component = KC.self_energy_physical_component(
+                target, KC.keldysh_index(cut.in), KC.keldysh_index(cut.out)
             )
-            iszero(component) && continue
+            component === KC.PhysicalComponent.Zero && continue
             internal = KC.Contraction{Boson}[
                 contractions[index] for
                 index in eachindex(contractions) if index != cut_index
             ]
-            KC._twopi_internal_is_physical(internal) || continue
+            KC._twopi_nambu_internal_is_physical(internal) || continue
 
             push!(
                 records,
@@ -193,10 +193,10 @@ function weak_coupling_anchored_fourier_sunset(outer, contractions)
     # recanonicalizes the stripped sunset and can exchange the two self-energy vertices.
     length(contractions) == 3 ||
         error("anchored response substitution produced an invalid sunset")
-    component = KC._twopi_physical_component(
-        KC.keldysh_index(outer.cut.in), KC.keldysh_index(outer.cut.out)
+    component = KC.self_energy_physical_component(
+        weak_coupling_ψ, KC.keldysh_index(outer.cut.in), KC.keldysh_index(outer.cut.out)
     )
-    out_type, in_type = KC._twopi_fourier_external_types(component)
+    out_type, in_type, _ = KC.twopi_external_propagator_types(component)
     out_anchor = KC._twopi_fourier_out_anchor(outer.cut, weak_coupling_ψ, out_type)
     in_anchor = KC._twopi_fourier_in_anchor(outer.cut, weak_coupling_ψ, in_type)
     source = KC.Diagram(
@@ -229,7 +229,7 @@ function weak_coupling_hs_expanded_component(Γ2, component_kind::Symbol, sector
                 bubble.kind === Ωkind || continue
                 contractions = KC.Contraction{Boson}[atomic]
                 append!(contractions, weak_coupling_attach_bubble(hs, bubble))
-                KC._twopi_internal_is_physical(contractions) || continue
+                KC._twopi_nambu_internal_is_physical(contractions) || continue
                 sunset, kinematic = weak_coupling_anchored_fourier_sunset(
                     outer, contractions
                 )

@@ -2,11 +2,6 @@
 #       Consistency checks
 #################################
 
-is_qq_contraction(v::Contraction) = iszero(sum(Int.(keldysh_index.(v))))
-function is_qq_contraction(v::Tuple{Field{S},Field{S}}) where {S<:Statistics}
-    return is_qq_contraction(Contraction(v))
-end
-
 function is_physical_propagator(a::Contraction)
     positions = position.(a)
     in_out = has_in(positions) ? !has_out(positions) : true

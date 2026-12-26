@@ -18,15 +18,11 @@ function benchmark_two_body_scattering!(SUITE)
     ) seconds = 50
 
     GF2 = DressedPropagator(L_int, Val(2), Val(5))
-    KeldyshContraction._legacy_momentum_transform(GF2)
-
-    SUITE["Two body scattering"]["Legacy momentum transform"] = @benchmarkable KeldyshContraction._legacy_momentum_transform(
+    SUITE["Two body scattering"]["Fourier transform"] = @benchmarkable fourier_transform(
         $GF2
     ) seconds = 10
 
-    Σ2 = SelfEnergy(GF2)
-    SUITE["Two body scattering"]["Collision integral"] = @benchmarkable KeldyshContraction.CollisionIntegral(
-        $Σ2
-    ) seconds = 10
+    SUITE["Two body scattering"]["Collision kernel"] = @benchmarkable collision_kernel($GF2) seconds =
+        10
     return nothing
 end

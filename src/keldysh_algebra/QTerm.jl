@@ -217,15 +217,21 @@ end
 #       isequal
 #########################
 
-function Base.isequal(a::QMul, b::QMul)
+function Base.isequal(a::QMul, b::QMul)::Bool
     isequal(a.arg_c, b.arg_c) || return false
     length(a.args_nc) == length(b.args_nc) || return false
-    return all(isequal(x, y) for (x, y) in zip(a.args_nc, b.args_nc))
+    @inbounds for i in eachindex(a.args_nc, b.args_nc)
+        isequal(a.args_nc[i], b.args_nc[i]) || return false
+    end
+    return true
 end
 
-function Base.isequal(a::QAdd, b::QAdd)
+function Base.isequal(a::QAdd, b::QAdd)::Bool
     length(a.arguments) == length(b.arguments) || return false
-    return all(isequal(x, y) for (x, y) in zip(a.arguments, b.arguments))
+    @inbounds for i in eachindex(a.arguments, b.arguments)
+        isequal(a.arguments[i], b.arguments[i]) || return false
+    end
+    return true
 end
 
 function Base.isequal(a::QAdd, b::Field)

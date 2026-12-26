@@ -1041,83 +1041,31 @@ function _nonlocal_fourier_zero(
 end
 
 function matrix(
-    G::NonLocalFourierDressedPropagator{C,Boson,O,E1,E2}
-) where {C<:Number,O,E1,E2}
-    D = NonLocalFourierDiagrams{C,Boson,O,E1,E2}
-    result = Matrix{D}(undef, 2, 2)
-    result[1, 1] = G.keldysh
-    result[1, 2] = G.retarded
-    result[2, 1] = G.advanced
-    result[2, 2] = _nonlocal_fourier_zero(D)
-    return result
+    G::NonLocalFourierDressedPropagator{C,S,O,E1,E2}
+) where {C<:Number,S<:Statistics,O,E1,E2}
+    D = NonLocalFourierDiagrams{C,S,O,E1,E2}
+    return assemble_keldysh_matrix(
+        keldysh_basis(G.target),
+        PropagatorRole(),
+        G.keldysh,
+        G.retarded,
+        G.advanced,
+        _nonlocal_fourier_zero(D),
+    )
 end
 
 function matrix(
-    G::NonLocalFourierDressedPropagator{C,Fermion,O,E1,E2}
-) where {C<:Number,O,E1,E2}
-    D = NonLocalFourierDiagrams{C,Fermion,O,E1,E2}
-    result = Matrix{D}(undef, 2, 2)
-    result[1, 1] = G.retarded
-    result[1, 2] = G.keldysh
-    result[2, 1] = _nonlocal_fourier_zero(D)
-    result[2, 2] = G.advanced
-    return result
-end
-
-function matrix(
-    G::NonLocalFourierDressedPropagator{C,Mixed,O,E1,E2}
-) where {C<:Number,O,E1,E2}
-    D = NonLocalFourierDiagrams{C,Mixed,O,E1,E2}
-    result = Matrix{D}(undef, 2, 2)
-    if is_bosonic(G.target)
-        result[1, 1] = G.keldysh
-        result[1, 2] = G.retarded
-        result[2, 1] = G.advanced
-        result[2, 2] = _nonlocal_fourier_zero(D)
-    else
-        result[1, 1] = G.retarded
-        result[1, 2] = G.keldysh
-        result[2, 1] = _nonlocal_fourier_zero(D)
-        result[2, 2] = G.advanced
-    end
-    return result
-end
-
-function matrix(Σ::NonLocalFourierSelfEnergy{C,Boson,O,E1,E2}) where {C<:Number,O,E1,E2}
-    D = NonLocalFourierDiagrams{C,Boson,O,E1,E2}
-    result = Matrix{D}(undef, 2, 2)
-    result[1, 1] = _nonlocal_fourier_zero(D)
-    result[1, 2] = Σ.advanced
-    result[2, 1] = Σ.retarded
-    result[2, 2] = Σ.keldysh
-    return result
-end
-
-function matrix(Σ::NonLocalFourierSelfEnergy{C,Fermion,O,E1,E2}) where {C<:Number,O,E1,E2}
-    D = NonLocalFourierDiagrams{C,Fermion,O,E1,E2}
-    result = Matrix{D}(undef, 2, 2)
-    result[1, 1] = Σ.retarded
-    result[1, 2] = Σ.keldysh
-    result[2, 1] = _nonlocal_fourier_zero(D)
-    result[2, 2] = Σ.advanced
-    return result
-end
-
-function matrix(Σ::NonLocalFourierSelfEnergy{C,Mixed,O,E1,E2}) where {C<:Number,O,E1,E2}
-    D = NonLocalFourierDiagrams{C,Mixed,O,E1,E2}
-    result = Matrix{D}(undef, 2, 2)
-    if is_bosonic(Σ.target)
-        result[1, 1] = _nonlocal_fourier_zero(D)
-        result[1, 2] = Σ.advanced
-        result[2, 1] = Σ.retarded
-        result[2, 2] = Σ.keldysh
-    else
-        result[1, 1] = Σ.retarded
-        result[1, 2] = Σ.keldysh
-        result[2, 1] = _nonlocal_fourier_zero(D)
-        result[2, 2] = Σ.advanced
-    end
-    return result
+    Σ::NonLocalFourierSelfEnergy{C,S,O,E1,E2}
+) where {C<:Number,S<:Statistics,O,E1,E2}
+    D = NonLocalFourierDiagrams{C,S,O,E1,E2}
+    return assemble_keldysh_matrix(
+        keldysh_basis(Σ.target),
+        SelfEnergyRole(),
+        Σ.keldysh,
+        Σ.retarded,
+        Σ.advanced,
+        _nonlocal_fourier_zero(D),
+    )
 end
 
 ############################################################

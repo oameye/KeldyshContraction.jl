@@ -51,10 +51,10 @@ function c5_weak_component(object, kind::Symbol)
     return error("unexpected Keldysh component")
 end
 
-function c5_weak_component_kind(component::UInt8)
-    component == 0x01 && return :R
-    component == 0x02 && return :A
-    component == 0x03 && return :K
+function c5_weak_component_kind(component::KC.PhysicalComponent.T)
+    component === KC.PhysicalComponent.Retarded && return :R
+    component === KC.PhysicalComponent.Advanced && return :A
+    component === KC.PhysicalComponent.Keldysh && return :K
     return error("unexpected physical 2PI component")
 end
 
@@ -80,15 +80,15 @@ function c5_weak_cut_terms(Γ2, target)
         for cut_index in eachindex(contractions)
             cut = contractions[cut_index]
             KC.field_family(cut.out) == target || continue
-            component = KC._twopi_physical_component(
-                KC.keldysh_index(cut.in), KC.keldysh_index(cut.out)
+            component = KC.self_energy_physical_component(
+                target, KC.keldysh_index(cut.in), KC.keldysh_index(cut.out)
             )
-            iszero(component) && continue
+            component === KC.PhysicalComponent.Zero && continue
             internal = KC.Contraction{Boson}[
                 contractions[index] for
                 index in eachindex(contractions) if index != cut_index
             ]
-            KC._twopi_internal_is_physical(internal) || continue
+            KC._twopi_nambu_internal_is_physical(internal) || continue
             push!(
                 records,
                 (;
@@ -105,10 +105,10 @@ function c5_weak_cut_terms(Γ2, target)
 end
 
 function c5_weak_outer_carrier_graph(outer)
-    component = KC._twopi_physical_component(
-        KC.keldysh_index(outer.cut.in), KC.keldysh_index(outer.cut.out)
+    component = KC.self_energy_physical_component(
+        c5_weak_ψ, KC.keldysh_index(outer.cut.in), KC.keldysh_index(outer.cut.out)
     )
-    out_type, in_type = KC._twopi_fourier_external_types(component)
+    out_type, in_type, _ = KC.twopi_external_propagator_types(component)
     out_anchor = KC._twopi_fourier_out_anchor(outer.cut, c5_weak_ψ, out_type)
     in_anchor = KC._twopi_fourier_in_anchor(outer.cut, c5_weak_ψ, in_type)
     source = KC.Diagram(
@@ -202,10 +202,10 @@ function c5_weak_attach_bubble(outer_hs, bubble)
 end
 
 function c5_weak_anchored_sunset(outer, contractions)
-    component = KC._twopi_physical_component(
-        KC.keldysh_index(outer.cut.in), KC.keldysh_index(outer.cut.out)
+    component = KC.self_energy_physical_component(
+        c5_weak_ψ, KC.keldysh_index(outer.cut.in), KC.keldysh_index(outer.cut.out)
     )
-    out_type, in_type = KC._twopi_fourier_external_types(component)
+    out_type, in_type, _ = KC.twopi_external_propagator_types(component)
     out_anchor = KC._twopi_fourier_out_anchor(outer.cut, c5_weak_ψ, out_type)
     in_anchor = KC._twopi_fourier_in_anchor(outer.cut, c5_weak_ψ, in_type)
     source = KC.Diagram(
@@ -254,7 +254,7 @@ function c5_weak_expand_component(
                 bubble.kind === Ωkind || continue
                 contractions = KC.Contraction{Boson}[atomic]
                 append!(contractions, c5_weak_attach_bubble(hs, bubble))
-                KC._twopi_internal_is_physical(contractions) || continue
+                KC._twopi_nambu_internal_is_physical(contractions) || continue
                 sunset, kinematic = c5_weak_anchored_sunset(outer, contractions)
                 coefficient = -outer.coefficient * response_coefficient * bubble.coefficient
                 KC._push_fourier!(result, sunset, coefficient, kinematic)

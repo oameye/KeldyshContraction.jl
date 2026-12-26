@@ -34,15 +34,6 @@ function Diagram(edges::FixedVector{E,Edge{S}}, ::Val{E2}) where {S<:Statistics,
     return Diagram{S,E,E2}(edges, topology)
 end
 
-function Diagram(
-    d::Diagram{S,E1,E2}, momenta::FixedVector{E1,Momenta}
-) where {S<:Statistics,E1,E2}
-    contractions = FixedVector{E1,Edge{S}}(
-        Edge(c, m) for (c, m) in zip(d.contractions, momenta)
-    )
-    return Diagram{S,E1,E2}(contractions, d.topology)
-end
-
 function Base.isequal(d1::Diagram{S,E1,E2}, d2::Diagram{S,E1,E2}) where {S,E1,E2}
     return isequal(contractions(d1), contractions(d2))
 end
@@ -50,7 +41,6 @@ Base.:(==)(d1::Diagram{S,E1,E2}, d2::Diagram{S,E1,E2}) where {S,E1,E2} = isequal
 Base.hash(d::Diagram, h::UInt) = hash(contractions(d), h)
 contractions(d::Diagram) = d.contractions
 topology(d::Diagram) = d.topology
-momenta(d::Diagram) = map(momenta, d.contractions)
 topology_length(x::Int) = max(0, x - 4) # TODO review this
 
 Base.isempty(d::Diagram) = isempty(d.contractions)
