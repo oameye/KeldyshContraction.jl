@@ -171,3 +171,133 @@ function linearize_external_spectral_collision(
         wigner_context(collision),
     )
 end
+
+function _collect_finite_width_lines!(
+    seen::Set{SpectralLineIdentity{S}},
+    expr::FiniteWidthFrequencyExpression{C,S},
+    target::FieldFamily{S},
+) where {C<:Number,S<:Statistics}
+    for (term, _) in expr
+        kind = finite_width_reduction_kind(term)
+        if kind === FiniteWidthFactorized
+            for factor in spectral_factors(finite_width_spectral_reduction(term))
+                push!(seen, spectral_line(factor))
+            end
+            push!(seen, _finite_width_external_spectral_line(term, target))
+        elseif kind === FiniteWidthConvolution
+            conv = finite_width_convolution_reduction(term)
+            for line in convolution_pivot_lines(conv)
+                push!(seen, line)
+            end
+            push!(seen, convolution_dependent_line(conv))
+            push!(seen, convolution_external_line(conv))
+        end
+    end
+    return seen
+end
+
+function _collect_finite_width_atoms!(
+    seen::Set{OccupationAtom{S}},
+    expr::FiniteWidthFrequencyExpression{C,S},
+    target::FieldFamily{S},
+    include_external::Bool,
+) where {C<:Number,S<:Statistics}
+    for (term, _) in expr
+        finite_width_reduction_kind(term) === FiniteWidthUnsupported && continue
+        stat = _collision_statistical_monomial(
+            finite_width_source_term(term), target, include_external
+        )
+        for atom in stat
+            push!(seen, OccupationAtom{S}(atom.family, atom.momentum))
+        end
+    end
+    return seen
+end
+
+@inline function _to_spectral_variation(::Type{R}, v::NTuple{3,<:Real}) where {R<:Real}
+    return LorentzianSpectralDataVariation{R}(
+        convert(R, v[1]), convert(R, v[2]), convert(R, v[3])
+    )
+end
+@inline function _to_spectral_variation(
+    ::Type{R}, v::LorentzianSpectralDataVariation
+) where {R<:Real}
+    return LorentzianSpectralDataVariation{R}(
+        convert(R, v.energy), convert(R, v.linewidth), convert(R, v.residue)
+    )
+end
+
+function _build_occupation_spectral_response(
+    collision::FiniteWidthFrequencyCollision{C,S}, response_fn::F, ::Type{R}
+)::OccupationSpectralResponse{R,S} where {C<:Number,S<:Statistics,F,R<:Real}
+    target = target_family(collision)
+    lines = Set{SpectralLineIdentity{S}}()
+    _collect_finite_width_lines!(lines, collision_offset(collision), target)
+    _collect_finite_width_lines!(
+        lines, collision_distribution_coefficient(collision), target
+    )
+    atoms = Set{OccupationAtom{S}}()
+    _collect_finite_width_atoms!(atoms, collision_offset(collision), target, false)
+    _collect_finite_width_atoms!(
+        atoms, collision_distribution_coefficient(collision), target, true
+    )
+
+    entries = Pair{OccupationAtom{S},LorentzianSpectralModelVariation{R,S}}[]
+    sizehint!(entries, length(atoms))
+    for atom in atoms
+        line_map = Dict{SpectralLineIdentity{S},LorentzianSpectralDataVariation{R}}()
+        sizehint!(line_map, length(lines))
+        for line in lines
+            line_map[line] = _to_spectral_variation(R, response_fn(atom, line))
+        end
+        push!(entries, atom => LorentzianSpectralModelVariation{R,S}(line_map))
+    end
+    return OccupationSpectralResponse{R,S}(entries)
+end
+
+"""
+    LorentzianSpectralModel(f, collision::FiniteWidthFrequencyCollision)
+    LorentzianSpectralModel(data::LorentzianSpectralData, collision::FiniteWidthFrequencyCollision)
+
+Construct a [`LorentzianSpectralModel`](@ref) for every resolved spectral line appearing in
+`collision` (including the external line), either via a callback
+`f(line) -> LorentzianSpectralData` (compatible with Julia `do` blocks) or by assigning a
+uniform `LorentzianSpectralData` to every line.
+"""
+function LorentzianSpectralModel(
+    f::F, collision::FiniteWidthFrequencyCollision{C,S}
+) where {F,C<:Number,S<:Statistics}
+    target = target_family(collision)
+    seen = Set{SpectralLineIdentity{S}}()
+    _collect_finite_width_lines!(seen, collision_offset(collision), target)
+    _collect_finite_width_lines!(
+        seen, collision_distribution_coefficient(collision), target
+    )
+    isempty(seen) && throw(
+        ArgumentError(
+            "cannot build LorentzianSpectralModel from a FiniteWidthFrequencyCollision with no resolved spectral lines",
+        ),
+    )
+    first_line = first(seen)
+    first_data = f(first_line)
+    first_data isa LorentzianSpectralData || throw(
+        ArgumentError(
+            "LorentzianSpectralModel builder callback must return LorentzianSpectralData, got $(typeof(first_data))",
+        ),
+    )
+    D = typeof(first_data)
+    data = Dict{SpectralLineIdentity{S},D}()
+    sizehint!(data, length(seen))
+    data[first_line] = first_data
+    for line in seen
+        isequal(line, first_line) && continue
+        data[line] = f(line)
+    end
+    return LorentzianSpectralModel(data)
+end
+
+function LorentzianSpectralModel(
+    data::LorentzianSpectralData, collision::FiniteWidthFrequencyCollision
+)
+    return LorentzianSpectralModel(_ -> data, collision)
+end

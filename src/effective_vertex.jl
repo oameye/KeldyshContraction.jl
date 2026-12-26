@@ -76,6 +76,7 @@ Base.isempty(Γ::EffectiveVertex) = isempty(Γ.diagrams)
 Base.iszero(Γ::EffectiveVertex) = isempty(Γ.diagrams)
 Base.iterate(Γ::EffectiveVertex) = iterate(Γ.diagrams)
 Base.iterate(Γ::EffectiveVertex, state) = iterate(Γ.diagrams, state)
+Base.pairs(Γ::EffectiveVertex) = pairs(Γ.diagrams)
 
 function Base.isequal(
     a::EffectiveVertex{C,S,O,N,E,E2}, b::EffectiveVertex{C,S,O,N,E,E2}

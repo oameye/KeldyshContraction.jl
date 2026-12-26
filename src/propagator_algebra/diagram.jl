@@ -160,6 +160,7 @@ Base.:*(diagrams::Diagrams, prefactor::Number) = prefactor * diagrams
 
 Base.iterate(collection::Diagrams) = iterate(collection.diagrams)
 Base.iterate(collection::Diagrams, state) = iterate(collection.diagrams, state)
+Base.pairs(collection::Diagrams) = pairs(collection.diagrams)
 Base.length(collection::Diagrams) = length(collection.diagrams)
 Base.eltype(::Type{Diagrams{C,S,E1,E2}}) where {C,S,E1,E2} = Pair{Diagram{S,E1,E2},C}
 
@@ -340,7 +341,7 @@ function adjoint_diagram(
         kept = Contraction{S}[canonical[i] for i in 1:(length(canonical) - added)]
         endpoint_sign = _canonicalize_symmetric_endpoints!(kept)
         prefactor′ *= endpoint_sign
-        Edge{S}[Edge(c.out, c.in, _nambu_propagator_type(c)) for c in kept]
+        Edge{S}[Edge(c.out, c.in, propagator_type(c)) for c in kept]
     end
 
     sorted_adjoint_edges = sort(collect(adjoint_edges); by=sort_by_position_and_type)
@@ -369,56 +370,6 @@ function canonical_topology(
     edges::FixedVector{E,Edge{S}}, ::Val{E2}
 ) where {S<:Statistics,E,E2}
     return topology_signature(edges, Val(E2))
-end
-
-"""
-Compute multiplicity of the edges between two different vertices in the bulk.
-The resulting vector is a signature for the topology of the diagram.
-"""
-function bulk_multiplicity(edges::AbstractArray{Tuple{Int8,Int8}})
-    edges = filter(is_not_equal_time_bulk_edge, edges)
-
-    vert = vertices(edges)
-    m = max_edges(length(vert))
-
-    mult = zeros(Int, m)
-    for edge in edges
-        idx = edge_to_index(edge[1], edge[2], length(vert))
-        mult[idx] += 1
-    end
-    return mult
-end
-function bulk_multiplicity(vs::AbstractArray{<:Edge})
-    return bulk_multiplicity(map(integer_positions, vs))
-end
-
-function bulk_multiplicity(edges::AbstractArray{Tuple{Int8,Int8}}, ::Val{E2}) where {E2}
-    edges = filter(is_not_equal_time_bulk_edge, edges)
-
-    vert = vertices(edges)
-    m = max_edges(length(vert))
-    @assert m == E2 "The supplied Val{topology} must match the topology size"
-
-    if iszero(E2)
-        mult = SmallCollections.MutableFixedVector{0,Int}(undef)
-    else
-        mult = SmallCollections.MutableFixedVector{E2,Int}(0 for _ in 1:E2)
-    end
-    for edge in edges
-        idx = edge_to_index(edge[1], edge[2], length(vert))
-        mult[idx] += 1
-    end
-    return SmallCollections.FixedVector(mult)
-end
-
-function bulk_multiplicity(vs::AbstractArray{<:Edge}, ::Val{E2}) where {E2}
-    return bulk_multiplicity(map(integer_positions, vs), Val(E2))
-end
-
-max_edges(n::Integer)::Integer = n * (n - 1) ÷ 2
-
-function is_not_equal_time_bulk_edge(edge)
-    return !(typemin(Int8) ∈ edge) && !(typemax(Int8) ∈ edge) && !isequal(edge[1], edge[2])
 end
 
 function topologies(ds::Diagrams{C,S,E1,E2}) where {C<:Number,S<:Statistics,E1,E2}

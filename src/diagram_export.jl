@@ -56,7 +56,7 @@ function _propagator_component_label(pt::PropagatorType.T)::String
 end
 
 function _contraction_component_label(c::Contraction)::String
-    if _nambu_structural_zero(c)
+    if is_structural_zero(c)
         if is_bosonic(c.out)
             return "qq"
         end
@@ -64,7 +64,7 @@ function _contraction_component_label(c::Contraction)::String
         k_in = keldysh_index(c.in) === One ? "1" : "2"
         return string(k_out, k_in)
     end
-    return _propagator_component_label(_nambu_propagator_type(c))
+    return _propagator_component_label(propagator_type(c))
 end
 
 function _position_label(p::Position)::String

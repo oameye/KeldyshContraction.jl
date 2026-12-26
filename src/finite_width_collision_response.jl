@@ -222,6 +222,21 @@ function Base.isempty(response::FiniteWidthLinearization)
            isempty(response.unsupported_distribution)
 end
 
+function resolved_only(
+    response::FiniteWidthLinearization{C,S,O,E1,E2,G,Ctx,Mode}
+) where {C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext,Mode}
+    return FiniteWidthLinearization{C,S,O,E1,E2,G,Ctx,Mode}(
+        copy(response.terms),
+        copy(response.occupation),
+        copy(response.spectral),
+        Dict{FiniteWidthFrequencyTerm{S,E1,E2},C}(),
+        Dict{FiniteWidthFrequencyTerm{S,E1,E2},C}(),
+        response.target,
+        response.parameter,
+        response.context,
+    )
+end
+
 function Base.isequal(
     a::FiniteWidthLinearization{C1,S,O1,E1a,E2a,G1,Ctx1,M1},
     b::FiniteWidthLinearization{C2,S,O2,E1b,E2b,G2,Ctx2,M2},

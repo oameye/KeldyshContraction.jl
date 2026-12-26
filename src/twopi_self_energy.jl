@@ -56,6 +56,16 @@ struct TwoPISelfEnergyFunctional{C<:Number,S<:Statistics,O,E,E2}
     parameter::ParameterMonomial
     "Field family with respect to whose full propagator Γ₂ was differentiated."
     target::FieldFamily{S}
+    "Nambu channel (`:normal`, `:normal_transpose`, `:anomalous`, or `:anomalous_bar`)."
+    channel::Symbol
+end
+
+function TwoPISelfEnergyFunctional{C,S,O,E,E2}(
+    diagrams::Dict{TwoPISelfEnergyDiagram{S,E,E2},C},
+    parameter::ParameterMonomial,
+    target::FieldFamily{S},
+) where {C<:Number,S<:Statistics,O,E,E2}
+    return TwoPISelfEnergyFunctional{C,S,O,E,E2}(diagrams, parameter, target, :normal)
 end
 
 order(::TwoPISelfEnergyFunctional{C,S,O}) where {C,S,O} = O
@@ -66,6 +76,7 @@ Base.length(Σ::TwoPISelfEnergyFunctional) = length(Σ.diagrams)
 Base.iszero(Σ::TwoPISelfEnergyFunctional) = isempty(Σ.diagrams)
 Base.iterate(Σ::TwoPISelfEnergyFunctional) = iterate(Σ.diagrams)
 Base.iterate(Σ::TwoPISelfEnergyFunctional, state) = iterate(Σ.diagrams, state)
+Base.pairs(Σ::TwoPISelfEnergyFunctional) = pairs(Σ.diagrams)
 
 """Return a copy of the exact formal 2PI self-energy derivative terms."""
 twopi_self_energy_terms(Σ::TwoPISelfEnergyFunctional) = copy(Σ.diagrams)
@@ -73,7 +84,8 @@ twopi_self_energy_terms(Σ::TwoPISelfEnergyFunctional) = copy(Σ.diagrams)
 function Base.isequal(
     a::TwoPISelfEnergyFunctional{C,S,O,E,E2}, b::TwoPISelfEnergyFunctional{C,S,O,E,E2}
 ) where {C<:Number,S<:Statistics,O,E,E2}
-    return isequal(a.diagrams, b.diagrams) &&
+    return a.channel === b.channel &&
+           isequal(a.diagrams, b.diagrams) &&
            isequal(a.parameter, b.parameter) &&
            isequal(a.target, b.target)
 end
@@ -84,7 +96,8 @@ function Base.:(==)(
 end
 function Base.hash(Σ::TwoPISelfEnergyFunctional, h::UInt)
     return hash(
-        TwoPISelfEnergyFunctional, hash(Σ.target, hash(Σ.parameter, hash(Σ.diagrams, h)))
+        TwoPISelfEnergyFunctional,
+        hash(Σ.channel, hash(Σ.target, hash(Σ.parameter, hash(Σ.diagrams, h)))),
     )
 end
 
@@ -149,61 +162,6 @@ function _twopi_canonical_cut(
     return diagram
 end
 
-function _nambu_visit_causal_position(
-    vs::AbstractVector{<:Contraction}, current::Int8, visited::UInt128, active::UInt128
-)::Tuple{Bool,UInt128}
-    current_bit = causal_position_bit(current)
-    visited |= current_bit
-    active |= current_bit
-
-    for contraction in vs
-        pt = _nambu_propagator_type(contraction)
-        is_causal_propagator(pt) || continue
-
-        pos = integer_positions(contraction)
-        source, destination = is_retarded(pt) ? (pos[2], pos[1]) : pos
-        source == destination && continue
-        source == current || continue
-
-        destination_bit = causal_position_bit(destination)
-        !iszero(active & destination_bit) && return true, visited
-        if iszero(visited & destination_bit)
-            has_loop, visited = _nambu_visit_causal_position(
-                vs, destination, visited, active
-            )
-            has_loop && return true, visited
-        end
-    end
-    return false, visited
-end
-
-function _nambu_has_zero_loop(vs::AbstractVector{<:Contraction})::Bool
-    visited = zero(UInt128)
-    self_positions = zero(UInt128)
-    for contraction in vs
-        pt = _nambu_propagator_type(contraction)
-        is_causal_propagator(pt) || continue
-
-        pos = integer_positions(contraction)
-        source, destination = is_retarded(pt) ? (pos[2], pos[1]) : pos
-        if source == destination
-            source_bit = causal_position_bit(source)
-            !iszero(self_positions & source_bit) && return true
-            self_positions |= source_bit
-            continue
-        end
-
-        source_bit = causal_position_bit(source)
-        if iszero(visited & source_bit)
-            has_loop, visited = _nambu_visit_causal_position(
-                vs, source, visited, zero(UInt128)
-            )
-            has_loop && return true
-        end
-    end
-    return false
-end
-
 function _twopi_nambu_internal_is_physical(
     contractions::AbstractVector{C}
 )::Bool where {C<:Contraction}
@@ -211,36 +169,17 @@ function _twopi_nambu_internal_is_physical(
         c_con = c::Contraction
         same_field_family(c_con.out, c_con.in) || return false
         is_physical_propagator(c_con) || return false
-        _nambu_structural_zero(c_con) && return false
-        if isequal(position(c_con.out), position(c_con.in)) && is_bulk(c_con)
-            diff_reg = subtraction(regularisations(c_con))
-            pt = _nambu_propagator_type(c_con)
-            if diff_reg < 0 && pt === PropagatorType.Retarded
-                return false
-            elseif diff_reg > 0 && pt === PropagatorType.Advanced
-                return false
-            end
-        end
+        is_structural_zero(c_con) && return false
+        regular(c_con) || return false
     end
-    return !_nambu_has_zero_loop(contractions)
+    return !has_zero_loop(contractions)
 end
 
-function _twopi_nambu_external_is_physical(
+@inline function _twopi_nambu_external_is_physical(
     row::KeldyshIndex.T, column::KeldyshIndex.T, target::FieldFamily, channel::Symbol
 )::Bool
-    if is_bosonic(target)
-        return !(row === Classical && column === Classical)
-    elseif is_self_conjugate(target)
-        return !(row === One && column === One)
-    elseif channel === :normal
-        return !(row === Two && column === One)
-    elseif channel === :normal_transpose
-        return !(row === One && column === Two)
-    elseif channel === :anomalous
-        return !(row === Two && column === Two)
-    else
-        return !(row === One && column === One)
-    end
+    return self_energy_physical_component(target, row, column, channel) !==
+           PhysicalComponent.Zero
 end
 
 # KC represents a complex bosonic propagator as one oriented ψ -> ψ̄ line. In this
@@ -461,7 +400,9 @@ function _twopi_self_energy_impl(
             end
         end
     end
-    return TwoPISelfEnergyFunctional{C,S,O,E - 1,E2}(diagrams, parameters(Γ), target)
+    return TwoPISelfEnergyFunctional{C,S,O,E - 1,E2}(
+        diagrams, parameters(Γ), target, channel
+    )
 end
 
 """
@@ -666,6 +607,33 @@ function NambuSelfEnergy(Γ::TwoPIEffectiveAction; physical::Bool=true)
     return nambu_twopi_self_energy(Γ, only(families); physical)
 end
 
+function _physical_project_nambu_block(
+    Σ::TwoPISelfEnergyFunctional{C,S,O,E,E2}
+) where {C<:Number,S<:Statistics,O,E,E2}
+    filtered = Dict{TwoPISelfEnergyDiagram{S,E,E2},C}()
+    target = target_family(Σ)
+    for (diag, coeff) in Σ
+        _twopi_nambu_external_is_physical(diag.row, diag.column, target, Σ.channel) ||
+            continue
+        _twopi_nambu_internal_is_physical(diag.contractions) || continue
+        filtered[diag] = coeff
+    end
+    return TwoPISelfEnergyFunctional{C,S,O,E,E2}(filtered, parameters(Σ), target, Σ.channel)
+end
+
+function physical_project(
+    Σ::NambuTwoPISelfEnergy{C,S,O,E,E2}
+) where {C<:Number,S<:Statistics,O,E,E2}
+    return NambuTwoPISelfEnergy{C,S,O,E,E2}(
+        _physical_project_nambu_block(Σ.normal),
+        _physical_project_nambu_block(Σ.anomalous),
+        _physical_project_nambu_block(Σ.anomalous_bar),
+        _physical_project_nambu_block(Σ.normal_transpose),
+        Σ.parameter,
+        Σ.target,
+    )
+end
+
 """
     physical_self_energy(Σ₂PI)
 
@@ -690,13 +658,13 @@ function physical_self_energy(
     target = target_family(Σ)
     for (formal_diagram, coefficient) in Σ
         component = self_energy_physical_component(
-            target, formal_diagram.row, formal_diagram.column
+            target, formal_diagram.row, formal_diagram.column, Σ.channel
         )
         component === PhysicalComponent.Zero && continue
         internal = formal_diagram.contractions
         _twopi_nambu_internal_is_physical(internal) || continue
         E > 0 || throw(ArgumentError("cannot project a zero-line 2PI self-energy diagram"))
-        edges = Edge{S}[Edge(c.out, c.in, _nambu_propagator_type(c)) for c in internal]
+        edges = Edge{S}[Edge(c.out, c.in, propagator_type(c)) for c in internal]
         diagram = Diagram(edges, Val(E), Val(E2))
         if component === PhysicalComponent.Retarded
             push!(components[PropagatorType.Retarded], diagram, coefficient)

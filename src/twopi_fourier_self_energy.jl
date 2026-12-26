@@ -3,7 +3,7 @@ function _twopi_fourier_out_anchor(
 ) where {S<:Statistics}
     for index in basis_indices(keldysh_basis(target))
         candidate = Contraction(target[index](Out()), cut.in)
-        _nambu_structural_zero(candidate) && continue
+        is_structural_zero(candidate) && continue
         propagator_type(candidate) === desired && return candidate
     end
     return error("could not construct the requested outgoing 2PI Fourier anchor")
@@ -14,7 +14,7 @@ function _twopi_fourier_in_anchor(
 ) where {S<:Statistics}
     for index in basis_indices(keldysh_basis(target))
         candidate = Contraction(cut.out, bar(target[index])(In()))
-        _nambu_structural_zero(candidate) && continue
+        is_structural_zero(candidate) && continue
         propagator_type(candidate) === desired && return candidate
     end
     return error("could not construct the requested incoming 2PI Fourier anchor")
@@ -40,7 +40,7 @@ function _twopi_fourier_anchored_diagram(
     push!(anchored, _twopi_fourier_in_anchor(cut, target, in_type))
     canonical = canonicalize(anchored)
     endpoint_sign = _canonicalize_symmetric_endpoints!(canonical)
-    edges = Edge{S}[Edge(c.out, c.in, _nambu_propagator_type(c)) for c in canonical]
+    edges = Edge{S}[Edge(c.out, c.in, propagator_type(c)) for c in canonical]
     return Diagram(edges, Val(E + 1), Val(ST)), endpoint_sign
 end
 

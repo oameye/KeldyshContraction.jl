@@ -72,6 +72,25 @@ function Base.isempty(collision::ReducedFrequencyCollision)
            isempty(collision.unresolved)
 end
 
+"""
+    resolved_only(x)
+
+Explicitly opt in to dropping unresolved/blocked branches from a frequency-reduced or
+finite-width collision object, retaining only the analytically resolved sectors.
+"""
+function resolved_only(
+    result::ReducedFrequencyCollision{C,S,O,E1,E2,G,Ctx}
+) where {C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext}
+    return ReducedFrequencyCollision{C,S,O,E1,E2,G,Ctx}(
+        copy(result.regular),
+        Dict{TrotterFrequencyGroupKey{S},TrotterFrequencyBlockedContribution{C,S}}(),
+        TrotterFrequencyState{C,S,E1,E2}[],
+        result.target,
+        result.parameter,
+        result.context,
+    )
+end
+
 function Base.isequal(
     a::ReducedFrequencyCollision{C1,S,O1,E1a,E2a,G1,Ctx1},
     b::ReducedFrequencyCollision{C2,S,O2,E1b,E2b,G2,Ctx2},
@@ -322,6 +341,11 @@ wigner_context(expression::OccupationReducedExpression) = expression.context
 occupation_reduced_terms(expression::OccupationReducedExpression) = expression.terms
 Base.length(expression::OccupationReducedExpression) = length(expression.terms)
 Base.isempty(expression::OccupationReducedExpression) = isempty(expression.terms)
+Base.pairs(expression::OccupationReducedExpression) = pairs(expression.terms)
+Base.iterate(expression::OccupationReducedExpression) = iterate(expression.terms)
+function Base.iterate(expression::OccupationReducedExpression, state)
+    return iterate(expression.terms, state)
+end
 
 function Base.isequal(
     a::OccupationReducedExpression{C1,S,O1,G1,Ctx1},

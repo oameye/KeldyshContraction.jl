@@ -32,6 +32,14 @@ end
     AnomalousBar = 2
 end
 
+# Internal propagator tag used by R/A/K/spectral edges.
+@enumx PropagatorType begin
+    Keldysh
+    Advanced
+    Retarded
+    Spectral
+end
+
 @inline keldysh_basis(::Type{Boson})::KeldyshBasis.T = KeldyshBasis.BosonRAK
 @inline keldysh_basis(::Type{Fermion})::KeldyshBasis.T = KeldyshBasis.LarkinOvchinnikov
 @inline keldysh_basis(::FieldFamily{Boson})::KeldyshBasis.T = KeldyshBasis.BosonRAK
@@ -52,8 +60,77 @@ end
     return basis === KeldyshBasis.BosonRAK ? (Classical, Quantum) : (One, Two)
 end
 
+@inline function pairing_kind(out::Field, in::Field)::PairingKind.T
+    if is_self_conjugate(out) || (is_unbarred(out) && is_barred(in))
+        return PairingKind.Normal
+    elseif is_unbarred(out) && is_unbarred(in)
+        return PairingKind.Anomalous
+    else
+        return PairingKind.AnomalousBar
+    end
+end
+
+@inline function is_structural_zero(
+    basis::KeldyshBasis.T, pairing::PairingKind.T, k1::KeldyshIndex.T, k2::KeldyshIndex.T
+)::Bool
+    if basis === KeldyshBasis.BosonRAK
+        return k1 === Quantum && k2 === Quantum
+    elseif basis === KeldyshBasis.MajoranaRAK
+        return k1 === Two && k2 === Two
+    elseif pairing === PairingKind.Normal
+        return k1 === Two && k2 === One
+    elseif pairing === PairingKind.Anomalous
+        return k1 === Two && k2 === Two
+    else
+        return k1 === One && k2 === One
+    end
+end
+
+@inline function is_structural_zero(out::Field{S}, in::Field{S})::Bool where {S<:Statistics}
+    return is_structural_zero(
+        keldysh_basis(out), pairing_kind(out, in), keldysh_index(out), keldysh_index(in)
+    )
+end
+
+@inline function keldysh_propagator_type(
+    basis::KeldyshBasis.T, pairing::PairingKind.T, k1::KeldyshIndex.T, k2::KeldyshIndex.T
+)::PropagatorType.T
+    if basis === KeldyshBasis.BosonRAK
+        if k1 === Classical
+            return k2 === Classical ? PropagatorType.Keldysh : PropagatorType.Retarded
+        elseif k2 === Classical
+            return PropagatorType.Advanced
+        end
+        return throw(ArgumentError("the bosonic (Quantum, Quantum) propagator is zero"))
+    elseif basis === KeldyshBasis.MajoranaRAK || pairing === PairingKind.Anomalous
+        if k1 === One
+            return k2 === One ? PropagatorType.Keldysh : PropagatorType.Retarded
+        elseif k2 === One
+            return PropagatorType.Advanced
+        end
+        return throw(ArgumentError("the symmetric (Two, Two) propagator is zero"))
+    elseif pairing === PairingKind.Normal
+        if k1 === One
+            return k2 === One ? PropagatorType.Retarded : PropagatorType.Keldysh
+        elseif k2 === Two
+            return PropagatorType.Advanced
+        end
+        return throw(ArgumentError("the fermionic (Two, One) propagator is zero"))
+    else
+        if k1 === Two
+            return k2 === Two ? PropagatorType.Keldysh : PropagatorType.Retarded
+        elseif k2 === Two
+            return PropagatorType.Advanced
+        end
+        return throw(ArgumentError("the anomalous-bar (One, One) propagator is zero"))
+    end
+end
+
 @inline function self_energy_physical_component(
-    basis::KeldyshBasis.T, row::KeldyshIndex.T, column::KeldyshIndex.T
+    basis::KeldyshBasis.T,
+    row::KeldyshIndex.T,
+    column::KeldyshIndex.T,
+    channel::Symbol=:normal,
 )::PhysicalComponent.T
     if is_symmetric_rak(basis)
         c_idx, q_idx = basis_indices(basis)
@@ -67,7 +144,7 @@ end
             return PhysicalComponent.Keldysh
         end
         return error("unknown symmetric RAK self-energy component")
-    else
+    elseif channel === :normal
         if row === Two && column === One
             return PhysicalComponent.Zero
         elseif row === One && column === One
@@ -77,14 +154,83 @@ end
         elseif row === One && column === Two
             return PhysicalComponent.Keldysh
         end
-        return error("unknown Larkin-Ovchinnikov self-energy component")
+    elseif channel === :normal_transpose
+        if row === One && column === Two
+            return PhysicalComponent.Zero
+        elseif row === One && column === One
+            return PhysicalComponent.Retarded
+        elseif row === Two && column === Two
+            return PhysicalComponent.Advanced
+        elseif row === Two && column === One
+            return PhysicalComponent.Keldysh
+        end
+    elseif channel === :anomalous
+        if row === Two && column === Two
+            return PhysicalComponent.Zero
+        elseif row === One && column === Two
+            return PhysicalComponent.Retarded
+        elseif row === Two && column === One
+            return PhysicalComponent.Advanced
+        elseif row === One && column === One
+            return PhysicalComponent.Keldysh
+        end
+    else
+        if row === One && column === One
+            return PhysicalComponent.Zero
+        elseif row === Two && column === One
+            return PhysicalComponent.Retarded
+        elseif row === One && column === Two
+            return PhysicalComponent.Advanced
+        elseif row === Two && column === Two
+            return PhysicalComponent.Keldysh
+        end
     end
+    return error("unknown Larkin-Ovchinnikov self-energy component")
 end
 
 @inline function self_energy_physical_component(
-    target::FieldFamily, row::KeldyshIndex.T, column::KeldyshIndex.T
+    target::FieldFamily,
+    row::KeldyshIndex.T,
+    column::KeldyshIndex.T,
+    channel::Symbol=:normal,
 )::PhysicalComponent.T
-    return self_energy_physical_component(keldysh_basis(target), row, column)
+    return self_energy_physical_component(keldysh_basis(target), row, column, channel)
+end
+
+@inline function self_energy_keldysh_indices(
+    basis::KeldyshBasis.T, prop_type::PropagatorType.T
+)::Tuple{KeldyshIndex.T,KeldyshIndex.T}
+    if is_symmetric_rak(basis)
+        c_idx, q_idx = basis_indices(basis)
+        if prop_type === PropagatorType.Retarded
+            return (q_idx, c_idx)
+        elseif prop_type === PropagatorType.Advanced
+            return (c_idx, q_idx)
+        else
+            return (q_idx, q_idx)
+        end
+    else
+        if prop_type === PropagatorType.Retarded
+            return (One, One)
+        elseif prop_type === PropagatorType.Advanced
+            return (Two, Two)
+        else
+            return (One, Two)
+        end
+    end
+end
+
+function twopi_external_propagator_types(component::PhysicalComponent.T)
+    if component === PhysicalComponent.Retarded
+        return PropagatorType.Retarded, PropagatorType.Keldysh, PropagatorType.Retarded
+    elseif component === PhysicalComponent.Advanced
+        return PropagatorType.Keldysh, PropagatorType.Advanced, PropagatorType.Advanced
+    elseif component === PhysicalComponent.Keldysh
+        return PropagatorType.Retarded, PropagatorType.Advanced, PropagatorType.Keldysh
+    end
+    return throw(
+        ArgumentError("structural zero self-energy component has no physical external legs")
+    )
 end
 
 function assemble_keldysh_matrix(

@@ -757,6 +757,11 @@ wigner_context(expression::LoopQuotientedExpression) = expression.context
 loop_quotient_terms(expression::LoopQuotientedExpression) = expression.terms
 Base.length(expression::LoopQuotientedExpression) = length(expression.terms)
 Base.isempty(expression::LoopQuotientedExpression) = isempty(expression.terms)
+Base.pairs(expression::LoopQuotientedExpression) = pairs(expression.terms)
+Base.iterate(expression::LoopQuotientedExpression) = iterate(expression.terms)
+function Base.iterate(expression::LoopQuotientedExpression, state)
+    return iterate(expression.terms, state)
+end
 
 function Base.isequal(
     a::LoopQuotientedExpression{C1,S,O1,G1,Ctx1},
@@ -804,6 +809,26 @@ wigner_context(kernel::CollisionKernel) = kernel.context
 collision_kernel_terms(kernel::CollisionKernel) = kernel.terms
 Base.length(kernel::CollisionKernel) = length(kernel.terms)
 Base.isempty(kernel::CollisionKernel) = isempty(kernel.terms)
+Base.pairs(kernel::CollisionKernel) = pairs(kernel.terms)
+Base.iterate(kernel::CollisionKernel) = iterate(kernel.terms)
+Base.iterate(kernel::CollisionKernel, state) = iterate(kernel.terms, state)
+
+function Base.isequal(
+    a::CollisionKernel{C1,S,O1,G1,Ctx1}, b::CollisionKernel{C2,S,O2,G2,Ctx2}
+) where {C1,C2,S,O1,O2,G1,G2,Ctx1,Ctx2}
+    return O1 == O2 &&
+           G1 == G2 &&
+           isequal(a.terms, b.terms) &&
+           isequal(a.target, b.target) &&
+           isequal(a.parameter, b.parameter) &&
+           isequal(a.context, b.context)
+end
+function Base.:(==)(a::CollisionKernel{C1,S}, b::CollisionKernel{C2,S}) where {C1,C2,S}
+    return isequal(a, b)
+end
+function Base.hash(k::CollisionKernel{C,S,O,G}, h::UInt) where {C,S,O,G}
+    return hash(CollisionKernel, hash((O, G, k.terms, k.target, k.parameter, k.context), h))
+end
 
 function _active_loop_slots(
     sector::CollisionKernelSector{S}, monomial::OccupationMonomial{S}

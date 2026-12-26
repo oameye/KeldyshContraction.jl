@@ -129,6 +129,20 @@ function Base.eltype(::Type{BackgroundOccupationLinearization{C,S}}) where {C,S}
 end
 Base.IteratorSize(::Type{<:BackgroundOccupationLinearization}) = Base.HasLength()
 
+function Base.isequal(
+    a::BackgroundOccupationLinearization{C1,S}, b::BackgroundOccupationLinearization{C2,S}
+) where {C1,C2,S}
+    return isequal(a.terms, b.terms)
+end
+function Base.:(==)(
+    a::BackgroundOccupationLinearization{C1,S}, b::BackgroundOccupationLinearization{C2,S}
+) where {C1,C2,S}
+    return isequal(a, b)
+end
+function Base.hash(l::BackgroundOccupationLinearization, h::UInt)
+    return hash(BackgroundOccupationLinearization, hash(l.terms, h))
+end
+
 """Return the exact variation-channel coefficients evaluated at the background state."""
 function background_occupation_linearization_terms(
     linearization::BackgroundOccupationLinearization
@@ -180,6 +194,35 @@ end
 
 Base.length(kernel::BackgroundLinearizedCollisionKernel) = length(kernel.terms)
 Base.isempty(kernel::BackgroundLinearizedCollisionKernel) = isempty(kernel.terms)
+Base.pairs(kernel::BackgroundLinearizedCollisionKernel) = pairs(kernel.terms)
+Base.iterate(kernel::BackgroundLinearizedCollisionKernel) = iterate(kernel.terms)
+function Base.iterate(kernel::BackgroundLinearizedCollisionKernel, state)
+    return iterate(kernel.terms, state)
+end
+
+function Base.isequal(
+    a::BackgroundLinearizedCollisionKernel{C1,S,O1,G1,Ctx1},
+    b::BackgroundLinearizedCollisionKernel{C2,S,O2,G2,Ctx2},
+) where {C1,C2,S,O1,O2,G1,G2,Ctx1,Ctx2}
+    return O1 == O2 &&
+           G1 == G2 &&
+           isequal(a.terms, b.terms) &&
+           isequal(a.target, b.target) &&
+           isequal(a.parameter, b.parameter) &&
+           isequal(a.context, b.context)
+end
+function Base.:(==)(
+    a::BackgroundLinearizedCollisionKernel{C1,S},
+    b::BackgroundLinearizedCollisionKernel{C2,S},
+) where {C1,C2,S}
+    return isequal(a, b)
+end
+function Base.hash(k::BackgroundLinearizedCollisionKernel{C,S,O,G}, h::UInt) where {C,S,O,G}
+    return hash(
+        BackgroundLinearizedCollisionKernel,
+        hash((O, G, k.terms, k.target, k.parameter, k.context), h),
+    )
+end
 
 """
 Evaluate a symbolic linearized collision kernel at a supplied occupation background.

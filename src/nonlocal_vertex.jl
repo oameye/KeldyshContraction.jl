@@ -1084,3 +1084,25 @@ function evaluate_nonlocal_contribution(
     v_val = _evaluate_vertex_factors(kernel, contribution.vertex_factors, vertex_momenta)
     return contribution.coefficient * k_val * v_val
 end
+
+function DressedPropagator(
+    L::NonLocalVertex,
+    order::Val{O},
+    edges::Val{E};
+    target=nothing,
+    preserve_regularisation::Bool=true,
+) where {O,E}
+    return fourier_dressed_propagator(L, order, edges; target, preserve_regularisation)
+end
+
+function DressedPropagator(
+    L::NonLocalVertex, edges::Val{E}; target=nothing, preserve_regularisation::Bool=true
+) where {E}
+    return fourier_dressed_propagator(L, edges; target, preserve_regularisation)
+end
+
+function DressedPropagator(
+    L::NonLocalVertex; target=nothing, preserve_regularisation::Bool=true
+)
+    return fourier_dressed_propagator(L; target, preserve_regularisation)
+end

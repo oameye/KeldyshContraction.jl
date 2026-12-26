@@ -53,6 +53,20 @@ function Base.eltype(::Type{OccupationLinearization{C,S}}) where {C,S}
 end
 Base.IteratorSize(::Type{<:OccupationLinearization}) = Base.HasLength()
 
+function Base.isequal(
+    a::OccupationLinearization{C1,S}, b::OccupationLinearization{C2,S}
+) where {C1,C2,S}
+    return isequal(a.terms, b.terms)
+end
+function Base.:(==)(
+    a::OccupationLinearization{C1,S}, b::OccupationLinearization{C2,S}
+) where {C1,C2,S}
+    return isequal(a, b)
+end
+function Base.hash(l::OccupationLinearization, h::UInt)
+    return hash(OccupationLinearization, hash(l.terms, h))
+end
+
 """Return the canonical variation-atom to background-polynomial entries."""
 occupation_linearization_terms(linearization::OccupationLinearization) = linearization.terms
 
@@ -119,6 +133,32 @@ linearized_collision_terms(kernel::LinearizedCollisionKernel) = kernel.terms
 
 Base.length(kernel::LinearizedCollisionKernel) = length(kernel.terms)
 Base.isempty(kernel::LinearizedCollisionKernel) = isempty(kernel.terms)
+Base.pairs(kernel::LinearizedCollisionKernel) = pairs(kernel.terms)
+Base.iterate(kernel::LinearizedCollisionKernel) = iterate(kernel.terms)
+Base.iterate(kernel::LinearizedCollisionKernel, state) = iterate(kernel.terms, state)
+
+function Base.isequal(
+    a::LinearizedCollisionKernel{C1,S,O1,G1,Ctx1},
+    b::LinearizedCollisionKernel{C2,S,O2,G2,Ctx2},
+) where {C1,C2,S,O1,O2,G1,G2,Ctx1,Ctx2}
+    return O1 == O2 &&
+           G1 == G2 &&
+           isequal(a.terms, b.terms) &&
+           isequal(a.target, b.target) &&
+           isequal(a.parameter, b.parameter) &&
+           isequal(a.context, b.context)
+end
+function Base.:(==)(
+    a::LinearizedCollisionKernel{C1,S}, b::LinearizedCollisionKernel{C2,S}
+) where {C1,C2,S}
+    return isequal(a, b)
+end
+function Base.hash(k::LinearizedCollisionKernel{C,S,O,G}, h::UInt) where {C,S,O,G}
+    return hash(
+        LinearizedCollisionKernel,
+        hash((O, G, k.terms, k.target, k.parameter, k.context), h),
+    )
+end
 
 """Construct the exact occupation-space Fréchet derivative of a `CollisionKernel`."""
 function linearize_collision_kernel(
@@ -152,6 +192,14 @@ kinetic compiler.
 struct CollisionMomentProjection{M,K}
     moment::M
     collision::K
+end
+
+function Base.isequal(a::CollisionMomentProjection, b::CollisionMomentProjection)
+    return isequal(a.moment, b.moment) && isequal(a.collision, b.collision)
+end
+Base.:(==)(a::CollisionMomentProjection, b::CollisionMomentProjection) = isequal(a, b)
+function Base.hash(p::CollisionMomentProjection, h::UInt)
+    return hash(CollisionMomentProjection, hash((p.moment, p.collision), h))
 end
 
 """Return the explicit moment/test-function descriptor."""

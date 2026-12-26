@@ -228,6 +228,7 @@ Base.isempty(expression::KineticExpression) = isempty(expression.terms)
 Base.iszero(expression::KineticExpression) = isempty(expression.terms)
 Base.iterate(expression::KineticExpression) = iterate(expression.terms)
 Base.iterate(expression::KineticExpression, state) = iterate(expression.terms, state)
+Base.pairs(expression::KineticExpression) = pairs(expression.terms)
 function Base.eltype(::Type{KineticExpression{C,S,E1,E2,G,Ctx}}) where {C,S,E1,E2,G,Ctx}
     return Pair{KineticTerm{S,E1,E2},C}
 end

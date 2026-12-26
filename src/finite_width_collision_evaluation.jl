@@ -42,6 +42,14 @@ function Base.isempty(expression::FiniteWidthEvaluatedExpression)
     return isempty(expression.resolved) && isempty(expression.unsupported)
 end
 
+function resolved_only(
+    expr::FiniteWidthEvaluatedExpression{C,S,E1,E2,G,Ctx}
+) where {C<:Number,S<:Statistics,E1,E2,G,Ctx<:AbstractWignerContext}
+    return FiniteWidthEvaluatedExpression{C,S,E1,E2,G,Ctx}(
+        copy(expr.resolved), Dict{FiniteWidthFrequencyTerm{S,E1,E2},C}(), expr.context
+    )
+end
+
 function Base.isequal(
     a::FiniteWidthEvaluatedExpression{C1,S,E1a,E2a,G1,Ctx1},
     b::FiniteWidthEvaluatedExpression{C2,S,E1b,E2b,G2,Ctx2},
@@ -123,6 +131,18 @@ target_family(collision::FiniteWidthEvaluatedCollision) = collision.target
 collision_offset(collision::FiniteWidthEvaluatedCollision) = collision.offset
 function collision_distribution_coefficient(collision::FiniteWidthEvaluatedCollision)
     return collision.distribution_coefficient
+end
+
+function resolved_only(
+    collision::FiniteWidthEvaluatedCollision{C,S,O,E1,E2,G,Ctx}
+) where {C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext}
+    return FiniteWidthEvaluatedCollision{C,S,O,E1,E2,G,Ctx}(
+        resolved_only(collision.offset),
+        resolved_only(collision.distribution_coefficient),
+        collision.target,
+        collision.parameter,
+        collision.context,
+    )
 end
 
 function Base.isequal(
