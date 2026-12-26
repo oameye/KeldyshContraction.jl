@@ -184,3 +184,21 @@ function (L::ChargedInteractionLagrangian)(i::Int)
         new_lagrangian, L.charges...; parameter=parameters(L)
     )
 end
+
+function convert_coefficients(
+    ::Type{C}, L::ChargedInteractionLagrangian{D,S,N}
+) where {C<:Number,D<:Number,S<:Statistics,N}
+    return ChargedInteractionLagrangian{C,S,N}(
+        convert_coefficients(C, L.lagrangian),
+        copy(L.families),
+        L.charges,
+        L.position,
+        L.parameter,
+    )
+end
+
+function Base.rationalize(L::ChargedInteractionLagrangian)
+    return ChargedInteractionLagrangian(
+        rationalize_coefficients(L.lagrangian), L.charges...; parameter=L.parameter
+    )
+end

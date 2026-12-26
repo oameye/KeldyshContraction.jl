@@ -5,6 +5,7 @@ struct StatisticalAtom{S<:Statistics}
 end
 
 statistics(::StatisticalAtom{S}) where {S<:Statistics} = S
+field_family(atom::StatisticalAtom) = atom.family
 statistical_family(atom::StatisticalAtom) = atom.family
 momentum(atom::StatisticalAtom) = atom.momentum
 

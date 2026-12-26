@@ -131,7 +131,9 @@ function promote_field(::Type{Mixed}, f::Field{S}) where {S<:Statistics}
 end
 
 """Return the physical `FieldFamily` shared by a field's Keldysh components."""
-field_family(f::Field) = f.family
+function field_family(f::Field{S})::FieldFamily{S} where {S<:Statistics}
+    return f.family
+end
 
 name(f::Field) = name(field_family(f))
 field_indices(f::Field) = field_indices(field_family(f))

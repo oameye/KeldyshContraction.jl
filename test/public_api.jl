@@ -37,6 +37,7 @@ const EXPECTED_PUBLIC = Set{Symbol}([
     :field_families,
     :field_charge,
     :derivatives,
+    :momentum,
     :convert_coefficients,
     :target_family,
     :parameters,
@@ -81,6 +82,7 @@ const EXPECTED_PUBLIC = Set{Symbol}([
     :FixedFrequency,
     :IntegrateExternal,
     :resolved_only,
+    :CollectiveModePole,
     :collective_mode_poles,
     :ONModel,
     :SUNModel,
@@ -104,7 +106,7 @@ const EXPECTED_PUBLIC = Set{Symbol}([
 
     @test exported == EXPECTED_EXPORTS
     @test qualified_public == EXPECTED_PUBLIC
-    @test length(all_public) == 89
+    @test length(all_public) == 91
 
     # Internal IR types and legacy verbose names are strictly private.
     for sym in (
@@ -260,20 +262,81 @@ end
     )
     @test size(KC.matrix(M)) == (1, 1)
 
-    # LorentzianSpectralModel do-block builder & FixedFrequency evaluation
-    fw = KC.finite_width_frequency_collision(SD)
-    model = KC.LorentzianSpectralModel(fw) do _
+    # LorentzianSpectralModel builders, reachable finite-width pipeline, and linearization
+    fw = KC.reduce_frequencies(SD, KC.LorentzianSpectralModel)
+    @test fw == KC.finite_width_frequency_collision(SD)
+    model = KC.LorentzianSpectralModel(fw) do line
+        @test KC.field_family(line) == api_k
+        @test length(collect(KC.momentum(line))) == length(KC.momentum(line))
         KC.LorentzianSpectralData(1.0, 0.25)
     end
+    model_uniform = KC.LorentzianSpectralModel(KC.LorentzianSpectralData(1.0, 0.25), fw)
+    @test model == model_uniform
+    @test hash(model) == hash(model_uniform)
+
     ev = KC.evaluate(fw, model, KC.FixedFrequency(1.0))
+    ev_ext = KC.evaluate(fw, model, KC.IntegrateExternal())
+    @test ev == KC.evaluate(fw, model, KC.FixedFrequency(1.0))
+    @test ev_ext == KC.evaluate(fw, model, KC.IntegrateExternal())
     ev_res = KC.resolved_only(ev)
     @test isempty(KC.finite_width_unsupported_terms(ev_res.offset))
     @test isempty(KC.finite_width_unsupported_terms(ev_res.distribution_coefficient))
+    occ_fw = KC.reduce_occupations(ev)
+    @test occ_fw == KC.finite_width_occupation_collision(ev)
 
-    # NonLocalVertex unified constructors
+    bg_const = KC.OccupationBackground(1.0)
+    bg_mom = KC.OccupationBackground((fam, p) -> 1.0, Float64, Val(:momentum))
+    @test bg_const isa KC.OccupationBackground
+    @test bg_mom isa KC.OccupationBackground
+    @test bg_const == KC.OccupationBackground(Returns(1.0), Float64)
+    lin_fw_fixed = KC.linearize(fw, model, bg_const, KC.FixedFrequency(1.0))
+    lin_fw_ext = KC.linearize(fw, model, bg_const, KC.IntegrateExternal())
+    lin_fw_sc = KC.linearize(
+        fw, model, bg_const, (atom, line) -> (0.0, 0.1, 0.0), KC.FixedFrequency(1.0)
+    )
+    @test lin_fw_fixed == KC.linearize(fw, model, bg_const, 1.0)
+    @test lin_fw_ext != lin_fw_fixed
+    @test lin_fw_sc isa KC.FiniteWidthCollisionLinearization
+    for (term, _) in fw.offset
+        nt = NamedTuple(term)
+        @test haskey(nt, :target) && haskey(nt, :basis)
+        break
+    end
+    for (sector, _) in C
+        nt = NamedTuple(sector)
+        @test haskey(nt, :parameter) && haskey(nt, :support)
+        break
+    end
+
+    # CollectiveModePole protocols and generic real precision
+    poles32 = KC.collective_mode_poles(Float32[-2.0 0.0; 0.0 -1.0])
+    @test all(p -> p isa KC.CollectiveModePole{Float32}, poles32)
+    p0 = first(poles32)
+    @test complex(p0) == complex(real(p0), imag(p0))
+    @test p0 == deepcopy(p0) && hash(p0) == hash(deepcopy(p0))
+
+    # Value equality across collision IR stages
+    @test R == KC.reduce_frequencies(SD)
+    @test KC.reduce_occupations(R) == KC.reduce_occupations(R)
+    @test KC.quotient_momenta(KC.reduce_occupations(R)) ==
+        KC.quotient_momenta(KC.reduce_occupations(R))
+    @test M == KC.project(
+        lin_bg, (:n,), (:n,), (mode, atom) -> 1.0, (mode, sector, atom, resp) -> real(resp)
+    )
+
+    # NonLocalVertex constructor invariant + symmetric convert_coefficients / rationalize
     V = KC.transfer_kernel(:V, p -> 1.0)
-    L_nl = InteractionLagrangian(V, bar(c) * q, bar(q) * c; parameter=:g)
+    L_nl = NonLocalVertex(V, bar(c) * q, bar(q) * c; parameter=:g)
     @test L_nl isa NonLocalVertex
     G_nl = DressedPropagator(L_nl, Val(1), Val(3))
     @test G_nl == KC.fourier_dressed_propagator(L_nl, Val(1), Val(3))
+
+    L_nl_f = KC.convert_coefficients(Float64, L_nl)
+    @test rationalize(L_nl_f) == L_nl
+    L_f = KC.convert_coefficients(Float64, L)
+    @test rationalize(L_f) == L
+    Ls = L + InteractionLagrangian(c * q * bar(c) * bar(q), :λ)
+    @test rationalize(KC.convert_coefficients(Float64, Ls)) == Ls
+    L_ch = ChargedInteractionLagrangian(c * q * bar(c) * bar(q), api_k => 1; parameter=:h)
+    @test rationalize(KC.convert_coefficients(Float64, L_ch)) == L_ch
 end

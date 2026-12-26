@@ -73,6 +73,35 @@ function Base.isempty(kernel::SpectralSelfEnergyKernel)
     return isempty(kernel.regular) && isempty(kernel.blocked) && isempty(kernel.unresolved)
 end
 
+function Base.isequal(
+    a::SpectralSelfEnergyKernel{C1,S,O1,E1a,E2a,G1,Ctx1},
+    b::SpectralSelfEnergyKernel{C2,S,O2,E1b,E2b,G2,Ctx2},
+) where {C1,C2,S,O1,O2,E1a,E1b,E2a,E2b,G1,G2,Ctx1,Ctx2}
+    return O1 == O2 &&
+           G1 == G2 &&
+           isequal(a.regular, b.regular) &&
+           isequal(a.blocked, b.blocked) &&
+           isequal(a.unresolved, b.unresolved) &&
+           isequal(a.target, b.target) &&
+           isequal(a.parameter, b.parameter) &&
+           isequal(a.context, b.context)
+end
+function Base.:(==)(
+    a::SpectralSelfEnergyKernel{C1,S}, b::SpectralSelfEnergyKernel{C2,S}
+) where {C1,C2,S}
+    return isequal(a, b)
+end
+function Base.hash(
+    k::SpectralSelfEnergyKernel{C,S,O,E1,E2,G}, h::UInt
+) where {C,S,O,E1,E2,G}
+    return hash(
+        SpectralSelfEnergyKernel,
+        hash(
+            (O, G, k.regular, k.blocked, k.unresolved, k.target, k.parameter, k.context), h
+        ),
+    )
+end
+
 function _spectral_self_energy_sector(sector)
     S = statistics(sector)
     return SpectralSelfEnergySector{S}(

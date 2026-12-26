@@ -42,6 +42,29 @@ function Base.isempty(expression::FiniteWidthEvaluatedExpression)
     return isempty(expression.resolved) && isempty(expression.unsupported)
 end
 
+function Base.isequal(
+    a::FiniteWidthEvaluatedExpression{C1,S,E1a,E2a,G1,Ctx1},
+    b::FiniteWidthEvaluatedExpression{C2,S,E1b,E2b,G2,Ctx2},
+) where {C1,C2,S,E1a,E1b,E2a,E2b,G1,G2,Ctx1,Ctx2}
+    return G1 == G2 &&
+           isequal(a.resolved, b.resolved) &&
+           isequal(a.unsupported, b.unsupported) &&
+           isequal(a.context, b.context)
+end
+function Base.:(==)(
+    a::FiniteWidthEvaluatedExpression{C1,S}, b::FiniteWidthEvaluatedExpression{C2,S}
+) where {C1,C2,S}
+    return isequal(a, b)
+end
+function Base.hash(
+    expr::FiniteWidthEvaluatedExpression{C,S,E1,E2,G}, h::UInt
+) where {C,S,E1,E2,G}
+    return hash(
+        FiniteWidthEvaluatedExpression,
+        hash((G, expr.resolved, expr.unsupported, expr.context), h),
+    )
+end
+
 function _evaluate_finite_width_expression(
     expression::FiniteWidthFrequencyExpression{C,S,E1,E2,G,Ctx},
     model::LorentzianSpectralModel{M,S},
@@ -100,6 +123,35 @@ target_family(collision::FiniteWidthEvaluatedCollision) = collision.target
 collision_offset(collision::FiniteWidthEvaluatedCollision) = collision.offset
 function collision_distribution_coefficient(collision::FiniteWidthEvaluatedCollision)
     return collision.distribution_coefficient
+end
+
+function Base.isequal(
+    a::FiniteWidthEvaluatedCollision{C1,S,O1,E1a,E2a,G1,Ctx1},
+    b::FiniteWidthEvaluatedCollision{C2,S,O2,E1b,E2b,G2,Ctx2},
+) where {C1,C2,S,O1,O2,E1a,E1b,E2a,E2b,G1,G2,Ctx1,Ctx2}
+    return O1 == O2 &&
+           G1 == G2 &&
+           isequal(a.offset, b.offset) &&
+           isequal(a.distribution_coefficient, b.distribution_coefficient) &&
+           isequal(a.target, b.target) &&
+           isequal(a.parameter, b.parameter) &&
+           isequal(a.context, b.context)
+end
+function Base.:(==)(
+    a::FiniteWidthEvaluatedCollision{C1,S}, b::FiniteWidthEvaluatedCollision{C2,S}
+) where {C1,C2,S}
+    return isequal(a, b)
+end
+function Base.hash(
+    c::FiniteWidthEvaluatedCollision{C,S,O,E1,E2,G}, h::UInt
+) where {C,S,O,E1,E2,G}
+    return hash(
+        FiniteWidthEvaluatedCollision,
+        hash(
+            (O, G, c.offset, c.distribution_coefficient, c.target, c.parameter, c.context),
+            h,
+        ),
+    )
 end
 
 """

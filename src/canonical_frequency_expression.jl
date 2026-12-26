@@ -137,10 +137,16 @@ end
 causal_frequency_coefficient(term::CausalFrequencyTerm) = term.coefficient
 causal_frequency_denominators(term::CausalFrequencyTerm) = term.denominators
 
-function Base.isequal(a::CausalFrequencyTerm{C,S}, b::CausalFrequencyTerm{C,S}) where {C,S}
-    return a.coefficient == b.coefficient && isequal(a.denominators, b.denominators)
+function Base.isequal(
+    a::CausalFrequencyTerm{C1,S}, b::CausalFrequencyTerm{C2,S}
+) where {C1,C2,S}
+    return isequal(a.coefficient, b.coefficient) && isequal(a.denominators, b.denominators)
 end
-Base.:(==)(a::CausalFrequencyTerm, b::CausalFrequencyTerm) = isequal(a, b)
+function Base.:(==)(
+    a::CausalFrequencyTerm{C1,S}, b::CausalFrequencyTerm{C2,S}
+) where {C1,C2,S}
+    return isequal(a, b)
+end
 function Base.hash(term::CausalFrequencyTerm, h::UInt)
     return hash(term.denominators, hash(term.coefficient, hash(CausalFrequencyTerm, h)))
 end
@@ -205,11 +211,15 @@ Base.isempty(expression::CausalFrequencyExpression) = isempty(expression.terms)
 Base.iszero(expression::CausalFrequencyExpression) = isempty(expression)
 
 function Base.isequal(
-    a::CausalFrequencyExpression{C,S}, b::CausalFrequencyExpression{C,S}
-) where {C,S}
+    a::CausalFrequencyExpression{C1,S}, b::CausalFrequencyExpression{C2,S}
+) where {C1,C2,S}
     return isequal(a.terms, b.terms)
 end
-Base.:(==)(a::CausalFrequencyExpression, b::CausalFrequencyExpression) = isequal(a, b)
+function Base.:(==)(
+    a::CausalFrequencyExpression{C1,S}, b::CausalFrequencyExpression{C2,S}
+) where {C1,C2,S}
+    return isequal(a, b)
+end
 function Base.hash(expression::CausalFrequencyExpression, h::UInt)
     return hash(expression.terms, hash(CausalFrequencyExpression, h))
 end

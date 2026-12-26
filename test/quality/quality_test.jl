@@ -129,7 +129,9 @@ using ExplicitImports
             },
         },
     )
-    all_concrete(KeldyshContraction.OccupationBackground{Rational{Int64},typeof(identity)})
+    all_concrete(
+        KeldyshContraction.OccupationBackground{Rational{Int64},typeof(identity),:pointwise}
+    )
     all_concrete(KeldyshContraction.MomentumOccupationBackground{Float64,typeof(identity)})
     all_concrete(
         KeldyshContraction.OccupationPolynomialIntegrand{

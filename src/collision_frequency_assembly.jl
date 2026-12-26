@@ -72,6 +72,35 @@ function Base.isempty(collision::ReducedFrequencyCollision)
            isempty(collision.unresolved)
 end
 
+function Base.isequal(
+    a::ReducedFrequencyCollision{C1,S,O1,E1a,E2a,G1,Ctx1},
+    b::ReducedFrequencyCollision{C2,S,O2,E1b,E2b,G2,Ctx2},
+) where {C1,C2,S,O1,O2,E1a,E1b,E2a,E2b,G1,G2,Ctx1,Ctx2}
+    return O1 == O2 &&
+           G1 == G2 &&
+           isequal(a.regular, b.regular) &&
+           isequal(a.blocked, b.blocked) &&
+           isequal(a.unresolved, b.unresolved) &&
+           isequal(a.target, b.target) &&
+           isequal(a.parameter, b.parameter) &&
+           isequal(a.context, b.context)
+end
+function Base.:(==)(
+    a::ReducedFrequencyCollision{C1,S}, b::ReducedFrequencyCollision{C2,S}
+) where {C1,C2,S}
+    return isequal(a, b)
+end
+function Base.hash(
+    c::ReducedFrequencyCollision{C,S,O,E1,E2,G}, h::UInt
+) where {C,S,O,E1,E2,G}
+    return hash(
+        ReducedFrequencyCollision,
+        hash(
+            (O, G, c.regular, c.blocked, c.unresolved, c.target, c.parameter, c.context), h
+        ),
+    )
+end
+
 function _empty_frequency_support(::Type{S}) where {S<:Statistics}
     return FrequencySupport(EnergyShell{S}[], PrincipalValueSupport{S}[])
 end
@@ -293,6 +322,30 @@ wigner_context(expression::OccupationReducedExpression) = expression.context
 occupation_reduced_terms(expression::OccupationReducedExpression) = expression.terms
 Base.length(expression::OccupationReducedExpression) = length(expression.terms)
 Base.isempty(expression::OccupationReducedExpression) = isempty(expression.terms)
+
+function Base.isequal(
+    a::OccupationReducedExpression{C1,S,O1,G1,Ctx1},
+    b::OccupationReducedExpression{C2,S,O2,G2,Ctx2},
+) where {C1,C2,S,O1,O2,G1,G2,Ctx1,Ctx2}
+    return O1 == O2 &&
+           G1 == G2 &&
+           a.collision_normalized == b.collision_normalized &&
+           isequal(a.terms, b.terms) &&
+           isequal(a.target, b.target) &&
+           isequal(a.parameter, b.parameter) &&
+           isequal(a.context, b.context)
+end
+function Base.:(==)(
+    a::OccupationReducedExpression{C1,S}, b::OccupationReducedExpression{C2,S}
+) where {C1,C2,S}
+    return isequal(a, b)
+end
+function Base.hash(e::OccupationReducedExpression{C,S,O,G}, h::UInt) where {C,S,O,G}
+    return hash(
+        OccupationReducedExpression,
+        hash((O, G, e.collision_normalized, e.terms, e.target, e.parameter, e.context), h),
+    )
+end
 
 function _occupation_reduced_expression(
     collision::ReducedFrequencyCollision{C,S,O,E1,E2,G,Ctx},

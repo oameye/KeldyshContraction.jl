@@ -319,25 +319,36 @@ function convert_coefficients(
 ) where {C<:Number,D<:Number,S<:Statistics}
     return QAdd(QMul{C,S}[convert_coefficients(C, term) for term in q.arguments])
 end
+function convert_coefficients(
+    ::Type{C}, L::InteractionLagrangian{D,S}
+) where {C<:Number,D<:Number,S<:Statistics}
+    return InteractionLagrangian{C,S}(
+        convert_coefficients(C, L.lagrangian), copy(L.families), L.position, L.parameter
+    )
+end
+function convert_coefficients(
+    ::Type{C}, Ls::LagrangianSum{D,S}
+) where {C<:Number,D<:Number,S<:Statistics}
+    return LagrangianSum(
+        InteractionLagrangian{C,S}[convert_coefficients(C, L) for L in arguments(Ls)]
+    )
+end
+
+@inline _rationalize_scalar(x::Integer) = x
+@inline _rationalize_scalar(x::Rational) = x
+@inline _rationalize_scalar(x::Complex{<:Rational}) = x
+@inline _rationalize_scalar(x::AbstractFloat) = rationalize(x)
+@inline function _rationalize_scalar(x::Complex{C}) where {C<:AbstractFloat}
+    R = typeof(rationalize(zero(C)))
+    return Complex{R}(rationalize(real(x)), rationalize(imag(x)))
+end
+@inline _rationalize_scalar(x::Number) = x
 
 """Rationalize floating-point coefficients in `q`."""
-rationalize_coefficients(q::QMul{C,S}) where {C<:Integer,S<:Statistics} = q
-rationalize_coefficients(q::QMul{C,S}) where {C<:Rational,S<:Statistics} = q
-rationalize_coefficients(q::QMul{Complex{C},S}) where {C<:Rational,S<:Statistics} = q
-
-function rationalize_coefficients(q::QMul{C,S}) where {C<:AbstractFloat,S<:Statistics}
-    R = typeof(rationalize(zero(C)))
-    return QMul{R,S}(rationalize(q.arg_c), copy(q.args_nc))
+function rationalize_coefficients(q::QMul{C,S}) where {C<:Number,S<:Statistics}
+    c = _rationalize_scalar(q.arg_c)
+    return QMul{typeof(c),S}(c, copy(q.args_nc))
 end
-function rationalize_coefficients(
-    q::QMul{Complex{C},S}
-) where {C<:AbstractFloat,S<:Statistics}
-    R = typeof(rationalize(zero(C)))
-    real_part = rationalize(real(q.arg_c))
-    imag_part = rationalize(imag(q.arg_c))
-    return QMul{Complex{R},S}(Complex{R}(real_part, imag_part), copy(q.args_nc))
-end
-rationalize_coefficients(q::QMul{C,S}) where {C<:Number,S<:Statistics} = q
 
 function rationalize_coefficients(q::QAdd{C,S}) where {C<:Number,S<:Statistics}
     converted = map(rationalize_coefficients, q.arguments)

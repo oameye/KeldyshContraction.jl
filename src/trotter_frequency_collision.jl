@@ -96,6 +96,29 @@ function trotter_frequency_blocked_supports(blocked::TrotterFrequencyBlockedCont
     return blocked.supports
 end
 
+function Base.isequal(
+    a::TrotterFrequencyBlockedContribution{C1,S},
+    b::TrotterFrequencyBlockedContribution{C2,S},
+) where {C1,C2,S}
+    return a.kind === b.kind &&
+           a.blocked_frequency == b.blocked_frequency &&
+           isequal(a.key, b.key) &&
+           isequal(a.expression, b.expression) &&
+           isequal(a.supports, b.supports)
+end
+function Base.:(==)(
+    a::TrotterFrequencyBlockedContribution{C1,S},
+    b::TrotterFrequencyBlockedContribution{C2,S},
+) where {C1,C2,S}
+    return isequal(a, b)
+end
+function Base.hash(b::TrotterFrequencyBlockedContribution, h::UInt)
+    return hash(
+        TrotterFrequencyBlockedContribution,
+        hash((b.key, b.expression, b.kind, b.blocked_frequency, b.supports), h),
+    )
+end
+
 """
 Final #303 reduction state after exact equal-time lowering and staged canonical contour reduction.
 

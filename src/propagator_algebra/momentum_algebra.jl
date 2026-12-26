@@ -55,7 +55,13 @@ function LinearMomentum(coefficients::AbstractVector{<:Integer})
 end
 
 Base.length(momentum::LinearMomentum) = length(momentum.coefficients)
+Base.firstindex(momentum::LinearMomentum) = firstindex(momentum.coefficients)
+Base.lastindex(momentum::LinearMomentum) = lastindex(momentum.coefficients)
 Base.getindex(momentum::LinearMomentum, i::Int) = momentum.coefficients[i]
+Base.iterate(momentum::LinearMomentum) = iterate(momentum.coefficients)
+Base.iterate(momentum::LinearMomentum, state) = iterate(momentum.coefficients, state)
+Base.eltype(::Type{LinearMomentum}) = MomentumCoefficient
+Base.IteratorSize(::Type{LinearMomentum}) = Base.HasLength()
 Base.iszero(momentum::LinearMomentum) = all(iszero, momentum.coefficients)
 function Base.zero(momentum::LinearMomentum)
     return LinearMomentum(zeros(MomentumCoefficient, length(momentum)))

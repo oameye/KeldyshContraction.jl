@@ -47,11 +47,11 @@ function benchmark_fermionic_pwave_fixtures()
     ΣF = SelfEnergy(GF)
     ΣW = wigner_transform(ΣF; gradient_order=Val(0))
     kinetic = kinetic_expression(ΣW)
-    off_shell = off_shell_collision_expression(kinetic)
-    collision = spectral_dispersive_collision(off_shell)
-    reduced = reduce_frequency_collision(collision)
-    occupation = occupation_reduced_expression(reduced)
-    quotient = quotient_loop_momenta(occupation)
+    off_shell = off_shell_collision(kinetic)
+    collision = spectral_dispersive(off_shell)
+    reduced = reduce_frequencies(collision)
+    occupation = reduce_occupations(reduced)
+    quotient = quotient_momenta(occupation)
     return L, G, GF, ΣF, ΣW, kinetic, off_shell, collision, reduced, occupation, quotient
 end
 
@@ -70,15 +70,14 @@ function benchmark_fermionic_pwave_loss!(suite)
         10 evals = 1
     group["KineticSelfEnergy"] = @benchmarkable kinetic_expression($ΣW) seconds = 10 evals =
         1
-    group["exact KB collision"] = @benchmarkable off_shell_collision_expression($kinetic) seconds =
-        10 evals = 1
-    group["spectral-dispersive"] = @benchmarkable spectral_dispersive_collision($off_shell) seconds =
-        10 evals = 1
-    group["frequency reduction"] = @benchmarkable reduce_frequency_collision($collision) seconds =
-        10 evals = 1
-    group["F to n"] = @benchmarkable occupation_reduced_expression($reduced) seconds = 10 evals =
+    group["exact KB collision"] = @benchmarkable off_shell_collision($kinetic) seconds = 10 evals =
         1
-    group["loop quotient"] = @benchmarkable quotient_loop_momenta($occupation) seconds = 10 evals =
+    group["spectral-dispersive"] = @benchmarkable spectral_dispersive($off_shell) seconds =
+        10 evals = 1
+    group["frequency reduction"] = @benchmarkable reduce_frequencies($collision) seconds =
+        10 evals = 1
+    group["F to n"] = @benchmarkable reduce_occupations($reduced) seconds = 10 evals = 1
+    group["loop quotient"] = @benchmarkable quotient_momenta($occupation) seconds = 10 evals =
         1
     group["CollisionKernel"] = @benchmarkable collision_kernel($quotient) seconds = 10 evals =
         1
@@ -90,11 +89,11 @@ function benchmark_fermionic_pwave_loss!(suite)
         ΣFp = SelfEnergy(GFp)
         ΣWp = wigner_transform(ΣFp; gradient_order=Val(0))
         kineticp = kinetic_expression(ΣWp)
-        off_shellp = off_shell_collision_expression(kineticp)
-        collisionp = spectral_dispersive_collision(off_shellp)
-        reducedp = reduce_frequency_collision(collisionp)
-        occupationp = occupation_reduced_expression(reducedp)
-        quotientp = quotient_loop_momenta(occupationp)
+        off_shellp = off_shell_collision(kineticp)
+        collisionp = spectral_dispersive(off_shellp)
+        reducedp = reduce_frequencies(collisionp)
+        occupationp = reduce_occupations(reducedp)
+        quotientp = quotient_momenta(occupationp)
         collision_kernel(quotientp)
     end seconds = 30 evals = 1
     return suite

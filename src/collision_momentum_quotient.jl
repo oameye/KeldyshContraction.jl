@@ -193,11 +193,16 @@ end
 function transform_loop_momenta(
     polynomial::MomentumPolynomial{C}, transform::LoopMomentumTransform
 ) where {C<:Number}
-    terms = Pair{MomentumMonomial,C}[
-        transform_loop_momenta(monomial, transform) => coefficient for
-        (monomial, coefficient) in polynomial
-    ]
-    return MomentumPolynomial{C}(terms)
+    D = promote_type(C, MomentumCoefficient)
+    terms = Pair{MomentumMonomial,D}[]
+    sizehint!(terms, length(polynomial))
+    for (monomial, coefficient) in polynomial
+        transformed = transform_loop_momenta(monomial, transform)
+        normalized, factor, nonzero = _projective_kinematic_monomial(transformed)
+        nonzero || continue
+        push!(terms, normalized => convert(D, coefficient) * convert(D, factor))
+    end
+    return MomentumPolynomial{D}(terms)
 end
 
 function transform_loop_momenta(
@@ -259,6 +264,16 @@ momentum_basis(sector::CollisionKernelSector) = sector.basis
 external_wigner_momentum(sector::CollisionKernelSector) = sector.external_momentum
 kinematic_factor(sector::CollisionKernelSector) = sector.kinematic
 frequency_support(sector::CollisionKernelSector) = sector.support
+
+function Base.NamedTuple(sector::CollisionKernelSector)
+    return (
+        parameter=sector.parameter,
+        basis=sector.basis,
+        external_momentum=sector.external_momentum,
+        kinematic=sector.kinematic,
+        support=sector.support,
+    )
+end
 
 function Base.isequal(a::CollisionKernelSector{S}, b::CollisionKernelSector{S}) where {S}
     return isequal(a.parameter, b.parameter) &&
@@ -357,15 +372,33 @@ function _loop_axis_color(kind::Integer, axis::Symbol, a::MomentumCoefficient=0 
     )
 end
 
-function _loop_complex_color(kind::Integer, coefficient::ComplexRationals)
-    return _LoopGraphColor(
-        UInt8(kind),
-        _LOOP_COLOR_NONE,
-        _LOOP_COLOR_NO_INDICES,
-        _LOOP_COLOR_NONE,
-        real(coefficient),
-        imag(coefficient),
-    )
+# Return the primitive integer representative of one routed linear form without
+# choosing between L and -L. Magnitudes are graph semantics; the global orientation
+# is chosen only by the complete loop-canonicalization witness.
+function _primitive_projective_momentum(momentum::LinearMomentum)
+    common_denominator = 1
+    has_nonzero = false
+    for coefficient in momentum.coefficients
+        iszero(coefficient) && continue
+        has_nonzero = true
+        common_denominator = lcm(common_denominator, denominator(coefficient))
+    end
+    has_nonzero || return zeros(MomentumCoefficient, length(momentum.coefficients))
+
+    integers = Vector{Int}(undef, length(momentum.coefficients))
+    divisor = 0
+    for index in eachindex(momentum.coefficients)
+        coefficient = momentum.coefficients[index]
+        value = numerator(coefficient) * (common_denominator ÷ denominator(coefficient))
+        integers[index] = value
+        iszero(value) || (divisor = gcd(divisor, abs(value)))
+    end
+
+    primitive = Vector{MomentumCoefficient}(undef, length(integers))
+    for index in eachindex(integers)
+        primitive[index] = (integers[index] ÷ divisor) // 1
+    end
+    return primitive
 end
 
 mutable struct _LoopCanonicalGraphBuilder
@@ -417,6 +450,68 @@ function _add_loop_momentum_incidence!(
     return builder
 end
 
+# Encode a derivative linear form as the unoriented projective line {L,-L}. The two
+# local orientation vertices have identical colors; coefficient magnitudes connect
+# them to the fixed external orientation or to a dummy loop's two global orientations.
+function _add_projective_kinematic_component!(
+    builder::_LoopCanonicalGraphBuilder,
+    term_vertex::Int,
+    component::MomentumComponent,
+    external_index::Int,
+    loop_indices::Vector{Int},
+    positive_vertices::Vector{Int},
+    negative_vertices::Vector{Int},
+    external_positive::Int,
+    external_negative::Int,
+)
+    component_pair = _add_loop_vertex!(builder, _loop_axis_color(21, component.axis))
+    component_positive = _add_loop_vertex!(builder, _loop_graph_color(22))
+    component_negative = _add_loop_vertex!(builder, _loop_graph_color(22))
+    _add_loop_edge!(builder, term_vertex, component_pair)
+    _add_loop_edge!(builder, component_pair, component_positive)
+    _add_loop_edge!(builder, component_pair, component_negative)
+
+    primitive = _primitive_projective_momentum(component.momentum)
+    for basis_index in eachindex(primitive)
+        coefficient = primitive[basis_index]
+        iszero(coefficient) && continue
+        magnitude = abs(coefficient)
+
+        loop_slot = 0
+        if basis_index != external_index
+            for (slot, loop_index) in enumerate(loop_indices)
+                if basis_index == loop_index
+                    loop_slot = slot
+                    break
+                end
+            end
+            iszero(loop_slot) &&
+                error("projective derivative uses an unknown momentum basis slot")
+        end
+
+        for local_sign in (1, -1)
+            incidence = _add_loop_vertex!(
+                builder, _loop_axis_color(23, :projective_component_coefficient, magnitude)
+            )
+            component_orientation =
+                local_sign == 1 ? component_positive : component_negative
+            coefficient_positive = (local_sign == 1) == (coefficient > 0)
+            target = if basis_index == external_index
+                coefficient_positive ? external_positive : external_negative
+            else
+                if coefficient_positive
+                    positive_vertices[loop_slot]
+                else
+                    negative_vertices[loop_slot]
+                end
+            end
+            _add_loop_edge!(builder, component_orientation, incidence)
+            _add_loop_edge!(builder, incidence, target)
+        end
+    end
+    return builder
+end
+
 function _add_loop_semantics!(
     builder::_LoopCanonicalGraphBuilder,
     root::Int,
@@ -428,6 +523,11 @@ function _add_loop_semantics!(
     negative_vertices::Vector{Int},
     loop_incidences::Vector{Vector{Tuple{Int,MomentumCoefficient}}},
 ) where {S<:Statistics}
+    external_positive = _add_loop_vertex!(builder, _loop_graph_color(5))
+    external_negative = _add_loop_vertex!(builder, _loop_graph_color(6))
+    _add_loop_edge!(builder, root, external_positive)
+    _add_loop_edge!(builder, root, external_negative)
+
     for atom in monomial
         momentum = atom.momentum
         vertex = _add_loop_vertex!(
@@ -445,23 +545,21 @@ function _add_loop_semantics!(
         )
     end
 
-    for (kinematic_monomial, coefficient) in kinematic_factor(sector)
-        term_vertex = _add_loop_vertex!(builder, _loop_complex_color(20, coefficient))
+    for (kinematic_monomial, _) in kinematic_factor(sector)
+        # The physical scalar coefficient is a linear weight, not canonical graph data.
+        term_vertex = _add_loop_vertex!(builder, _loop_graph_color(20))
         _add_loop_edge!(builder, root, term_vertex)
         for component in kinematic_monomial
-            momentum = component.momentum
-            component_vertex = _add_loop_vertex!(
-                builder, _loop_axis_color(21, component.axis, momentum[external_index])
-            )
-            _add_loop_edge!(builder, term_vertex, component_vertex)
-            _add_loop_momentum_incidence!(
+            _add_projective_kinematic_component!(
                 builder,
-                component_vertex,
-                momentum,
+                term_vertex,
+                component,
+                external_index,
                 loop_indices,
                 positive_vertices,
                 negative_vertices,
-                loop_incidences,
+                external_positive,
+                external_negative,
             )
         end
     end
@@ -605,9 +703,21 @@ function _canonical_loop_transform(
     for (new_slot, old_slot) in enumerate(ordered_slots)
         loop_permutation[old_slot] = new_slot
         incidences = loop_incidences[old_slot]
-        isempty(incidences) && continue
-        canonical_first = first(sort!(copy(incidences); by=record -> rank[first(record)]))
-        loop_signs[old_slot] = last(canonical_first) > 0 ? 1 : -1
+        if isempty(incidences)
+            # A loop seen only by derivative kinematics: orient it by its own pair.
+            loop_signs[old_slot] =
+                if rank[positive_vertices[old_slot]] < rank[negative_vertices[old_slot]]
+                    1
+                else
+                    -1
+                end
+        else
+            # Otherwise make its earliest canonical occupation or support occurrence positive.
+            canonical_first = first(
+                sort!(copy(incidences); by=record -> rank[first(record)])
+            )
+            loop_signs[old_slot] = last(canonical_first) > 0 ? 1 : -1
+        end
     end
     return loop_permutation_transform(
         basis, external, loop_permutation, loop_signs, zeros(Int, nloops)
@@ -648,6 +758,30 @@ loop_quotient_terms(expression::LoopQuotientedExpression) = expression.terms
 Base.length(expression::LoopQuotientedExpression) = length(expression.terms)
 Base.isempty(expression::LoopQuotientedExpression) = isempty(expression.terms)
 
+function Base.isequal(
+    a::LoopQuotientedExpression{C1,S,O1,G1,Ctx1},
+    b::LoopQuotientedExpression{C2,S,O2,G2,Ctx2},
+) where {C1,C2,S,O1,O2,G1,G2,Ctx1,Ctx2}
+    return O1 == O2 &&
+           G1 == G2 &&
+           a.collision_normalized == b.collision_normalized &&
+           isequal(a.terms, b.terms) &&
+           isequal(a.target, b.target) &&
+           isequal(a.parameter, b.parameter) &&
+           isequal(a.context, b.context)
+end
+function Base.:(==)(
+    a::LoopQuotientedExpression{C1,S}, b::LoopQuotientedExpression{C2,S}
+) where {C1,C2,S}
+    return isequal(a, b)
+end
+function Base.hash(e::LoopQuotientedExpression{C,S,O,G}, h::UInt) where {C,S,O,G}
+    return hash(
+        LoopQuotientedExpression,
+        hash((O, G, e.collision_normalized, e.terms, e.target, e.parameter, e.context), h),
+    )
+end
+
 """
 Canonical regular quasiparticle phase-space kernel after the physical dummy-loop quotient.
 
@@ -671,7 +805,69 @@ collision_kernel_terms(kernel::CollisionKernel) = kernel.terms
 Base.length(kernel::CollisionKernel) = length(kernel.terms)
 Base.isempty(kernel::CollisionKernel) = isempty(kernel.terms)
 
-function _push_kernel_polynomial!(
+function _active_loop_slots(
+    sector::CollisionKernelSector{S}, monomial::OccupationMonomial{S}
+) where {S<:Statistics}
+    loop_indices = _loop_basis_indices(
+        momentum_basis(sector), external_wigner_momentum(sector)
+    )
+    support = frequency_support(sector)
+    kinematic_monomial, _ = only(kinematic_factor(sector))
+    return filter(eachindex(loop_indices)) do slot
+        index = loop_indices[slot]
+        return any(atom -> !iszero(atom.momentum[index]), monomial) ||
+               any(component -> !iszero(component.momentum[index]), kinematic_monomial) ||
+               any(support.shells) do shell
+                   return any(term -> !iszero(first(term).momentum[index]), shell.energy)
+               end ||
+               any(support.principal_values) do principal_value
+                   return any(
+                       term -> !iszero(first(term).momentum[index]), principal_value.energy
+                   )
+               end
+    end
+end
+
+function _vanishes_under_loop_reflection(
+    sector::CollisionKernelSector{S}, monomial::OccupationMonomial{S}
+) where {S<:Statistics}
+    basis = momentum_basis(sector)
+    external = external_wigner_momentum(sector)
+    nloops = length(basis) - 1
+    iszero(nloops) && return false
+
+    kinematic = kinematic_factor(sector)
+    length(kinematic) == 1 || return false
+    reference_monomial, reference_coefficient = only(kinematic)
+    reference_coefficient == one(ComplexRationals) || return false
+
+    active = _active_loop_slots(sector, monomial)
+    nactive = length(active)
+    permutation = collect(1:nloops)
+    shifts = zeros(Int, nloops)
+    signs = ones(Int, nloops)
+    for image in Combinatorics.permutations(active), mask in 0:(2 ^ nactive - 1)
+        for position in 1:nactive
+            permutation[active[position]] = image[position]
+            signs[active[position]] = isodd(mask >> (position - 1)) ? -1 : 1
+        end
+        transform = loop_permutation_transform(basis, external, permutation, signs, shifts)
+        transform_loop_momenta(monomial, transform) == monomial || continue
+        transformed_support, support_factor = _transform_frequency_support(
+            frequency_support(sector), transform
+        )
+        transformed_support == frequency_support(sector) || continue
+        transformed_kinematic = transform_loop_momenta(kinematic, transform)
+        length(transformed_kinematic) == 1 || continue
+        transformed_monomial, kinematic_sign = only(transformed_kinematic)
+        transformed_monomial == reference_monomial || continue
+        factor = kinematic_sign * convert(ComplexRationals, support_factor)
+        factor != one(ComplexRationals) && return true
+    end
+    return false
+end
+
+function _merge_kernel_polynomial!(
     terms::Dict{CollisionKernelSector{S},OccupationPolynomial{C,S}},
     sector::CollisionKernelSector{S},
     polynomial::OccupationPolynomial{C,S},
@@ -687,6 +883,39 @@ function _push_kernel_polynomial!(
     else
         terms[sector] = polynomial
     end
+    return terms
+end
+
+function _push_kernel_polynomial!(
+    terms::Dict{CollisionKernelSector{S},OccupationPolynomial{C,S}},
+    sector::CollisionKernelSector{S},
+    polynomial::OccupationPolynomial{C,S},
+) where {C<:Number,S<:Statistics}
+    iszero(polynomial) && return terms
+
+    for (kinematic_monomial, kinematic_coefficient) in kinematic_factor(sector)
+        iszero(kinematic_coefficient) && continue
+        unit_kinematic = MomentumPolynomial(kinematic_monomial, one(ComplexRationals))
+        unit_sector = CollisionKernelSector{S}(
+            parameters(sector),
+            momentum_basis(sector),
+            external_wigner_momentum(sector),
+            unit_kinematic,
+            frequency_support(sector),
+        )
+        scale = convert(C, kinematic_coefficient)
+        contributions = Pair{OccupationMonomial{S},C}[]
+        sizehint!(contributions, length(polynomial))
+        for (monomial, coefficient) in polynomial
+            _vanishes_under_loop_reflection(unit_sector, monomial) && continue
+            push!(contributions, monomial => scale * coefficient)
+        end
+        isempty(contributions) && continue
+        _merge_kernel_polynomial!(
+            terms, unit_sector, OccupationPolynomial{C,S}(contributions)
+        )
+    end
+
     return terms
 end
 

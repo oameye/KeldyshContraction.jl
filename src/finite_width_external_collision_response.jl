@@ -66,6 +66,44 @@ function _external_projected_finite_width_weight_variation(
     )
 end
 
+function _evaluate_external_finite_width_expression(
+    expression::FiniteWidthFrequencyExpression{C,S,E1,E2,G,Ctx},
+    model::LorentzianSpectralModel{M,S},
+    target::FieldFamily{S},
+) where {C<:Number,S<:Statistics,E1,E2,G,Ctx<:AbstractWignerContext,M<:Real}
+    D = promote_type(C, typeof(one(M) / one(M)))
+    resolved = Dict{FiniteWidthFrequencyTerm{S,E1,E2},D}()
+    unsupported = Dict{FiniteWidthFrequencyTerm{S,E1,E2},D}()
+    for (term, coefficient) in expression
+        if finite_width_reduction_kind(term) === FiniteWidthUnsupported
+            unsupported[term] = convert(D, coefficient)
+        else
+            weight = _external_projected_finite_width_weight(term, model, target, D)
+            resolved[term] = convert(D, coefficient) * weight
+        end
+    end
+    return FiniteWidthEvaluatedExpression{D,S,E1,E2,G,Ctx}(
+        resolved, unsupported, wigner_context(expression)
+    )
+end
+
+function evaluate_external_finite_width_collision(
+    collision::FiniteWidthFrequencyCollision{C,S,O,E1,E2,G,Ctx},
+    model::LorentzianSpectralModel{M,S},
+) where {C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext,M<:Real}
+    target = target_family(collision)
+    offset = _evaluate_external_finite_width_expression(
+        collision_offset(collision), model, target
+    )
+    distribution = _evaluate_external_finite_width_expression(
+        collision_distribution_coefficient(collision), model, target
+    )
+    D = promote_type(C, typeof(one(M) / one(M)))
+    return FiniteWidthEvaluatedCollision{D,S,O,E1,E2,G,Ctx}(
+        offset, distribution, target, parameters(collision), wigner_context(collision)
+    )
+end
+
 """Return the complete response after microscopic external spectral projection."""
 function external_spectral_linearized_terms(
     response::ExternalSpectralCollisionLinearization
@@ -105,7 +143,7 @@ Chapman--Enskog approximation, or collective center-time-frequency construction.
 function linearize_external_spectral_collision(
     collision::FiniteWidthFrequencyCollision{C,S,O,E1,E2,G,Ctx},
     model::LorentzianSpectralModel{M,S},
-    background::OccupationBackground{B},
+    background::PointwiseOccupationBackground{B},
     response::OccupationSpectralResponse{R,S},
 ) where {
     C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext,M<:Real,B<:Number,R<:Real

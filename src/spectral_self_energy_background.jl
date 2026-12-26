@@ -50,6 +50,36 @@ function Base.isempty(kernel::BackgroundSpectralSelfEnergyKernel)
     return isempty(kernel.regular) && isempty(kernel.blocked) && isempty(kernel.unresolved)
 end
 
+function Base.isequal(
+    a::BackgroundSpectralSelfEnergyKernel{V1,C1,S,O1,E1a,E2a,G1,Ctx1},
+    b::BackgroundSpectralSelfEnergyKernel{V2,C2,S,O2,E1b,E2b,G2,Ctx2},
+) where {V1,V2,C1,C2,S,O1,O2,E1a,E1b,E2a,E2b,G1,G2,Ctx1,Ctx2}
+    return O1 == O2 &&
+           G1 == G2 &&
+           isequal(a.regular, b.regular) &&
+           isequal(a.blocked, b.blocked) &&
+           isequal(a.unresolved, b.unresolved) &&
+           isequal(a.target, b.target) &&
+           isequal(a.parameter, b.parameter) &&
+           isequal(a.context, b.context)
+end
+function Base.:(==)(
+    a::BackgroundSpectralSelfEnergyKernel{V1,C1,S},
+    b::BackgroundSpectralSelfEnergyKernel{V2,C2,S},
+) where {V1,V2,C1,C2,S}
+    return isequal(a, b)
+end
+function Base.hash(
+    k::BackgroundSpectralSelfEnergyKernel{V,C,S,O,E1,E2,G}, h::UInt
+) where {V,C,S,O,E1,E2,G}
+    return hash(
+        BackgroundSpectralSelfEnergyKernel,
+        hash(
+            (O, G, k.regular, k.blocked, k.unresolved, k.target, k.parameter, k.context), h
+        ),
+    )
+end
+
 """
     evaluate_spectral_self_energy_background(kernel, background)
 
@@ -65,7 +95,8 @@ integrand at one fixed phase-space point, not the coefficient of the integral (s
 [`BackgroundSpectralSelfEnergyKernel`](@ref)).
 """
 function evaluate_spectral_self_energy_background(
-    kernel::SpectralSelfEnergyKernel{C,S,O,E1,E2,G,Ctx}, background::OccupationBackground{V}
+    kernel::SpectralSelfEnergyKernel{C,S,O,E1,E2,G,Ctx},
+    background::PointwiseOccupationBackground{V},
 ) where {C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext,V<:Number}
     D = promote_type(C, V)
     regular = Dict{SpectralSelfEnergySector{S},D}()

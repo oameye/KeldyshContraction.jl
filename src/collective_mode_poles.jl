@@ -29,6 +29,20 @@ pole_residual(pole::CollectiveModePole) = pole.residual
 """Return `true` when the collective mode is non-growing (`Γ ≥ 0`)."""
 is_stable_mode(pole::CollectiveModePole) = pole.damping >= zero(pole.damping)
 
+Base.complex(pole::CollectiveModePole) = complex(pole.frequency, -pole.damping)
+Base.real(pole::CollectiveModePole) = pole.frequency
+Base.imag(pole::CollectiveModePole) = -pole.damping
+
+function Base.isequal(a::CollectiveModePole, b::CollectiveModePole)
+    return isequal(a.frequency, b.frequency) &&
+           isequal(a.damping, b.damping) &&
+           isequal(a.residual, b.residual)
+end
+Base.:(==)(a::CollectiveModePole, b::CollectiveModePole) = isequal(a, b)
+function Base.hash(pole::CollectiveModePole, h::UInt)
+    return hash(CollectiveModePole, hash((pole.frequency, pole.damping, pole.residual), h))
+end
+
 """
     FrequencyDependentProjectedOperator(evaluator, basis)
 
@@ -87,29 +101,32 @@ Compute all collective-mode poles `Ω = ω - iΓ` of the static projected proble
 (defaulting to the identity).
 """
 function collective_mode_poles(
-    M::AbstractMatrix{<:Number}, G::AbstractMatrix{<:Number}
-)::Vector{CollectiveModePole{Float64}}
-    M_c = Matrix{ComplexF64}(M)
-    G_c = Matrix{ComplexF64}(G)
+    M::AbstractMatrix{A}, G::AbstractMatrix{B}
+) where {A<:Number,B<:Number}
+    T = float(real(promote_type(A, B)))
+    CT = Complex{T}
+    M_c = Matrix{CT}(M)
+    G_c = Matrix{CT}(G)
     size(M_c, 1) == size(M_c, 2) ||
         throw(DimensionMismatch("projected operator must be square"))
     size(G_c) == size(M_c) ||
         throw(DimensionMismatch("Gram matrix size must match projected operator"))
     evals = LinearAlgebra.eigvals(G_c \ M_c)
-    poles = CollectiveModePole{Float64}[]
+    poles = CollectiveModePole{T}[]
     sizehint!(poles, length(evals))
     for λ in evals
-        Ω = complex(0.0, 1.0) * convert(ComplexF64, λ)
-        res = minimum(LinearAlgebra.svdvals(-im * Ω * G_c - M_c))
-        push!(poles, CollectiveModePole(Ω, res))
+        Ω = complex(zero(T), one(T)) * convert(CT, λ)
+        res = convert(T, minimum(LinearAlgebra.svdvals(-im * Ω * G_c - M_c)))
+        push!(poles, CollectiveModePole{T}(real(Ω), -imag(Ω), res))
     end
     sort!(poles; by=mode_frequency)
     return poles
 end
 
-function collective_mode_poles(M::AbstractMatrix{<:Number})
+function collective_mode_poles(M::AbstractMatrix{A}) where {A<:Number}
+    T = float(real(A))
     n = size(M, 1)
-    return collective_mode_poles(M, Matrix{Float64}(LinearAlgebra.I, n, n))
+    return collective_mode_poles(M, Matrix{T}(LinearAlgebra.I, n, n))
 end
 
 function collective_mode_poles(

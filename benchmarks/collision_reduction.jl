@@ -20,9 +20,7 @@ function benchmark_collision_fixture()
     G = DressedPropagator(L, Val(1), Val(3); simplify=true, _set_reg_to_zero=false)
     GF = fourier_transform(G)
     ΣW = wigner_transform(SelfEnergy(GF); gradient_order=Val(0))
-    spectral = spectral_dispersive_collision(
-        off_shell_collision_expression(kinetic_expression(ΣW))
-    )
+    spectral = spectral_dispersive(off_shell_collision(kinetic_expression(ΣW)))
     return KC.canonical_frequency_collision(spectral)
 end
 
@@ -85,17 +83,17 @@ end
 
 function benchmark_collision_reduction!(suite)
     collision = benchmark_collision_fixture()
-    reduced = reduce_frequency_collision(collision)
+    reduced = reduce_frequencies(collision)
     statistical = only(values(reduced_regular_terms(reduced)))
     raw_terms = benchmark_statistical_terms()
     occupation2 = benchmark_loop_quotient_fixture(2)
     occupation4 = benchmark_loop_quotient_fixture(4)
-    quotient2 = quotient_loop_momenta(occupation2)
-    quotient4 = quotient_loop_momenta(occupation4)
+    quotient2 = quotient_momenta(occupation2)
+    quotient4 = quotient_momenta(occupation4)
     kernel2 = collision_kernel(quotient2)
     kernel4 = collision_kernel(quotient4)
 
-    suite["Collision reduction"]["collision-level assembly"] = @benchmarkable reduce_frequency_collision(
+    suite["Collision reduction"]["collision-level assembly"] = @benchmarkable reduce_frequencies(
         $collision
     ) seconds = 10
     suite["Collision reduction"]["statistical canonicalization"] = @benchmarkable StatisticalPolynomial{
@@ -106,10 +104,10 @@ function benchmark_collision_reduction!(suite)
     suite["Collision reduction"]["occupation expansion"] = @benchmarkable occupation_collision_polynomial(
         $statistical
     ) seconds = 10
-    suite["Collision reduction"]["loop-momentum quotient 2-loop"] = @benchmarkable quotient_loop_momenta(
+    suite["Collision reduction"]["loop-momentum quotient 2-loop"] = @benchmarkable quotient_momenta(
         $occupation2
     ) seconds = 10
-    suite["Collision reduction"]["loop-momentum quotient 4-loop"] = @benchmarkable quotient_loop_momenta(
+    suite["Collision reduction"]["loop-momentum quotient 4-loop"] = @benchmarkable quotient_momenta(
         $occupation4
     ) seconds = 10
     suite["Collision reduction"]["CollisionKernel lowering"] = @benchmarkable collision_kernel(

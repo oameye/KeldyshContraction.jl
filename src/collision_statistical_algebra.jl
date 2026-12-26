@@ -124,6 +124,7 @@ struct OccupationAtom{S<:Statistics}
 end
 
 statistics(::OccupationAtom{S}) where {S<:Statistics} = S
+field_family(atom::OccupationAtom) = atom.family
 occupation_family(atom::OccupationAtom) = atom.family
 momentum(atom::OccupationAtom) = atom.momentum
 
