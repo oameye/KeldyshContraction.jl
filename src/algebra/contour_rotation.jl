@@ -94,11 +94,17 @@ function _rotate_field_atom(a::FieldAtom, basis::AbstractKeldyshBasis)::QExpr
             # ψ_+ = (ψ_1 + ψ_2) / √2,   ψ_- = (ψ_1 - ψ_2) / √2
             # ψ̄_+ = (ψ̄_1 + ψ̄_2) / √2,  ψ̄_- = (ψ̄_2 - ψ̄_1) / √2
             if a.orientation === Orientation.Unbarred
-                return is_fwd ? INV_SQRT2 * (qexpr(a1) + qexpr(a2)) :
-                       INV_SQRT2 * (qexpr(a1) - qexpr(a2))
+                return if is_fwd
+                    INV_SQRT2 * (qexpr(a1) + qexpr(a2))
+                else
+                    INV_SQRT2 * (qexpr(a1) - qexpr(a2))
+                end
             else
-                return is_fwd ? INV_SQRT2 * (qexpr(a1) + qexpr(a2)) :
-                       INV_SQRT2 * (qexpr(a2) - qexpr(a1))
+                return if is_fwd
+                    INV_SQRT2 * (qexpr(a1) + qexpr(a2))
+                else
+                    INV_SQRT2 * (qexpr(a2) - qexpr(a1))
+                end
             end
         end
     end
@@ -125,7 +131,11 @@ function _lift_to_branch(e::QExpr, branch::FieldBranch.T)::QExpr
             ) for fa in t.fields
         ]
         sc = ScalarMonomial(
-            t.scalars.params, new_cfs, t.scalars.dimpoly, t.scalars.tensors, t.scalars.kernels
+            t.scalars.params,
+            new_cfs,
+            t.scalars.dimpoly,
+            t.scalars.tensors,
+            t.scalars.kernels,
         )
         push!(raw, _make_qterm(t.coeff, sc, new_fs))
     end
@@ -169,7 +179,9 @@ function keldysh_rotate(expr; basis::AbstractKeldyshBasis=DefaultBasis())::QExpr
                 t.scalars.tensors,
                 t.scalars.kernels,
             )
-            acc = _mul_qexpr(acc, QExpr(QTermExpr[QTermExpr(one(ExactScalar), sc, FieldAtom[])]))
+            acc = _mul_qexpr(
+                acc, QExpr(QTermExpr[QTermExpr(one(ExactScalar), sc, FieldAtom[])])
+            )
         end
         for cf in t.scalars.cfields
             acc = _mul_qexpr(acc, _rotate_cfield(cf, basis))
@@ -246,15 +258,13 @@ function lindblad_action(
     J_plus_p = _apply_reg(J_plus, r_plus)
     J_minus_p = _apply_reg(J_minus, r_plus)
 
-    contour_L = if parity == 1
+    contour_L =
         ComplexRationals(0, 1 // 2) *
         qexpr(rate) *
-        ((J_plus_dag - J_minus_dag) * J_plus_m - (J_plus_p - J_minus_p) * J_minus_dag)
-    else
-        ComplexRationals(0, 1 // 2) *
-        qexpr(rate) *
-        ((J_plus_dag + J_minus_dag) * J_plus_m + J_minus_dag * (J_plus_p + J_minus_p))
-    end
+        (
+            (J_plus_dag - J_minus_dag) * J_plus_m -
+            parity * (J_plus_p - J_minus_p) * J_minus_dag
+        )
     return keldysh_rotate(contour_L; basis)
 end
 

@@ -62,9 +62,14 @@ end
 end
 
 Base.isequal(a::Sqrt2, b::Sqrt2) = isequal(a.rat, b.rat) && isequal(a.irrat, b.irrat)
+Base.isequal(::ExactScalar, ::Number) = false
+Base.isequal(::Number, ::ExactScalar) = false
 Base.:(==)(a::Sqrt2, b::Sqrt2) = isequal(a, b)
-Base.:(==)(a::ExactScalar, b::Number) = isequal(a, exact_scalar(b))
-Base.:(==)(a::Number, b::ExactScalar) = isequal(exact_scalar(a), b)
+function Base.:(==)(a::ExactScalar, b::Number)
+    isfinite(b) || return false
+    return isequal(a, exact_scalar(b))
+end
+Base.:(==)(a::Number, b::ExactScalar) = b == a
 function Base.hash(x::Sqrt2, h::UInt)
     return hash(Sqrt2, hash(x.irrat, hash(x.rat, h)))
 end
@@ -107,6 +112,8 @@ end
 @inline Base.:/(a::ExactScalar, b::Number) = a * inv(exact_scalar(b))
 @inline Base.:/(a::Number, b::ExactScalar) = exact_scalar(a) * inv(b)
 @inline Base.://(a::ExactScalar, b::Number) = a / b
+@inline Base.://(a::Number, b::ExactScalar) = a / b
+@inline Base.://(a::ExactScalar, b::ExactScalar) = a / b
 
 function Base.:^(x::ExactScalar, n::Integer)::ExactScalar
     e = Int(n)

@@ -81,7 +81,8 @@ function is_single_coord(c::CoordExpr)::Bool
 end
 
 function coord_symbol(c::CoordExpr)::Symbol
-    is_single_coord(c) || throw(ArgumentError("expected a single spacetime coordinate, got $c"))
+    is_single_coord(c) ||
+        throw(ArgumentError("expected a single spacetime coordinate, got $c"))
     return c.terms[1].first
 end
 
@@ -93,7 +94,8 @@ interaction kernels `V(x - y)`.
 """
 macro coords(syms...)
     defs = map(syms) do s
-        s isa Symbol || throw(ArgumentError("@coords expects bare variable symbols, got $s"))
+        s isa Symbol ||
+            throw(ArgumentError("@coords expects bare variable symbols, got $s"))
         return :($(esc(s)) = CoordExpr($(QuoteNode(s))))
     end
     names = map(esc, syms)
@@ -193,7 +195,8 @@ struct KernelFactor
 end
 
 function (k::Kernel)(args::CoordExpr...)::KernelFactor
-    isempty(args) && throw(ArgumentError("Kernel $(k.name) requires at least one coordinate argument"))
+    isempty(args) &&
+        throw(ArgumentError("Kernel $(k.name) requires at least one coordinate argument"))
     vargs = CoordExpr[
         (k.symmetric && length(args) == 1) ? _canonical_symmetric_coord(a) : a for a in args
     ]
@@ -266,13 +269,18 @@ macro params(ps...)
             return :($(esc(p)) = Param($(QuoteNode(p)), false))
         elseif p isa Expr && p.head === :(::) && length(p.args) == 2
             pname, ptype = p.args
-            pname isa Symbol || throw(ArgumentError("@params name must be a symbol, got $pname"))
+            pname isa Symbol ||
+                throw(ArgumentError("@params name must be a symbol, got $pname"))
             is_c = if ptype === :Complex
                 true
             elseif ptype === :Real
                 false
             else
-                throw(ArgumentError("@params type annotation must be Real or Complex, got $ptype"))
+                throw(
+                    ArgumentError(
+                        "@params type annotation must be Real or Complex, got $ptype"
+                    ),
+                )
             end
             return :($(esc(pname)) = Param($(QuoteNode(pname)), $is_c))
         else
@@ -298,8 +306,11 @@ struct CFieldFamily
     charge::Int16
 
     function CFieldFamily(name::Symbol, real::Bool, charge::Int16)
-        real && charge != Int16(0) &&
-            throw(ArgumentError("real c-number fields must have charge 0, got $(Int(charge))"))
+        real &&
+            charge != Int16(0) &&
+            throw(
+                ArgumentError("real c-number fields must have charge 0, got $(Int(charge))")
+            )
         return new(name, real, charge)
     end
 end
@@ -308,8 +319,9 @@ function CFieldFamily(name::Symbol; real::Bool=false, charge::Integer=(real ? 0 
     return CFieldFamily(name, real, Int16(charge))
 end
 
-Base.isequal(a::CFieldFamily, b::CFieldFamily) =
-    a.name === b.name && a.real == b.real && a.charge == b.charge
+function Base.isequal(a::CFieldFamily, b::CFieldFamily)
+    return a.name === b.name && a.real == b.real && a.charge == b.charge
+end
 Base.:(==)(a::CFieldFamily, b::CFieldFamily) = isequal(a, b)
 function Base.hash(f::CFieldFamily, h::UInt)
     return hash(CFieldFamily, hash(f.charge, hash(f.real, hash(f.name, h))))
@@ -334,13 +346,18 @@ macro cfields(cs...)
             return :($(esc(c)) = CFieldFamily($(QuoteNode(c))))
         elseif c isa Expr && c.head === :(::) && length(c.args) == 2
             cname, ctype = c.args
-            cname isa Symbol || throw(ArgumentError("@cfields name must be a symbol, got $cname"))
+            cname isa Symbol ||
+                throw(ArgumentError("@cfields name must be a symbol, got $cname"))
             is_r = if ctype === :Real
                 true
             elseif ctype === :Complex
                 false
             else
-                throw(ArgumentError("@cfields type annotation must be Real or Complex, got $ctype"))
+                throw(
+                    ArgumentError(
+                        "@cfields type annotation must be Real or Complex, got $ctype"
+                    ),
+                )
             end
             return :($(esc(cname)) = CFieldFamily($(QuoteNode(cname)); real=$is_r))
         else
@@ -440,22 +457,33 @@ function partial(a::Union{CFieldFamily,CFieldAtom}, axis::Symbol, n::Integer)::C
     return out
 end
 
-Base.getindex(f::CFieldFamily, k::KeldyshIndex.T) =
-    CFieldAtom(f; branch=_contour_branch(k))
+Base.getindex(f::CFieldFamily, k::KeldyshIndex.T) = CFieldAtom(f; branch=_contour_branch(k))
 Base.getindex(f::CFieldFamily, ::typeof(+)) = CFieldAtom(f; branch=FieldBranch.Forward)
 Base.getindex(f::CFieldFamily, ::typeof(-)) = CFieldAtom(f; branch=FieldBranch.Backward)
 Base.getindex(f::CFieldFamily, idxs::SymIndex...) = CFieldAtom(f; indices=SymIndex[idxs...])
-Base.getindex(f::CFieldFamily, k::KeldyshIndex.T, idxs::SymIndex...) =
-    CFieldAtom(f; branch=_contour_branch(k), indices=SymIndex[idxs...])
-Base.getindex(f::CFieldFamily, ::typeof(+), idxs::SymIndex...) =
-    CFieldAtom(f; branch=FieldBranch.Forward, indices=SymIndex[idxs...])
-Base.getindex(f::CFieldFamily, ::typeof(-), idxs::SymIndex...) =
-    CFieldAtom(f; branch=FieldBranch.Backward, indices=SymIndex[idxs...])
-Base.getindex(a::CFieldAtom, idxs::SymIndex...) =
-    CFieldAtom(a.family, a.orientation, a.branch, vcat(a.indices, SymIndex[idxs...]), a.coord, a.deriv)
+function Base.getindex(f::CFieldFamily, k::KeldyshIndex.T, idxs::SymIndex...)
+    return CFieldAtom(f; branch=_contour_branch(k), indices=SymIndex[idxs...])
+end
+function Base.getindex(f::CFieldFamily, ::typeof(+), idxs::SymIndex...)
+    return CFieldAtom(f; branch=FieldBranch.Forward, indices=SymIndex[idxs...])
+end
+function Base.getindex(f::CFieldFamily, ::typeof(-), idxs::SymIndex...)
+    return CFieldAtom(f; branch=FieldBranch.Backward, indices=SymIndex[idxs...])
+end
+function Base.getindex(a::CFieldAtom, idxs::SymIndex...)
+    return CFieldAtom(
+        a.family,
+        a.orientation,
+        a.branch,
+        vcat(a.indices, SymIndex[idxs...]),
+        a.coord,
+        a.deriv,
+    )
+end
 (f::CFieldFamily)(c::CoordExpr) = CFieldAtom(f; coord=c)
-(a::CFieldAtom)(c::CoordExpr) =
-    CFieldAtom(a.family, a.orientation, a.branch, copy(a.indices), c, a.deriv)
+function (a::CFieldAtom)(c::CoordExpr)
+    return CFieldAtom(a.family, a.orientation, a.branch, copy(a.indices), c, a.deriv)
+end
 
 function Base.show(io::IO, a::CFieldAtom)
     for axis in derivative_axes(a.deriv)
@@ -664,10 +692,15 @@ end
 bar(f::FieldFamily)::FieldAtom = bar(field_atom(f))
 
 function Base.adjoint(a::FieldAtom)::FieldAtom
-    if is_fermionic(a) && !a.real &&
+    if is_fermionic(a) &&
+        !a.real &&
         (a.branch === FieldBranch.First || a.branch === FieldBranch.Second)
         dual_b = a.branch === FieldBranch.First ? FieldBranch.Second : FieldBranch.First
-        o = a.orientation === Orientation.Unbarred ? Orientation.Barred : Orientation.Unbarred
+        o = if a.orientation === Orientation.Unbarred
+            Orientation.Barred
+        else
+            Orientation.Unbarred
+        end
         return reconstruct_atom(a; orientation=o, branch=dual_b)
     end
     return bar(a)
@@ -698,7 +731,9 @@ end
 
 function _coord_axis_symbol(c::CoordExpr)::Symbol
     length(c.terms) == 1 && c.terms[1][2] == 1 || throw(
-        ArgumentError("partial derivative axis must be a single coordinate variable, got $c")
+        ArgumentError(
+            "partial derivative axis must be a single coordinate variable, got $c"
+        ),
     )
     return c.terms[1][1]
 end
@@ -726,32 +761,41 @@ partial(a::Union{CFieldAtom,CFieldFamily}, c::CoordExpr)::CFieldAtom =
 # Indexing `[...]` binds contour branch and/or internal indices.
 Base.getindex(f::FieldFamily, ::typeof(+)) = field_atom(f; branch=FieldBranch.Forward)
 Base.getindex(f::FieldFamily, ::typeof(-)) = field_atom(f; branch=FieldBranch.Backward)
-Base.getindex(f::FieldFamily, idx::SymIndex, rest::SymIndex...) =
-    field_atom(f; indices=SymIndex[idx, rest...])
-Base.getindex(f::FieldFamily, k::KeldyshIndex.T, idx::SymIndex, rest::SymIndex...) =
-    field_atom(f; branch=_contour_branch(k), indices=SymIndex[idx, rest...])
-Base.getindex(f::FieldFamily, ::typeof(+), idx::SymIndex, rest::SymIndex...) =
-    field_atom(f; branch=FieldBranch.Forward, indices=SymIndex[idx, rest...])
-Base.getindex(f::FieldFamily, ::typeof(-), idx::SymIndex, rest::SymIndex...) =
-    field_atom(f; branch=FieldBranch.Backward, indices=SymIndex[idx, rest...])
+function Base.getindex(f::FieldFamily, idx::SymIndex, rest::SymIndex...)
+    return field_atom(f; indices=SymIndex[idx, rest...])
+end
+function Base.getindex(f::FieldFamily, k::KeldyshIndex.T, idx::SymIndex, rest::SymIndex...)
+    return field_atom(f; branch=_contour_branch(k), indices=SymIndex[idx, rest...])
+end
+function Base.getindex(f::FieldFamily, ::typeof(+), idx::SymIndex, rest::SymIndex...)
+    return field_atom(f; branch=FieldBranch.Forward, indices=SymIndex[idx, rest...])
+end
+function Base.getindex(f::FieldFamily, ::typeof(-), idx::SymIndex, rest::SymIndex...)
+    return field_atom(f; branch=FieldBranch.Backward, indices=SymIndex[idx, rest...])
+end
 
-Base.getindex(f::Field, idx::SymIndex, rest::SymIndex...) =
-    field_atom(f; indices=SymIndex[idx, rest...])
+function Base.getindex(f::Field, idx::SymIndex, rest::SymIndex...)
+    return field_atom(f; indices=SymIndex[idx, rest...])
+end
 
-Base.getindex(a::FieldAtom, idx::SymIndex, rest::SymIndex...) =
-    reconstruct_atom(a; indices=vcat(a.indices, SymIndex[idx, rest...]))
-Base.getindex(a::FieldAtom, k::KeldyshIndex.T, idxs::SymIndex...) =
-    reconstruct_atom(
+function Base.getindex(a::FieldAtom, idx::SymIndex, rest::SymIndex...)
+    return reconstruct_atom(a; indices=vcat(a.indices, SymIndex[idx, rest...]))
+end
+function Base.getindex(a::FieldAtom, k::KeldyshIndex.T, idxs::SymIndex...)
+    return reconstruct_atom(
         a; branch=_contour_branch(k), indices=vcat(a.indices, SymIndex[idxs...])
     )
-Base.getindex(a::FieldAtom, ::typeof(+), idxs::SymIndex...) =
-    reconstruct_atom(
+end
+function Base.getindex(a::FieldAtom, ::typeof(+), idxs::SymIndex...)
+    return reconstruct_atom(
         a; branch=FieldBranch.Forward, indices=vcat(a.indices, SymIndex[idxs...])
     )
-Base.getindex(a::FieldAtom, ::typeof(-), idxs::SymIndex...) =
-    reconstruct_atom(
+end
+function Base.getindex(a::FieldAtom, ::typeof(-), idxs::SymIndex...)
+    return reconstruct_atom(
         a; branch=FieldBranch.Backward, indices=vcat(a.indices, SymIndex[idxs...])
     )
+end
 
 # Calling `(...)` binds spacetime coordinates and/or Trotter regularisation.
 (f::FieldFamily)(c::CoordExpr) = field_atom(f; coord=c)

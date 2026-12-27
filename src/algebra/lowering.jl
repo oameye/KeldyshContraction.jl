@@ -48,7 +48,11 @@ function _param_monomial_from_scalars(s::ScalarMonomial)::ParameterMonomial
         push!(powers, ParameterPower(sym, pf.power))
     end
     for cf in s.cfields
-        sym = cf.orientation === Orientation.Barred ? Symbol(cf.family.name, :_bar) : cf.family.name
+        sym = if cf.orientation === Orientation.Barred
+            Symbol(cf.family.name, :_bar)
+        else
+            cf.family.name
+        end
         push!(powers, ParameterPower(sym, 1))
     end
     return ParameterMonomial(powers)
@@ -61,7 +65,13 @@ Validate and lower a rotated [`QExpr`](@ref) interaction action into a concrete
 [`LoweredAction`](@ref) ready for Wick contraction, 2PI vacuum generation, and Fourier
 routing. Enforces rotated Keldysh branches and universal U(1) charge neutrality.
 """
-function lower_action(S::QExpr)::LoweredAction
+@inline function _signed_cfield_charge(cf::CFieldAtom)::Int
+    cf.family.real && return 0
+    q = Int(cf.family.charge)
+    return cf.orientation === Orientation.Barred ? -q : q
+end
+
+function lower_action(S::QExpr; check_charge::Bool=true)::LoweredAction
     isempty(S.terms) && throw(ArgumentError("cannot lower an empty (zero) QExpr action"))
     out_terms = LoweredVertexTerm[]
     sizehint!(out_terms, length(S.terms))
@@ -78,6 +88,9 @@ function lower_action(S::QExpr)::LoweredAction
             ),
         )
         net_charge = 0
+        for cf in t.scalars.cfields
+            net_charge += _signed_cfield_charge(cf)
+        end
         fs = Vector{Field{Mixed}}(undef, length(t.fields))
         fidxs = Vector{Vector{SymIndex}}(undef, length(t.fields))
         fcoords = Vector{CoordExpr}(undef, length(t.fields))
@@ -90,17 +103,26 @@ function lower_action(S::QExpr)::LoweredAction
             fam = field_family(f)
             fam in fams || push!(fams, fam)
             !isempty(fa.indices) && (has_indices = true)
-            !is_local_coord(fa.coord) && (has_kernels = true)
             fa.real && (has_self_conj = true)
             fa.reg !== Regularisation.Zero && (has_reg = true)
         end
-        net_charge == 0 || throw(
-            ArgumentError(
-                "interaction term $(t) violates U(1) charge conservation (net charge $net_charge)",
-            ),
-        )
+        if check_charge && net_charge != 0
+            throw(
+                ArgumentError(
+                    "interaction term $(t) violates U(1) charge conservation (net charge $net_charge)",
+                ),
+            )
+        end
         (!isempty(t.scalars.tensors) || !isone(t.scalars.dimpoly)) && (has_indices = true)
-        !isempty(t.scalars.kernels) && (has_kernels = true)
+        ref_coord = fcoords[1]
+        if !isempty(t.scalars.kernels) ||
+            any(c -> !isequal(c, ref_coord), fcoords) ||
+            any(
+                cf -> !is_local_coord(cf.coord) && !isequal(cf.coord, ref_coord),
+                t.scalars.cfields,
+            )
+            has_kernels = true
+        end
         pm = _param_monomial_from_scalars(t.scalars)
         push!(
             out_terms,
@@ -117,9 +139,7 @@ function lower_action(S::QExpr)::LoweredAction
         )
     end
     sort!(fams)
-    return LoweredAction(
-        out_terms, fams, has_indices, has_kernels, has_self_conj, has_reg
-    )
+    return LoweredAction(out_terms, fams, has_indices, has_kernels, has_self_conj, has_reg)
 end
 
 function _resolve_lowered_target(
@@ -135,7 +155,7 @@ function _resolve_lowered_target(
     end
     tf = promote_family(Mixed, target)
     tf in action.families || throw(
-        ArgumentError("target field family $(name(target)) is not present in the action")
+        ArgumentError("target field family $(name(target)) is not present in the action"),
     )
     return tf
 end
@@ -161,7 +181,9 @@ function _target_sample_indices(
     return SymIndex[]
 end
 
-function _make_external_indices(sample::Vector{SymIndex})::Tuple{Vector{SymIndex},Vector{SymIndex}}
+function _make_external_indices(
+    sample::Vector{SymIndex}
+)::Tuple{Vector{SymIndex},Vector{SymIndex}}
     isempty(sample) && return (SymIndex[], SymIndex[])
     if length(sample) == 1
         sp = sample[1].space
@@ -171,10 +193,12 @@ function _make_external_indices(sample::Vector{SymIndex})::Tuple{Vector{SymIndex
         )
     end
     out_idxs = SymIndex[
-        SymIndex(Symbol(:a, k), sample[k].space, EXTERNAL_COPY_ID) for k in eachindex(sample)
+        SymIndex(Symbol(:a, k), sample[k].space, EXTERNAL_COPY_ID) for
+        k in eachindex(sample)
     ]
     in_idxs = SymIndex[
-        SymIndex(Symbol(:b, k), sample[k].space, EXTERNAL_COPY_ID) for k in eachindex(sample)
+        SymIndex(Symbol(:b, k), sample[k].space, EXTERNAL_COPY_ID) for
+        k in eachindex(sample)
     ]
     return (out_idxs, in_idxs)
 end
@@ -213,11 +237,15 @@ Base.pairs(c::WeightedFourierDiagrams) = pairs(c.diagrams)
 function Base.eltype(::Type{WeightedFourierDiagrams{S}}) where {S<:Statistics}
     return Pair{FourierDiagram{S,Nothing},Vector{FourierContribution{TensorExpr}}}
 end
-function Base.isequal(a::WeightedFourierDiagrams{S}, b::WeightedFourierDiagrams{S}) where {S}
+function Base.isequal(
+    a::WeightedFourierDiagrams{S}, b::WeightedFourierDiagrams{S}
+) where {S}
     return isequal(a.diagrams, b.diagrams)
 end
 Base.:(==)(a::WeightedFourierDiagrams, b::WeightedFourierDiagrams) = isequal(a, b)
-Base.hash(c::WeightedFourierDiagrams, h::UInt) = hash(WeightedFourierDiagrams, hash(c.diagrams, h))
+function Base.hash(c::WeightedFourierDiagrams, h::UInt)
+    return hash(WeightedFourierDiagrams, hash(c.diagrams, h))
+end
 
 function _push_weighted_fourier!(
     collection::WeightedFourierDiagrams{S},
@@ -256,17 +284,30 @@ function _scope_tensor_atom(t::TensorAtom, v::Int)::TensorAtom
 end
 
 function _build_kernel_vertex_factors(
-    term::LoweredVertexTerm,
-    leg_signed_momenta::Vector{LinearMomentum},
+    term::LoweredVertexTerm, leg_signed_momenta::Vector{LinearMomentum}
 )::Vector{VertexFactor}
     isempty(term.kernels) && return VertexFactor[]
     out = VertexFactor[]
     sizehint!(out, length(term.kernels))
     for k in term.kernels
-        if length(k.args) == 1 && length(k.args[1].terms) == 2 &&
-            k.args[1].terms[1].second == Int8(1) && k.args[1].terms[2].second == Int8(-1)
-            # Bilocal transfer kernel V(x - y): sum signed momenta at site x.
-            site_x = CoordExpr(k.args[1].terms[1].first)
+        if length(k.args) == 1 &&
+            length(k.args[1].terms) == 2 &&
+            (
+                (
+                    k.args[1].terms[1].second == Int8(1) &&
+                    k.args[1].terms[2].second == Int8(-1)
+                ) || (
+                    k.args[1].terms[1].second == Int8(-1) &&
+                    k.args[1].terms[2].second == Int8(1)
+                )
+            )
+            # Bilocal transfer kernel V(x - y) or V(y - x): sum signed momenta at the +1 site.
+            pos_sym = if k.args[1].terms[1].second == Int8(1)
+                k.args[1].terms[1].first
+            else
+                k.args[1].terms[2].first
+            end
+            site_x = CoordExpr(pos_sym)
             q = nothing
             for s in eachindex(term.field_coords)
                 isequal(term.field_coords[s], site_x) || continue
@@ -275,7 +316,7 @@ function _build_kernel_vertex_factors(
             end
             q === nothing && throw(
                 ArgumentError(
-                    "kernel $(k) site $(site_x) does not match any field coordinate in vertex"
+                    "kernel $(k) site $(site_x) does not match any field coordinate in vertex",
                 ),
             )
             q_canon = k.symmetric ? _canonicalize_momentum_sign(q) : q
@@ -471,6 +512,7 @@ function _route_and_push_lowered_pairing!(
     else
         contractions_vec, 1
     end
+    iszero(simp_sign) && return nothing
     eff_coeff = simp_sign == 1 ? scalar_coeff : -scalar_coeff
 
     decorated = Vector{Edge{Mixed}}(undef, E)
@@ -613,7 +655,8 @@ function _contract_lowered_component!(
     _set_reg_to_zero::Bool,
     simplify::Bool,
 )
-    base_prefactor = exact_scalar(wick_prefactor(ComplexRationals, O)) * exact_scalar(ext_coeff)
+    base_prefactor =
+        exact_scalar(wick_prefactor(ComplexRationals, O)) * exact_scalar(ext_coeff)
     nterms = length(action.terms)
     vertex_terms = Vector{LoweredVertexTerm}(undef, O)
 
@@ -663,7 +706,16 @@ function _contract_lowered_component!(
             order_buf = Vector{Int}(undef, total_legs)
             used = fill(false, total_legs)
             _foreach_slot_general_matching!(
-                partners, seq, seq_slots, contractions_buf, slots_buf, order_buf, used, 1, E, 1
+                partners,
+                seq,
+                seq_slots,
+                contractions_buf,
+                slots_buf,
+                order_buf,
+                used,
+                1,
+                E,
+                1,
             ) do contractions_vec, edge_local_slots, sign
                 passes_wick_filters(contractions_vec) || return nothing
                 c_copy = copy(contractions_vec)
@@ -745,7 +797,12 @@ end
 
 function _action_parameter(action::LoweredAction)::ParameterMonomial
     ps = unique(t.param for t in action.terms)
-    return length(ps) == 1 ? only(ps) : DEFAULT_PARAMETER
+    length(ps) == 1 && return only(ps)
+    return throw(
+        ArgumentError(
+            "action contains multiple distinct coupling monomials $(ps); evaluate each coupling sector separately (e.g. via `substitute`) or pass a single-coupling action",
+        ),
+    )
 end
 
 function _ext_pair_from_mul(ext_mul::QMul{C,Mixed}) where {C<:Number}
@@ -819,7 +876,13 @@ function propagator(
     end
 
     return DressedPropagator(
-        keldysh, retarded, advanced, O, _action_parameter(action)^O, selected_target, nothing
+        keldysh,
+        retarded,
+        advanced,
+        O,
+        _action_parameter(action)^O,
+        selected_target,
+        nothing,
     )
 end
 
@@ -928,7 +991,9 @@ function Base.isequal(a::SymbolicTwoPIDiagram{S}, b::SymbolicTwoPIDiagram{S}) wh
            isequal(a.vertex_tensor, b.vertex_tensor)
 end
 Base.:(==)(a::SymbolicTwoPIDiagram, b::SymbolicTwoPIDiagram) = isequal(a, b)
-Base.hash(d::SymbolicTwoPIDiagram, h::UInt) = hash(SymbolicTwoPIDiagram, hash(d.cached_hash, h))
+function Base.hash(d::SymbolicTwoPIDiagram, h::UInt)
+    return hash(SymbolicTwoPIDiagram, hash(d.cached_hash, h))
+end
 
 """2PI effective action `Γ₂` generated directly from a `QExpr` with exact symbolic index tensors."""
 struct SymbolicTwoPIAction{S<:Statistics}
@@ -990,15 +1055,45 @@ function _contract_symbolic_twopi_vacuum(
         end
     end
     isempty(atoms) && return vertex_tensor
-    prod_expr = vertex_tensor * TensorExpr(Pair{Vector{TensorAtom},DimPoly}[atoms => one(DimPoly)])
+    prod_expr =
+        vertex_tensor * TensorExpr(Pair{Vector{TensorAtom},DimPoly}[atoms => one(DimPoly)])
     return contract_tensors(prod_expr, contracted)
+end
+
+function _relabel_sym_index_copy(
+    idx::SymIndex, physical_map::Dict{Position,Position}
+)::SymIndex
+    idx.copy_id == EXTERNAL_COPY_ID && return idx
+    old_pos = Bulk(Int(idx.copy_id))
+    new_pos = get(physical_map, old_pos, old_pos)
+    return with_copy_id(idx, Int(index(new_pos)))
+end
+
+function _relabel_tensor_expr_copies(
+    t::TensorExpr, physical_map::Dict{Position,Position}
+)::TensorExpr
+    isempty(t.terms) && return t
+    raw = Pair{Vector{TensorAtom},DimPoly}[]
+    sizehint!(raw, length(t.terms))
+    for (atoms, p) in t.terms
+        new_atoms = TensorAtom[
+            TensorAtom(
+                a.kind,
+                a.name,
+                SymIndex[_relabel_sym_index_copy(i, physical_map) for i in a.indices],
+            ) for a in atoms
+        ]
+        push!(raw, new_atoms => p)
+    end
+    return TensorExpr(raw)
 end
 
 function _cut_symbolic_twopi_edge_tensor(
     d::SymbolicTwoPIDiagram,
     cut_index::Int,
     ext_out_indices::Vector{SymIndex},
-    ext_in_indices::Vector{SymIndex},
+    ext_in_indices::Vector{SymIndex};
+    reversed::Bool=false,
 )::TensorExpr
     atoms = TensorAtom[]
     contracted = Set{SymIndex}()
@@ -1015,8 +1110,10 @@ function _cut_symbolic_twopi_edge_tensor(
             push!(contracted, o_idxs[r])
             push!(contracted, i_idxs[r])
             if k == cut_index
-                push!(atoms, tensor_atom(Delta(i_idxs[r], ext_out_indices[r])))
-                push!(atoms, tensor_atom(Delta(o_idxs[r], ext_in_indices[r])))
+                row_idx, col_idx =
+                    reversed ? (o_idxs[r], i_idxs[r]) : (i_idxs[r], o_idxs[r])
+                push!(atoms, tensor_atom(Delta(row_idx, ext_out_indices[r])))
+                push!(atoms, tensor_atom(Delta(col_idx, ext_in_indices[r])))
             else
                 push!(atoms, tensor_atom(Delta(o_idxs[r], i_idxs[r])))
             end
@@ -1024,7 +1121,8 @@ function _cut_symbolic_twopi_edge_tensor(
     end
     isempty(atoms) && return d.vertex_tensor
     prod_expr =
-        d.vertex_tensor * TensorExpr(Pair{Vector{TensorAtom},DimPoly}[atoms => one(DimPoly)])
+        d.vertex_tensor *
+        TensorExpr(Pair{Vector{TensorAtom},DimPoly}[atoms => one(DimPoly)])
     return contract_tensors(prod_expr, contracted)
 end
 
@@ -1037,7 +1135,13 @@ differentiation via [`self_energy`](@ref).
 """
 function twopi_action(S::QExpr, O::Int; anomalous::Bool=false)::SymbolicTwoPIAction{Mixed}
     O >= 1 || throw(ArgumentError("2PI order must be positive, got $O"))
-    action = lower_action(S)
+    action = lower_action(S; check_charge=!anomalous)
+    action.has_kernels && throw(
+        ArgumentError(
+            "twopi_action does not yet support non-local kernel or multi-site coordinate vertices",
+        ),
+    )
+    action_param = _action_parameter(action)
     base_prefactor = exact_scalar(wick_prefactor(ComplexRationals, O))
     nterms = length(action.terms)
     vertex_terms = Vector{LoweredVertexTerm}(undef, O)
@@ -1071,7 +1175,9 @@ function twopi_action(S::QExpr, O::Int; anomalous::Bool=false)::SymbolicTwoPIAct
                 push!(vt_atoms, _scope_tensor_atom(ta, v))
             end
         end
-        base_vertex_tensor = TensorExpr(Pair{Vector{TensorAtom},DimPoly}[vt_atoms => dim_acc])
+        base_vertex_tensor = TensorExpr(
+            Pair{Vector{TensorAtom},DimPoly}[vt_atoms => dim_acc]
+        )
 
         seq = Vector{Field{Mixed}}(undef, total_legs)
         seq_slots = Vector{UInt8}(undef, total_legs)
@@ -1116,32 +1222,43 @@ function twopi_action(S::QExpr, O::Int; anomalous::Bool=false)::SymbolicTwoPIAct
                 push!(raw_edges, (o_idxs, i_idxs))
             end
 
-            # Canonicalize contractions while permuting edge_indices in lockstep.
-            canon_c = canonicalize(raw_c)
-            endpoint_sign = Int8(1)
+            # Canonicalize contractions while permuting SymIndex copy IDs and endpoints in lockstep.
+            graph_positions = canonicalization_positions(raw_c)
+            physical_permutation, _, _, _ = canonicalization_permutations(
+                raw_c, graph_positions
+            )
+            physical_map = make_permutation_dict(
+                physical_permutation, graph_positions, raw_c
+            )
+            canon_c = Contraction{Mixed}[
+                relabel_bulk_positions(c, physical_map) for c in raw_c
+            ]
+            relabeled_edges = Tuple{Vector{SymIndex},Vector{SymIndex}}[
+                (
+                    SymIndex[_relabel_sym_index_copy(idx, physical_map) for idx in o_idxs],
+                    SymIndex[_relabel_sym_index_copy(idx, physical_map) for idx in i_idxs],
+                ) for (o_idxs, i_idxs) in raw_edges
+            ]
+            relabeled_vt = _relabel_tensor_expr_copies(base_vertex_tensor, physical_map)
+
+            pre_c = copy(canon_c)
+            endpoint_sign = _canonicalize_symmetric_endpoints!(canon_c)
             for i in 1:E
-                c = canon_c[i]
-                if is_self_conjugate(c.out) && isless(c.in, c.out)
-                    canon_c[i] = Contraction(c.in, c.out)
-                    raw_edges[i] = (raw_edges[i][2], raw_edges[i][1])
-                    if is_fermionic(c.out)
-                        endpoint_sign = -endpoint_sign
-                    end
+                if !isequal(canon_c[i], pre_c[i])
+                    relabeled_edges[i] = (relabeled_edges[i][2], relabeled_edges[i][1])
                 end
             end
             perm = sortperm(canon_c; lt=wick_contraction_isless)
             sorted_c = canon_c[perm]
-            sorted_e = raw_edges[perm]
+            sorted_e = relabeled_edges[perm]
             topo = topology_signature(sorted_c)
 
             tot_sign = Int(sign) * Int(endpoint_sign)
-            signed_vt = tot_sign == 1 ? base_vertex_tensor : -base_vertex_tensor
+            signed_vt = tot_sign == 1 ? relabeled_vt : -relabeled_vt
             vac_weight = _contract_symbolic_twopi_vacuum(sorted_e, signed_vt)
             iszero(vac_weight) && return nothing
 
-            # Unit-normalized vertex tensor stored on diagram key (factoring out sign)
-            diag_key = SymbolicTwoPIDiagram(sorted_c, topo, sorted_e, base_vertex_tensor)
-            # Combine weights of identical canonical edge-indexed vacuum diagrams
+            diag_key = SymbolicTwoPIDiagram(sorted_c, topo, sorted_e, relabeled_vt)
             if haskey(acc, diag_key)
                 combined = acc[diag_key] + vac_weight
                 if iszero(combined)
@@ -1156,7 +1273,7 @@ function twopi_action(S::QExpr, O::Int; anomalous::Bool=false)::SymbolicTwoPIAct
         end
     end
 
-    return SymbolicTwoPIAction{Mixed}(acc, O, _action_parameter(action)^O, copy(action.families))
+    return SymbolicTwoPIAction{Mixed}(acc, O, action_param^O, copy(action.families))
 end
 
 function _accumulate_symbolic_twopi_cut!(
@@ -1169,7 +1286,8 @@ function _accumulate_symbolic_twopi_cut!(
     channel::Symbol,
     physical::Bool,
     ext_out_indices::Vector{SymIndex},
-    ext_in_indices::Vector{SymIndex},
+    ext_in_indices::Vector{SymIndex};
+    reversed::Bool=false,
 )
     open_diagram, endpoint_sign = _twopi_canonical_cut(vacuum.contractions, cut_index, cut)
     if physical
@@ -1179,7 +1297,7 @@ function _accumulate_symbolic_twopi_cut!(
         _twopi_nambu_internal_is_physical(open_diagram.contractions) || return nothing
     end
     cut_tensor = _cut_symbolic_twopi_edge_tensor(
-        vacuum, cut_index, ext_out_indices, ext_in_indices
+        vacuum, cut_index, ext_out_indices, ext_in_indices; reversed
     )
     iszero(cut_tensor) && return nothing
     eff = endpoint_sign == 1 ? mult_factor : -mult_factor
@@ -1220,18 +1338,17 @@ function self_energy(
     physical::Bool=true,
     channel::Symbol=:normal,
 )::SymbolicTwoPISelfEnergy{Mixed}
-    channel in (:normal, :normal_transpose, :anomalous, :anomalous_bar) || throw(
-        ArgumentError("unknown 2PI self-energy channel :$channel")
-    )
+    channel in (:normal, :normal_transpose, :anomalous, :anomalous_bar) ||
+        throw(ArgumentError("unknown 2PI self-energy channel :$channel"))
     selected = if target === nothing
         length(Γ.families) == 1 || throw(
-            ArgumentError("multi-family SymbolicTwoPIAction requires an explicit target")
+            ArgumentError("multi-family SymbolicTwoPIAction requires an explicit target"),
         )
         only(Γ.families)
     else
         tf = promote_family(Mixed, target)
         tf in Γ.families || throw(
-            ArgumentError("target family $(name(target)) is not in SymbolicTwoPIAction")
+            ArgumentError("target family $(name(target)) is not in SymbolicTwoPIAction"),
         )
         tf
     end
@@ -1246,11 +1363,12 @@ function self_energy(
 
     acc = Dict{TwoPISelfEnergyDiagram{Mixed},TensorExpr}()
     for (vacuum, vac_weight) in Γ.diagrams
-        # Determine multiplicity ratio between accumulated `vac_weight` and a single vacuum copy
-        unit_vac = _contract_symbolic_twopi_vacuum(vacuum.edge_indices, vacuum.vertex_tensor)
+        unit_vac = _contract_symbolic_twopi_vacuum(
+            vacuum.edge_indices, vacuum.vertex_tensor
+        )
         iszero(unit_vac) && continue
-        # Ratio is an exact ComplexRationals scalar (counts identical canonical matchings)
         ratio = _tensor_scalar_ratio(vac_weight, unit_vac)
+        iszero(ratio) && continue
         contractions = vacuum.contractions
         for cut_index in eachindex(contractions)
             cut = contractions[cut_index]
@@ -1269,7 +1387,8 @@ function self_energy(
                         channel,
                         physical,
                         ext_out_indices,
-                        ext_in_indices,
+                        ext_in_indices;
+                        reversed=false,
                     )
                     rev_cut = Contraction(cut.in, cut.out)
                     _accumulate_symbolic_twopi_cut!(
@@ -1282,7 +1401,37 @@ function self_energy(
                         channel,
                         physical,
                         ext_out_indices,
-                        ext_in_indices,
+                        ext_in_indices;
+                        reversed=true,
+                    )
+                elseif channel === :normal_transpose
+                    base = deriv_factor * ratio * swap_sign
+                    rev_cut = Contraction(cut.in, cut.out)
+                    _accumulate_symbolic_twopi_cut!(
+                        acc,
+                        vacuum,
+                        cut_index,
+                        rev_cut,
+                        base,
+                        selected,
+                        channel,
+                        physical,
+                        ext_out_indices,
+                        ext_in_indices;
+                        reversed=true,
+                    )
+                    _accumulate_symbolic_twopi_cut!(
+                        acc,
+                        vacuum,
+                        cut_index,
+                        cut,
+                        base * swap_sign,
+                        selected,
+                        channel,
+                        physical,
+                        ext_out_indices,
+                        ext_in_indices;
+                        reversed=false,
                     )
                 end
             elseif channel === :normal
@@ -1297,7 +1446,24 @@ function self_energy(
                     channel,
                     physical,
                     ext_out_indices,
-                    ext_in_indices,
+                    ext_in_indices;
+                    reversed=false,
+                )
+            elseif channel === :normal_transpose
+                kind === :normal || continue
+                rev_cut = Contraction(cut.in, cut.out)
+                _accumulate_symbolic_twopi_cut!(
+                    acc,
+                    vacuum,
+                    cut_index,
+                    rev_cut,
+                    deriv_factor * ratio * swap_sign,
+                    selected,
+                    channel,
+                    physical,
+                    ext_out_indices,
+                    ext_in_indices;
+                    reversed=true,
                 )
             elseif channel === :anomalous
                 kind === :anomalous_bar || continue
@@ -1312,7 +1478,8 @@ function self_energy(
                     channel,
                     physical,
                     ext_out_indices,
-                    ext_in_indices,
+                    ext_in_indices;
+                    reversed=false,
                 )
                 rev_cut = Contraction(cut.in, cut.out)
                 _accumulate_symbolic_twopi_cut!(
@@ -1325,7 +1492,8 @@ function self_energy(
                     channel,
                     physical,
                     ext_out_indices,
-                    ext_in_indices,
+                    ext_in_indices;
+                    reversed=true,
                 )
             elseif channel === :anomalous_bar
                 kind === :anomalous || continue
@@ -1340,7 +1508,8 @@ function self_energy(
                     channel,
                     physical,
                     ext_out_indices,
-                    ext_in_indices,
+                    ext_in_indices;
+                    reversed=false,
                 )
                 rev_cut = Contraction(cut.in, cut.out)
                 _accumulate_symbolic_twopi_cut!(
@@ -1353,7 +1522,8 @@ function self_energy(
                     channel,
                     physical,
                     ext_out_indices,
-                    ext_in_indices,
+                    ext_in_indices;
+                    reversed=true,
                 )
             end
         end
@@ -1364,39 +1534,110 @@ end
 
 function _tensor_scalar_ratio(num::TensorExpr, den::TensorExpr)::ComplexRationals
     (isempty(num.terms) || isempty(den.terms)) && return zero(ComplexRationals)
-    _, p_num = first(num.terms)
-    _, p_den = first(den.terms)
-    _, c_num = first(p_num.terms)
-    _, c_den = first(p_den.terms)
-    return c_num / c_den
+    for (atoms_n, p_num) in num.terms
+        for (atoms_d, p_den) in den.terms
+            isequal(atoms_n, atoms_d) || continue
+            for (m_n, c_num) in p_num.terms
+                for (m_d, c_den) in p_den.terms
+                    if isequal(m_n, m_d) && !iszero(c_den)
+                        return c_num / c_den
+                    end
+                end
+            end
+        end
+    end
+    return throw(
+        ArgumentError(
+            "cannot determine scalar ratio between incompatible tensors $num and $den"
+        ),
+    )
 end
 
 #########################
 #  Large-N Filtering & Numeric Evaluation
 #########################
 
+function _collect_dim_vars!(vars::Vector{Symbol}, t::TensorExpr)::Nothing
+    for (_, p) in t.terms
+        for v in dim_variables(p)
+            v in vars || push!(vars, v)
+        end
+    end
+    return nothing
+end
+
+function _resolve_container_dim(
+    vars::Vector{Symbol}, dim::Union{Nothing,Symbol,DimPoly}, label::String
+)::Symbol
+    if dim isa Symbol
+        return dim
+    elseif dim isa DimPoly
+        return _bare_dim_variable(dim, "dim argument")
+    end
+    sort!(vars)
+    isempty(vars) && return :N
+    length(vars) == 1 || throw(
+        ArgumentError(
+            "multivariate $label with dimensions $vars requires an explicit `dim` keyword",
+        ),
+    )
+    return only(vars)
+end
+
+function _resolve_weighted_dim(
+    ds::WeightedFourierDiagrams, dim::Union{Nothing,Symbol,DimPoly}
+)::Symbol
+    vars = Symbol[]
+    for contribs in values(ds.diagrams)
+        for c in contribs
+            _collect_dim_vars!(vars, c.weight)
+        end
+    end
+    return _resolve_container_dim(vars, dim, "WeightedFourierDiagrams")
+end
+
 function large_n_order(
     ds::WeightedFourierDiagrams; dim::Union{Nothing,Symbol,DimPoly}=nothing
 )::Rational{Int}
     isempty(ds.diagrams) && return Rational{Int}(typemin(Int32))
+    sym = _resolve_weighted_dim(ds, dim)
     best = Rational{Int}(typemin(Int32))
     for contribs in values(ds.diagrams)
         for c in contribs
-            o = large_n_order(c.weight; dim)
+            o = large_n_order(c.weight; dim=sym)
             o > best && (best = o)
         end
     end
     return best
 end
 
+function _resolve_twopoint_dim(
+    x::Union{
+        SelfEnergy{WeightedFourierDiagrams{S},S,Nothing},
+        DressedPropagator{WeightedFourierDiagrams{S},S,Nothing},
+    },
+    dim::Union{Nothing,Symbol,DimPoly},
+)::Symbol where {S<:Statistics}
+    vars = Symbol[]
+    for comp in (x.keldysh, x.retarded, x.advanced)
+        for contribs in values(comp.diagrams)
+            for c in contribs
+                _collect_dim_vars!(vars, c.weight)
+            end
+        end
+    end
+    return _resolve_container_dim(vars, dim, "two-point function")
+end
+
 function large_n_order(
     Σ::SelfEnergy{WeightedFourierDiagrams{S},S,Nothing};
     dim::Union{Nothing,Symbol,DimPoly}=nothing,
 )::Rational{Int} where {S<:Statistics}
+    sym = _resolve_twopoint_dim(Σ, dim)
     return max(
-        large_n_order(Σ.keldysh; dim),
-        large_n_order(Σ.retarded; dim),
-        large_n_order(Σ.advanced; dim),
+        large_n_order(Σ.keldysh; dim=sym),
+        large_n_order(Σ.retarded; dim=sym),
+        large_n_order(Σ.advanced; dim=sym),
     )
 end
 
@@ -1404,11 +1645,23 @@ function large_n_order(
     G::DressedPropagator{WeightedFourierDiagrams{S},S,Nothing};
     dim::Union{Nothing,Symbol,DimPoly}=nothing,
 )::Rational{Int} where {S<:Statistics}
+    sym = _resolve_twopoint_dim(G, dim)
     return max(
-        large_n_order(G.keldysh; dim),
-        large_n_order(G.retarded; dim),
-        large_n_order(G.advanced; dim),
+        large_n_order(G.keldysh; dim=sym),
+        large_n_order(G.retarded; dim=sym),
+        large_n_order(G.advanced; dim=sym),
     )
+end
+
+function _resolve_twopi_dim(
+    Γ::Union{SymbolicTwoPIAction,SymbolicTwoPISelfEnergy},
+    dim::Union{Nothing,Symbol,DimPoly},
+)::Symbol
+    vars = Symbol[]
+    for w in values(Γ.diagrams)
+        _collect_dim_vars!(vars, w)
+    end
+    return _resolve_container_dim(vars, dim, "SymbolicTwoPI container")
 end
 
 function large_n_order(
@@ -1416,9 +1669,10 @@ function large_n_order(
     dim::Union{Nothing,Symbol,DimPoly}=nothing,
 )::Rational{Int}
     isempty(Γ.diagrams) && return Rational{Int}(typemin(Int32))
+    sym = _resolve_twopi_dim(Γ, dim)
     best = Rational{Int}(typemin(Int32))
     for w in values(Γ.diagrams)
-        o = large_n_order(w; dim)
+        o = large_n_order(w; dim=sym)
         o > best && (best = o)
     end
     return best
@@ -1441,7 +1695,8 @@ function _filter_weighted_diagrams(
             end
             tw = TensorExpr(t_terms)
             iszero(tw) || push!(
-                kept, FourierContribution{TensorExpr}(tw, c.kinematic, copy(c.vertex_factors))
+                kept,
+                FourierContribution{TensorExpr}(tw, c.kinematic, copy(c.vertex_factors)),
             )
         end
         isempty(kept) || (out[graph] = kept)
@@ -1455,9 +1710,11 @@ function filter_large_n(
     max_subleading::Union{Integer,Rational}=0,
 )::WeightedFourierDiagrams{S} where {S<:Statistics}
     max_subleading >= 0 || throw(ArgumentError("max_subleading must be non-negative"))
-    lead = large_n_order(ds; dim)
+    isempty(ds.diagrams) && return ds
+    sym = _resolve_weighted_dim(ds, dim)
+    lead = large_n_order(ds; dim=sym)
     lead == Rational{Int}(typemin(Int32)) && return ds
-    return _filter_weighted_diagrams(ds, lead - Rational{Int}(max_subleading), dim)
+    return _filter_weighted_diagrams(ds, lead - Rational{Int}(max_subleading), sym)
 end
 
 function filter_large_n(
@@ -1466,13 +1723,14 @@ function filter_large_n(
     max_subleading::Union{Integer,Rational}=0,
 )::SelfEnergy{WeightedFourierDiagrams{S},S,Nothing} where {S<:Statistics}
     max_subleading >= 0 || throw(ArgumentError("max_subleading must be non-negative"))
-    lead = large_n_order(Σ; dim)
+    sym = _resolve_twopoint_dim(Σ, dim)
+    lead = large_n_order(Σ; dim=sym)
     lead == Rational{Int}(typemin(Int32)) && return Σ
     mp = lead - Rational{Int}(max_subleading)
     return SelfEnergy(
-        _filter_weighted_diagrams(Σ.keldysh, mp, dim),
-        _filter_weighted_diagrams(Σ.retarded, mp, dim),
-        _filter_weighted_diagrams(Σ.advanced, mp, dim),
+        _filter_weighted_diagrams(Σ.keldysh, mp, sym),
+        _filter_weighted_diagrams(Σ.retarded, mp, sym),
+        _filter_weighted_diagrams(Σ.advanced, mp, sym),
         Σ.order,
         Σ.parameter,
         Σ.target,
@@ -1486,13 +1744,14 @@ function filter_large_n(
     max_subleading::Union{Integer,Rational}=0,
 )::DressedPropagator{WeightedFourierDiagrams{S},S,Nothing} where {S<:Statistics}
     max_subleading >= 0 || throw(ArgumentError("max_subleading must be non-negative"))
-    lead = large_n_order(G; dim)
+    sym = _resolve_twopoint_dim(G, dim)
+    lead = large_n_order(G; dim=sym)
     lead == Rational{Int}(typemin(Int32)) && return G
     mp = lead - Rational{Int}(max_subleading)
     return DressedPropagator(
-        _filter_weighted_diagrams(G.keldysh, mp, dim),
-        _filter_weighted_diagrams(G.retarded, mp, dim),
-        _filter_weighted_diagrams(G.advanced, mp, dim),
+        _filter_weighted_diagrams(G.keldysh, mp, sym),
+        _filter_weighted_diagrams(G.retarded, mp, sym),
+        _filter_weighted_diagrams(G.advanced, mp, sym),
         G.order,
         G.parameter,
         G.target,
@@ -1506,14 +1765,16 @@ function filter_large_n(
     max_subleading::Union{Integer,Rational}=0,
 )::SymbolicTwoPIAction{S} where {S<:Statistics}
     max_subleading >= 0 || throw(ArgumentError("max_subleading must be non-negative"))
-    lead = large_n_order(Γ; dim)
+    isempty(Γ.diagrams) && return Γ
+    sym = _resolve_twopi_dim(Γ, dim)
+    lead = large_n_order(Γ; dim=sym)
     lead == Rational{Int}(typemin(Int32)) && return Γ
     mp = lead - Rational{Int}(max_subleading)
     out = Dict{SymbolicTwoPIDiagram{S},TensorExpr}()
     for (d, w) in Γ.diagrams
         t_terms = Pair{Vector{TensorAtom},DimPoly}[]
         for (atoms, p) in w.terms
-            tp = truncate_large_n(p, mp; dim)
+            tp = truncate_large_n(p, mp; dim=sym)
             iszero(tp) || push!(t_terms, atoms => tp)
         end
         tw = TensorExpr(t_terms)
@@ -1528,14 +1789,16 @@ function filter_large_n(
     max_subleading::Union{Integer,Rational}=0,
 )::SymbolicTwoPISelfEnergy{S} where {S<:Statistics}
     max_subleading >= 0 || throw(ArgumentError("max_subleading must be non-negative"))
-    lead = large_n_order(Σ; dim)
+    isempty(Σ.diagrams) && return Σ
+    sym = _resolve_twopi_dim(Σ, dim)
+    lead = large_n_order(Σ; dim=sym)
     lead == Rational{Int}(typemin(Int32)) && return Σ
     mp = lead - Rational{Int}(max_subleading)
     out = Dict{TwoPISelfEnergyDiagram{S},TensorExpr}()
     for (d, w) in Σ.diagrams
         t_terms = Pair{Vector{TensorAtom},DimPoly}[]
         for (atoms, p) in w.terms
-            tp = truncate_large_n(p, mp; dim)
+            tp = truncate_large_n(p, mp; dim=sym)
             iszero(tp) || push!(t_terms, atoms => tp)
         end
         tw = TensorExpr(t_terms)
@@ -1547,11 +1810,15 @@ end
 function _scalar_tensor_weight(t::TensorExpr, dim_subs::Dict{Symbol,Float64})::ComplexF64
     iszero(t) && return zero(ComplexF64)
     length(t.terms) == 1 || throw(
-        ArgumentError("numeric scalar evaluation requires a single-structure scalar or diagonal tensor, got $t"),
+        ArgumentError(
+            "numeric scalar evaluation requires a single-structure scalar or diagonal tensor, got $t",
+        ),
     )
     atoms, poly = first(t.terms)
     (isempty(atoms) || (length(atoms) == 1 && atoms[1].kind === TensorKind.Delta)) || throw(
-        ArgumentError("numeric scalar evaluation requires a scalar or single-delta tensor, got $t"),
+        ArgumentError(
+            "numeric scalar evaluation requires a scalar or single-delta tensor, got $t"
+        ),
     )
     return evaluate_dim(poly, dim_subs)
 end
@@ -1560,7 +1827,9 @@ function _eval_vertex_factor_from_table(
     vf::VertexFactor, basis_momenta, kernels::NamedTuple
 )::ComplexF64
     haskey(kernels, vf.kernel_name) || throw(
-        ArgumentError("missing numeric evaluator for kernel :$(vf.kernel_name) in `kernels` keyword")
+        ArgumentError(
+            "missing numeric evaluator for kernel :$(vf.kernel_name) in `kernels` keyword",
+        ),
     )
     fn = getfield(kernels, vf.kernel_name)
     if length(vf.arguments) == 1
@@ -1583,12 +1852,14 @@ end
 function evaluate(
     ds::WeightedFourierDiagrams{S}, subs::Pair...
 )::WeightedFourierDiagrams{S} where {S<:Statistics}
-    out = Dict{FourierDiagram{S},Vector{FourierContribution{TensorExpr}}}()
+    out = Dict{FourierDiagram{S,Nothing},Vector{FourierContribution{TensorExpr}}}()
     for (diag, contribs) in ds.diagrams
         ev = FourierContribution{TensorExpr}[]
         for c in contribs
             ew = evaluate(c.weight, subs...)
-            iszero(ew) || push!(ev, FourierContribution{TensorExpr}(ew, c.kinematic, c.vertex_factors))
+            iszero(ew) || push!(
+                ev, FourierContribution{TensorExpr}(ew, c.kinematic, c.vertex_factors)
+            )
         end
         isempty(ev) || (out[diag] = ev)
     end
@@ -1685,7 +1956,11 @@ function evaluate(
     elseif component === :keldysh
         Σ.keldysh
     else
-        throw(ArgumentError("component must be :retarded, :advanced, or :keldysh, got :$component"))
+        throw(
+            ArgumentError(
+                "component must be :retarded, :advanced, or :keldysh, got :$component"
+            ),
+        )
     end
     return evaluate(comp, basis_momenta, dim_subs...; kernels)
 end
@@ -1701,7 +1976,9 @@ function _lower_to_coordinate_propagator(
     action.has_kernels &&
         throw(ArgumentError("collision_kernel(S, order) currently requires a local action"))
     action.has_indices && throw(
-        ArgumentError("collision_kernel(S, order) currently requires an unindexed local action")
+        ArgumentError(
+            "collision_kernel(S, order) currently requires an unindexed local action"
+        ),
     )
     selected_target = _resolve_lowered_target(action, target)
 
@@ -1755,10 +2032,7 @@ perturbation order `order`. Set `resolved_only=true` to project only the finite 
 collision branch when unresolved Trotter or causal-pinch blockers are present.
 """
 function collision_kernel(
-    S::QExpr,
-    O::Int;
-    target::Union{Nothing,FieldFamily}=nothing,
-    resolved_only::Bool=false,
+    S::QExpr, O::Int; target::Union{Nothing,FieldFamily}=nothing, resolved_only::Bool=false
 )
     G = _lower_to_coordinate_propagator(S, O; target)
     GF = fourier_transform(G)

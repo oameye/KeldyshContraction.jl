@@ -82,7 +82,9 @@ function SymIndex(name::Symbol, space::AbstractIndexSpace, copy_id::Integer=0)
     return SymIndex(name, as_index_space(space), UInt16(copy_id))
 end
 
-with_copy_id(idx::SymIndex, copy_id::Integer) = SymIndex(idx.name, idx.space, UInt16(copy_id))
+function with_copy_id(idx::SymIndex, copy_id::Integer)
+    return SymIndex(idx.name, idx.space, UInt16(copy_id))
+end
 
 function Base.isequal(a::SymIndex, b::SymIndex)::Bool
     return a.name === b.name && a.copy_id == b.copy_id && isequal(a.space, b.space)
@@ -121,11 +123,14 @@ macro indices(args...)
 
     function _emit_group!(syms::Vector{Symbol}, space_expr)
         space_var = gensym(:space)
-        push!(defs, :($space_var = as_index_space($(esc(space_expr)))))
-        for s in syms
-            push!(defs, :($(esc(s)) = SymIndex($(QuoteNode(s)), $space_var, UInt16(0))))
-            push!(all_syms, s)
-        end
+        inits = Expr[:($space_var = as_index_space($(esc(space_expr))))]
+        vals = Expr[:(SymIndex($(QuoteNode(s)), $space_var, UInt16(0))) for s in syms]
+        lhs = length(syms) == 1 ? esc(syms[1]) : Expr(:tuple, map(esc, syms)...)
+        rhs = length(syms) == 1 ? vals[1] : Expr(:tuple, vals...)
+        push!(defs, :($lhs = let $(inits...)
+            $rhs
+        end))
+        append!(all_syms, syms)
         return nothing
     end
 
@@ -270,7 +275,7 @@ struct Delta <: AbstractTensor
     function Delta(a::SymIndex, b::SymIndex)
         isequal(a.space, b.space) || throw(
             ArgumentError(
-                "Delta indices must share an IndexSpace, got $(a.space) and $(b.space)",
+                "Delta indices must share an IndexSpace, got $(a.space) and $(b.space)"
             ),
         )
         return isless(b, a) ? new(b, a) : new(a, b)
@@ -300,14 +305,18 @@ end
 
 tensor_indices(e::Epsilon) = SymIndex[e.first, e.second, e.third]
 relabel_indices(e::Epsilon, f) = Epsilon(f(e.first), f(e.second), f(e.third))
-tensor_atom(e::Epsilon) = TensorAtom(TensorKind.Epsilon, :ϵ, SymIndex[e.first, e.second, e.third])
+function tensor_atom(e::Epsilon)
+    return TensorAtom(TensorKind.Epsilon, :ϵ, SymIndex[e.first, e.second, e.third])
+end
 function Base.isequal(a::Epsilon, b::Epsilon)
     return isequal(a.first, b.first) &&
            isequal(a.second, b.second) &&
            isequal(a.third, b.third)
 end
 Base.:(==)(a::Epsilon, b::Epsilon) = isequal(a, b)
-Base.hash(e::Epsilon, h::UInt) = hash(Epsilon, hash(e.third, hash(e.second, hash(e.first, h))))
+function Base.hash(e::Epsilon, h::UInt)
+    return hash(Epsilon, hash(e.third, hash(e.second, hash(e.first, h))))
+end
 Base.show(io::IO, e::Epsilon) = show(io, tensor_atom(e))
 
 """Spin-1/2 Pauli matrix `σ(μ, α, β)`."""
@@ -319,6 +328,16 @@ struct Pauli <: AbstractTensor
     function Pauli(axis::SymIndex, row::SymIndex, col::SymIndex)
         isequal(row.space, col.space) ||
             throw(ArgumentError("Pauli spin indices must share an IndexSpace"))
+        space_dim(axis.space) == DimPoly(3) || throw(
+            ArgumentError(
+                "Pauli axis index must belong to a 3-dimensional space, got $(space_dim(axis.space))",
+            ),
+        )
+        space_dim(row.space) == DimPoly(2) || throw(
+            ArgumentError(
+                "Pauli spin indices must belong to a 2-dimensional space, got $(space_dim(row.space))",
+            ),
+        )
         return new(axis, row, col)
     end
 end
@@ -340,8 +359,9 @@ struct SUNGenerator <: AbstractTensor
     col::SymIndex
 
     function SUNGenerator(gen::SymIndex, row::SymIndex, col::SymIndex)
-        isequal(row.space, col.space) ||
-            throw(ArgumentError("SUNGenerator fundamental indices must share an IndexSpace"))
+        isequal(row.space, col.space) || throw(
+            ArgumentError("SUNGenerator fundamental indices must share an IndexSpace")
+        )
         return new(gen, row, col)
     end
 end
@@ -371,7 +391,11 @@ end
 function _canonicalize_tensor_atom(t::TensorAtom)::Tuple{Int8,TensorAtom}
     if t.kind === TensorKind.Delta
         a, b = t.indices[1], t.indices[2]
-        return isless(b, a) ? (Int8(1), TensorAtom(t.kind, t.name, SymIndex[b, a])) : (Int8(1), t)
+        return if isless(b, a)
+            (Int8(1), TensorAtom(t.kind, t.name, SymIndex[b, a]))
+        else
+            (Int8(1), t)
+        end
     elseif t.kind === TensorKind.Epsilon
         a, b, c = t.indices[1], t.indices[2], t.indices[3]
         if isequal(a, b) || isequal(b, c) || isequal(a, c)
@@ -396,7 +420,9 @@ function _canonicalize_tensor_atom(t::TensorAtom)::Tuple{Int8,TensorAtom}
     return (Int8(1), t)
 end
 
-function _canonicalize_tensor_list(atoms::Vector{TensorAtom})::Tuple{Int8,Vector{TensorAtom}}
+function _canonicalize_tensor_list(
+    atoms::Vector{TensorAtom}
+)::Tuple{Int8,Vector{TensorAtom}}
     isempty(atoms) && return (Int8(1), TensorAtom[])
     sign = Int8(1)
     out = TensorAtom[]
@@ -470,7 +496,9 @@ TensorExpr(c::Number) = TensorExpr(DimPoly(c))
 function TensorExpr(t::TensorAtom, coeff::DimPoly=one(DimPoly))
     return TensorExpr(Pair{Vector{TensorAtom},DimPoly}[TensorAtom[t] => coeff])
 end
-TensorExpr(t::AbstractTensor, coeff::DimPoly=one(DimPoly)) = TensorExpr(tensor_atom(t), coeff)
+function TensorExpr(t::AbstractTensor, coeff::DimPoly=one(DimPoly))
+    return TensorExpr(tensor_atom(t), coeff)
+end
 
 Base.zero(::Type{TensorExpr}) = TensorExpr()
 Base.zero(::TensorExpr) = TensorExpr()
@@ -485,7 +513,9 @@ Base.isequal(a::TensorExpr, b::TensorExpr) = isequal(a.terms, b.terms)
 Base.:(==)(a::TensorExpr, b::TensorExpr) = isequal(a, b)
 Base.hash(e::TensorExpr, h::UInt) = hash(TensorExpr, hash(e.terms, h))
 
-Base.:-(e::TensorExpr) = TensorExpr(Pair{Vector{TensorAtom},DimPoly}[k => -v for (k, v) in e.terms])
+function Base.:-(e::TensorExpr)
+    return TensorExpr(Pair{Vector{TensorAtom},DimPoly}[k => -v for (k, v) in e.terms])
+end
 function Base.:+(a::TensorExpr, b::TensorExpr)::TensorExpr
     isempty(a.terms) && return b
     isempty(b.terms) && return a
@@ -513,7 +543,9 @@ Base.:*(a::AbstractTensor, b::AbstractTensor) = TensorExpr(a) * TensorExpr(b)
 Base.:+(a::AbstractTensor, b::AbstractTensor) = TensorExpr(a) + TensorExpr(b)
 Base.:-(a::AbstractTensor, b::AbstractTensor) = TensorExpr(a) - TensorExpr(b)
 Base.:-(a::AbstractTensor) = -TensorExpr(a)
-Base.:*(c::Union{Number,DimPoly}, t::AbstractTensor) = TensorExpr(t, c isa DimPoly ? c : DimPoly(c))
+function Base.:*(c::Union{Number,DimPoly}, t::AbstractTensor)
+    return TensorExpr(t, c isa DimPoly ? c : DimPoly(c))
+end
 Base.:*(t::AbstractTensor, c::Union{Number,DimPoly}) = c * t
 
 #########################
@@ -523,6 +555,16 @@ Base.:*(t::AbstractTensor, c::Union{Number,DimPoly}) = c * t
 function _relabel_tensor_atom(t::TensorAtom, src::SymIndex, dst::SymIndex)::TensorAtom
     new_idxs = SymIndex[isequal(i, src) ? dst : i for i in t.indices]
     return TensorAtom(t.kind, t.name, new_idxs)
+end
+
+function _sym_index_count(target::SymIndex, atoms::Vector{TensorAtom})::Int
+    cnt = 0
+    @inbounds for a in atoms
+        for idx in a.indices
+            isequal(idx, target) && (cnt += 1)
+        end
+    end
+    return cnt
 end
 
 function _sym_index_occurs_elsewhere(
@@ -563,19 +605,30 @@ function _try_contract_tensor_delta!(
         i1, i2 = a.indices[1], a.indices[2]
         if isequal(i1, i2)
             rem = TensorAtom[atoms[j] for j in eachindex(atoms) if j != i]
-            if _sym_index_occurs_elsewhere(i1, atoms, i)
+            if !(i1 in contracted) || _sym_index_occurs_elsewhere(i1, atoms, i)
                 push!(worklist, (rem, c))
                 return true
             end
-            i1 in contracted || continue
             push!(worklist, (rem, c * space_dim(i1.space)))
             return true
         end
         in1 = i1 in contracted
         in2 = i2 in contracted
-        (in1 || in2) || continue
+        if !(in1 || in2)
+            # Deduplicate identical free deltas: δ(a, b) * δ(a, b) = δ(a, b)
+            for j in (i + 1):length(atoms)
+                if isequal(atoms[j], a)
+                    rem = TensorAtom[atoms[k] for k in eachindex(atoms) if k != j]
+                    push!(worklist, (rem, c))
+                    return true
+                end
+            end
+            continue
+        end
         src, dst = in2 ? (i2, i1) : (i1, i2)
-        rem = TensorAtom[_relabel_tensor_atom(atoms[j], src, dst) for j in eachindex(atoms) if j != i]
+        rem = TensorAtom[
+            _relabel_tensor_atom(atoms[j], src, dst) for j in eachindex(atoms) if j != i
+        ]
         push!(worklist, (rem, c))
         return true
     end
@@ -592,7 +645,8 @@ function _try_contract_tensor_pauli_fierz!(
     for i in 1:(n - 1)
         ai = atoms[i]
         ai.kind === TensorKind.Pauli || continue
-        ai.indices[1] in contracted || continue
+        (ai.indices[1] in contracted && _sym_index_count(ai.indices[1], atoms) == 2) ||
+            continue
         for j in (i + 1):n
             aj = atoms[j]
             aj.kind === TensorKind.Pauli || continue
@@ -620,7 +674,8 @@ function _try_contract_tensor_sun_fierz!(
     for i in 1:(n - 1)
         ai = atoms[i]
         ai.kind === TensorKind.SUNGenerator || continue
-        ai.indices[1] in contracted || continue
+        (ai.indices[1] in contracted && _sym_index_count(ai.indices[1], atoms) == 2) ||
+            continue
         for j in (i + 1):n
             aj = atoms[j]
             aj.kind === TensorKind.SUNGenerator || continue
@@ -630,8 +685,12 @@ function _try_contract_tensor_sun_fierz!(
             r2, c2 = aj.indices[2], aj.indices[3]
             inv_n = inv(space_dim(r1.space))
             half_c = (1 // 2) * c
-            t1 = vcat(rem, TensorAtom[tensor_atom(Delta(r1, c2)), tensor_atom(Delta(c1, r2))])
-            t2 = vcat(rem, TensorAtom[tensor_atom(Delta(r1, c1)), tensor_atom(Delta(r2, c2))])
+            t1 = vcat(
+                rem, TensorAtom[tensor_atom(Delta(r1, c2)), tensor_atom(Delta(c1, r2))]
+            )
+            t2 = vcat(
+                rem, TensorAtom[tensor_atom(Delta(r1, c1)), tensor_atom(Delta(r2, c2))]
+            )
             push!(worklist, (t1, half_c))
             push!(worklist, (t2, -(half_c * inv_n)))
             return true
@@ -647,11 +706,12 @@ function _try_contract_tensor_pauli_spin!(
     contracted::Set{SymIndex},
     fresh_id::Base.RefValue{Int},
 )::Bool
-    # Tr(σ^μ) = 0 and Tr(T^A) = 0
+    # Tr(σ^μ) = 0 and Tr(T^A) = 0 (only when spin/color index does not appear in another tensor)
     for a in atoms
         if (a.kind === TensorKind.Pauli || a.kind === TensorKind.SUNGenerator) &&
             isequal(a.indices[2], a.indices[3]) &&
-            (a.indices[2] in contracted)
+            (a.indices[2] in contracted) &&
+            _sym_index_count(a.indices[2], atoms) == 2
             return true
         end
     end
@@ -659,18 +719,26 @@ function _try_contract_tensor_pauli_spin!(
     for i in eachindex(atoms)
         ai = atoms[i]
         ai.kind === TensorKind.SUNGenerator || continue
-        ai.indices[3] in contracted || continue
+        (ai.indices[3] in contracted && _sym_index_count(ai.indices[3], atoms) == 2) ||
+            continue
         for j in eachindex(atoms)
             i == j && continue
             aj = atoms[j]
             aj.kind === TensorKind.SUNGenerator || continue
             if isequal(ai.indices[3], aj.indices[2]) &&
                 isequal(aj.indices[3], ai.indices[2]) &&
-                (ai.indices[2] in contracted)
+                (ai.indices[2] in contracted) &&
+                _sym_index_count(ai.indices[2], atoms) == 2
                 rem = TensorAtom[atoms[k] for k in eachindex(atoms) if k != i && k != j]
                 push!(
                     worklist,
-                    (vcat(rem, TensorAtom[tensor_atom(Delta(ai.indices[1], aj.indices[1]))]), (1 // 2) * c),
+                    (
+                        vcat(
+                            rem,
+                            TensorAtom[tensor_atom(Delta(ai.indices[1], aj.indices[1]))],
+                        ),
+                        (1 // 2) * c,
+                    ),
                 )
                 return true
             end
@@ -680,17 +748,26 @@ function _try_contract_tensor_pauli_spin!(
     for i in eachindex(atoms)
         ai = atoms[i]
         ai.kind === TensorKind.Pauli || continue
-        ai.indices[3] in contracted || continue
+        (ai.indices[3] in contracted && _sym_index_count(ai.indices[3], atoms) == 2) ||
+            continue
         for j in eachindex(atoms)
             i == j && continue
             aj = atoms[j]
             aj.kind === TensorKind.Pauli || continue
             isequal(ai.indices[3], aj.indices[2]) || continue
-            if isequal(aj.indices[3], ai.indices[2]) && (ai.indices[2] in contracted)
+            if isequal(aj.indices[3], ai.indices[2]) &&
+                (ai.indices[2] in contracted) &&
+                _sym_index_count(ai.indices[2], atoms) == 2
                 rem = TensorAtom[atoms[k] for k in eachindex(atoms) if k != i && k != j]
                 push!(
                     worklist,
-                    (vcat(rem, TensorAtom[tensor_atom(Delta(ai.indices[1], aj.indices[1]))]), 2 * c),
+                    (
+                        vcat(
+                            rem,
+                            TensorAtom[tensor_atom(Delta(ai.indices[1], aj.indices[1]))],
+                        ),
+                        2 * c,
+                    ),
                 )
                 return true
             end
@@ -714,7 +791,10 @@ function _try_contract_tensor_pauli_spin!(
             p_atom = TensorAtom(
                 TensorKind.Pauli, :σ, SymIndex[fresh_axis, ai.indices[2], aj.indices[3]]
             )
-            push!(worklist, (vcat(rem, TensorAtom[e_atom, p_atom]), ComplexRationals(0, 1) * c))
+            push!(
+                worklist,
+                (vcat(rem, TensorAtom[e_atom, p_atom]), ComplexRationals(0, 1) * c),
+            )
             return true
         end
     end
@@ -750,7 +830,9 @@ function _try_contract_tensor_epsilon!(
             isequal(ai.indices[1].space, aj.indices[1].space) || continue
             shared = nothing
             for cand in ai.indices
-                if (cand in contracted) && any(x -> isequal(x, cand), aj.indices)
+                if (cand in contracted) &&
+                    _sym_index_count(cand, atoms) == 2 &&
+                    any(x -> isequal(x, cand), aj.indices)
                     shared = cand
                     break
                 end
@@ -759,8 +841,12 @@ function _try_contract_tensor_epsilon!(
             a1, a2 = _cyclic_eps_other_two(ai.indices, shared)
             b1, b2 = _cyclic_eps_other_two(aj.indices, shared)
             rem = TensorAtom[atoms[k] for k in eachindex(atoms) if k != i && k != j]
-            t1 = vcat(rem, TensorAtom[tensor_atom(Delta(a1, b1)), tensor_atom(Delta(a2, b2))])
-            t2 = vcat(rem, TensorAtom[tensor_atom(Delta(a1, b2)), tensor_atom(Delta(a2, b1))])
+            t1 = vcat(
+                rem, TensorAtom[tensor_atom(Delta(a1, b1)), tensor_atom(Delta(a2, b2))]
+            )
+            t2 = vcat(
+                rem, TensorAtom[tensor_atom(Delta(a1, b2)), tensor_atom(Delta(a2, b1))]
+            )
             push!(worklist, (t1, c))
             push!(worklist, (t2, -c))
             return true
@@ -784,11 +870,12 @@ function contract_tensors(
 end
 
 function contract_tensors(
-    expr::TensorExpr, contracted_in::Union{Nothing,AbstractVector{SymIndex},Set{SymIndex}}=nothing
+    expr::TensorExpr,
+    contracted_in::Union{Nothing,AbstractVector{SymIndex},Set{SymIndex}}=nothing,
 )::TensorExpr
     raw = Pair{Vector{TensorAtom},DimPoly}[]
-    fresh_id = Ref(0)
     for (init_atoms, init_c) in expr.terms
+        fresh_id = Ref(0)
         cset = if contracted_in === nothing
             _repeated_sym_indices(init_atoms)
         else
@@ -805,7 +892,8 @@ function contract_tensors(
             _try_contract_tensor_delta!(worklist, catoms, c, cset) && continue
             _try_contract_tensor_pauli_fierz!(worklist, catoms, c, cset) && continue
             _try_contract_tensor_sun_fierz!(worklist, catoms, c, cset) && continue
-            _try_contract_tensor_pauli_spin!(worklist, catoms, c, cset, fresh_id) && continue
+            _try_contract_tensor_pauli_spin!(worklist, catoms, c, cset, fresh_id) &&
+                continue
             _try_contract_tensor_epsilon!(worklist, catoms, c, cset) && continue
 
             push!(raw, catoms => c)
@@ -814,26 +902,56 @@ function contract_tensors(
     return TensorExpr(raw)
 end
 
-function large_n_order(e::TensorExpr; dim::Union{Nothing,Symbol,DimPoly}=nothing)::Rational{Int}
+function _resolve_tensor_large_n_dim(
+    e::TensorExpr, dim::Union{Nothing,Symbol,DimPoly}
+)::Symbol
+    if dim isa Symbol
+        return dim
+    elseif dim isa DimPoly
+        return _bare_dim_variable(dim, "dim argument")
+    end
+    vars = Symbol[]
+    for (_, p) in e.terms
+        for v in dim_variables(p)
+            v in vars || push!(vars, v)
+        end
+    end
+    sort!(vars)
+    isempty(vars) && return :N
+    length(vars) == 1 || throw(
+        ArgumentError(
+            "multivariate TensorExpr with dimensions $vars requires an explicit `dim` keyword",
+        ),
+    )
+    return only(vars)
+end
+
+function large_n_order(
+    e::TensorExpr; dim::Union{Nothing,Symbol,DimPoly}=nothing
+)::Rational{Int}
     isempty(e.terms) && return Rational{Int}(typemin(Int32))
+    sym = _resolve_tensor_large_n_dim(e, dim)
     best = Rational{Int}(typemin(Int32))
     for (_, p) in e.terms
-        o = large_n_order(p; dim)
+        o = large_n_order(p; dim=sym)
         o > best && (best = o)
     end
     return best
 end
 
 function filter_large_n(
-    e::TensorExpr; dim::Union{Nothing,Symbol,DimPoly}=nothing, max_subleading::Union{Integer,Rational}=0
+    e::TensorExpr;
+    dim::Union{Nothing,Symbol,DimPoly}=nothing,
+    max_subleading::Union{Integer,Rational}=0,
 )::TensorExpr
     max_subleading >= 0 || throw(ArgumentError("max_subleading must be non-negative"))
     isempty(e.terms) && return e
-    lead = large_n_order(e; dim)
+    sym = _resolve_tensor_large_n_dim(e, dim)
+    lead = large_n_order(e; dim=sym)
     min_pow = lead - Rational{Int}(max_subleading)
     kept = Pair{Vector{TensorAtom},DimPoly}[]
     for (atoms, p) in e.terms
-        tp = truncate_large_n(p, min_pow; dim)
+        tp = truncate_large_n(p, min_pow; dim=sym)
         iszero(tp) || push!(kept, atoms => tp)
     end
     return TensorExpr(kept)

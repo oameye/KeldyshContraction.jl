@@ -4,7 +4,7 @@
 # Rational{Int8} exponents so expressions such as `λ / N`, `g / sqrt(N)`, and `N^2 - 1`
 # stay 100% exact through contraction, 2PI differentiation, and large-N filtering.
 
-const DimExp = Rational{Int8}
+const DimExp = Rational{Int32}
 
 """Product of symbolic dimension variables raised to exact rational powers."""
 struct DimMonomial
@@ -171,9 +171,14 @@ function dim_variables(p::DimPoly)::Vector{Symbol}
 end
 
 Base.isequal(a::DimPoly, b::DimPoly) = isequal(a.terms, b.terms)
+Base.isequal(::DimPoly, ::Number) = false
+Base.isequal(::Number, ::DimPoly) = false
 Base.:(==)(a::DimPoly, b::DimPoly) = isequal(a, b)
-Base.:(==)(a::DimPoly, b::Number) = isequal(a, DimPoly(b))
-Base.:(==)(a::Number, b::DimPoly) = isequal(DimPoly(a), b)
+function Base.:(==)(a::DimPoly, b::Number)
+    isfinite(b) || return false
+    return isequal(a, DimPoly(b))
+end
+Base.:(==)(a::Number, b::DimPoly) = b == a
 Base.hash(p::DimPoly, h::UInt) = hash(DimPoly, hash(p.terms, h))
 function Base.isless(a::DimPoly, b::DimPoly)::Bool
     na, nb = length(a.terms), length(b.terms)
@@ -182,20 +187,25 @@ function Base.isless(a::DimPoly, b::DimPoly)::Bool
         ma, ca = a.terms[i]
         mb, cb = b.terms[i]
         isequal(ma, mb) || return isless(ma, mb)
-        isequal(ca, cb) ||
-            return (real(ca), imag(ca)) < (real(cb), imag(cb))
+        isequal(ca, cb) || return (real(ca), imag(ca)) < (real(cb), imag(cb))
     end
     return na < nb
 end
 
-Base.conj(p::DimPoly) = DimPoly(Pair{DimMonomial,ComplexRationals}[m => conj(c) for (m, c) in p.terms])
+function Base.conj(p::DimPoly)
+    return DimPoly(Pair{DimMonomial,ComplexRationals}[m => conj(c) for (m, c) in p.terms])
+end
 Base.adjoint(p::DimPoly) = conj(p)
-Base.:-(p::DimPoly) = DimPoly(Pair{DimMonomial,ComplexRationals}[m => -c for (m, c) in p.terms])
+function Base.:-(p::DimPoly)
+    return DimPoly(Pair{DimMonomial,ComplexRationals}[m => -c for (m, c) in p.terms])
+end
 
 function Base.:+(a::DimPoly, b::DimPoly)::DimPoly
     isempty(a.terms) && return b
     isempty(b.terms) && return a
-    raw = Vector{Pair{DimMonomial,ComplexRationals}}(undef, length(a.terms) + length(b.terms))
+    raw = Vector{Pair{DimMonomial,ComplexRationals}}(
+        undef, length(a.terms) + length(b.terms)
+    )
     copyto!(raw, 1, a.terms, 1, length(a.terms))
     copyto!(raw, length(a.terms) + 1, b.terms, 1, length(b.terms))
     return DimPoly(raw)
@@ -228,7 +238,9 @@ function Base.inv(p::DimPoly)::DimPoly
         throw(ArgumentError("inv is only supported for single-term DimPoly values, got $p"))
     m, c = p.terms[1]
     iszero(c) && throw(DivideError())
-    return DimPoly(Pair{DimMonomial,ComplexRationals}[_pow_dim_monomial(m, -1 // 1) => inv(c)])
+    return DimPoly(
+        Pair{DimMonomial,ComplexRationals}[_pow_dim_monomial(m, -1 // 1) => inv(c)]
+    )
 end
 
 Base.:/(a::DimPoly, b::DimPoly) = a * inv(b)
@@ -264,32 +276,36 @@ function _exact_rational_sqrt(r::Rational{Int64})::Rational{Int64}
 end
 
 function Base.sqrt(p::DimPoly)::DimPoly
-    length(p.terms) == 1 ||
-        throw(ArgumentError("sqrt is only supported for single-term DimPoly values, got $p"))
+    iszero(p) && return zero(DimPoly)
+    length(p.terms) == 1 || throw(
+        ArgumentError("sqrt is only supported for single-term DimPoly values, got $p")
+    )
     m, c = p.terms[1]
     iszero(imag(c)) ||
         throw(ArgumentError("sqrt is only supported for real single-term DimPoly values"))
     rc = _exact_rational_sqrt(real(c))
     return DimPoly(
-        Pair{DimMonomial,ComplexRationals}[
-            _pow_dim_monomial(m, 1 // 2) => ComplexRationals(rc, 0)
-        ],
+        Pair{DimMonomial,ComplexRationals}[_pow_dim_monomial(m, 1 // 2) => ComplexRationals(
+            rc, 0
+        )],
     )
 end
 
 function Base.:^(p::DimPoly, e::Rational)::DimPoly
     isone(denominator(e)) && return p^Int(numerator(e))
+    if iszero(p)
+        e > 0 && return zero(DimPoly)
+        throw(DivideError())
+    end
     length(p.terms) == 1 || throw(
         ArgumentError(
-            "fractional powers are only supported for single-term DimPoly values, got $p"
+            "fractional powers are only supported for single-term DimPoly values, got $p",
         ),
     )
     m, c = p.terms[1]
     if !isone(c)
-        if e == 1 // 2
-            return sqrt(p)
-        elseif e == -1 // 2
-            return inv(sqrt(p))
+        if denominator(e) == 2
+            return sqrt(p)^Int(numerator(e))
         else
             throw(
                 ArgumentError(
@@ -301,26 +317,35 @@ function Base.:^(p::DimPoly, e::Rational)::DimPoly
     return DimPoly(Pair{DimMonomial,ComplexRationals}[_pow_dim_monomial(m, e) => c])
 end
 
+function _bare_dim_variable(d::DimPoly, context::String)::Symbol
+    if length(d.terms) == 1
+        m, c = d.terms[1]
+        if isone(c) && length(m.powers) == 1 && isone(m.powers[1].second)
+            return m.powers[1].first
+        end
+    end
+    return throw(ArgumentError("$context must be a single bare dimension variable, got $d"))
+end
+
 function _resolve_large_n_dim(p::DimPoly, dim::Union{Nothing,Symbol,DimPoly})::Symbol
     if dim isa Symbol
         return dim
     elseif dim isa DimPoly
-        vars = dim_variables(dim)
-        length(vars) == 1 ||
-            throw(ArgumentError("dim argument must name a single dimension variable"))
-        return only(vars)
+        return _bare_dim_variable(dim, "dim argument")
     end
     vars = dim_variables(p)
     isempty(vars) && return :N
     length(vars) == 1 || throw(
         ArgumentError(
-            "multivariate DimPoly with dimensions $vars requires an explicit `dim` keyword"
+            "multivariate DimPoly with dimensions $vars requires an explicit `dim` keyword",
         ),
     )
     return only(vars)
 end
 
-function large_n_order(p::DimPoly; dim::Union{Nothing,Symbol,DimPoly}=nothing)::Rational{Int}
+function large_n_order(
+    p::DimPoly; dim::Union{Nothing,Symbol,DimPoly}=nothing
+)::Rational{Int}
     isempty(p.terms) && return Rational{Int}(typemin(Int32))
     sym = _resolve_large_n_dim(p, dim)
     best = Rational{Int}(typemin(Int32))
@@ -332,7 +357,9 @@ function large_n_order(p::DimPoly; dim::Union{Nothing,Symbol,DimPoly}=nothing)::
 end
 
 function truncate_large_n(
-    p::DimPoly, min_power::Union{Integer,Rational}; dim::Union{Nothing,Symbol,DimPoly}=nothing
+    p::DimPoly,
+    min_power::Union{Integer,Rational};
+    dim::Union{Nothing,Symbol,DimPoly}=nothing,
 )::DimPoly
     isempty(p.terms) && return p
     sym = _resolve_large_n_dim(p, dim)
@@ -347,9 +374,7 @@ function _dim_sub_key(k::Symbol)::Symbol
     return k
 end
 function _dim_sub_key(k::DimPoly)::Symbol
-    vars = dim_variables(k)
-    length(vars) == 1 || throw(ArgumentError("substitution key must be a single dimension variable"))
-    return only(vars)
+    return _bare_dim_variable(k, "substitution key")
 end
 
 function evaluate_dim(p::DimPoly, subs::Dict{Symbol,Float64})::ComplexF64
@@ -374,11 +399,12 @@ function evaluate_dim_exact(p::DimPoly, subs::Dict{Symbol,DimPoly})::DimPoly
             if haskey(subs, s)
                 term = term * (subs[s]^Rational{Int}(e))
             else
-                term = term * DimPoly(
-                    Pair{DimMonomial,ComplexRationals}[
-                        DimMonomial(Pair{Symbol,DimExp}[s => e]) => one(ComplexRationals)
-                    ],
-                )
+                term =
+                    term * DimPoly(
+                        Pair{DimMonomial,ComplexRationals}[DimMonomial(Pair{Symbol,DimExp}[s => e]) => one(
+                            ComplexRationals
+                        )],
+                    )
             end
         end
         acc = acc + term

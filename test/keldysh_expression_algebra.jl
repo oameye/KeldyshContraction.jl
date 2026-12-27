@@ -75,7 +75,7 @@ KC.tensor_name(::CustomSymTensor) = :M_sym
     @testset "Open IndexSpaces, AbstractTensor, and exact contractions" begin
         @dims N
         flavor = IndexSpace(:flavor, N)
-        @indices a b c d :: flavor
+        @indices a b c d::flavor
         @indices (e, f) in N
         @test a.space.dim == e.space.dim
 
@@ -92,29 +92,31 @@ KC.tensor_name(::CustomSymTensor) = :M_sym
         # Pauli completeness: σ^μ_{αβ} σ^μ_{γδ} = 2 δ_{αδ} δ_{βγ} - δ_{αβ} δ_{γδ}
         spin = SpinSpace()
         pauli = PauliSpace()
-        @indices α β γ δ :: spin
-        @indices μ ν :: pauli
+        @indices α β γ δ::spin
+        @indices μ ν::pauli
         @test contract_tensors(Pauli(μ, α, β) * Pauli(μ, γ, δ)) ==
             2 * Delta(α, δ) * Delta(β, γ) - Delta(α, β) * Delta(γ, δ)
         @test contract_tensors(Pauli(μ, α, α)) == zero(TensorExpr)
 
         # Levi-Civita 3D identities
-        @indices i j k l :: pauli
+        @indices i j k l::pauli
         @test contract_tensors(Epsilon(i, j, k) * Epsilon(i, j, l)) == 2 * Delta(k, l)
         @test contract_tensors(Epsilon(i, j, k) * Epsilon(i, j, k)) == TensorExpr(6)
 
         # SU(N) generator Fierz identity
         adj = IndexSpace(:adj, N^2 - 1)
-        @indices A :: adj
+        @indices A::adj
         fierz = contract_tensors(SUNGenerator(A, a, b) * SUNGenerator(A, c, d))
-        expected_fierz = (1 // 2) * (Delta(a, d) * Delta(b, c) - inv(N) * Delta(a, b) * Delta(c, d))
+        expected_fierz =
+            (1 // 2) * (Delta(a, d) * Delta(b, c) - inv(N) * Delta(a, b) * Delta(c, d))
         @test fierz == expected_fierz
-        @test evaluate(contract_tensors(SUNGenerator(A, a, b) * SUNGenerator(A, b, a)), N => 3) ==
-            TensorExpr(4)
+        @test evaluate(
+            contract_tensors(SUNGenerator(A, a, b) * SUNGenerator(A, b, a)), N => 3
+        ) == TensorExpr(4)
 
         # Custom open AbstractIndexSpace and AbstractTensor compose without enum edits
         cspace = CustomColorSpace(N)
-        @indices u v w :: cspace
+        @indices u v w::cspace
         @test contract_tensors(CustomSymTensor(u, v) * Delta(v, w)) ==
             TensorExpr(CustomSymTensor(u, w))
     end
@@ -136,7 +138,7 @@ KC.tensor_name(::CustomSymTensor) = :M_sym
 
         # Brackets bind branch & internal indices; parentheses bind coords & regulators
         @dims N
-        @indices a :: N
+        @indices a::N
         atom = c[One, a](x, KC.Regularisation.Plus)
         @test atom.branch === KC.FieldBranch.First
         @test atom.indices == [a]
@@ -156,7 +158,9 @@ KC.tensor_name(::CustomSymTensor) = :M_sym
 
         # Partial derivatives accept both Symbol and CoordExpr
         @test partial(c(x), x) == partial(c(x), :x)
-        @test partial(c(x) * c(y), x) == partial(c(x), :x) * c(y) + c(x) * partial(c(y), :x)
+        @test partial(c(x) * c(y), :x) ==
+            partial(c(x), :x) * c(y) + c(x) * partial(c(y), :x)
+        @test partial(c(x) * c(y), x) == partial(c(x), :x) * c(y)
 
         # Shift, fluctuation_sector, and Gross-Pitaevskii 1-point EOM
         S_g = coherent_action((g // 2) * bar(ψ) * bar(ψ) * ψ * ψ)
@@ -182,21 +186,45 @@ KC.tensor_name(::CustomSymTensor) = :M_sym
         S_comb = contour_action(H; jump_ops=[(γ, b * b)])
         @test S_comb == coherent_action(H) + lindblad_action(b * b, γ)
 
-        # Odd-parity fermionic single-particle loss produces non-zero physical rotated action
+        # Odd-parity fermionic single-particle loss produces exact causal rotated action:
+        # L_D = +(iγ/2) bar(ψ_1) ψ_1 - (iγ/2) bar(ψ_2) ψ_2 + iγ bar(ψ_1) ψ_2 (zero bar(ψ_2) ψ_1)
         S_f1 = lindblad_action(ψ, γ)
         @test !iszero(S_f1)
+        @test lindblad_action(ψ, γ; regularise=false) ==
+            KC.ComplexRationals(0, 1 // 2) * γ * bar(ψ[One]) * ψ[One] -
+              KC.ComplexRationals(0, 1 // 2) * γ * bar(ψ[Two]) * ψ[Two] +
+              KC.ComplexRationals(0, 1) * γ * bar(ψ[One]) * ψ[Two]
         G_f1 = propagator(S_f1, 1)
         Σ_f1 = self_energy(G_f1)
-        @test !isempty(Σ_f1.retarded)
+        @test length(Σ_f1.retarded) == 1
+        @test length(Σ_f1.advanced) == 1
+        @test length(Σ_f1.keldysh) == 1
+        @test evaluate(Σ_f1, ((x=0.0,),); component=:retarded) == ComplexF64(0, -0.5)
+        @test evaluate(Σ_f1, ((x=0.0,),); component=:advanced) == ComplexF64(0, 0.5)
+        @test evaluate(Σ_f1, ((x=0.0,),); component=:keldysh) == ComplexF64(0, -1.0)
 
         # Fermionic p-wave two-body loss reproduces exact -(1/4)(k - q)^2 1-loop self-energy
         S_pw = lindblad_action(ψ(x) * partial(ψ(x), x), γ)
-        Σ_pw = self_energy(S_pw, 1)
+        @test !KC.lower_action(S_pw).has_kernels
+        Σ_pw = self_energy(propagator(S_pw, 1; simplify=false))
         @test length(Σ_pw.retarded) == 2
         @test length(Σ_pw.keldysh) == 4
         # Evaluate kinematic factor at (k_x=3, q_x=1): -(1/4)*(3-1)^2 = -1 per diagram, 2 diagrams -> -2
         val_pw = evaluate(Σ_pw, ((x=3.0,), (x=1.0,)); component=:retarded)
         @test isapprox(val_pw, -2.0 + 0.0im; atol=1e-12)
+
+        # Real-boson vanishing equal-time tadpole under simplify=true (simp_sign == 0)
+        @qfields ϕ_real::Boson(real=true)
+        Σ_real_loss = self_energy(lindblad_action(ϕ_real^2, γ; regularise=false), 1)
+        @test isempty(Σ_real_loss.retarded)
+
+        # Multi-parameter action throws instead of silently merging distinct couplings
+        @test_throws ArgumentError propagator(S_comb, 1)
+
+        # Condensate-shifted fluctuation sector lowers cleanly (cfields contribute to charge)
+        @cfields φ_bg
+        S_sh_ok = shift(coherent_action((g // 2) * bar(b)^2 * b^2), b => φ_bg)
+        @test !isempty(KC.lower_action(fluctuation_sector(S_sh_ok, 3)).terms)
 
         # Charge-violating action rejected cleanly at lower_action
         S_bad = coherent_action(g * (b * b * b + bar(b) * bar(b) * bar(b)))
@@ -217,14 +245,20 @@ KC.tensor_name(::CustomSymTensor) = :M_sym
         @test length(Σ1.retarded) == 1
         c1 = only(only(values(Σ1.retarded.diagrams)))
         @test c1.weight == TensorExpr(
-            Delta(KC.SymIndex(:a, a.space, KC.EXTERNAL_COPY_ID), KC.SymIndex(:b, b.space, KC.EXTERNAL_COPY_ID)),
+            Delta(
+                KC.SymIndex(:a, a.space, KC.EXTERNAL_COPY_ID),
+                KC.SymIndex(:b, b.space, KC.EXTERNAL_COPY_ID),
+            ),
             (KC.ComplexRationals(0, 1 // 2) + KC.ComplexRationals(0, 1) * inv(N)),
         )
         # Leading O(N^0) Hartree tadpole keeps only (i/2) δ(a,b)
         Σ1_lo = filter_large_n(Σ1; dim=N, max_subleading=0)
         c1_lo = only(only(values(Σ1_lo.retarded.diagrams)))
         @test c1_lo.weight == TensorExpr(
-            Delta(KC.SymIndex(:a, a.space, KC.EXTERNAL_COPY_ID), KC.SymIndex(:b, b.space, KC.EXTERNAL_COPY_ID)),
+            Delta(
+                KC.SymIndex(:a, a.space, KC.EXTERNAL_COPY_ID),
+                KC.SymIndex(:b, b.space, KC.EXTERNAL_COPY_ID),
+            ),
             DimPoly(KC.ComplexRationals(0, 1 // 2)),
         )
 
@@ -283,7 +317,7 @@ KC.tensor_name(::CustomSymTensor) = :M_sym
         @test length(Σ_hf2.retarded) == 1
 
         # Numeric evaluation: (-i/2) * (Nf * V(0) - V(k - q)) at Nf=2, k=1.5, q=0.5
-        val = evaluate(Σ_hf, (1.5, 0.5), Nf => 2; kernels=(V = p -> 1.0 / (1.0 + p^2),))
+        val = evaluate(Σ_hf, (1.5, 0.5), Nf => 2; kernels=(V=p -> 1.0 / (1.0 + p^2),))
         @test isapprox(val, -0.75im; atol=1e-12)
     end
 
