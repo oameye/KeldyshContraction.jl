@@ -288,8 +288,19 @@ function propagator(
     O::Int;
     target::Union{Nothing,FieldFamily}=nothing,
     simplify::Bool=true,
+    preserve_regularisation::Bool=true,
 )
-    return DressedPropagator(L, O; target, simplify)
+    return DressedPropagator(L, O; target, simplify, preserve_regularisation)
+end
+
+function self_energy(
+    L::AbstractLocalInteraction,
+    O::Int;
+    target::Union{Nothing,FieldFamily}=nothing,
+    simplify::Bool=true,
+    preserve_regularisation::Bool=true,
+)
+    return SelfEnergy(propagator(L, O; target, simplify, preserve_regularisation))
 end
 
 function self_energy(
@@ -308,11 +319,11 @@ function self_energy(
     selected = if target === nothing
         fams = field_families(Γ)
         length(fams) == 1 || throw(
-            ArgumentError("multi-family TwoPIEffectiveAction requires an explicit target")
+            ArgumentError("multi-family TwoPIEffectiveAction requires an explicit target"),
         )
         only(fams)
     else
-        target
+        promote_family(statistics(Γ), target)
     end
     return twopi_self_energy(Γ, selected; physical, channel)
 end
@@ -335,11 +346,11 @@ function nambu_self_energy(
     selected = if target === nothing
         fams = field_families(Γ)
         length(fams) == 1 || throw(
-            ArgumentError("multi-family TwoPIEffectiveAction requires an explicit target")
+            ArgumentError("multi-family TwoPIEffectiveAction requires an explicit target"),
         )
         only(fams)
     else
-        target
+        promote_family(statistics(Γ), target)
     end
     return NambuSelfEnergy(Γ, selected; physical)
 end

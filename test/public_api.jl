@@ -1,6 +1,7 @@
 using KeldyshContraction, LinearAlgebra, Test
 import KeldyshContraction as KC
-using KeldyshContraction: InteractionLagrangian, ChargedInteractionLagrangian, NonLocalVertex
+using KeldyshContraction:
+    InteractionLagrangian, ChargedInteractionLagrangian, NonLocalVertex
 
 const EXPECTED_EXPORTS = Set{Symbol}([
     Symbol("@qfields"),
@@ -460,9 +461,16 @@ end
     @test fourier_transform(Σ1) === Σ1
 
     Γ2 = @inferred twopi_action(S_v4, 2)
+    Γ2_copy = twopi_action(S_v4, 2)
+    @test Γ2 == Γ2_copy && hash(Γ2) == hash(Γ2_copy)
     Σ2 = @inferred self_energy(Γ2, b_v4)
+    @test Σ2 == KC.differentiate(Γ2, b_v4) && hash(Σ2) == hash(KC.differentiate(Γ2, b_v4))
     Σ_nambu = @inferred nambu_self_energy(Γ2, b_v4)
     @test KC.component(Σ_nambu, :normal) == Σ2
+    @test length(KC.component(Σ_nambu, :normal_transpose)) == length(Σ2)
+    @test size(KC.matrix(Σ_nambu)) == (2, 2)
+    @test Σ_nambu == nambu_self_energy(Γ2_copy, b_v4) &&
+        hash(Σ_nambu) == hash(nambu_self_energy(Γ2_copy, b_v4))
     @test KC.order(Σ_nambu) == 2
 
     Λ2 = @inferred bethe_salpeter(Γ2, b_v4, b_v4)
@@ -477,10 +485,29 @@ end
     op1 = project(lin1, (:n,), (:n,), (_, _) -> 1.0, (_, _, _, r) -> real(r))
     poles = KC.collective_mode_poles(op1)
     jet = KC.WignerPhaseSpaceJet(1.0, [0.1], [0.2])
+    blk_show = KC.MatsubaraKeldyshBlock(
+        Boson; retarded=1.0 + 0im, advanced=1.0 - 0im, lesser=0.5im
+    )
 
     # Every public return type must have concise 2-arg show AND formatted 3-arg text/plain show
     # with zero raw Dict{...} or Vector{...} struct dumps.
-    for obj in (S_v4, G1, Σ1, Γ2, Σ2, Σ_nambu, Λ2, V4, K1, lin1, proj1, op1, first(poles), jet)
+    for obj in (
+        S_v4,
+        G1,
+        Σ1,
+        Γ2,
+        Σ2,
+        Σ_nambu,
+        Λ2,
+        V4,
+        K1,
+        lin1,
+        proj1,
+        op1,
+        first(poles),
+        jet,
+        blk_show,
+    )
         s2 = repr(obj)
         s3 = repr(MIME"text/plain"(), obj)
         @test !isempty(s2)
@@ -488,5 +515,6 @@ end
         @test !occursin("Dict{", s2)
         @test !occursin("Dict{", s3)
         @test !occursin("Vector{", s2)
+        @test !occursin("Vector{", s3)
     end
 end

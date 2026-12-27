@@ -452,11 +452,19 @@ end
 Base.:*(A::MatsubaraKeldyshBlock, c::Number) = c * A
 
 function Base.show(io::IO, A::MatsubaraKeldyshBlock{S,T}) where {S<:Statistics,T}
-    print(io, "MatsubaraKeldyshBlock{", S, ", ", T, "}(")
-    print(io, "R=", A.retarded, ", A=", A.advanced)
-    print(io, ", <=", A.lesser, ", >=", A.greater)
-    print(io, ", M=", A.matsubara)
-    print(io, ", ⌉=", A.right_mixing, ", ⌈=", A.left_mixing, ")")
+    write(io, "MatsubaraKeldyshBlock{", string(nameof(S)), ",", string(T), "}")
+    if A.retarded isa AbstractMatrix
+        write(
+            io,
+            "(nt=",
+            string(size(A.retarded, 1)),
+            ", nτ=",
+            string(size(A.matsubara, 1)),
+            ")",
+        )
+    else
+        write(io, "(R=", string(A.retarded), ", M=", string(A.matsubara), ")")
+    end
     return nothing
 end
 

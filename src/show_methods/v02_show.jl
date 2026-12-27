@@ -49,25 +49,86 @@ function Base.show(io::IO, Σ::SelfEnergy{R,S}) where {R,S}
     return nothing
 end
 
-function _show_weighted_diagrams_plain(io::IO, ds::WeightedFourierDiagrams, indent::String)
+function _format_weight_for_mul(w::TensorExpr)::String
+    s = string(w)
+    return if length(w.terms) > 1 ||
+        (length(w.terms) == 1 && length(w.terms[1].second.terms) > 1)
+        string("(", s, ")")
+    else
+        s
+    end
+end
+
+function _show_weighted_diagrams_plain(
+    io::IO, ds::WeightedFourierDiagrams, indent::String; max_items::Int=20
+)
     if isempty(ds.diagrams)
         write(io, indent, "0")
         return nothing
     end
-    first_item = true
+    lines = String[]
     for (diag, contribs) in ds.diagrams
+        nprop = _count_str(length(diag.edge_momenta), "propagator")
         for c in contribs
-            first_item || write(io, "\n")
-            first_item = false
-            write(io, indent, string(c.weight))
-            if !isempty(c.vertex_factors)
-                for vf in c.vertex_factors
-                    write(io, " * ", string(vf.kernel_name), "(...)")
-                end
+            buf = IOBuffer()
+            has_kin = c.kinematic != _kinematic_identity()
+            has_factor = !isempty(c.vertex_factors) || has_kin
+            write(buf, has_factor ? _format_weight_for_mul(c.weight) : string(c.weight))
+            if has_kin
+                write(buf, " * (", string(c.kinematic), ")")
             end
-            write(io, "  [", _count_str(length(diag.edge_momenta), "propagator"), "]")
+            for vf in c.vertex_factors
+                write(buf, " * ", string(vf.kernel_name), "(")
+                for (i, arg) in enumerate(vf.arguments)
+                    i > 1 && write(buf, ", ")
+                    write(buf, string(arg))
+                end
+                write(buf, ")")
+            end
+            write(buf, "  [", nprop, "]")
+            push!(lines, String(take!(buf)))
         end
     end
+    sort!(lines)
+    shown = min(length(lines), max_items)
+    for i in 1:shown
+        i > 1 && write(io, "\n")
+        write(io, indent, lines[i])
+    end
+    if length(lines) > max_items
+        write(io, "\n", indent, "... (+", string(length(lines) - max_items), " more)")
+    end
+    return nothing
+end
+
+function Base.show(io::IO, d::WeightedFourierDiagrams)
+    write(io, "WeightedFourierDiagrams(", _count_str(length(d), "graph"), ")")
+    return nothing
+end
+
+function Base.show(io::IO, Γ::SymbolicTwoPIAction)
+    write(
+        io,
+        "SymbolicTwoPIAction(order=",
+        string(Γ.order),
+        ", ",
+        _count_str(length(Γ), "vacuum diagram"),
+        ")",
+    )
+    return nothing
+end
+
+function Base.show(io::IO, Σ::SymbolicTwoPISelfEnergy)
+    write(
+        io,
+        "SymbolicTwoPISelfEnergy(order=",
+        string(Σ.order),
+        ", target=",
+        string(name(Σ.target)),
+        ", ",
+        _count_str(length(Σ), "diagram"),
+        ")",
+    )
     return nothing
 end
 
@@ -173,7 +234,9 @@ function Base.show(io::IO, Σ::TwoPISelfEnergyFunctional{C,S}) where {C,S}
     return nothing
 end
 
-function Base.show(io::IO, ::MIME"text/plain", Σ::TwoPISelfEnergyFunctional{C,S}) where {C,S}
+function Base.show(
+    io::IO, ::MIME"text/plain", Σ::TwoPISelfEnergyFunctional{C,S}
+) where {C,S}
     write(
         io,
         "TwoPISelfEnergyFunctional{",
@@ -368,7 +431,9 @@ function Base.show(io::IO, x::LinearizedCollisionKernel{C,S}) where {C,S}
     return nothing
 end
 
-function Base.show(io::IO, ::MIME"text/plain", x::LinearizedCollisionKernel{C,S}) where {C,S}
+function Base.show(
+    io::IO, ::MIME"text/plain", x::LinearizedCollisionKernel{C,S}
+) where {C,S}
     write(
         io,
         "LinearizedCollisionKernel{",
@@ -422,7 +487,7 @@ function Base.show(io::IO, x::CollisionMomentProjection)
     write(
         io,
         "CollisionMomentProjection(moment=",
-        string(typeof(x.moment)),
+        string(nameof(typeof(x.moment))),
         ", collision=",
         string(x.collision),
         ")",
@@ -544,7 +609,9 @@ function Base.show(io::IO, fw::FiniteWidthLinearization{C,S}) where {C,S}
     return nothing
 end
 
-function Base.show(io::IO, ::MIME"text/plain", fw::FiniteWidthLinearization{C,S}) where {C,S}
+function Base.show(
+    io::IO, ::MIME"text/plain", fw::FiniteWidthLinearization{C,S}
+) where {C,S}
     write(
         io,
         "FiniteWidthLinearization{",
@@ -563,18 +630,147 @@ end
 #########################
 
 function Base.show(io::IO, ::MIME"text/plain", A::MatsubaraKeldyshBlock{S,T}) where {S,T}
+    write(io, "MatsubaraKeldyshBlock{", string(nameof(S)), ",", string(T), "}")
+    if A.retarded isa AbstractMatrix
+        write(
+            io,
+            " (nt=",
+            string(size(A.retarded, 1)),
+            ", nτ=",
+            string(size(A.matsubara, 1)),
+            ")",
+        )
+    else
+        write(
+            io,
+            "\n  R=",
+            string(A.retarded),
+            ", A=",
+            string(A.advanced),
+            ", <=",
+            string(A.lesser),
+            ", >=",
+            string(A.greater),
+            "\n  M=",
+            string(A.matsubara),
+            ", ⌉=",
+            string(A.right_mixing),
+            ", ⌈=",
+            string(A.left_mixing),
+        )
+    end
+    return nothing
+end
+
+#########################
+#  Additional Public-Returned IR Types
+#########################
+
+function Base.show(io::IO, m::LorentzianSpectralModel{C,S}) where {C,S}
     write(
         io,
-        "MatsubaraKeldyshBlock{",
+        "LorentzianSpectralModel{",
         string(nameof(S)),
-        ",",
-        string(T),
-        "} (nt=",
-        string(size(A.retarded, 1)),
-        ", nτ=",
-        string(size(A.matsubara, 1)),
+        "}(",
+        _count_str(length(m.data), "line"),
         ")",
     )
+    return nothing
+end
+
+function Base.show(io::IO, ::MIME"text/plain", m::LorentzianSpectralModel{C,S}) where {C,S}
+    show(io, m)
+    return nothing
+end
+
+function Base.show(io::IO, eom::TwoPIOnePointEOM{C,S}) where {C,S}
+    write(
+        io,
+        "TwoPIOnePointEOM{",
+        string(nameof(S)),
+        "}(order=",
+        string(eom.order),
+        ", ",
+        _count_str(length(eom.diagrams), "diagram"),
+        ")",
+    )
+    return nothing
+end
+
+function Base.show(io::IO, ::MIME"text/plain", eom::TwoPIOnePointEOM{C,S}) where {C,S}
+    show(io, eom)
+    return nothing
+end
+
+function Base.show(io::IO, k::RegularBlockedKernel)
+    write(
+        io,
+        string(nameof(typeof(k))),
+        "(order=",
+        string(k.order),
+        ", ",
+        _count_str(length(k.regular), "sector"),
+        ")",
+    )
+    return nothing
+end
+
+function Base.show(io::IO, ::MIME"text/plain", k::RegularBlockedKernel)
+    show(io, k)
+    return nothing
+end
+
+function Base.show(io::IO, k::CollisionKernelData)
+    write(
+        io,
+        string(nameof(typeof(k))),
+        "(order=",
+        string(k.order),
+        ", ",
+        _count_str(length(k.terms), "sector"),
+        ")",
+    )
+    return nothing
+end
+
+function Base.show(io::IO, ::MIME"text/plain", k::CollisionKernelData)
+    show(io, k)
+    return nothing
+end
+
+function Base.show(io::IO, l::OccupationLinearization{C,S}) where {C,S}
+    write(
+        io,
+        "OccupationLinearization{",
+        string(nameof(S)),
+        "}(",
+        _count_str(length(l.terms), "term"),
+        ")",
+    )
+    return nothing
+end
+
+function Base.show(io::IO, ::MIME"text/plain", l::OccupationLinearization{C,S}) where {C,S}
+    show(io, l)
+    return nothing
+end
+
+function Base.show(io::IO, l::BackgroundOccupationLinearization{C,S}) where {C,S}
+    write(
+        io,
+        "BackgroundOccupationLinearization{",
+        string(nameof(S)),
+        "}(",
+        _count_str(length(l.terms), "term"),
+        ")",
+    )
+    return nothing
+end
+
+function Base.show(
+    io::IO, ::MIME"text/plain", l::BackgroundOccupationLinearization{C,S}
+) where {C,S}
+    show(io, l)
     return nothing
 end
 
