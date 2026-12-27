@@ -4,53 +4,71 @@ CurrentModule = KeldyshContraction
 
 # [Internal symmetries and large-N](@id internal-indices-manual)
 
-When fields carry internal flavor, color, or spin indices with diagonal propagators, contract
-internal indices symbolically in the dimension ``N`` rather than declaring ``N`` separate field
-families. See [Perturbation theory and 2PI](@ref perturbation-theory) for the large-``N``
-power-counting convention.
+When fields carry internal flavor, color, or spin indices with diagonal propagators, declare
+symbolic dimensions, index spaces, and tensor factors directly inside the interaction
+expression rather than wrapping diagrams in a closed symmetry model. See
+[Perturbation theory and 2PI](@ref perturbation-theory) for the large-``N`` power-counting
+convention.
 
-## Symmetry models and index tensors
+## Symbolic dimensions, index spaces, and tensors
 
-Choose an internal symmetry model matching the interaction tensor structure:
+Declare symbolic dimension variables with [`@dims`](@ref) (exact multivariate Laurent
+polynomials [`DimPoly`](@ref) supporting rational powers such as `sqrt(N)`), construct open
+[`AbstractIndexSpace`](@ref) spaces with [`IndexSpace`](@ref), [`SpinSpace`](@ref), or
+[`PauliSpace`](@ref), and bind index variables with [`@indices`](@ref).
 
-- [`ONModel`](@ref) for ``O(N)`` symmetric real or complex vector interactions.
-- [`SUNModel`](@ref) for ``U(N)`` / ``SU(N)`` direct-plus-exchange interactions (including
-  mixed flavored/flavorless models via the `flavored` keyword).
-- [`PauliSpinModel`](@ref) for spin-``1/2`` Pauli couplings.
-
-Standalone index algebra is also available directly via [`KroneckerDelta`](@ref),
-[`LeviCivita`](@ref), and [`PauliMatrix`](@ref).
-
-```@docs
-ONModel
-SUNModel
-PauliSpinModel
-KroneckerDelta
-LeviCivita
-PauliMatrix
-```
-
-## Diagram contraction and large-N filtering
-
-Pass any [`DressedPropagator`](@ref), [`SelfEnergy`](@ref), [`TwoPIEffectiveAction`](@ref),
-non-local Fourier propagator/self-energy, or standalone index expression to
-[`contract_indices`](@ref). With a negative `coupling_power` on the symmetry model, extract
-leading-order (LO) and next-to-leading-order (NLO) terms using [`filter_large_n`](@ref).
+Built-in [`AbstractTensor`](@ref) types include [`Delta`](@ref), [`Epsilon`](@ref),
+[`Pauli`](@ref), and [`SUNGenerator`](@ref), and user-defined subtypes compose seamlessly
+inside [`TensorExpr`](@ref) and [`contract_tensors`](@ref).
 
 ```@example indices
 using KeldyshContraction
+using KeldyshContraction: IndexSpace, SpinSpace, PauliSpace, Delta, Pauli, contract_tensors
 
-@qfields ϕ::Boson
-c, q = ϕ[Classical], ϕ[Quantum]
-elastic = -((1 // 2) * (c^2 + q^2) * bar(c) * bar(q) + (1 // 2) * c * q * (bar(c)^2 + bar(q)^2))
-L = InteractionLagrangian(elastic, :λ)
+@dims N
+flavor = IndexSpace(:flavor, N)
+@indices a b :: flavor
+@indices α β γ δ :: SpinSpace()
+@indices μ :: PauliSpace()
 
-Σ1 = SelfEnergy(L, Val(1), Val(3))
-iΣ1 = KeldyshContraction.contract_indices(Σ1, KeldyshContraction.ONModel(:N; coupling_power=-1))
-lo_Σ1 = KeldyshContraction.filter_large_n(iΣ1; max_subleading=0)
+contract_tensors(Pauli(μ, α, β) * Pauli(μ, γ, δ))
 ```
 
 ```@docs
-contract_indices
+@dims
+DimPoly
+@indices
+AbstractIndexSpace
+IndexSpace
+SpinSpace
+PauliSpace
+AbstractTensor
+Delta
+Epsilon
+Pauli
+SUNGenerator
+TensorExpr
+contract_tensors
+```
+
+## Large-N scaling and filtering
+
+Because symbolic dimension factors such as `λ / (4 * N)` or `g / sqrt(N)` live directly inside
+the [`QExpr`](@ref) action, [`self_energy`](@ref) and [`twopi_action`](@ref) compute exact
+rational ``N``-polynomials automatically. Inspect the leading exponent with
+[`large_n_order`](@ref) and isolate leading or subleading sectors with [`filter_large_n`](@ref).
+
+```@example indices
+@params λ
+@qfields ϕ::Boson(real=true)
+
+S_on = coherent_action((λ / (4 * N)) * (ϕ[a] * ϕ[a]) * (ϕ[b] * ϕ[b]))
+Σ1 = self_energy(S_on, 1)
+Σ1_lo = filter_large_n(Σ1; dim=N, max_subleading=0)
+(KeldyshContraction.large_n_order(Σ1; dim=N), Σ1_lo)
+```
+
+```@docs
+large_n_order
 filter_large_n
 ```

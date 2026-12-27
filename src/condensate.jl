@@ -566,7 +566,7 @@ Set every `Quantum` Keldysh background component (`keldysh_index(b) === Quantum`
 Works on background polynomials, field expressions, shifted interaction Lagrangians,
 [`TwoPIEffectiveAction`](@ref), and [`SelfEnergy`](@ref).
 
-See also [`shift_field`](@ref), [`one_point_eom`](@ref).
+See also [`shift`](@ref), [`one_point_eom`](@ref).
 """
 function set_quantum_background_zero(p::BackgroundPolynomial{C}) where {C<:Number}
     iszero(p) && return p
@@ -1113,7 +1113,7 @@ end
 Extract the zero-fluctuation (pure background) part ``L_0(\\varphi)`` of a shifted field
 expression or shifted interaction Lagrangian.
 
-See also [`shift_field`](@ref), [`fluctuation_sector`](@ref).
+See also [`shift`](@ref), [`fluctuation_sector`](@ref).
 """
 function classical_lagrangian(q::QAdd{C,S}) where {C<:Number,S<:Statistics}
     acc = zero(C)
@@ -1135,7 +1135,7 @@ When `physical_background=true`, quantum background components are set to zero f
 On a shifted interaction Lagrangian with `degree >= 1`, returns a shifted interaction
 suitable for [`TwoPIEffectiveAction`](@ref).
 
-See also [`shift_field`](@ref), [`classical_lagrangian`](@ref).
+See also [`shift`](@ref), [`one_point_eom`](@ref).
 """
 function fluctuation_sector(
     q::QAdd{C,S}, degree::Int; physical_background::Bool=false
@@ -1445,24 +1445,7 @@ function Base.hash(eom::TwoPIOnePointEOM, h::UInt)
     )
 end
 
-"""
-    one_point_eom(L_shifted, var::BackgroundField; physical=true)
-    one_point_eom(Γ2::TwoPIEffectiveAction, var::BackgroundField; physical=true)
-
-Compute the one-point condensate equation of motion at vanishing quantum background.
-
-Differentiates with respect to the quantum background field `var` (for example `bar(φ_q)`
-for a complex boson or `φ_q` for a real scalar) and evaluates at `φ_q = 0`.
-
-- On a shifted interaction Lagrangian (or field expression), returns the tree-level
-  classical term (`L_0`) together with one-loop Wick-contracted fluctuation tadpoles
-  (`⟨L_2⟩`, carrying the propagator factor `i` from `⟨ψ bar(ψ)⟩ = i G`).
-- On a [`TwoPIEffectiveAction`](@ref), returns the differentiated 2PI vacuum diagrams
-  evaluated at `φ_q = 0`, projected onto the physical Keldysh propagator manifold when
-  `physical=true`.
-
-See also [`shift_field`](@ref), [`BackgroundField`](@ref), [`TwoPIEffectiveAction`](@ref).
-"""
+# Internal condensate one-point EOM over legacy BackgroundPolynomial / TwoPIEffectiveAction.
 function one_point_eom(
     q::QAdd{BackgroundPolynomial{C},S},
     var::BackgroundField;

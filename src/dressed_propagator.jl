@@ -19,14 +19,14 @@ $(DocStringExtensions.FIELDS)
 # Examples
 
 ```jldoctest
-julia> @qfields ϕ::Boson; c, q = ϕ[Classical], ϕ[Quantum];
+julia> @qfields ϕ::Boson; @params g;
 
-julia> L = InteractionLagrangian(-((1//2) * (c^2 + q^2) * bar(c) * bar(q) + (1//2) * c * q * (bar(c)^2 + bar(q)^2)), :g);
+julia> S = coherent_action((g // 2) * bar(ϕ)^2 * ϕ^2);
 
-julia> G = DressedPropagator(L, Val(1), Val(3));
+julia> G = propagator(S, 1);
 
 julia> KeldyshContraction.order(G), KeldyshContraction.statistics(G)
-(1, Boson)
+(1, Mixed)
 ```
 
 See also [`SelfEnergy`](@ref), [`fourier_transform`](@ref), [Perturbation theory and 2PI](@ref perturbation-theory).
@@ -62,11 +62,11 @@ $(DocStringExtensions.FIELDS)
 # Examples
 
 ```jldoctest
-julia> @qfields ϕ::Boson; c, q = ϕ[Classical], ϕ[Quantum];
+julia> @qfields ϕ::Boson; @params g;
 
-julia> L = InteractionLagrangian(-((1//2) * (c^2 + q^2) * bar(c) * bar(q) + (1//2) * c * q * (bar(c)^2 + bar(q)^2)), :g);
+julia> S = coherent_action((g // 2) * bar(ϕ)^2 * ϕ^2);
 
-julia> Σ = SelfEnergy(L, 1);
+julia> Σ = self_energy(S, 1);
 
 julia> length(KeldyshContraction.component(Σ, :retarded))
 1
@@ -284,20 +284,7 @@ function _dressed_propagator(
     return DressedPropagator(keldysh, retarded, advanced, O, parameters(L)^O, target)
 end
 
-"""
-    DressedPropagator(L::InteractionLagrangian, order[, edges];
-        target=nothing, simplify=true, preserve_regularisation=true, kwargs...)
-
-For a single field family, the target propagator is inferred. Multi-family interactions
-require `target` to select the physical field family. The selected family is retained in the
-returned propagator. When `edges` is omitted, it is inferred automatically from the vertex
-valence and perturbation order.
-
-All same-coordinate advanced propagators are converted to retarded propagators when
-`simplify=true`. Equal-time/Trotter regularisation shifts are preserved by default
-(`preserve_regularisation=true`); pass `preserve_regularisation=false` to strip them after
-the Wick contraction.
-"""
+# Internal constructor from legacy InteractionLagrangian (use `propagator(S, order)` in v0.2).
 function DressedPropagator(
     L::InteractionLagrangian{C,Boson},
     O::Int,

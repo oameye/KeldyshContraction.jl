@@ -8,12 +8,10 @@
 #  FieldBranch
 #########################
 
-"""
-First-class Keldysh contour branch stored by frontend `FieldAtom` and `CFieldAtom`.
-`Unbranched` represents a microscopic operator before contour doubling; `Forward` (`+`)
-and `Backward` (`-`) are the Schwinger-Keldysh branches; `First` (`Quantum`/`One`) and
-`Second` (`Classical`/`Two`) are the rotated Keldysh components.
-"""
+# First-class Keldysh contour branch stored by frontend `FieldAtom` and `CFieldAtom`.
+# `Unbranched` represents a microscopic operator before contour doubling; `Forward` (`+`)
+# and `Backward` (`-`) are the Schwinger-Keldysh branches; `First` (`Quantum`/`One`) and
+# `Second` (`Classical`/`Two`) are the rotated Keldysh components.
 @enumx FieldBranch::UInt8 begin
     Unbranched = 0
     Forward = 1
@@ -89,7 +87,7 @@ end
 """
     @coords x y ...
 
-Declare discrete spacetime site coordinates as [`CoordExpr`](@ref) bindings for non-local
+Declare discrete spacetime site coordinates as `CoordExpr` bindings for non-local
 interaction kernels `V(x - y)`.
 """
 macro coords(syms...)
@@ -261,7 +259,7 @@ Base.show(io::IO, p::Param) = write(io, string(p.name))
     @params g γ ...
     @params u::Complex g ...
 
-Declare symbolic coupling [`Param`](@ref) bindings (real by default).
+Declare symbolic coupling `Param` bindings (real by default).
 """
 macro params(ps...)
     defs = map(ps) do p
@@ -337,7 +335,7 @@ Base.show(io::IO, f::CFieldFamily) = write(io, string(f.name))
     @cfields φ ...
     @cfields φ::Real ...
 
-Declare c-number background [`CFieldFamily`](@ref) bindings for condensate shifts and
+Declare c-number background `CFieldFamily` bindings for condensate shifts and
 1PI equations of motion.
 """
 macro cfields(cs...)

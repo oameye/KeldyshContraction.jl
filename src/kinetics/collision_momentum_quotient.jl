@@ -989,11 +989,11 @@ pass [`resolved_only`](@ref) to discard unresolved branches explicitly.
 # Examples
 
 ```jldoctest
-julia> @qfields ϕ::Boson; c, q = ϕ[Classical], ϕ[Quantum];
+julia> @qfields ϕ::Boson; @params g;
 
-julia> L = InteractionLagrangian(-((1//2) * (c^2 + q^2) * bar(c) * bar(q) + (1//2) * c * q * (bar(c)^2 + bar(q)^2)), :g);
+julia> S = coherent_action((g // 2) * bar(ϕ)^2 * ϕ^2);
 
-julia> length(collision_kernel(DressedPropagator(L, Val(2), Val(5))))
+julia> length(collision_kernel(S, 2))
 1
 ```
 
