@@ -284,20 +284,7 @@ function _dressed_propagator(
     return DressedPropagator(keldysh, retarded, advanced, O, parameters(L)^O, target)
 end
 
-"""
-    DressedPropagator(L::InteractionLagrangian, order[, edges];
-        target=nothing, simplify=true, preserve_regularisation=true, kwargs...)
-
-For a single field family, the target propagator is inferred. Multi-family interactions
-require `target` to select the physical field family. The selected family is retained in the
-returned propagator. When `edges` is omitted, it is inferred automatically from the vertex
-valence and perturbation order.
-
-All same-coordinate advanced propagators are converted to retarded propagators when
-`simplify=true`. Equal-time/Trotter regularisation shifts are preserved by default
-(`preserve_regularisation=true`); pass `preserve_regularisation=false` to strip them after
-the Wick contraction.
-"""
+# Internal constructor from legacy InteractionLagrangian (use `propagator(S, order)` in v0.2).
 function DressedPropagator(
     L::InteractionLagrangian{C,Boson},
     O::Int,

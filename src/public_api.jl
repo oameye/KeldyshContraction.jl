@@ -61,7 +61,6 @@ Group diagrams by their canonical uncolored bulk topology signature.
 
 @doc """
     wigner_transform(x; gradient_order=Val(0))
-    wigner_transform(x, context::InhomogeneousWignerContext; gradient_order=Val(1))
 
 Transform a Fourier-space propagator or self-energy to Wigner variables while preserving
 exact momentum routing, derivative kinematics, target provenance, and finite equal-time
@@ -75,17 +74,18 @@ regularisation. Supports `gradient_order=Val(0)` (homogeneous) and `gradient_ord
 
 """
     component(x, which::Symbol)
-    component(block::MatsubaraKeldyshBlock, b1::ContourBranch.T, b2::ContourBranch.T)
+    component(block::ContourBlock, b1::ContourBranch.T, b2::ContourBranch.T)
     component(V::EffectiveVertex, keldysh::NTuple)
     component(Λ::BetheSalpeterKernel, keldysh::NTuple{4,KeldyshIndex.T})
 
 Select a semantic component from any multi-component object:
 - Two-point functions (`DressedPropagator`, `SelfEnergy`, and Fourier/Wigner/kinetic/indexed
   representations): `:keldysh` (`:K`), `:retarded` (`:R`), or `:advanced` (`:A`).
-- `MatsubaraKeldyshBlock`: `:retarded` (`:R`), `:advanced` (`:A`), `:keldysh` (`:K`),
-  `:lesser`, `:greater`, `:matsubara`, `:right_mixing`, `:left_mixing`, or a pair of
-  `ContourBranch.T` branches.
-- `NambuSelfEnergy`: `:normal`, `:anomalous`, `:anomalous_bar`, or `:normal_transpose`.
+- `ContourBlock`: `:retarded` (`:R`), `:advanced` (`:A`), `:keldysh` (`:K`), `:lesser`,
+  `:greater`, and (on `KonstantinovPerelContour`) `:matsubara`, `:right_mixing`,
+  `:left_mixing`, or a pair of `ContourBranch.T` branches.
+- `SymbolicNambuSelfEnergy` / `NambuSelfEnergy`: `:normal`, `:anomalous`, `:anomalous_bar`,
+  or `:normal_transpose`.
 - Affine collision containers (`OffShellCollisionExpression`, `SpectralDispersiveCollision`,
   `FiniteWidthFrequencyCollision`, `FiniteWidthEvaluatedCollision`): `:offset` or
   `:distribution`.
@@ -396,17 +396,12 @@ end
 #########################
 
 """
+    differentiate(Γ₂::SymbolicTwoPIAction[, target]; physical=true, channel=:normal)
     differentiate(Γ₂::TwoPIEffectiveAction[, target]; channel=:normal)
     differentiate(Σ::TwoPISelfEnergyFunctional, target2)
-    differentiate(poly::BackgroundPolynomial, field::BackgroundField)
 
-Take a formal functional or background derivative:
-- `differentiate(Γ₂, target)` returns the formal (unprojected) 2PI self-energy functional
-  `δΓ₂ / δG` retaining internal `G_qq` lines.
-- `differentiate(Σ, target2)` returns the formal 2PI Bethe-Salpeter four-point kernel
-  `δΣ / δG`.
-- `differentiate(poly, field)` differentiates a condensate background polynomial with respect
-  to `field`.
+Take a functional derivative of a 2PI effective action (`δΓ₂ / δG`) or 2PI self-energy
+functional (`δΣ / δG`).
 """
 function differentiate(
     Γ::TwoPIEffectiveAction, target::FieldFamily; channel::Symbol=:normal
@@ -547,20 +542,21 @@ evaluate(p::Union{FlavorPolynomial,IndexTensor}, value) = evaluate_flavor(p, val
 evaluate(poly::BackgroundPolynomial, values) = substitute_background(poly, values)
 
 """
-    linearize(x, args...)
+    linearize(kernel[, bg])
+    linearize(projection[, bg])
+    linearize(fw::FiniteWidthFrequencyCollision, model::Lorentzian, bg; response=nothing, ω=nothing)
 
 Linearize an occupation polynomial, collision kernel, collision moment projection, or
-finite-width collision expression around a background state:
+finite-width collision expression around a background state `bg` (any object implementing
+[`BackgroundStyle`](@ref), including a plain `Number`, `Dict`, `Function`, or custom type):
 - `linearize(kernel)` / `linearize(kernel, bg)`: symbolic or background-evaluated Fréchet
-  derivative of a strict-QP `CollisionKernel`.
+  derivative of a strict-quasiparticle `CollisionKernel`.
 - `linearize(projection)` / `linearize(projection, bg)`: symbolic or background-evaluated
   linearization of a `CollisionMomentProjection`.
-- `linearize(fw, model, bg, FixedFrequency(ω))` / `linearize(fw, model, bg, IntegrateExternal())`:
-  fixed-model finite-width linearization (zero spectral-model response).
-- `linearize(fw, model, bg, response_fn, FixedFrequency(ω)[, R])` /
-  `linearize(fw, model, bg, response_fn, IntegrateExternal()[, R])`:
-  self-consistent finite-width linearization where `response_fn(atom, line) -> (δE, δΓ, δZ)`
-  supplies the spectral response per occupation channel (default scalar type `R = M`).
+- `linearize(fw, Lorentzian(E, Γ), bg; ω=nothing)`: fixed-model finite-width linearization
+  integrating the external frequency (`ω=nothing`) or holding it fixed (`ω::Real`).
+- `linearize(fw, Lorentzian(E, Γ), bg; response=(atom, line) -> (δE, δΓ, δZ), ω=nothing)`:
+  self-consistent finite-width linearization including spectral-function response.
 """
 linearize(poly::OccupationPolynomial) = occupation_linearization(poly)
 linearize(kernel::CollisionKernel) = linearize_collision_kernel(kernel)
@@ -674,15 +670,15 @@ const _MomentProjectablePublic = Union{
     project(kernel, ::NumberMoment)
     project(kernel, ::EnergyMoment)
     project(kernel, descriptor)
-    project(linearized, basis, closure, functional)
+    project(linearized, modes::Tuple{Vararg{Pair}}; value_type=Float64)
     project(linearized, left::Tuple, right::Tuple, closure_fn, functional_fn[, closure_type=Float64[, value_type=Float64]])
 
 Project a collision kernel onto a moment or a linearized collision operator onto a matrix.
 
 Supports nonlinear, linearized, background-evaluated, and integrand collision kernels with
 [`NumberMoment`](@ref), [`EnergyMoment`](@ref), or custom descriptors, as well as
-finite-dimensional matrix assembly `K_ij` using plain callables
-`(right_mode, atom) -> amplitude` and `(left_mode, sector, atom, response) -> entry`.
+finite-dimensional Galerkin matrix assembly `K_ij` via either the concise pair shorthand
+`project(lin, (:n => Returns(1.0), ...))` or explicit closure and functional callables.
 """
 project(kernel::_MomentProjectablePublic, ::NumberMoment) = number_moment_projection(kernel)
 project(kernel::_MomentProjectablePublic, ::EnergyMoment) = energy_moment_projection(kernel)

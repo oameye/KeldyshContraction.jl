@@ -222,16 +222,7 @@ function _direct_self_energy(
     return SelfEnergySum{ΣT}(dict, O)
 end
 
-"""
-    SelfEnergy(L::Union{InteractionLagrangian,LagrangianSum}, order[, edges];
-        target=nothing, simplify=true, preserve_regularisation=true)
-
-Construct the fixed-order bosonic or fermionic 1PI self-energy directly from an interaction
-or a sum of interactions without first materializing the reducible dressed two-point
-diagrams. A `LagrangianSum` returns one self-energy per perturbative parameter sector. The
-result is semantically identical to `SelfEnergy(DressedPropagator(L, order[, edges]; ...))`;
-when `edges` is omitted it is inferred automatically from the vertex valence and order.
-"""
+# Internal direct 1PI self-energy constructor from legacy InteractionLagrangian / LagrangianSum.
 function SelfEnergy(
     L::InteractionLagrangian{C,S}, O::Int, E::Int=_infer_propagator_edges(L, O); kwargs...
 ) where {C<:Number,S<:Statistics}

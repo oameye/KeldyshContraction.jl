@@ -76,14 +76,14 @@ S_yuk = coherent_action((g / sqrt(N)) * φ * bar(ψ[σ]) * ψ[σ])
 # 2. Clean large-``N`` hierarchy: RPA phonon screening operates at ``\mathcal{O}(N^0)``
 #    while Migdal electron dressing is ``\mathcal{O}(N^{-1})``.
 #
-# ## Single-flavor electron–phonon collision kernel
+# ## Single-flavor electron-phonon collision kernel
 #
-# Dropping the flavor index produces the single-species electron–phonon action, whose
-# second-order self-energy routes directly into the electron collision kernel:
+# Dropping the flavor index produces the single-species electron-phonon action, which routes
+# directly into the second-order electron collision kernel:
 
 S_yuk_1 = coherent_action(g * φ * bar(ψ) * ψ)
-Σ_e = self_energy(S_yuk_1, 2; target=ψ)
-Σ_e
+C_e = collision_kernel(S_yuk_1, 2; target=ψ)
+C_e
 
 # ## References
 #

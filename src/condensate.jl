@@ -1445,24 +1445,7 @@ function Base.hash(eom::TwoPIOnePointEOM, h::UInt)
     )
 end
 
-"""
-    one_point_eom(L_shifted, var::BackgroundField; physical=true)
-    one_point_eom(Γ2::TwoPIEffectiveAction, var::BackgroundField; physical=true)
-
-Compute the one-point condensate equation of motion at vanishing quantum background.
-
-Differentiates with respect to the quantum background field `var` (for example `bar(φ_q)`
-for a complex boson or `φ_q` for a real scalar) and evaluates at `φ_q = 0`.
-
-- On a shifted interaction Lagrangian (or field expression), returns the tree-level
-  classical term (`L_0`) together with one-loop Wick-contracted fluctuation tadpoles
-  (`⟨L_2⟩`, carrying the propagator factor `i` from `⟨ψ bar(ψ)⟩ = i G`).
-- On a [`TwoPIEffectiveAction`](@ref), returns the differentiated 2PI vacuum diagrams
-  evaluated at `φ_q = 0`, projected onto the physical Keldysh propagator manifold when
-  `physical=true`.
-
-See also [`shift`](@ref), [`@cfields`](@ref), [`TwoPIEffectiveAction`](@ref).
-"""
+# Internal condensate one-point EOM over legacy BackgroundPolynomial / TwoPIEffectiveAction.
 function one_point_eom(
     q::QAdd{BackgroundPolynomial{C},S},
     var::BackgroundField;

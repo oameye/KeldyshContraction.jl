@@ -45,7 +45,7 @@ Cγp
 # derivatives and Grassmann Wick signs,
 #
 # ```math
-# C_n^{(\gamma_p)}(k) \propto -\gamma_p \int_q (k_x - q_x)^2\, n_k n_q.
+# C_n^{(\gamma_p)}(k) = -\gamma_p \int_q (k_x - q_x)^2\, n_k n_q.
 # ```
 #
 # Notice that the loss kernel vanishes identically at ``k_x = q_x``, enforcing Pauli
@@ -53,12 +53,12 @@ Cγp
 #
 # ## Seeing derivatives lower into momentum polynomials
 #
-# Computing the momentum-space self-energy directly via `self_energy(Sγ, 1)` shows the
-# lowered polynomial ``-\frac{1}{4}(k_x - q_x)^2`` before frequency integration. Evaluating
-# its retarded component numerically at ``(k_x = 3, q_x = 1)`` confirms the exact
-# ``-(k_x - q_x)^2`` scaling:
+# Computing the unsimplified momentum-space self-energy directly via
+# `self_energy(propagator(Sγ, 1; simplify=false))` preserves both ``G^K(q)`` and ``G^A(q)``
+# equal-time loop graphs with polynomial ``-\frac{1}{4}(k_x - q_x)^2`` each. Summing them
+# numerically at ``(k_x = 3, q_x = 1)`` gives ``-\frac{1}{2}(3 - 1)^2 = -2``:
 
-Σγp = self_energy(Sγ, 1)
+Σγp = self_energy(propagator(Sγ, 1; simplify=false))
 evaluate(Σγp, ((x=3.0,), (x=1.0,)); component=:retarded)
 
 # ## Second-order coherent p-wave scattering

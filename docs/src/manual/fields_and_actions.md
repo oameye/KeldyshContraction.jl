@@ -51,7 +51,6 @@ such as `:x` or a [`@coords`](@ref) variable) and equal-time Trotter regulators 
 coefficients.
 
 ```@example fields
-@coords x
 ∂xψ = partial(c[One], :x)
 KeldyshContraction.derivatives(∂xψ)
 ```

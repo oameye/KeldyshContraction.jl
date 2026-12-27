@@ -605,15 +605,7 @@ collision expression with the microscopic external spectral line integrated over
 """
 struct IntegrateExternal end
 
-"""
-    reduce_frequencies(collision::SpectralDispersiveCollision, ::Type{LorentzianSpectralModel})
-
-Classify every term of `collision` for analytic finite-width Lorentzian frequency reduction.
-
-Separates factorized repeated/independent lines, one-residual-shell Cauchy convolutions, and
-unsupported structures, returning a finite-width frequency collision ready for
-[`evaluate`](@ref) or [`linearize`](@ref).
-"""
+# Classify every term of `collision` for analytic finite-width Lorentzian frequency reduction.
 function reduce_frequencies(
     collision::SpectralDispersiveCollision, ::Type{LorentzianSpectralModel}
 )

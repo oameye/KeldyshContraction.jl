@@ -35,7 +35,9 @@ v_screened(p) = 1.0 / (1.0 + p^2)
 # `coherent_action`, and compute its one-loop momentum-space self-energy in two lines:
 
 @qfields ϕ::Boson
-S_nl_b = coherent_action((1 // 2) * V(x - y) * bar(ϕ[a](x)) * bar(ϕ[b](y)) * ϕ[b](y) * ϕ[a](x))
+S_nl_b = coherent_action(
+    (1 // 2) * V(x - y) * bar(ϕ[a](x)) * bar(ϕ[b](y)) * ϕ[b](y) * ϕ[a](x)
+)
 Σ_nl_b = self_energy(S_nl_b, 1)
 Σ_nl_b
 
@@ -53,7 +55,9 @@ val_b = evaluate(Σ_nl_b, (k, q_mom), N => 2; kernels=(V=v_screened,))
 # Repeat the exact same bilocal density–density construction for a fermionic field ``\psi``:
 
 @qfields ψ::Fermion
-S_nl_f = coherent_action((1 // 2) * V(x - y) * bar(ψ[a](x)) * bar(ψ[b](y)) * ψ[b](y) * ψ[a](x))
+S_nl_f = coherent_action(
+    (1 // 2) * V(x - y) * bar(ψ[a](x)) * bar(ψ[b](y)) * ψ[b](y) * ψ[a](x)
+)
 Σ_nl_f = self_energy(S_nl_f, 1)
 
 # Evaluating at the same kinematics for spin-1/2 electrons (``N = 2``), Grassmann

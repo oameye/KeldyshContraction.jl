@@ -27,12 +27,13 @@ S = coherent_action((g // 2) * bar(ψ)^2 * ψ^2)
 # At one-loop (`order = 1`, figure-eight) and two-loop (`order = 2`, basketball) orders,
 # `twopi_action` constructs the closed vacuum functional ``\Gamma_2[G]``. Differentiating
 # with `self_energy` and `bethe_salpeter` generates the conserving self-energy and
-# four-point Bethe–Salpeter kernel directly:
+# four-point Bethe-Salpeter kernel directly:
 
 Γ2_1 = twopi_action(S, 1)
+Γ2_2 = twopi_action(S, 2)
 Σ_2pi_1 = self_energy(Γ2_1, ψ)
 Λ_bs_1 = bethe_salpeter(Γ2_1, ψ, ψ)
-(Σ_2pi_1, Λ_bs_1)
+(Σ_2pi_1, Λ_bs_1, length(Γ2_2))
 
 # ## Anomalous pairing and Nambu–Gor'kov self-energy
 #
@@ -67,10 +68,19 @@ eom = KC.one_point_eom(S_shifted, φ)
 eom
 
 # Extracting the cubic fluctuation sector with `fluctuation_sector(S_shifted, 3)` isolates the
-# condensate-induced Beliaev–Landau three-boson vertex ``\propto \varphi_c \delta\bar\psi^2 \delta\psi + \mathrm{h.c.}``:
+# condensate-induced Beliaev-Landau three-boson vertex ``\propto \varphi_c \delta\bar\psi^2 \delta\psi + \mathrm{h.c.}``.
+# Fixing a real condensate gauge (``\varphi_q = 0``, ``\varphi_c = \bar\varphi_c = 1`` in
+# units of ``\sqrt{n_0}``) lowers directly into the second-order 2PI Beliaev-Landau
+# self-energy:
 
-S_beliaev = KC.fluctuation_sector(S_shifted, 3)
-(cubic_terms=length(S_beliaev.terms), quartic_terms=length(KC.fluctuation_sector(S_shifted, 4).terms))
+S_beliaev = KC.substitute(
+    KC.fluctuation_sector(S_shifted, 3),
+    φ[Quantum] => 0,
+    φ[Classical] => 1,
+    bar(φ[Classical]) => 1,
+)
+Γ2_beliaev = twopi_action(S_beliaev, 2; anomalous=true)
+self_energy(Γ2_beliaev, ψ)
 
 # ## Auxiliary charge-2 pair fields
 #

@@ -490,11 +490,11 @@ function asymptotic_keldysh_block(A::MatsubaraKeldyshBlock{S,T}) where {S<:Stati
 end
 
 """
-    langreth_product(A::MatsubaraKeldyshBlock{S}, B::MatsubaraKeldyshBlock{S};
+    langreth_product(A::ContourBlock, B::ContourBlock;
                      real_mul=*, matsubara_mul=*, mixing_prefactor=-im)
 
-Compute the exact generalized Langreth product ``C = A \\circ B`` on the three-branch
-Schwinger-Keldysh-Matsubara contour:
+Compute the exact generalized Langreth product ``C = A \\circ B`` on the real-time
+[`KeldyshContour`](@ref) or three-branch [`KonstantinovPerelContour`](@ref):
 ```math
 \\begin{aligned}
 C^R &= A^R \\cdot B^R, \\\\
@@ -533,11 +533,12 @@ function langreth_product(
 end
 
 """
-    langreth_convolution(A::MatsubaraKeldyshBlock{S}, B::MatsubaraKeldyshBlock{S};
-                         dt=1, dtau=1, mixing_prefactor=-im)
+    langreth_convolution(A::ContourBlock, B::ContourBlock;
+                         dt=1, dtau=nothing, mixing_prefactor=-im)
 
-Evaluate the three-branch generalized Langreth contour convolution on discretized real-time
-(step `dt`) and imaginary-time (step `dtau`) grids using matrix/scalar multiplication.
+Evaluate the generalized Langreth contour convolution on discretized real-time (step `dt`)
+and imaginary-time (step `dtau`) grids using matrix/scalar multiplication. On a
+[`KonstantinovPerelContour`](@ref), `dtau` defaults automatically to `β / nτ`.
 """
 function langreth_convolution(
     A::MatsubaraKeldyshBlock{S},

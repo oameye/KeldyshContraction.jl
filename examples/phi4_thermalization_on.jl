@@ -79,7 +79,7 @@ lo_Σ1 = filter_large_n(Σ1_on; dim=N, max_subleading=0)
 # leading ``\mathcal{O}(N^{-1})`` thermalizing sunset while discarding the ``1/N^2`` piece:
 
 nlo_sunset = filter_large_n(Σ2_on; dim=N, max_subleading=0)
-first(pairs(nlo_sunset))
+(nlo_sunset=nlo_sunset, nlo_power=KC.large_n_order(nlo_sunset; dim=N))
 
 # Together, `lo_Σ1` (``\mathcal{O}(N^0)``) and `nlo_sunset` (``\mathcal{O}(N^{-1})``)
 # reproduce the hierarchy of [Berges2004](@cite): collisionless Hartree dynamics at LO and
