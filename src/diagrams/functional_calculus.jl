@@ -861,24 +861,7 @@ function dyson_expand(
         out, true, copy(R.insertion.families), R.contour, EMPTY_RESUMMED
     )
 end
-
-function Base.show(io::IO, R::ResummedPropagator)
-    write(
-        io,
-        "ResummedPropagator(",
-        string(R.name),
-        "; channel=:",
-        string(R.channel),
-        ", bare=",
-        string(R.bare.name),
-        ", ",
-        string(length(R.insertion)),
-        " insertion terms",
-        R.subtract_bare ? ", subtract_bare=true" : "",
-        ")",
-    )
-    return nothing
-end
+# Note: `Base.show(::IO, ::ResummedPropagator)` is in `src/display/display_trait.jl`.
 
 #########################
 #  `substitute` on DiagramExpr (with Static-to-Dynamic Safety Guard)

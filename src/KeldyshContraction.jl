@@ -170,6 +170,9 @@ const ComplexRationals = Complex{Rational{Int64}}
     # Layer 4: Unified Kinetics, Spectral Models, Quadrature & Two-Tier Compilation
     include("kinetics/cas_kinetics.jl")
     include("kinetics/compile.jl")
+
+    # Layer 5: Unified Display Projection Trait, Shared Math Emitter & Graph Exporter
+    include("display/display_trait.jl")
 end
 
 # Everyday interactive physics workflow.
@@ -284,6 +287,7 @@ export @qfields,
     topologies,
     weight,
     edges,
+    render,
     is_tadpole,
     is_hartree,
     is_fock,
@@ -347,7 +351,7 @@ public Regularisation,
     parameters,
     order,
     statistics,
-    render,
+    Rendered,
     NambuSelfEnergy,
     fluctuation_sector,
     # Kinetic pipeline & open background / spectral protocols

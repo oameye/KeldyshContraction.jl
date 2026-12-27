@@ -30,16 +30,50 @@ using KeldyshContraction
 FieldFamily
 Field
 Boson
+RealBoson
 Fermion
+Majorana
+Ghost
+QuenchedDisorder
+MSRField
+PopovFedotov
 Mixed
 Classical
 Quantum
 One
 Two
+Forward
+Backward
+Matsubara
+BranchKind
+BranchId
+at_branch
 field_family
 bar
 is_self_conjugate
 field_charge
+AbstractFieldKind
+FieldKindTag
+ExchangeStatistics
+CommutingExchange
+GrassmannExchange
+KMSStatistics
+PeriodicKMS
+AntiperiodicKMS
+TwistedKMS
+ClassicalFDT
+NoKMS
+CausalStructure
+DynamicalCausal
+StaticDisorderCausal
+InstantaneousCausal
+ConjugationStructure
+ComplexConjugation
+RealConjugation
+exchange_statistics
+kms_statistics
+causal_structure
+conjugation_structure
 ```
 
 ## Derivatives, regularisation, and coefficients
@@ -57,7 +91,9 @@ KeldyshContraction.derivatives(∂xψ)
 
 ```@docs
 partial
+covariant_partial
 derivatives
+indexed_derivatives
 Regularisation
 convert_coefficients
 ```
@@ -80,9 +116,23 @@ H_nl = (g // 2) * V(x - y) * bar(c(x)) * bar(c(y)) * c(y) * c(x)
 @params
 @cfields
 @coords
+@kernels
 Kernel
+BilocalKernel
+KernelAtom
+FactorKey
+WeightExpr
+AbstractWeightedSum
 QExpr
+Action
 substitute
+coeff
+sector
+collect_terms
+filter_terms
+series
+integrate_by_parts
+rewrite
 ```
 
 ## Contour rotation and action builders
@@ -95,29 +145,44 @@ microscopic Hamiltonians and Lindblad jump operators:
   [`AsymmetricRAK`](@ref), [`LarkinOvchinnikov`](@ref), or [`MajoranaRAK`](@ref)).
 - [`lindblad_action`](@ref) builds the Markovian dissipative Keldysh action with automatic
   Grassmann parity and Trotter time-step shifts (`Plus` / `Minus`).
-- [`contour_action`](@ref) combines a coherent Hamiltonian and a list of `(rate, L)` jump
-  operators in one call; [`keldysh_rotate`](@ref) rotates an arbitrary `(+/-)` contour
+- [`contour_action`](@ref) combines a coherent Hamiltonian and a list of `L => γ` jump
+  operator pairs in one call; [`keldysh_rotate`](@ref) rotates an arbitrary `(+/-)` contour
   expression directly.
 
 ```@example fields
 @params γ
 S_g = coherent_action((g // 2) * bar(ψ)^2 * ψ^2)
 S_γ = lindblad_action(ψ^2, γ)
-S_full = contour_action((g // 2) * bar(ψ)^2 * ψ^2; jump_ops=[(γ, ψ^2)])
+S_full = contour_action((g // 2) * bar(ψ)^2 * ψ^2; jump_ops=[ψ^2 => γ])
 S_full == S_g + S_γ
 ```
 
 ```@docs
+AbstractContourBasis
 AbstractKeldyshBasis
 DefaultBasis
 SymmetricRAK
 AsymmetricRAK
 LarkinOvchinnikov
 MajoranaRAK
+ContourPM
+BasisNormalization
+ContourMeta
+unbarred_rotation_matrix
+barred_rotation_matrix
+basis_normalization
+keldysh_action
 coherent_action
 lindblad_action
 contour_action
+influence_action
+split_action
 keldysh_rotate
+change_basis
+to_contour_basis
+keldysh_op
+is_keldysh_real
+is_keldysh_causal
 ```
 
 Use the provenance accessors to inspect the participating field families, external target

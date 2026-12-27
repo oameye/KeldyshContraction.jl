@@ -34,6 +34,8 @@ fourier_transform(Σ1) === Σ1
 fourier_transform
 wigner_transform
 momentum
+shift_momentum
+ward_reduce
 ```
 
 ## First-gradient Moyal and Kadanoff–Baym jet calculus
@@ -61,5 +63,7 @@ abs(lhs) < 1e-14
 WignerJet
 poisson_bracket
 moyal_star
+hermitian_part
+keldysh_ansatz
 kadanoff_baym_lhs
 ```

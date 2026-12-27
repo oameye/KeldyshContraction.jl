@@ -13,9 +13,9 @@ convention.
 ## Symbolic dimensions, index spaces, and tensors
 
 Declare symbolic dimension variables with [`@dims`](@ref) (exact multivariate Laurent
-polynomials [`DimPoly`](@ref) supporting rational powers such as `sqrt(N)`), construct open
-[`AbstractIndexSpace`](@ref) spaces with [`IndexSpace`](@ref), [`SpinSpace`](@ref), or
-[`PauliSpace`](@ref), and bind index variables with [`@indices`](@ref).
+polynomials `DimPoly`, backed by `ExactCoefficients.Coeff`, supporting rational powers such
+as `sqrt(N)`), construct open [`AbstractIndexSpace`](@ref) spaces with [`IndexSpace`](@ref),
+[`SpinSpace`](@ref), or [`PauliSpace`](@ref), and bind index variables with [`@indices`](@ref).
 
 Built-in [`AbstractTensor`](@ref) types include [`Delta`](@ref), [`Epsilon`](@ref),
 [`Pauli`](@ref), and [`SUNGenerator`](@ref), and user-defined subtypes compose seamlessly
@@ -36,19 +36,42 @@ contract_tensors(Pauli(μ, α, β) * Pauli(μ, γ, δ))
 
 ```@docs
 @dims
-DimPoly
 @indices
 AbstractIndexSpace
 IndexSpace
+Orthogonal
+Unitary
+FundamentalSpace
+AdjointSpace
+LorentzSpace
+SpinorSpace
 SpinSpace
 PauliSpace
+IndexVariance
+MetricKind
+SymIndex
+up
+down
+dual
 AbstractTensor
+TensorAtom
 Delta
+Metric
 Epsilon
 Pauli
 SUNGenerator
+MomVec
+MomDot
 TensorExpr
+AbstractTensorRule
+ContractionContext
+fresh_index!
+to_tensor_atom
+contract_custom_atom
+contract_custom_pair
+contract_custom_cluster
 contract_tensors
+canonicalize_indices
 ```
 
 ## Large-N scaling and filtering

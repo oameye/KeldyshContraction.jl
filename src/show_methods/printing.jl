@@ -30,18 +30,17 @@ function Base.show(io::IO, x::Field)
     return nothing
 end
 
-const show_brackets = Ref(true)
 function Base.show(io::IO, x::QTerm)
     args = terms(x)
     isempty(args) && return nothing
-    show_brackets[]::Bool && write(io, "(")
+    write(io, "(")
     show(io, args[1])
     f = SymbolicUtils.operation(x)
     for i in 2:length(args)
         show(io, f)
         show(io, args[i])
     end
-    show_brackets[]::Bool && write(io, ")")
+    write(io, ")")
     return nothing
 end
 
@@ -54,13 +53,13 @@ function Base.show(io::IO, x::QMul)
         print_number(io, x.arg_c)
         show(io, *)
     end
-    show_brackets[]::Bool && write(io, "(")
+    write(io, "(")
     show(io, x.args_nc[1])
     for i in 2:length(x.args_nc)
         show(io, *)
         show(io, x.args_nc[i])
     end
-    show_brackets[]::Bool && write(io, ")")
+    write(io, ")")
     return nothing
 end
 

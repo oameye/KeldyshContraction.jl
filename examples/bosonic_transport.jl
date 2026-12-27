@@ -24,7 +24,7 @@ using KeldyshContraction: Lorentzian
 
 Sg = coherent_action((g // 2) * bar(ϕ)^2 * ϕ^2)
 Sγ = lindblad_action(ϕ^2, γ)
-S_full = contour_action((g // 2) * bar(ϕ)^2 * ϕ^2; jump_ops=[(γ, ϕ^2)])
+S_full = contour_action((g // 2) * bar(ϕ)^2 * ϕ^2; jump_ops=[ϕ^2 => γ])
 S_full == Sg + Sγ
 
 # ## First-order two-body loss kernel

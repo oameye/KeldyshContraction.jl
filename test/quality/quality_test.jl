@@ -471,6 +471,29 @@ using ExplicitImports
             KeldyshContraction.KeldyshContour,Float64,NamedTuple{(),Tuple{}}
         },
     )
+    # Layer 5: Unified Display Projection Trait & Rendered wrapper
+    all_concrete(KeldyshContraction.Rendered{:svg})
+    all_concrete(KeldyshContraction.DisplayWeight)
+    all_concrete(KeldyshContraction.DisplayExternalLeg)
+    all_concrete(KeldyshContraction.DisplayEdge)
+    all_concrete(KeldyshContraction.DisplayVertex)
+    all_concrete(KeldyshContraction.DisplayChain)
+    all_concrete(KeldyshContraction.DisplayTerm)
+    all_concrete(KeldyshContraction.DisplayDocument)
+    all_concrete(KeldyshContraction.PlainMath)
+    all_concrete(KeldyshContraction.LatexMath)
+    all_concrete(KeldyshContraction.TypstMath)
+end
+
+@testset "No global mutable Ref state" begin
+    src = joinpath(pkgdir(KeldyshContraction), "src")
+    for (root, _, files) in walkdir(src)
+        for file in files
+            endswith(file, ".jl") || continue
+            path = joinpath(root, file)
+            @test !occursin("const show_brackets = Ref", read(path, String))
+        end
+    end
 end
 
 @testset "No DispatchDoctor exemptions" begin

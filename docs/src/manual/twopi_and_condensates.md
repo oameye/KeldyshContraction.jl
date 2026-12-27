@@ -47,6 +47,13 @@ SymbolicTwoPIAction
 SymbolicTwoPISelfEnergy
 SymbolicNambuSelfEnergy
 differentiate
+δ
+G
+G0
+F
+Fbar
+HandleKind
+PropagatorHandle
 physical_project
 ```
 

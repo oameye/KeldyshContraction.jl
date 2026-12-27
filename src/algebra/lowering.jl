@@ -256,7 +256,7 @@ end
     WeightedFourierDiagrams{S<:Statistics}
 
 Unified momentum-space diagram collection whose contributions carry full [`TensorExpr`](@ref)
-weights (encompassing exact rational coefficients, multivariate [`DimPoly`](@ref) factors,
+weights (encompassing exact rational coefficients, multivariate `DimPoly` factors,
 and symbolic internal-symmetry tensors) alongside derivative kinematics and non-local
 `VertexFactor` arguments.
 """

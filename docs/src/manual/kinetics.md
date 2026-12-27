@@ -32,6 +32,10 @@ Cγ1 = collision_kernel(Sγ, 1)
 ```@docs
 collision_kernel
 CollisionKernel
+dilute_limit
+classical_limit
+regular_branch
+pinch_branch
 ```
 
 ## Inspecting intermediate stages
@@ -92,4 +96,13 @@ secular problem for complex collective-mode poles ``\Omega = \omega - i\gamma`` 
 ```@docs
 CollectiveModePole
 collective_mode_poles
+MomentumGrid
+MomentumQuadrature
+compile
+CompiledPlan
+CompiledCollision
+ext_vars
+loop_vars
+param_vars
+emit_code
 ```

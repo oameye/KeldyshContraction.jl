@@ -194,15 +194,16 @@ end
 #########################
 
 """
-    render(x, format::Symbol; kwargs...) -> String
+    render(x, format::Symbol; kwargs...) -> Rendered{format}
     render(io::IO, x, format::Symbol; kwargs...) -> Nothing
 
-Render a Keldysh object to a supported format:
+Render a Keldysh object to a supported format, returning a [`Rendered`](@ref)
+`AbstractString` wrapper that supports both string operations and native rich `MIME`
+display in notebooks:
 - `:latex`: LaTeX math representation (expressions, Lagrangians, diagrams, propagators,
   self-energies, and kinetic/collision stages).
-- `:typst`: Typst math representation (expressions, Lagrangians, and coordinate diagrams).
-- `:tikz`: `tikz-feynman` LaTeX diagram (`standalone`, `component`, `caption`, `boson_style`)
-  for diagram, propagator, self-energy, and 2PI effective-action containers.
+- `:typst`: Typst math representation (expressions, Lagrangians, and diagrams).
+- `:tikz`: `tikz-feynman` LaTeX diagram (`standalone`, `component`, `caption`, `boson_style`).
 - `:dot`: Graphviz DOT diagram (`graph_name`, `component`, `caption`).
 - `:svg`: standalone zero-dependency SVG diagram (`width`, `height`, `columns`, `component`, `caption`).
 """
@@ -217,17 +218,17 @@ function render(
     width::Int=360,
     height::Int=220,
     columns::Int=2,
-)::String
+)
     if format === :latex
-        return latex_string(x)
+        return Rendered{:latex}(latex_string(x))
     elseif format === :typst
-        return typst_string(x)
+        return Rendered{:typst}(typst_string(x))
     elseif format === :tikz
-        return to_tikz(x; standalone, component, caption, boson_style)
+        return Rendered{:tikz}(to_tikz(x; standalone, component, caption, boson_style))
     elseif format === :dot
-        return to_dot(x; graph_name, component, caption)
+        return Rendered{:dot}(to_dot(x; graph_name, component, caption))
     elseif format === :svg
-        return to_svg(x; width, height, columns, component, caption)
+        return Rendered{:svg}(to_svg(x; width, height, columns, component, caption))
     end
     return throw(
         ArgumentError(
@@ -753,3 +754,85 @@ function contract_indices(
 )
     return contract_internal_indices(x, model)
 end
+
+#########################
+#  Public CAS Protocol Docstrings
+#########################
+
+@doc "Forward real-time contour branch tag (`fold=1, slot=+1`)." Forward
+@doc "Backward real-time contour branch tag (`fold=1, slot=-1`)." Backward
+@doc "Vertical imaginary-time Matsubara branch tag (`fold=0, slot=0`)." Matsubara
+@doc "Self-conjugate real bosonic field kind (`Boson(real=true)`)." RealBoson
+@doc "Self-conjugate Majorana fermionic field kind (`Fermion(real=true)`)." Majorana
+@doc "Faddeev-Popov ghost field kind (Grassmann exchange with periodic KMS)." Ghost
+@doc "Quenched disorder auxiliary field kind (static, elastic `ω_q = 0`)." QuenchedDisorder
+@doc "Martin-Siggia-Rose classical stochastic response field kind." MSRField
+@doc "Popov-Fedotov auxiliary spin fermion field kind (twisted KMS)." PopovFedotov
+@doc "Abstract trait for field exchange statistics (`CommutingExchange` or `GrassmannExchange`)." ExchangeStatistics
+@doc "Commuting (+1) exchange statistics trait." CommutingExchange
+@doc "Anticommuting (-1) Grassmann exchange statistics trait." GrassmannExchange
+@doc "Abstract trait for Kubo-Martin-Schwinger thermal periodicity." KMSStatistics
+@doc "Periodic (+1) bosonic KMS boundary condition trait." PeriodicKMS
+@doc "Antiperiodic (-1) fermionic KMS boundary condition trait." AntiperiodicKMS
+@doc "Twisted-phase KMS boundary condition trait (e.g. Popov-Fedotov)." TwistedKMS
+@doc "Classical fluctuation-dissipation theorem trait (MSR)." ClassicalFDT
+@doc "No KMS periodicity trait (e.g. quenched disorder)." NoKMS
+@doc "Abstract trait describing causal propagator structure." CausalStructure
+@doc "Standard dynamical causal propagator structure." DynamicalCausal
+@doc "Static disorder propagator structure (`D^R = D^A = 0`, elastic `ω_q = 0`)." StaticDisorderCausal
+@doc "Instantaneous interaction causal structure." InstantaneousCausal
+@doc "Abstract trait describing field conjugation (`ComplexConjugation` or `RealConjugation`)." ConjugationStructure
+@doc "Complex non-self-conjugate field conjugation trait." ComplexConjugation
+@doc "Self-conjugate real/Majorana field conjugation trait." RealConjugation
+@doc "Return the [`ExchangeStatistics`](@ref) trait of a field kind or family." exchange_statistics
+@doc "Return the [`KMSStatistics`](@ref) trait of a field kind or family." kms_statistics
+@doc "Return the [`CausalStructure`](@ref) trait of a field kind or family." causal_structure
+@doc "Return the [`ConjugationStructure`](@ref) trait of a field kind or family." conjugation_structure
+@doc "Return the tuple of [`BranchId`](@ref) branches belonging to an [`AbstractContour`](@ref)." branches
+@doc "Return the contour integration sign (`+1`, `-1`, `-im`) of branch `b` on contour `c`." branch_sign
+@doc "Return the contour ordering sign (`-1`, `0`, `+1`) between branches `b1` and `b2` on contour `c`." contour_order
+@doc "Return `true` if branch `b` lies on an imaginary-time track of contour `c`." is_imaginary
+@doc "Return the default [`AbstractContourBasis`](@ref) associated with contour `c`." default_basis
+@doc "Return the semantic block component symbols stored for contour `c`." block_components
+@doc "Return the exact 2x2 unbarred field rotation matrix `U_B` for `(contour, basis, is_fermion, is_real)`." unbarred_rotation_matrix
+@doc "Return the exact 2x2 barred field rotation matrix `Ū_B` for `(contour, basis, is_fermion, is_real)`." barred_rotation_matrix
+@doc "Auto-derive exact [`BasisNormalization`](@ref) factors (`gk_scale`, `gr_scale`, `ga_scale`, `sigmak_to_phys`) from `(U_B, Ū_B)`." basis_normalization
+@doc "Return the symbolic tensor derivative indices attached to a field atom." indexed_derivatives
+@doc "Group terms of a `QExpr` or weighted sum by monomial structure." collect_terms
+@doc "Filter terms of a `QExpr` or weighted sum matching predicate `pred`." filter_terms
+@doc "Split a `QExpr` action into its quadratic free part and higher-order interaction part." split_action
+@doc "Allocate a fresh dummy [`SymIndex`](@ref) in the given space within a [`ContractionContext`](@ref)." fresh_index!
+@doc "Open hook for single-atom closed-index self-contractions of custom [`TensorAtom`](@ref) species." contract_custom_atom
+@doc "Open hook for pairwise index contractions of custom [`TensorAtom`](@ref) species." contract_custom_pair
+@doc "Open hook for connected multi-tensor cluster/trace reductions of custom [`TensorAtom`](@ref) species." contract_custom_cluster
+@doc "Abstract supertype for semantic diagram roles (`CorrelatorRole`, `PropagatorRole`, `SelfEnergyRole`, `EffectiveActionRole`, `VertexRole`, `BetheSalpeterRole`)." AbstractDiagramRole
+@doc "Coordinate-space diagram representation tag." CoordinateRep
+@doc "Momentum-space routed diagram representation tag." MomentumRep
+@doc "Wigner phase-space diagram representation tag at gradient order `O`." WignerRep
+@doc "Kinetic spectral/statistical diagram representation tag." KineticRep
+@doc "Diagram role tag for general `N`-point correlation functions." CorrelatorRole
+@doc "Diagram role tag for two-point Green's functions." PropagatorRole
+@doc "Diagram role tag for amputated 1PI self-energies." SelfEnergyRole
+@doc "Diagram role tag for closed vacuum 2PI effective actions." EffectiveActionRole
+@doc "Diagram role tag for amputated `N`-point effective vertices." VertexRole
+@doc "Diagram role tag for four-point Bethe-Salpeter kernels." BetheSalpeterRole
+@doc "Return a default [`PropagatorRule`](@ref) (normal, diagonal, non-mixing)." DefaultPropagatorRule
+@doc "Construct a [`PropagatorRule`](@ref) enabling anomalous Nambu/BCS contractions." AnomalousPropagatorRule
+@doc "Construct a [`PropagatorRule`](@ref) marking specified families as non-diagonal matrix propagators." MatrixPropagatorRule
+@doc "Construct a [`PropagatorRule`](@ref) enabling off-diagonal family mixing contractions." MixingPropagatorRule
+@doc "Construct a [`PropagatorRule`](@ref) backed by a bare quadratic action `S0`." BareCorrelator
+@doc "Open protocol returning the [`PropagatorLineSpec`](@ref) for contracting two field endpoints under a propagator rule." propagator_spec
+@doc "Construct a full-propagator handle `G(family)` for 2PI functional differentiation `δ(Γ₂, G(ψ))`." G
+@doc "Construct a bare-propagator handle `G0(family)` for Dyson resummation." G0
+@doc "Construct an anomalous propagator handle `F(family)` or `F(fam1, fam2)` for Nambu/BCS differentiation." F
+@doc "Construct a conjugate anomalous propagator handle `Fbar(family)` or `Fbar(fam1, fam2)`." Fbar
+@doc "Return the [`FrequencyIntegrationStyle`](@ref) trait of a spectral model." frequency_integration_style
+@doc "Frequency integration style for strict delta-function quasiparticle spectral densities." ExactDeltaFrequency
+@doc "Frequency integration style for analytic rational pole / Lorentzian / multi-pole residue calculus." AnalyticPoleFrequency
+@doc "Frequency integration style for user-supplied custom analytic frequency rules." AnalyticCustomFrequency
+@doc "Frequency integration style for generic AD-safe numerical frequency quadrature." NumericQuadratureFrequency
+@doc "Return the external momentum variable symbols of a [`CompiledPlan`](@ref)." ext_vars
+@doc "Return the loop momentum variable symbols of a [`CompiledPlan`](@ref)." loop_vars
+@doc "Return the coupling parameter symbols of a [`CompiledPlan`](@ref)." param_vars
+@doc "Evaluate the Wigner Poisson bracket `{A, B}_PB` for scalar or matrix [`WignerJet`](@ref)s." poisson_bracket
+@doc "Evaluate the Wigner Moyal star product `A ⋆ B` through the requested gradient order." moyal_star

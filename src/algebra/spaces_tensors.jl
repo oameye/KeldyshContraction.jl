@@ -33,7 +33,7 @@ abstract type AbstractIndexSpace end
 """
     IndexSpace(name, dim; dual_name=name, metric=MetricKind.Euclidean, casimir=0, dynkin=0, default_var=IndexVariance.SelfDual)
 
-Concrete non-parametric index space carrying exact [`DimPoly`](@ref) dimension, metric
+Concrete non-parametric index space carrying exact `DimPoly` (`ExactCoefficients.Coeff`) dimension, metric
 kind, quadratic Casimir `C_R`, Dynkin index `T_R`, dual representation name, and default
 index variance.
 """

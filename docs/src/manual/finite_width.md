@@ -44,5 +44,19 @@ matrix with [`project`](@ref).
 
 ```@docs
 AbstractSpectralModel
+FrequencyIntegrationStyle
+ExactDeltaFrequency
+AnalyticPoleFrequency
+AnalyticCustomFrequency
+NumericQuadratureFrequency
+frequency_integration_style
+Quasiparticle
 Lorentzian
+MultiPole
+TabulatedSpectral
+SelfConsistentSpectral
+spectral_density
+spectral_poles
+spectral_support
+diagonalize_bands
 ```
