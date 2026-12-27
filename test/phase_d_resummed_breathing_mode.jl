@@ -116,6 +116,7 @@ function _phase_d_group_by_physical_momentum(
             typeof(collision)(
                 off_g,
                 dist_g,
+                KC.order(collision),
                 collision.response,
                 collision.polarization,
                 KC.target_family(collision),

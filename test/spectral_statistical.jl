@@ -99,7 +99,7 @@ end
 
     kr = @inferred kline * rline
     rk = @inferred rline * kline
-    @test kr isa KineticMonomial{Boson,2}
+    @test kr isa KineticMonomial{Boson}
     @test kr == rk
     @test @inferred(kr * aline) == @inferred(aline * rk)
 end

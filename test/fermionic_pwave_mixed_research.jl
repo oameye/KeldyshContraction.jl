@@ -142,6 +142,7 @@ function expected_mixed_pwave_kernel(result)
 
     expected_occupation = typeof(result.occupation)(
         expected_terms,
+        KC.order(result.occupation),
         KC.target_family(result.occupation),
         result.parameter,
         KC.wigner_context(result.occupation),

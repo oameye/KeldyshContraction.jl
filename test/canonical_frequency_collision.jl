@@ -13,12 +13,12 @@ function canonical_collision_test_term(
     )
     carrier = KineticTerm(
         KineticMonomial(KineticLine{Boson}[line], Val(1)),
-        KC.FixedVector{0,Int}(Int[]),
+        Int[],
         basis,
         basis[1],
         KC._kinematic_identity(),
     )
-    return SpectralDispersiveTerm(carrier, KC.FixedVector{1,SpectralDispersiveKind}([kind]))
+    return SpectralDispersiveTerm(carrier, SpectralDispersiveKind[kind])
 end
 
 @testset "canonical collision frequency assembly" begin
@@ -59,20 +59,25 @@ end
             CollisionDispersive, NoStatisticalWeight; shift=Int8(1)
         )
         offset = SpectralDispersiveExpression{
-            KC.ComplexRationals,Boson,1,0,0,KC.HomogeneousWignerContext
+            KC.ComplexRationals,Boson,0,KC.HomogeneousWignerContext
         }(
             context
         )
         distribution = SpectralDispersiveExpression{
-            KC.ComplexRationals,Boson,1,0,0,KC.HomogeneousWignerContext
+            KC.ComplexRationals,Boson,0,KC.HomogeneousWignerContext
         }(
             context
         )
         push!(offset, shifted, 1 // 1)
         collision = SpectralDispersiveCollision{
-            KC.ComplexRationals,Boson,1,1,0,0,KC.HomogeneousWignerContext
+            KC.ComplexRationals,Boson,0,KC.HomogeneousWignerContext
         }(
-            offset, distribution, canonical_collision_φ, KC.ParameterMonomial(:γ), context
+            offset,
+            distribution,
+            1,
+            canonical_collision_φ,
+            KC.ParameterMonomial(:γ),
+            context,
         )
 
         assembled = @inferred KC.canonical_frequency_collision(collision)

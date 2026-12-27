@@ -91,12 +91,12 @@ end
     in_derivative = aggregation_diagram(; derivative_endpoint=:in)
     @test out_derivative != in_derivative
 
-    diagrams = KC.Diagrams{KC.ComplexRationals,Boson,3,0}()
+    diagrams = KC.Diagrams{KC.ComplexRationals,Boson}()
     push!(diagrams, out_derivative, one(KC.ComplexRationals))
     push!(diagrams, in_derivative, one(KC.ComplexRationals))
 
     transformed = @inferred fourier_transform(diagrams)
-    @test transformed isa FourierDiagrams{KC.ComplexRationals,Boson,3,0}
+    @test transformed isa FourierDiagrams{KC.ComplexRationals,Boson}
     @test fourier_recursively_concrete(typeof(transformed))
     @test length(transformed) == 1
 
@@ -128,7 +128,7 @@ end
     @test @inferred(fourier_transform(out_derivative)) ==
         @inferred(fourier_transform(out_reversed))
 
-    diagrams = KC.Diagrams{KC.ComplexRationals,Boson,5,1}()
+    diagrams = KC.Diagrams{KC.ComplexRationals,Boson}()
     push!(diagrams, out_derivative, one(KC.ComplexRationals))
     push!(diagrams, in_derivative, one(KC.ComplexRationals))
     transformed = @inferred fourier_transform(diagrams)

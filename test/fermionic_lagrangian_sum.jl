@@ -35,12 +35,12 @@ end
     u = parameter_monomial(:u)
     v = parameter_monomial(:v)
     @test Set(parameters(G)) == Set((u, v))
-    @test G[u] isa KC.CoordinateDressedPropagator{KC.ComplexRationals,Fermion,1,3,0}
+    @test G[u] isa KC.CoordinateDressedPropagator{KC.ComplexRationals,Fermion}
     @test same_components(G[u], G[v])
 
     Σ = @inferred SelfEnergy(G)
     @test Set(parameters(Σ)) == Set((u, v))
-    @test Σ[u] isa KC.CoordinateSelfEnergy{KC.ComplexRationals,Fermion,1,1,0}
+    @test Σ[u] isa KC.CoordinateSelfEnergy{KC.ComplexRationals,Fermion}
     @test iszero((@inferred matrix(G[u]))[2, 1])
     @test iszero((@inferred matrix(Σ[u]))[2, 1])
 end
@@ -74,9 +74,7 @@ end
     G = @inferred DressedPropagator(Ls, Val(1), Val(3); target=sum_ψ, simplify=false)
     ps = parameters(G)
     @test Set(ps) == Set((parameter_monomial(:u), parameter_monomial(:v)))
-    @test all(
-        p -> G[p] isa KC.CoordinateDressedPropagator{KC.ComplexRationals,Fermion,1,3,0}, ps
-    )
+    @test all(p -> G[p] isa KC.CoordinateDressedPropagator{KC.ComplexRationals,Fermion}, ps)
 end
 
 @testset "fermionic LagrangianSum floating coefficients" begin
@@ -84,6 +82,6 @@ end
     G = @inferred DressedPropagator(Ls, Val(1), Val(3); simplify=false)
     Σ = @inferred SelfEnergy(G)
 
-    @test G[:u] isa KC.CoordinateDressedPropagator{ComplexF64,Fermion,1,3,0}
-    @test Σ[:u] isa KC.CoordinateSelfEnergy{ComplexF64,Fermion,1,1,0}
+    @test G[:u] isa KC.CoordinateDressedPropagator{ComplexF64,Fermion}
+    @test Σ[:u] isa KC.CoordinateSelfEnergy{ComplexF64,Fermion}
 end

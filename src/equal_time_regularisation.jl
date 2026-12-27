@@ -45,21 +45,18 @@ function canonicalize_equal_time_regularisation(edge::Edge{S}) where {S<:Statist
     return Edge{S}(out, incoming, edge.edgetype)
 end
 
-function canonicalize_equal_time_regularisation(
-    diagram::Diagram{S,E1,E2}
-) where {S<:Statistics,E1,E2}
-    edges = FixedVector{E1,Edge{S}}(
+function canonicalize_equal_time_regularisation(diagram::Diagram{S}) where {S<:Statistics}
+    edges = Edge{S}[
         canonicalize_equal_time_regularisation(edge) for edge in contractions(diagram)
-    )
-    return Diagram{S,E1,E2}(edges, topology(diagram))
+    ]
+    return Diagram(edges, copy(topology(diagram)))
 end
 
-function _canonicalize_equal_time_causal_diagram(
-    diagram::Diagram{S,E1,E2}
-) where {S<:Statistics,E1,E2}
-    edges = Vector{Edge{S}}(undef, E1)
+function _canonicalize_equal_time_causal_diagram(diagram::Diagram{S}) where {S<:Statistics}
+    src = contractions(diagram)
+    edges = Vector{Edge{S}}(undef, length(src))
     sign = 1
-    for (index, edge) in enumerate(contractions(diagram))
+    for (index, edge) in enumerate(src)
         if _uses_equal_time_causal_regularisation(edge) && is_advanced(edge)
             edges[index] = canonicalize_equal_time_regularisation(adjoint(edge))
             sign = -sign
@@ -67,8 +64,7 @@ function _canonicalize_equal_time_causal_diagram(
             edges[index] = canonicalize_equal_time_regularisation(edge)
         end
     end
-    fixed_edges = FixedVector{E1,Edge{S}}(edge for edge in edges)
-    return Diagram{S,E1,E2}(fixed_edges, topology(diagram)), sign
+    return Diagram(edges, copy(topology(diagram))), sign
 end
 
 """
@@ -81,9 +77,9 @@ than hidden in `Edge` identity. Equivalent keys are combined only in the returne
 Wick/topology multiplicities have already been assembled. The input collection is unchanged.
 """
 function canonicalize_equal_time_regularisation(
-    diagrams::Diagrams{C,S,E1,E2}
-) where {C<:Number,S<:Statistics,E1,E2}
-    out = Diagrams{C,S,E1,E2}()
+    diagrams::Diagrams{C,S}
+) where {C<:Number,S<:Statistics}
+    out = Diagrams{C,S}()
     for (diagram, coefficient) in diagrams
         canonical, sign = _canonicalize_equal_time_causal_diagram(diagram)
         push!(out, canonical, sign * coefficient)

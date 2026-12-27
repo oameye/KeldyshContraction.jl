@@ -16,8 +16,8 @@ variable whose integration proves the cancellation. For `FrequencyTrotterRequire
 first witness index identifies the first shifted equal-time line. Zero witness indices mean
 that no stronger structural proof is currently available.
 """
-struct ExceptionalFrequencyClassification{S<:Statistics,E1,E2}
-    term::SpectralDispersiveTerm{S,E1,E2}
+struct ExceptionalFrequencyClassification{S<:Statistics}
+    term::SpectralDispersiveTerm{S}
     kind::ExceptionalFrequencyKind
     spectral_rank::Int
     loop_count::Int
@@ -56,9 +56,8 @@ function exceptional_frequency_loop_basis_index(
 end
 
 function Base.isequal(
-    a::ExceptionalFrequencyClassification{S,E1,E2},
-    b::ExceptionalFrequencyClassification{S,E1,E2},
-) where {S<:Statistics,E1,E2}
+    a::ExceptionalFrequencyClassification{S}, b::ExceptionalFrequencyClassification{S}
+) where {S<:Statistics}
     return isequal(a.term, b.term) &&
            a.kind === b.kind &&
            a.spectral_rank == b.spectral_rank &&
@@ -161,26 +160,26 @@ integrals involving additional dependent factors remain `FrequencyUnresolved`; t
 silently converted to zero or principal-value support.
 """
 function classify_exceptional_frequency(
-    term::SpectralDispersiveTerm{S,E1,E2}
-) where {S<:Statistics,E1,E2}
+    term::SpectralDispersiveTerm{S}
+) where {S<:Statistics}
     rank = spectral_frequency_rank(term)
     nloops = loop_frequency_count(term)
 
     shifted_line = _first_shifted_frequency_line(term)
     if !iszero(shifted_line)
-        return ExceptionalFrequencyClassification{S,E1,E2}(
+        return ExceptionalFrequencyClassification{S}(
             term, FrequencyTrotterRequired, rank, nloops, (shifted_line, 0), 0
         )
     end
 
     witness_lines, loop_basis_index = _kramers_kronig_frequency_witness(term)
     if !iszero(loop_basis_index)
-        return ExceptionalFrequencyClassification{S,E1,E2}(
+        return ExceptionalFrequencyClassification{S}(
             term, FrequencyKramersKronigZero, rank, nloops, witness_lines, loop_basis_index
         )
     end
 
-    return ExceptionalFrequencyClassification{S,E1,E2}(
+    return ExceptionalFrequencyClassification{S}(
         term, FrequencyUnresolved, rank, nloops, (0, 0), 0
     )
 end

@@ -95,58 +95,60 @@ end
 end
 
 """Canonical commutative product of physical kinetic lines."""
-struct KineticMonomial{S<:Statistics,E}
-    lines::FixedVector{E,KineticLine{S}}
+struct KineticMonomial{S<:Statistics}
+    lines::Vector{KineticLine{S}}
+
+    function KineticMonomial{S}(lines::AbstractVector{KineticLine{S}}) where {S<:Statistics}
+        canonical = collect(lines)
+        sort!(canonical)
+        return new{S}(canonical)
+    end
+end
+
+function KineticMonomial(lines::AbstractVector{KineticLine{S}}) where {S<:Statistics}
+    return KineticMonomial{S}(lines)
 end
 
 function KineticMonomial(lines::Vector{KineticLine{S}}, ::Val{E}) where {S<:Statistics,E}
     length(lines) == E ||
         throw(ArgumentError("kinetic monomial line count does not match Val{$E}"))
-    canonical = copy(lines)
-    sort!(canonical)
-    return KineticMonomial{S,E}(FixedVector{E,KineticLine{S}}(canonical))
+    return KineticMonomial(lines)
 end
 
 kinetic_lines(monomial::KineticMonomial) = monomial.lines
 Base.length(monomial::KineticMonomial) = length(monomial.lines)
 Base.iterate(monomial::KineticMonomial) = iterate(monomial.lines)
 Base.iterate(monomial::KineticMonomial, state) = iterate(monomial.lines, state)
-Base.eltype(::Type{KineticMonomial{S,E}}) where {S,E} = KineticLine{S}
+Base.eltype(::Type{KineticMonomial{S}}) where {S} = KineticLine{S}
 Base.IteratorSize(::Type{<:KineticMonomial}) = Base.HasLength()
-function Base.isequal(a::KineticMonomial{S,E}, b::KineticMonomial{S,E}) where {S,E}
+function Base.isequal(a::KineticMonomial{S}, b::KineticMonomial{S}) where {S}
     return isequal(a.lines, b.lines)
 end
-Base.:(==)(a::KineticMonomial{S,E}, b::KineticMonomial{S,E}) where {S,E} = isequal(a, b)
+Base.:(==)(a::KineticMonomial{S}, b::KineticMonomial{S}) where {S} = isequal(a, b)
 function Base.hash(monomial::KineticMonomial, h::UInt)
     return hash(KineticMonomial, hash(monomial.lines, h))
 end
 
 function Base.:*(a::KineticLine{S}, b::KineticLine{S}) where {S<:Statistics}
-    return KineticMonomial(KineticLine{S}[a, b], Val(2))
+    return KineticMonomial(KineticLine{S}[a, b])
 end
 
-function Base.:*(
-    a::KineticMonomial{S,E1}, b::KineticMonomial{S,E2}
-) where {S<:Statistics,E1,E2}
+function Base.:*(a::KineticMonomial{S}, b::KineticMonomial{S}) where {S<:Statistics}
     lines = KineticLine{S}[]
-    sizehint!(lines, E1 + E2)
+    sizehint!(lines, length(a.lines) + length(b.lines))
     append!(lines, a.lines)
     append!(lines, b.lines)
-    return KineticMonomial(lines, Val(E1 + E2))
+    return KineticMonomial(lines)
 end
 
-function Base.:*(
-    monomial::KineticMonomial{S,E}, line::KineticLine{S}
-) where {S<:Statistics,E}
+function Base.:*(monomial::KineticMonomial{S}, line::KineticLine{S}) where {S<:Statistics}
     lines = KineticLine{S}[]
-    sizehint!(lines, E + 1)
+    sizehint!(lines, length(monomial.lines) + 1)
     append!(lines, monomial.lines)
     push!(lines, line)
-    return KineticMonomial(lines, Val(E + 1))
+    return KineticMonomial(lines)
 end
-function Base.:*(
-    line::KineticLine{S}, monomial::KineticMonomial{S,E}
-) where {S<:Statistics,E}
+function Base.:*(line::KineticLine{S}, monomial::KineticMonomial{S}) where {S<:Statistics}
     return monomial * line
 end
 
@@ -157,9 +159,9 @@ The propagator product is stored as a canonical `KineticMonomial`. `basis` and
 `external_momentum` preserve the exact meaning of every `LinearMomentum`. The derivative
 vertex factor remains a separate exact `MomentumPolynomial`.
 """
-struct KineticTerm{S<:Statistics,E1,E2}
-    monomial::KineticMonomial{S,E1}
-    topology::FixedVector{E2,Int}
+struct KineticTerm{S<:Statistics}
+    monomial::KineticMonomial{S}
+    topology::Vector{Int}
     basis::MomentumBasis
     external_momentum::MomentumVariable
     kinematic::MomentumPolynomial{ComplexRationals}
@@ -171,46 +173,25 @@ kinematic_factor(term::KineticTerm) = term.kinematic
 momentum_basis(term::KineticTerm) = term.basis
 external_wigner_momentum(term::KineticTerm) = term.external_momentum
 
-@inline function _kinetic_topology_isequal(
-    a::FixedVector{E,Int}, b::FixedVector{E,Int}
-) where {E}
-    @inbounds for i in 1:E
-        a[i] == b[i] || return false
-    end
-    return true
-end
-
-@inline function _kinetic_topology_hash(topology::FixedVector{E,Int}, h::UInt) where {E}
-    h = hash(E, h)
-    @inbounds for i in 1:E
-        h = hash(topology[i], h)
-    end
-    return h
-end
-
-function Base.isequal(
-    a::KineticTerm{S,E1,E2}, b::KineticTerm{S,E1,E2}
-) where {S<:Statistics,E1,E2}
+function Base.isequal(a::KineticTerm{S}, b::KineticTerm{S}) where {S<:Statistics}
     return isequal(a.monomial, b.monomial) &&
-           _kinetic_topology_isequal(a.topology, b.topology) &&
+           a.topology == b.topology &&
            isequal(a.basis, b.basis) &&
            isequal(a.external_momentum, b.external_momentum) &&
            isequal(a.kinematic, b.kinematic)
 end
-Base.:(==)(a::KineticTerm{S,E1,E2}, b::KineticTerm{S,E1,E2}) where {S,E1,E2} = isequal(a, b)
-function Base.hash(term::KineticTerm{S,E1,E2}, h::UInt) where {S,E1,E2}
+Base.:(==)(a::KineticTerm{S}, b::KineticTerm{S}) where {S} = isequal(a, b)
+function Base.hash(term::KineticTerm{S}, h::UInt) where {S}
     h = hash(KineticTerm, h)
     h = hash(term.monomial, h)
-    h = _kinetic_topology_hash(term.topology, h)
+    h = hash(term.topology, h)
     h = hash(term.basis, h)
     h = hash(term.external_momentum, h)
     return hash(term.kinematic, h)
 end
 
-"""Concrete spectral/statistical polynomial at fixed statistics, graph shape, and Wigner order."""
-const KineticExpression{C,S,E1,E2,G,Ctx} = ContextExpression{
-    KineticTerm{S,E1,E2},C,S,G,Ctx,:kinetic
-}
+"""Concrete spectral/statistical polynomial at fixed statistics and Wigner order."""
+const KineticExpression{C,S,G,Ctx} = ContextExpression{KineticTerm{S},C,S,G,Ctx,:kinetic}
 
 kinetic_coefficient_type(::Type{C}) where {C<:Number} = promote_type(C, ComplexRationals)
 
@@ -235,11 +216,12 @@ kinetic_coefficient_type(::Type{C}) where {C<:Number} = promote_type(C, ComplexR
 end
 
 function _lower_kinetic_term(
-    graph::WignerDiagram{S,E1,E2,G,K,Ctx}, contribution::WignerContribution{C}, ::Type{D}
-) where {C<:Number,D<:Number,S<:Statistics,E1,E2,G,K,Ctx<:AbstractWignerContext}
+    graph::WignerDiagram{S,G,K,Ctx}, contribution::WignerContribution{C}, ::Type{D}
+) where {C<:Number,D<:Number,S<:Statistics,G,K,Ctx<:AbstractWignerContext}
     coordinate = coordinate_diagram(graph)
     source_edges = contractions(coordinate)
     routed_momenta = edge_momenta(graph)
+    E1 = length(source_edges)
     lines = Vector{KineticLine{S}}(undef, E1)
     keldysh_count = Int8(0)
     @inbounds for i in 1:E1
@@ -248,8 +230,8 @@ function _lower_kinetic_term(
         keldysh_count += is_statistical
     end
 
-    term = KineticTerm{S,E1,E2}(
-        KineticMonomial(lines, Val(E1)),
+    term = KineticTerm{S}(
+        KineticMonomial(lines),
         topology(coordinate),
         momentum_basis(graph),
         external_wigner_momentum(graph),
@@ -272,10 +254,10 @@ Only gradient order zero is supported. Higher Wigner gradient orders must retain
 Moyal products and therefore require a different kinetic lowering rule.
 """
 function kinetic_expression(
-    diagrams::WignerDiagrams{C,S,E1,E2,0,Ctx}
-) where {C<:Number,S<:Statistics,E1,E2,Ctx<:AbstractWignerContext}
+    diagrams::WignerDiagrams{C,S,0,Ctx}
+) where {C<:Number,S<:Statistics,Ctx<:AbstractWignerContext}
     D = kinetic_coefficient_type(C)
-    out = KineticExpression{D,S,E1,E2,0,Ctx}(wigner_context(diagrams))
+    out = KineticExpression{D,S,0,Ctx}(wigner_context(diagrams))
     for (graph, contributions) in diagrams
         for contribution in contributions
             term, coefficient = _lower_kinetic_term(graph, contribution, D)
@@ -286,8 +268,8 @@ function kinetic_expression(
 end
 
 function kinetic_expression(
-    ::WignerDiagrams{C,S,E1,E2,G,Ctx}
-) where {C<:Number,S<:Statistics,E1,E2,G,Ctx<:AbstractWignerContext}
+    ::WignerDiagrams{C,S,G,Ctx}
+) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
     return throw(
         ArgumentError(
             "spectral/statistical kinetic lowering supports only Wigner gradient order zero; got $G",
@@ -296,27 +278,25 @@ function kinetic_expression(
 end
 
 """Exact post-Wigner self-energy with semantic R/A/K components in one kinetic IR."""
-const KineticSelfEnergy{C,S,O,E1,E2,G,Ctx} = SelfEnergy{
-    KineticExpression{C,S,E1,E2,G,Ctx},S,O,Ctx
-}
+const KineticSelfEnergy{C,S,G,Ctx} = SelfEnergy{KineticExpression{C,S,G,Ctx},S,Ctx}
 
-gradient_order(::KineticSelfEnergy{C,S,O,E1,E2,G}) where {C,S,O,E1,E2,G} = Val(G)
+gradient_order(::KineticSelfEnergy{C,S,G}) where {C,S,G} = Val(G)
 wigner_context(Σ::KineticSelfEnergy) = Σ.meta
 
 function _empty_two_point_component(
-    ::Type{KineticExpression{C,S,E1,E2,G,Ctx}}, context::Ctx
-) where {C<:Number,S<:Statistics,E1,E2,G,Ctx<:AbstractWignerContext}
-    return KineticExpression{C,S,E1,E2,G,Ctx}(context)
+    ::Type{KineticExpression{C,S,G,Ctx}}, context::Ctx
+) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
+    return KineticExpression{C,S,G,Ctx}(context)
 end
 
 function kinetic_expression(
-    Σ::WignerSelfEnergy{C,S,O,E1,E2,0,Ctx}
-) where {C<:Number,S<:Statistics,O,E1,E2,Ctx<:AbstractWignerContext}
+    Σ::WignerSelfEnergy{C,S,0,Ctx}
+) where {C<:Number,S<:Statistics,Ctx<:AbstractWignerContext}
     return SelfEnergy(
         kinetic_expression(Σ.keldysh),
         kinetic_expression(Σ.retarded),
         kinetic_expression(Σ.advanced),
-        Val(O),
+        Σ.order,
         Σ.parameter,
         Σ.target,
         wigner_context(Σ),
@@ -324,8 +304,8 @@ function kinetic_expression(
 end
 
 function kinetic_expression(
-    ::WignerSelfEnergy{C,S,O,E1,E2,G,Ctx}
-) where {C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext}
+    ::WignerSelfEnergy{C,S,G,Ctx}
+) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
     return throw(
         ArgumentError(
             "spectral/statistical kinetic lowering supports only Wigner gradient order zero; got $G",

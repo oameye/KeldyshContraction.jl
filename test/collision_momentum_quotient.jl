@@ -35,8 +35,8 @@ function quotient_expression(
     parameter::KC.ParameterMonomial,
     ::Val{O}=Val(2),
 ) where {C<:Number,S<:KC.Statistics,O}
-    return KC.OccupationReducedExpression{C,S,O,0,KC.HomogeneousWignerContext}(
-        Dict(sector => polynomial), family, parameter, KC.HomogeneousWignerContext()
+    return KC.OccupationReducedExpression{C,S,0,KC.HomogeneousWignerContext}(
+        Dict(sector => polynomial), Int(O), family, parameter, KC.HomogeneousWignerContext()
     )
 end
 

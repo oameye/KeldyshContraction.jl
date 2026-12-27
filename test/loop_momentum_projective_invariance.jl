@@ -34,8 +34,9 @@ function projective_four_loop_fixture()
         polynomial += n(loop) + n(q + loop)
     end
 
-    return KC.OccupationReducedExpression{C,Boson,2,0,KC.HomogeneousWignerContext}(
+    return KC.OccupationReducedExpression{C,Boson,0,KC.HomogeneousWignerContext}(
         Dict(sector => polynomial),
+        2,
         projective_loop_ϕ,
         parameter,
         KC.HomogeneousWignerContext(),
@@ -43,10 +44,10 @@ function projective_four_loop_fixture()
 end
 
 function signed_permutation_expression(
-    expression::KC.OccupationReducedExpression{C,S,O,G,Ctx},
+    expression::KC.OccupationReducedExpression{C,S,G,Ctx},
     permutation::AbstractVector{<:Integer},
     signs::AbstractVector{<:Integer},
-) where {C<:Number,S<:KC.Statistics,O,G,Ctx<:KC.AbstractWignerContext}
+) where {C<:Number,S<:KC.Statistics,G,Ctx<:KC.AbstractWignerContext}
     sector, polynomial = only(KC.occupation_reduced_terms(expression))
     basis = KC.momentum_basis(sector)
     external = KC.external_wigner_momentum(sector)
@@ -65,8 +66,9 @@ function signed_permutation_expression(
     )
     transformed_polynomial =
         support_factor * KC.transform_loop_momenta(polynomial, transform)
-    return KC.OccupationReducedExpression{C,S,O,G,Ctx}(
+    return KC.OccupationReducedExpression{C,S,G,Ctx}(
         Dict(transformed_sector => transformed_polynomial),
+        KC.order(expression),
         KC.target_family(expression),
         KC.parameters(expression),
         KC.wigner_context(expression),
@@ -110,8 +112,9 @@ function projective_odd_three_loop_fixture()
     n(momentum) = OccupationPolynomial(OccupationAtom(projective_loop_ϕ, momentum), one(C))
     polynomial = n(q + s) * n(r - s)
 
-    return KC.OccupationReducedExpression{C,Boson,2,0,KC.HomogeneousWignerContext}(
+    return KC.OccupationReducedExpression{C,Boson,0,KC.HomogeneousWignerContext}(
         Dict(sector => polynomial),
+        2,
         projective_loop_ϕ,
         parameter,
         KC.HomogeneousWignerContext(),
@@ -157,9 +160,10 @@ end
     )
     polynomial = OccupationPolynomial(OccupationAtom(b_mix, q), 1 // 1)
     expression = KC.OccupationReducedExpression{
-        Rational{Int},Mixed,1,0,KC.HomogeneousWignerContext
+        Rational{Int},Mixed,0,KC.HomogeneousWignerContext
     }(
         Dict(sector => polynomial),
+        1,
         b_mix,
         KC.ParameterMonomial(:g),
         KC.HomogeneousWignerContext(),

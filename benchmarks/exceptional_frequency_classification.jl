@@ -33,13 +33,9 @@ function benchmark_exceptional_frequency_classification!(suite)
         end for line in lines
     ]
     carrier = KineticTerm(
-        KineticMonomial(lines, Val(2)),
-        KC.FixedVector{0,Int}(Int[]),
-        basis,
-        basis[1],
-        KC._kinematic_identity(),
+        KineticMonomial(lines, Val(2)), Int[], basis, basis[1], KC._kinematic_identity()
     )
-    term = SpectralDispersiveTerm(carrier, KC.FixedVector{2,SpectralDispersiveKind}(kinds))
+    term = SpectralDispersiveTerm(carrier, kinds)
 
     suite["Frequency reduction"]["exceptional classification"] = @benchmarkable classify_exceptional_frequency(
         $term

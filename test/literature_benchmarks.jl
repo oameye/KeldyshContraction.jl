@@ -923,6 +923,7 @@ end
             ((one_n + nk) * (one_n + np) * nq * nr - nk * np * (one_n + nq) * (one_n + nr))
         expected_occ = typeof(occ)(
             Dict(occ_sector => buu_poly),
+            KC.order(occ),
             KC.target_family(occ),
             KC.parameters(occ),
             KC.wigner_context(occ),

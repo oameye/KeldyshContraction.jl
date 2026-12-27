@@ -9,8 +9,9 @@ abstract type AbstractTwoPointFunction{S<:Statistics} end
 $(DocStringExtensions.TYPEDEF)
 
 A dressed propagator in the statistics-specific Keldysh basis. Its component representation
-type `R` (coordinate, Fourier, Wigner, non-local, or indexed), statistics `S`, perturbation
-order `O`, and optional stage metadata `M` are encoded in the type.
+type `R` (coordinate, Fourier, Wigner, non-local, or indexed), statistics `S`, and optional
+stage metadata `M` are encoded in the type, while perturbation order is stored in the `order`
+field.
 
 # Fields
 $(DocStringExtensions.FIELDS)
@@ -30,13 +31,15 @@ julia> KeldyshContraction.order(G), KeldyshContraction.statistics(G)
 
 See also [`SelfEnergy`](@ref), [`fourier_transform`](@ref), [Perturbation theory and 2PI](@ref perturbation-theory).
 """
-struct DressedPropagator{R,S<:Statistics,O,M} <: AbstractTwoPointFunction{S}
+struct DressedPropagator{R,S<:Statistics,M} <: AbstractTwoPointFunction{S}
     "The Keldysh component of the propagator"
     keldysh::R
     "The retarded component of the propagator"
     retarded::R
     "The advanced component of the propagator"
     advanced::R
+    "Perturbation order"
+    order::Int
     "Canonical perturbation-parameter monomial"
     parameter::ParameterMonomial
     "Physical field family selected for the external two-point function"
@@ -50,8 +53,8 @@ $(DocStringExtensions.TYPEDEF)
 
 Fixed-order two-point self-energy in the statistics-specific Keldysh basis. Its component
 representation type `R` (coordinate, Fourier, Wigner, kinetic, non-local, or indexed),
-statistics `S`, perturbation order `O`, and optional stage metadata `M` are encoded in the
-type.
+statistics `S`, and optional stage metadata `M` are encoded in the type; perturbation order
+is stored as a field.
 
 # Fields
 $(DocStringExtensions.FIELDS)
@@ -63,7 +66,7 @@ julia> @qfields ϕ::Boson; c, q = ϕ[Classical], ϕ[Quantum];
 
 julia> L = InteractionLagrangian(-((1//2) * (c^2 + q^2) * bar(c) * bar(q) + (1//2) * c * q * (bar(c)^2 + bar(q)^2)), :g);
 
-julia> Σ = SelfEnergy(L, Val(1), Val(3));
+julia> Σ = SelfEnergy(L, 1);
 
 julia> length(KeldyshContraction.component(Σ, :retarded))
 1
@@ -71,13 +74,15 @@ julia> length(KeldyshContraction.component(Σ, :retarded))
 
 See also [`DressedPropagator`](@ref), [`TwoPIEffectiveAction`](@ref), [Perturbation theory and 2PI](@ref perturbation-theory).
 """
-struct SelfEnergy{R,S<:Statistics,O,M} <: AbstractTwoPointFunction{S}
+struct SelfEnergy{R,S<:Statistics,M} <: AbstractTwoPointFunction{S}
     "The Keldysh component of the self-energy."
     keldysh::R
     "The retarded component of the self-energy."
     retarded::R
     "The advanced component of the self-energy."
     advanced::R
+    "Perturbation order."
+    order::Int
     "Canonical perturbation-parameter monomial"
     parameter::ParameterMonomial
     "Physical field family of the amputated external two-point function"
@@ -86,11 +91,21 @@ struct SelfEnergy{R,S<:Statistics,O,M} <: AbstractTwoPointFunction{S}
     meta::M
 end
 
-const CoordinateDressedPropagator{C,S,O,E1,E2} = DressedPropagator{
-    Diagrams{C,S,E1,E2},S,O,Nothing
-}
-const CoordinateSelfEnergy{C,S,O,E1,E2} = SelfEnergy{Diagrams{C,S,E1,E2},S,O,Nothing}
+const CoordinateDressedPropagator{C,S} = DressedPropagator{Diagrams{C,S},S,Nothing}
+const CoordinateSelfEnergy{C,S} = SelfEnergy{Diagrams{C,S},S,Nothing}
 
+function DressedPropagator(
+    keldysh::R,
+    retarded::R,
+    advanced::R,
+    order::Int,
+    parameter::ParameterMonomial,
+    target::FieldFamily{S},
+) where {R,S<:Statistics}
+    return DressedPropagator{R,S,Nothing}(
+        keldysh, retarded, advanced, order, parameter, target, nothing
+    )
+end
 function DressedPropagator(
     keldysh::R,
     retarded::R,
@@ -100,9 +115,23 @@ function DressedPropagator(
     target::FieldFamily{S},
     meta::M=nothing,
 ) where {R,S<:Statistics,O,M}
-    return DressedPropagator{R,S,O,M}(keldysh, retarded, advanced, parameter, target, meta)
+    return DressedPropagator{R,S,M}(
+        keldysh, retarded, advanced, Int(O), parameter, target, meta
+    )
 end
 
+function SelfEnergy(
+    keldysh::R,
+    retarded::R,
+    advanced::R,
+    order::Int,
+    parameter::ParameterMonomial,
+    target::FieldFamily{S},
+) where {R,S<:Statistics}
+    return SelfEnergy{R,S,Nothing}(
+        keldysh, retarded, advanced, order, parameter, target, nothing
+    )
+end
 function SelfEnergy(
     keldysh::R,
     retarded::R,
@@ -112,14 +141,14 @@ function SelfEnergy(
     target::FieldFamily{S},
     meta::M=nothing,
 ) where {R,S<:Statistics,O,M}
-    return SelfEnergy{R,S,O,M}(keldysh, retarded, advanced, parameter, target, meta)
+    return SelfEnergy{R,S,M}(keldysh, retarded, advanced, Int(O), parameter, target, meta)
 end
 
 two_point_role(::DressedPropagator) = PropagatorRole()
 two_point_role(::SelfEnergy) = SelfEnergyRole()
 
-order(::DressedPropagator{R,S,O}) where {R,S,O} = O
-order(::SelfEnergy{R,S,O}) where {R,S,O} = O
+order(x::DressedPropagator) = x.order
+order(x::SelfEnergy) = x.order
 statistics(::AbstractTwoPointFunction{S}) where {S<:Statistics} = S
 parameters(x::Union{DressedPropagator,SelfEnergy}) = x.parameter
 target_family(x::AbstractTwoPointFunction) = x.target
@@ -128,9 +157,9 @@ retarded_component(x::AbstractTwoPointFunction) = x.retarded
 advanced_component(x::AbstractTwoPointFunction) = x.advanced
 
 function Base.isequal(
-    a::DressedPropagator{R1,S,O1,M1}, b::DressedPropagator{R2,S,O2,M2}
-) where {R1,R2,S<:Statistics,O1,O2,M1,M2}
-    return O1 == O2 &&
+    a::DressedPropagator{R1,S,M1}, b::DressedPropagator{R2,S,M2}
+) where {R1,R2,S<:Statistics,M1,M2}
+    return a.order == b.order &&
            isequal(a.keldysh, b.keldysh) &&
            isequal(a.retarded, b.retarded) &&
            isequal(a.advanced, b.advanced) &&
@@ -143,17 +172,19 @@ function Base.:(==)(
 ) where {R1,R2,S<:Statistics}
     return isequal(a, b)
 end
-function Base.hash(d::DressedPropagator{R,S,O}, h::UInt) where {R,S,O}
+function Base.hash(d::DressedPropagator, h::UInt)
     return hash(
         DressedPropagator,
-        hash((O, d.keldysh, d.retarded, d.advanced, d.parameter, d.target, d.meta), h),
+        hash(
+            (d.order, d.keldysh, d.retarded, d.advanced, d.parameter, d.target, d.meta), h
+        ),
     )
 end
 
 function Base.isequal(
-    a::SelfEnergy{R1,S,O1,M1}, b::SelfEnergy{R2,S,O2,M2}
-) where {R1,R2,S<:Statistics,O1,O2,M1,M2}
-    return O1 == O2 &&
+    a::SelfEnergy{R1,S,M1}, b::SelfEnergy{R2,S,M2}
+) where {R1,R2,S<:Statistics,M1,M2}
+    return a.order == b.order &&
            isequal(a.keldysh, b.keldysh) &&
            isequal(a.retarded, b.retarded) &&
            isequal(a.advanced, b.advanced) &&
@@ -164,10 +195,12 @@ end
 function Base.:(==)(a::SelfEnergy{R1,S}, b::SelfEnergy{R2,S}) where {R1,R2,S<:Statistics}
     return isequal(a, b)
 end
-function Base.hash(Σ::SelfEnergy{R,S,O}, h::UInt) where {R,S,O}
+function Base.hash(Σ::SelfEnergy, h::UInt)
     return hash(
         SelfEnergy,
-        hash((O, Σ.keldysh, Σ.retarded, Σ.advanced, Σ.parameter, Σ.target, Σ.meta), h),
+        hash(
+            (Σ.order, Σ.keldysh, Σ.retarded, Σ.advanced, Σ.parameter, Σ.target, Σ.meta), h
+        ),
     )
 end
 
@@ -221,44 +254,44 @@ function _dressed_propagator(
     L::InteractionLagrangian{C,S},
     external_products::Tuple{QMul{P1,S},QMul{P2,S},QMul{P3,S}},
     target::FieldFamily{S},
-    ::Val{O},
-    ::Val{E};
+    O::Int,
+    E::Int;
     simplify=true,
     _set_reg_to_zero=true,
     kwargs...,
-) where {C<:Number,S<:Statistics,P1<:Number,P2<:Number,P3<:Number,O,E}
-    _valid_propagator_edges(L, Val(O), Val(E)) || throw(
+) where {C<:Number,S<:Statistics,P1<:Number,P2<:Number,P3<:Number}
+    _valid_propagator_edges(L, O, E) || throw(
         ArgumentError(
-            "The supplied Val{edges} must satisfy 2*edges == order*fields_per_vertex + 2",
+            "The supplied edges must satisfy 2*edges == order*fields_per_vertex + 2"
         ),
     )
     keldysh_inout, retarded_inout, advanced_inout = external_products
 
     keldysh = wick_contraction(
-        keldysh_inout, L, Val(O), Val(E); simplify, _set_reg_to_zero, kwargs...
+        keldysh_inout, L, O, E; simplify, _set_reg_to_zero, kwargs...
     )
     retarded = wick_contraction(
-        retarded_inout, L, Val(O), Val(E); simplify, _set_reg_to_zero, kwargs...
+        retarded_inout, L, O, E; simplify, _set_reg_to_zero, kwargs...
     )
     advanced = wick_contraction(
-        advanced_inout, L, Val(O), Val(E); simplify, _set_reg_to_zero, kwargs...
+        advanced_inout, L, O, E; simplify, _set_reg_to_zero, kwargs...
     )
 
     for component in (keldysh, retarded, advanced)
         filter_nonzero!(component)
     end
 
-    return DressedPropagator(keldysh, retarded, advanced, Val(O), parameters(L)^O, target)
+    return DressedPropagator(keldysh, retarded, advanced, O, parameters(L)^O, target)
 end
 
 """
-    DressedPropagator(L::InteractionLagrangian, ::Val{order}, ::Val{edges};
+    DressedPropagator(L::InteractionLagrangian, order[, edges];
         target=nothing, simplify=true, preserve_regularisation=true, kwargs...)
 
 For a single field family, the target propagator is inferred. Multi-family interactions
 require `target` to select the physical field family. The selected family is retained in the
-returned propagator. Statistics dispatch selects the external K/R/A field products; diagram
-generation then shares one implementation.
+returned propagator. When `edges` is omitted, it is inferred automatically from the vertex
+valence and perturbation order.
 
 All same-coordinate advanced propagators are converted to retarded propagators when
 `simplify=true`. Equal-time/Trotter regularisation shifts are preserved by default
@@ -267,13 +300,13 @@ the Wick contraction.
 """
 function DressedPropagator(
     L::InteractionLagrangian{C,Boson},
-    order::Val{O},
-    edges::Val{E};
+    O::Int,
+    E::Int=_infer_propagator_edges(L, O);
     target=nothing,
     simplify=true,
     preserve_regularisation=true,
     kwargs...,
-) where {C<:Number,O,E}
+) where {C<:Number}
     fields = propagator_fields(L, target)
     selected_target = field_family(first(fields))
     external_products = propagator_external_products(Boson, fields...)
@@ -281,84 +314,115 @@ function DressedPropagator(
         L,
         external_products,
         selected_target,
-        order,
-        edges;
+        O,
+        E;
         simplify,
         _set_reg_to_zero=(!preserve_regularisation),
         kwargs...,
     )
 end
+function DressedPropagator(
+    L::InteractionLagrangian{C,Boson}, ::Val{O}, ::Val{E}; kwargs...
+) where {C<:Number,O,E}
+    return DressedPropagator(L, Int(O), Int(E); kwargs...)
+end
+function DressedPropagator(
+    L::InteractionLagrangian{C,Boson}, ::Val{O}; kwargs...
+) where {C<:Number,O}
+    return DressedPropagator(L, Int(O); kwargs...)
+end
 
 """Collection of dressed propagators with distinct perturbation-parameter monomials."""
-struct DressedPropagatorSum{GS,O}
+struct DressedPropagatorSum{GS}
     arguments::Dict{ParameterMonomial,GS}
+    order::Int
 end
 
 SymbolicUtils.arguments(d::DressedPropagatorSum) = d.arguments
 function Base.getindex(d::DressedPropagatorSum, parameter)
     return d.arguments[parameter_monomial(parameter)]
 end
-order(::DressedPropagatorSum{GS,O}) where {GS,O} = O
+order(d::DressedPropagatorSum) = d.order
 parameters(d::DressedPropagatorSum) = collect(keys(d.arguments))
 
 function Base.isequal(
-    a::DressedPropagatorSum{GS1,O1}, b::DressedPropagatorSum{GS2,O2}
-) where {GS1,GS2,O1,O2}
-    return O1 == O2 && isequal(a.arguments, b.arguments)
+    a::DressedPropagatorSum{GS1}, b::DressedPropagatorSum{GS2}
+) where {GS1,GS2}
+    return a.order == b.order && isequal(a.arguments, b.arguments)
 end
 Base.:(==)(a::DressedPropagatorSum, b::DressedPropagatorSum) = isequal(a, b)
-function Base.hash(d::DressedPropagatorSum{GS,O}, h::UInt) where {GS,O}
-    return hash(DressedPropagatorSum, hash(O, hash(d.arguments, h)))
+function Base.hash(d::DressedPropagatorSum, h::UInt)
+    return hash(DressedPropagatorSum, hash(d.order, hash(d.arguments, h)))
 end
 
 function _dressed_propagator_sum(
     Ls::LagrangianSum{C,S},
     external_products::Tuple{QMul{P1,S},QMul{P2,S},QMul{P3,S}},
     target::FieldFamily{S},
-    ::Val{O},
-    ::Val{E};
+    O::Int,
+    E::Union{Int,Nothing}=nothing;
     simplify=true,
     _set_reg_to_zero=true,
     kwargs...,
-) where {C<:Number,S<:Statistics,P1<:Number,P2<:Number,P3<:Number,O,E}
-    all(L -> _valid_propagator_edges(L, Val(O), Val(E)), arguments(Ls)) || throw(
-        ArgumentError(
-            "All LagrangianSum terms must produce the supplied number of propagator edges",
-        ),
-    )
+) where {C<:Number,S<:Statistics,P1<:Number,P2<:Number,P3<:Number}
+    if E !== nothing
+        all(L -> _valid_propagator_edges(L, O, E), arguments(Ls)) || throw(
+            ArgumentError(
+                "All LagrangianSum terms must produce the supplied number of propagator edges",
+            ),
+        )
+    end
     keldysh_inout, retarded_inout, advanced_inout = external_products
     simplify_flags = isa(simplify, Bool) ? fill(simplify, length(Ls)) : simplify
 
-    keldysh_pairs = wick_contraction(
-        keldysh_inout,
-        Ls,
-        Val(O),
-        Val(E);
-        simplify=simplify_flags,
-        _set_reg_to_zero,
-        kwargs...,
-    )
-    retarded_pairs = wick_contraction(
-        retarded_inout,
-        Ls,
-        Val(O),
-        Val(E);
-        simplify=simplify_flags,
-        _set_reg_to_zero,
-        kwargs...,
-    )
-    advanced_pairs = wick_contraction(
-        advanced_inout,
-        Ls,
-        Val(O),
-        Val(E);
-        simplify=simplify_flags,
-        _set_reg_to_zero,
-        kwargs...,
-    )
+    keldysh_pairs = if E === nothing
+        wick_contraction(
+            keldysh_inout, Ls, O; simplify=simplify_flags, _set_reg_to_zero, kwargs...
+        )
+    else
+        wick_contraction(
+            keldysh_inout,
+            Ls,
+            O,
+            E;
+            simplify=simplify_flags,
+            _set_reg_to_zero,
+            kwargs...,
+        )
+    end
+    retarded_pairs = if E === nothing
+        wick_contraction(
+            retarded_inout, Ls, O; simplify=simplify_flags, _set_reg_to_zero, kwargs...
+        )
+    else
+        wick_contraction(
+            retarded_inout,
+            Ls,
+            O,
+            E;
+            simplify=simplify_flags,
+            _set_reg_to_zero,
+            kwargs...,
+        )
+    end
+    advanced_pairs = if E === nothing
+        wick_contraction(
+            advanced_inout, Ls, O; simplify=simplify_flags, _set_reg_to_zero, kwargs...
+        )
+    else
+        wick_contraction(
+            advanced_inout,
+            Ls,
+            O,
+            E;
+            simplify=simplify_flags,
+            _set_reg_to_zero,
+            kwargs...,
+        )
+    end
 
     D = diagram_coefficient_type(C)
-    GS = CoordinateDressedPropagator{D,S,O,E,max_edges(O)}
+    GS = CoordinateDressedPropagator{D,S}
     dict = Dict{ParameterMonomial,GS}()
     for idx in eachindex(keldysh_pairs)
         components = last.((keldysh_pairs[idx], retarded_pairs[idx], advanced_pairs[idx]))
@@ -367,14 +431,14 @@ function _dressed_propagator_sum(
             _simplify_prefactors!(component)
         end
         parameter = first(keldysh_pairs[idx])
-        dict[parameter] = DressedPropagator(components..., Val(O), parameter, target)
+        dict[parameter] = DressedPropagator(components..., O, parameter, target)
     end
 
-    return DressedPropagatorSum{GS,O}(dict)
+    return DressedPropagatorSum{GS}(dict, O)
 end
 
 """
-    DressedPropagator(Ls::LagrangianSum, ::Val{order}, ::Val{edges};
+    DressedPropagator(Ls::LagrangianSum, order[, edges];
         target=nothing, simplify=true, preserve_regularisation=true, kwargs...)
 
 Construct a perturbative propagator for a sum of interactions with common field families.
@@ -385,13 +449,13 @@ retained by every propagator in the sum. Equal-time/Trotter shifts are preserved
 """
 function DressedPropagator(
     Ls::LagrangianSum{C,Boson},
-    order::Val{O},
-    edges::Val{E};
+    O::Int,
+    E::Union{Int,Nothing}=nothing;
     target=nothing,
     simplify=true,
     preserve_regularisation=true,
     kwargs...,
-) where {C<:Number,O,E}
+) where {C<:Number}
     fields = propagator_fields(first(arguments(Ls)), target)
     selected_target = field_family(first(fields))
     external_products = propagator_external_products(Boson, fields...)
@@ -399,12 +463,22 @@ function DressedPropagator(
         Ls,
         external_products,
         selected_target,
-        order,
-        edges;
+        O,
+        E;
         simplify,
         _set_reg_to_zero=(!preserve_regularisation),
         kwargs...,
     )
+end
+function DressedPropagator(
+    Ls::LagrangianSum{C,Boson}, ::Val{O}, ::Val{E}; kwargs...
+) where {C<:Number,O,E}
+    return DressedPropagator(Ls, Int(O), Int(E); kwargs...)
+end
+function DressedPropagator(
+    Ls::LagrangianSum{C,Boson}, ::Val{O}; kwargs...
+) where {C<:Number,O}
+    return DressedPropagator(Ls, Int(O); kwargs...)
 end
 
 # Fermionic high-level entry points stay statistics-specific so inference preserves the
@@ -412,13 +486,13 @@ end
 # diagram-generation implementations themselves are shared with the bosonic path.
 function DressedPropagator(
     L::InteractionLagrangian{C,Fermion},
-    order::Val{O},
-    edges::Val{E};
+    O::Int,
+    E::Int=_infer_propagator_edges(L, O);
     target=nothing,
     simplify=true,
     preserve_regularisation=true,
     kwargs...,
-) where {C<:Number,O,E}
+) where {C<:Number}
     fields = propagator_fields(L, target)
     selected_target = field_family(first(fields))
     external_products = propagator_external_products(Fermion, fields...)
@@ -426,23 +500,33 @@ function DressedPropagator(
         L,
         external_products,
         selected_target,
-        order,
-        edges;
+        O,
+        E;
         simplify,
         _set_reg_to_zero=(!preserve_regularisation),
         kwargs...,
     )
 end
+function DressedPropagator(
+    L::InteractionLagrangian{C,Fermion}, ::Val{O}, ::Val{E}; kwargs...
+) where {C<:Number,O,E}
+    return DressedPropagator(L, Int(O), Int(E); kwargs...)
+end
+function DressedPropagator(
+    L::InteractionLagrangian{C,Fermion}, ::Val{O}; kwargs...
+) where {C<:Number,O}
+    return DressedPropagator(L, Int(O); kwargs...)
+end
 
 function DressedPropagator(
     Ls::LagrangianSum{C,Fermion},
-    order::Val{O},
-    edges::Val{E};
+    O::Int,
+    E::Union{Int,Nothing}=nothing;
     target=nothing,
     simplify=true,
     preserve_regularisation=true,
     kwargs...,
-) where {C<:Number,O,E}
+) where {C<:Number}
     fields = propagator_fields(first(arguments(Ls)), target)
     selected_target = field_family(first(fields))
     external_products = propagator_external_products(Fermion, fields...)
@@ -450,10 +534,20 @@ function DressedPropagator(
         Ls,
         external_products,
         selected_target,
-        order,
-        edges;
+        O,
+        E;
         simplify,
         _set_reg_to_zero=(!preserve_regularisation),
         kwargs...,
     )
+end
+function DressedPropagator(
+    Ls::LagrangianSum{C,Fermion}, ::Val{O}, ::Val{E}; kwargs...
+) where {C<:Number,O,E}
+    return DressedPropagator(Ls, Int(O), Int(E); kwargs...)
+end
+function DressedPropagator(
+    Ls::LagrangianSum{C,Fermion}, ::Val{O}; kwargs...
+) where {C<:Number,O}
+    return DressedPropagator(Ls, Int(O); kwargs...)
 end

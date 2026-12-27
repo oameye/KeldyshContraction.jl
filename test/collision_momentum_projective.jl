@@ -30,8 +30,9 @@ import KeldyshContraction as KC
     )
 
     nq = OccupationPolynomial(OccupationAtom(projective_quotient_ϕ, q), one(C))
-    expression = KC.OccupationReducedExpression{C,Boson,1,0,KC.HomogeneousWignerContext}(
+    expression = KC.OccupationReducedExpression{C,Boson,0,KC.HomogeneousWignerContext}(
         Dict(plus_sector => nq, minus_sector => nq),
+        1,
         projective_quotient_ϕ,
         parameter,
         KC.HomogeneousWignerContext(),

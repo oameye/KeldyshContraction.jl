@@ -2,9 +2,9 @@
 #       Wick pairing
 #################################
 
-"""A fixed-size Wick pairing with its statistics-dependent exchange sign."""
-struct WickPairing{S<:Statistics,E}
-    contractions::FixedVector{E,Contraction{S}}
+"""A Wick pairing with its statistics-dependent exchange sign."""
+struct WickPairing{S<:Statistics}
+    contractions::Vector{Contraction{S}}
     sign::Int8
 end
 
@@ -12,18 +12,27 @@ function WickPairing(
     contractions::Vector{Contraction{S}}, sign::Int8, ::Val{E}
 ) where {S<:Statistics,E}
     @assert length(contractions) == E "The supplied Val{edges} must match the pairing size"
-    fixed = FixedVector{E,Contraction{S}}(c for c in contractions)
-    return WickPairing{S,E}(fixed, sign)
+    return WickPairing{S}(copy(contractions), sign)
 end
 
-Base.length(::WickPairing{S,E}) where {S,E} = E
+Base.length(p::WickPairing) = length(p.contractions)
 Base.iterate(p::WickPairing) = iterate(p.contractions)
 Base.iterate(p::WickPairing, state) = iterate(p.contractions, state)
-Base.eltype(::Type{WickPairing{S,E}}) where {S,E} = Contraction{S}
+Base.eltype(::Type{WickPairing{S}}) where {S} = Contraction{S}
+function Base.isequal(a::WickPairing{S}, b::WickPairing{S}) where {S}
+    return a.sign === b.sign && isequal(a.contractions, b.contractions)
+end
+Base.:(==)(a::WickPairing{S}, b::WickPairing{S}) where {S} = isequal(a, b)
+function Base.hash(p::WickPairing, h::UInt)
+    return hash(WickPairing, hash(p.sign, hash(p.contractions, h)))
+end
 
-function Diagram(pairing::WickPairing{S,E}, ::Val{E}, ::Val{E2}) where {S<:Statistics,E,E2}
-    contractions = Contraction{S}[contraction for contraction in pairing.contractions]
-    return Diagram(contractions, Val(E), Val(E2))
+function Diagram(pairing::WickPairing{S}) where {S<:Statistics}
+    return Diagram(copy(pairing.contractions))
+end
+function Diagram(pairing::WickPairing{S}, ::Val{E}, ::Val{E2}) where {S<:Statistics,E,E2}
+    @assert length(pairing) == E "The supplied Val{edges} must match the pairing size"
+    return Diagram(copy(pairing.contractions))
 end
 
 pairing_sign(::Type{Boson}, perm) = Int8(1)
@@ -31,30 +40,73 @@ function pairing_sign(::Type{S}, ::Vector{Field{S}}, perm) where {S<:Statistics}
     return pairing_sign(S, perm)
 end
 
-function wick_prefactor(::Type{C}, ::Val{O}) where {C<:Number,O}
-    exact = convert(ComplexRationals, -im * im^O) / factorial(O)
+function wick_prefactor(::Type{C}, order::Int) where {C<:Number}
+    exact = convert(ComplexRationals, -im * im^order) / factorial(order)
     return convert(C, exact)
 end
+wick_prefactor(::Type{C}, ::Val{O}) where {C<:Number,O} = wick_prefactor(C, Int(O))
 
-@inline _fields_per_vertex(L::InteractionLagrangian) = length(first(L.lagrangian.arguments))
+@inline _fields_per_vertex(L::AbstractSingleInteraction) =
+    length(first(L.lagrangian.arguments))
+function _uniform_vertex_arity(L::AbstractSingleInteraction)::Int
+    valences = unique(length(term) for term in L.lagrangian.arguments)
+    length(valences) == 1 || throw(
+        ArgumentError(
+            "mixed-arity interaction requires explicit edge count; found vertex arities $valences",
+        ),
+    )
+    return only(valences)
+end
 @inline function _valid_propagator_edges(
-    L::InteractionLagrangian, ::Val{O}, ::Val{E}
+    L::AbstractSingleInteraction, order::Int, edges::Int
+)
+    return _fields_per_vertex(L) * order + 2 == 2 * edges
+end
+@inline function _valid_propagator_edges(
+    L::AbstractSingleInteraction, ::Val{O}, ::Val{E}
 ) where {O,E}
-    return _fields_per_vertex(L) * O + 2 == 2 * E
+    return _valid_propagator_edges(L, Int(O), Int(E))
+end
+
+function _infer_propagator_edges(L::AbstractSingleInteraction, order::Int)::Int
+    order > 0 || throw(ArgumentError("perturbation order must be positive, got $order"))
+    arity = _uniform_vertex_arity(L)
+    total = arity * order + 2
+    iseven(total) || throw(
+        ArgumentError(
+            "order $order with vertex arity $arity cannot form a two-point function (odd half-edge count $total)",
+        ),
+    )
+    return total ÷ 2
+end
+
+function _infer_twopi_edges(L::AbstractSingleInteraction, order::Int)::Int
+    order > 0 || throw(ArgumentError("perturbation order must be positive, got $order"))
+    arity = _uniform_vertex_arity(L)
+    total = arity * order
+    iseven(total) || throw(
+        ArgumentError(
+            "order $order with vertex arity $arity cannot form a closed 2PI vacuum diagram (odd half-edge count $total)",
+        ),
+    )
+    return total ÷ 2
 end
 
 """
-    prepare_args(args, ::Val{E})
+    prepare_args(args, E::Int)
 
 Split a canonical field product into `E` unbarred fields and the reversed sequence of
 `E` barred fields. Wick permutations act on indices of that reversed partner sequence.
 This ordering is the parity reference used by statistics-dependent `pairing_sign` methods.
 """
-function prepare_args(args::Vector{Field{S}}, ::Val{E}) where {S<:Statistics,E}
+function prepare_args(args::Vector{Field{S}}, E::Int) where {S<:Statistics}
     @assert length(args) == 2E "Number of fields must be twice the pairing size"
     destroys = args[1:E]
     creates = reverse(args[(E + 1):end])
     return destroys, creates
+end
+function prepare_args(args::Vector{Field{S}}, ::Val{E}) where {S<:Statistics,E}
+    return prepare_args(args, Int(E))
 end
 
 @inline function wick_contraction_isless(a::Contraction{S}, b::Contraction{S}) where {S}
@@ -62,11 +114,15 @@ end
     return isless(a.in, b.in)
 end
 
+function sorted_wick_key(contractions::Vector{Contraction{S}}) where {S<:Statistics}
+    key = copy(contractions)
+    sort!(key; lt=wick_contraction_isless)
+    return key
+end
 function sorted_wick_key(
     contractions::Vector{Contraction{S}}, ::Val{E}
 ) where {S<:Statistics,E}
-    sort!(contractions; lt=wick_contraction_isless)
-    return FixedVector{E,Contraction{S}}(contractions)
+    return sorted_wick_key(contractions)
 end
 
 """
@@ -79,12 +135,13 @@ only to reject almost all of them later.
 function wick_candidates(
     destroys::Vector{Field{S}},
     creates::Vector{Field{S}},
-    ::Val{E};
+    E::Int;
     regularise=true,
     _set_reg_to_zero=false,
     skip_external_pair=false,
-) where {S<:Statistics,E}
-    return ntuple(Val(E)) do k
+)::Vector{Vector{Tuple{Int,Contraction{S}}}} where {S<:Statistics}
+    rows = Vector{Vector{Tuple{Int,Contraction{S}}}}(undef, E)
+    for k in 1:E
         candidates = Tuple{Int,Contraction{S}}[]
         for l in 1:E
             skip_external_pair && k == 1 && l == 1 && continue
@@ -101,13 +158,19 @@ function wick_candidates(
             end
             push!(candidates, (l, potential))
         end
-        return candidates
+        rows[k] = candidates
     end
+    return rows
+end
+function wick_candidates(
+    destroys::Vector{Field{S}}, creates::Vector{Field{S}}, ::Val{E}; kwargs...
+) where {S<:Statistics,E}
+    return wick_candidates(destroys, creates, Int(E); kwargs...)
 end
 
 function _foreach_wick_matching!(
     f::F,
-    candidates::Tuple,
+    candidates::Vector{Vector{Tuple{Int,C}}},
     contractions::Vector{C},
     permutation::Vector{Int},
     used::Vector{Bool},
@@ -130,33 +193,129 @@ function _foreach_wick_matching!(
 end
 
 function foreach_wick_matching(
-    f::F, candidates::Candidates, ::Val{E}
-) where {F,E,Candidates<:Tuple}
-    candidate_vector_type = fieldtype(Candidates, 1)
-    candidate_type = fieldtype(eltype(candidate_vector_type), 2)
-    contractions = Vector{candidate_type}(undef, E)
+    f::F, candidates::Vector{Vector{Tuple{Int,C}}}, E::Int
+) where {F,C<:Contraction}
+    contractions = Vector{C}(undef, E)
     permutation = Vector{Int}(undef, E)
     used = fill(false, E)
     _foreach_wick_matching!(f, candidates, contractions, permutation, used, 1)
     return nothing
 end
+function foreach_wick_matching(
+    f::F, candidates::Vector{Vector{Tuple{Int,C}}}, ::Val{E}
+) where {F,C<:Contraction,E}
+    return foreach_wick_matching(f, candidates, Int(E))
+end
 
-function wick_matching_key(
-    contractions::Vector{C}, candidates::Candidates, ::Val{E}
-)::NTuple{E,UInt8} where {C<:Contraction,Candidates<:Tuple,E}
-    return ntuple(Val(E)) do k
+function wick_matching_key_u128(
+    contractions::Vector{C}, candidates::Vector{Vector{Tuple{Int,C}}}, E::Int
+)::UInt128 where {C<:Contraction}
+    key = UInt128(0)
+    @inbounds for k in 1:E
         idx = findfirst(candidates[k]) do candidate
             return isequal(candidate[2], contractions[k])
         end
         isnothing(idx) &&
             error("Wick matching contraction is not present in its candidate row")
-        return UInt8(idx)
+        key |= UInt128(UInt8(idx)) << (8 * (k - 1))
     end
+    return key
 end
 
 function contractions_from_matching_key(
-    key::NTuple{E,UInt8}, candidates::Candidates, ::Type{Contraction{S}}
-) where {S<:Statistics,E,Candidates<:Tuple}
+    key::UInt128,
+    candidates::Vector{Vector{Tuple{Int,Contraction{S}}}},
+    ::Type{Contraction{S}},
+    E::Int,
+) where {S<:Statistics}
+    contractions = Vector{Contraction{S}}(undef, E)
+    @inbounds for k in 1:E
+        idx = Int((key >> (8 * (k - 1))) & UInt128(0xff))
+        contractions[k] = candidates[k][idx][2]
+    end
+    return contractions
+end
+
+function _foreach_wick_matching_weights_u128(
+    f::F,
+    candidates::Vector{Vector{Tuple{Int,Contraction{S}}}},
+    destroys::Vector{Field{S}},
+    E::Int,
+) where {F,S<:Statistics}
+    matching_weights = Dict{UInt128,Int}()
+    foreach_wick_matching(candidates, E) do contractions, permutation
+        key = wick_matching_key_u128(contractions, candidates, E)
+        weight = Int(pairing_sign(S, destroys, permutation))
+        matching_weights[key] = get(matching_weights, key, 0) + weight
+        return nothing
+    end
+    for (key, weight) in matching_weights
+        iszero(weight) && continue
+        contractions = contractions_from_matching_key(key, candidates, Contraction{S}, E)
+        f(contractions, weight)
+    end
+    return nothing
+end
+
+function _foreach_wick_matching_weights_vec(
+    f::F,
+    candidates::Vector{Vector{Tuple{Int,Contraction{S}}}},
+    destroys::Vector{Field{S}},
+    E::Int,
+) where {F,S<:Statistics}
+    matching_weights = Dict{Vector{UInt8},Int}()
+    foreach_wick_matching(candidates, E) do contractions, permutation
+        key = wick_matching_key(contractions, candidates, E)
+        weight = Int(pairing_sign(S, destroys, permutation))
+        matching_weights[key] = get(matching_weights, key, 0) + weight
+        return nothing
+    end
+    for (key, weight) in matching_weights
+        iszero(weight) && continue
+        contractions = contractions_from_matching_key(key, candidates, Contraction{S})
+        f(contractions, weight)
+    end
+    return nothing
+end
+
+function _foreach_wick_matching_weights(
+    f::F,
+    candidates::Vector{Vector{Tuple{Int,Contraction{S}}}},
+    destroys::Vector{Field{S}},
+    E::Int,
+) where {F,S<:Statistics}
+    if E <= 16
+        return _foreach_wick_matching_weights_u128(f, candidates, destroys, E)
+    end
+    return _foreach_wick_matching_weights_vec(f, candidates, destroys, E)
+end
+
+function wick_matching_key(
+    contractions::Vector{C}, candidates::Vector{Vector{Tuple{Int,C}}}, E::Int
+)::Vector{UInt8} where {C<:Contraction}
+    key = Vector{UInt8}(undef, E)
+    @inbounds for k in 1:E
+        idx = findfirst(candidates[k]) do candidate
+            return isequal(candidate[2], contractions[k])
+        end
+        isnothing(idx) &&
+            error("Wick matching contraction is not present in its candidate row")
+        key[k] = UInt8(idx)
+    end
+    return key
+end
+function wick_matching_key(
+    contractions::Vector{C}, candidates::Vector{Vector{Tuple{Int,C}}}, ::Val{E}
+) where {C<:Contraction,E}
+    return wick_matching_key(contractions, candidates, Int(E))
+end
+
+function contractions_from_matching_key(
+    key::Vector{UInt8},
+    candidates::Vector{Vector{Tuple{Int,Contraction{S}}}},
+    ::Type{Contraction{S}},
+) where {S<:Statistics}
+    E = length(key)
     contractions = Vector{Contraction{S}}(undef, E)
     @inbounds for k in 1:E
         contractions[k] = candidates[k][Int(key[k])][2]
@@ -165,30 +324,34 @@ function contractions_from_matching_key(
 end
 
 function _wick_contraction(
-    args_nc::Vector{Field{S}}, ::Val{E}; regularise=true, _set_reg_to_zero=false
-)::Vector{WickPairing{S,E}} where {S<:Statistics,E}
+    args_nc::Vector{Field{S}}, E::Int; regularise=true, _set_reg_to_zero=false
+)::Vector{WickPairing{S}} where {S<:Statistics}
     if any(is_self_conjugate, args_nc)
-        return _general_wick_contraction(args_nc, Val(E); regularise, _set_reg_to_zero)
+        return _general_wick_contraction(args_nc, E; regularise, _set_reg_to_zero)
     end
-    destroys, creates = prepare_args(args_nc, Val(E))
+    destroys, creates = prepare_args(args_nc, E)
     ps = map(position, args_nc)
     skip = has_in(ps) && has_out(ps)
     candidates = wick_candidates(
-        destroys, creates, Val(E); regularise, _set_reg_to_zero, skip_external_pair=skip
+        destroys, creates, E; regularise, _set_reg_to_zero, skip_external_pair=skip
     )
 
-    wick_pairings = WickPairing{S,E}[]
-    foreach_wick_matching(candidates, Val(E)) do contractions, permutation
+    wick_pairings = WickPairing{S}[]
+    foreach_wick_matching(candidates, E) do contractions, permutation
         passes_wick_filters(contractions) || return nothing
 
         canonical = canonicalize(contractions)
         push!(
-            wick_pairings,
-            WickPairing(canonical, pairing_sign(S, destroys, permutation), Val(E)),
+            wick_pairings, WickPairing{S}(canonical, pairing_sign(S, destroys, permutation))
         )
         return nothing
     end
     return wick_pairings
+end
+function _wick_contraction(
+    args_nc::Vector{Field{S}}, ::Val{E}; kwargs...
+) where {S<:Statistics,E}
+    return _wick_contraction(args_nc, Int(E); kwargs...)
 end
 
 """
@@ -201,63 +364,57 @@ filtering, optional advanced-to-retarded simplification, and color-aware physica
 are then paid once per unique raw pairing. Legacy uncolored topology is computed once per final
 physical diagram.
 """
-function _wick_contraction(
+function _wick_contraction_grouped(
     args_nc::Vector{Field{S}},
-    ::Val{E},
-    ::Val{E2};
+    E::Int;
     regularise=true,
     _set_reg_to_zero=false,
     simplify=false,
-)::Vector{Tuple{WickPairing{S,E},FixedVector{E2,Int},Int}} where {S<:Statistics,E,E2}
+)::Vector{Tuple{WickPairing{S},Vector{Int},Int}} where {S<:Statistics}
     if any(is_self_conjugate, args_nc)
-        return _general_wick_contraction(
-            args_nc, Val(E), Val(E2); regularise, _set_reg_to_zero, simplify
+        return _general_wick_contraction_grouped(
+            args_nc, E; regularise, _set_reg_to_zero, simplify
         )
     end
-    destroys, creates = prepare_args(args_nc, Val(E))
+    destroys, creates = prepare_args(args_nc, E)
     ps = map(position, args_nc)
     skip = has_in(ps) && has_out(ps)
     candidates = wick_candidates(
-        destroys, creates, Val(E); regularise, _set_reg_to_zero, skip_external_pair=skip
+        destroys, creates, E; regularise, _set_reg_to_zero, skip_external_pair=skip
     )
 
-    matching_weights = Dict{NTuple{E,UInt8},Int}()
-    foreach_wick_matching(candidates, Val(E)) do contractions, permutation
-        key = wick_matching_key(contractions, candidates, Val(E))
-        weight = Int(pairing_sign(S, destroys, permutation))
-        matching_weights[key] = get(matching_weights, key, 0) + weight
-        return nothing
-    end
-
-    canonical_weights = Dict{FixedVector{E,Contraction{S}},Int}()
-    for (key, weight) in matching_weights
-        iszero(weight) && continue
-        contractions = contractions_from_matching_key(key, candidates, Contraction{S})
-        passes_wick_filters(contractions) || continue
+    canonical_weights = Dict{Vector{Contraction{S}},Int}()
+    _foreach_wick_matching_weights(candidates, destroys, E) do contractions, weight
+        passes_wick_filters(contractions) || return nothing
 
         final_contractions, simplification_sign = if simplify
             advanced_to_retarded(contractions, 1)
         else
             contractions, 1
         end
-        iszero(simplification_sign) && continue
+        iszero(simplification_sign) && return nothing
         canonical = canonicalize(final_contractions)
-        canonical_key = sorted_wick_key(canonical, Val(E))
+        canonical_key = sorted_wick_key(canonical)
         final_weight = weight * Int(simplification_sign)
         canonical_weights[canonical_key] =
             get(canonical_weights, canonical_key, 0) + final_weight
+        return nothing
     end
 
-    wick_pairings = Tuple{WickPairing{S,E},FixedVector{E2,Int},Int}[]
+    wick_pairings = Tuple{WickPairing{S},Vector{Int},Int}[]
     sizehint!(wick_pairings, length(canonical_weights))
     for (canonical, weight) in canonical_weights
         iszero(weight) && continue
-        contractions = Contraction{S}[contraction for contraction in canonical]
-        topology = topology_signature(contractions, Val(E2))
-        pairing = WickPairing(contractions, Int8(sign(weight)), Val(E))
+        topology = topology_signature(canonical)
+        pairing = WickPairing{S}(canonical, Int8(sign(weight)))
         push!(wick_pairings, (pairing, topology, abs(weight)))
     end
     return wick_pairings
+end
+function _wick_contraction(
+    args_nc::Vector{Field{S}}, ::Val{E}, ::Val{E2}; kwargs...
+) where {S<:Statistics,E,E2}
+    return _wick_contraction_grouped(args_nc, Int(E); kwargs...)
 end
 
 #################################
@@ -397,8 +554,8 @@ function foreach_general_matching(
     f::F,
     partners::Vector{Vector{Tuple{Int,Contraction{S},Int,Int}}},
     args_nc::Vector{Field{S}},
-    ::Val{E},
-) where {F,S<:Statistics,E}
+    E::Int,
+) where {F,S<:Statistics}
     length(args_nc) == 2E || return nothing
     contractions = Vector{Contraction{S}}(undef, E)
     seq = Vector{Int}(undef, 2E)
@@ -406,10 +563,18 @@ function foreach_general_matching(
     _foreach_general_matching!(f, partners, args_nc, contractions, seq, used, 1, E, 1)
     return nothing
 end
+function foreach_general_matching(
+    f::F,
+    partners::Vector{Vector{Tuple{Int,Contraction{S},Int,Int}}},
+    args_nc::Vector{Field{S}},
+    ::Val{E},
+) where {F,S<:Statistics,E}
+    return foreach_general_matching(f, partners, args_nc, Int(E))
+end
 
 function _general_wick_contraction(
-    args_nc::Vector{Field{S}}, ::Val{E}; regularise=true, _set_reg_to_zero=false
-)::Vector{WickPairing{S,E}} where {S<:Statistics,E}
+    args_nc::Vector{Field{S}}, E::Int; regularise=true, _set_reg_to_zero=false
+)::Vector{WickPairing{S}} where {S<:Statistics}
     ps = map(position, args_nc)
     skip = has_in(ps) && has_out(ps)
     partners = _general_wick_partners(
@@ -421,25 +586,24 @@ function _general_wick_contraction(
         skip_external_pair=skip,
     )
 
-    wick_pairings = WickPairing{S,E}[]
-    foreach_general_matching(partners, args_nc, Val(E)) do contractions, sign
+    wick_pairings = WickPairing{S}[]
+    foreach_general_matching(partners, args_nc, E) do contractions, sign
         passes_wick_filters(contractions) || return nothing
         canonical = canonicalize(contractions)
         endpoint_sign = _canonicalize_symmetric_endpoints!(canonical)
-        push!(wick_pairings, WickPairing(canonical, sign * endpoint_sign, Val(E)))
+        push!(wick_pairings, WickPairing{S}(canonical, sign * endpoint_sign))
         return nothing
     end
     return wick_pairings
 end
 
-function _general_wick_contraction(
+function _general_wick_contraction_grouped(
     args_nc::Vector{Field{S}},
-    ::Val{E},
-    ::Val{E2};
+    E::Int;
     regularise=true,
     _set_reg_to_zero=false,
     simplify=false,
-)::Vector{Tuple{WickPairing{S,E},FixedVector{E2,Int},Int}} where {S<:Statistics,E,E2}
+)::Vector{Tuple{WickPairing{S},Vector{Int},Int}} where {S<:Statistics}
     ps = map(position, args_nc)
     skip = has_in(ps) && has_out(ps)
     partners = _general_wick_partners(
@@ -451,8 +615,8 @@ function _general_wick_contraction(
         skip_external_pair=skip,
     )
 
-    canonical_weights = Dict{FixedVector{E,Contraction{S}},Int}()
-    foreach_general_matching(partners, args_nc, Val(E)) do contractions, sign
+    canonical_weights = Dict{Vector{Contraction{S}},Int}()
+    foreach_general_matching(partners, args_nc, E) do contractions, sign
         passes_wick_filters(contractions) || return nothing
         final_contractions, simplification_sign = if simplify
             advanced_to_retarded(contractions, 1)
@@ -462,20 +626,19 @@ function _general_wick_contraction(
         iszero(simplification_sign) && return nothing
         canonical = canonicalize(final_contractions)
         endpoint_sign = _canonicalize_symmetric_endpoints!(canonical)
-        canonical_key = sorted_wick_key(canonical, Val(E))
+        canonical_key = sorted_wick_key(canonical)
         final_weight = Int(sign) * Int(simplification_sign) * Int(endpoint_sign)
         canonical_weights[canonical_key] =
             get(canonical_weights, canonical_key, 0) + final_weight
         return nothing
     end
 
-    wick_pairings = Tuple{WickPairing{S,E},FixedVector{E2,Int},Int}[]
+    wick_pairings = Tuple{WickPairing{S},Vector{Int},Int}[]
     sizehint!(wick_pairings, length(canonical_weights))
     for (canonical, weight) in canonical_weights
         iszero(weight) && continue
-        contractions = Contraction{S}[contraction for contraction in canonical]
-        topology = topology_signature(contractions, Val(E2))
-        pairing = WickPairing(contractions, Int8(sign(weight)), Val(E))
+        topology = topology_signature(canonical)
+        pairing = WickPairing{S}(canonical, Int8(sign(weight)))
         push!(wick_pairings, (pairing, topology, abs(weight)))
     end
     return wick_pairings

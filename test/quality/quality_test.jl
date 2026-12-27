@@ -18,63 +18,58 @@ using ExplicitImports
     all_concrete(KeldyshContraction.LinearMomentum)
     all_concrete(KeldyshContraction.Contraction{KeldyshContraction.Boson})
     all_concrete(KeldyshContraction.Edge{KeldyshContraction.Boson})
-    all_concrete(KeldyshContraction.Diagram{KeldyshContraction.Boson,5,3})
+    all_concrete(KeldyshContraction.Diagram{KeldyshContraction.Boson})
     all_concrete(
         KeldyshContraction.Diagrams{
-            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson,5,3
+            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson
         },
     )
     all_concrete(
         KeldyshContraction.CoordinateDressedPropagator{
-            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson,2,5,1
+            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson
         },
     )
     all_concrete(
         KeldyshContraction.CoordinateSelfEnergy{
-            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson,2,3,1
+            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson
         },
     )
-    all_concrete(KeldyshContraction.TwoPISelfEnergyDiagram{KeldyshContraction.Boson,1,0})
+    all_concrete(KeldyshContraction.TwoPISelfEnergyDiagram{KeldyshContraction.Boson})
     all_concrete(
         KeldyshContraction.NambuTwoPISelfEnergy{
-            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson,1,1,0
+            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson
         },
     )
     all_concrete(
         KeldyshContraction.NambuTwoPISelfEnergy{
-            KeldyshContraction.ComplexRationals,KeldyshContraction.Fermion,1,1,0
+            KeldyshContraction.ComplexRationals,KeldyshContraction.Fermion
         },
     )
-    all_concrete(KeldyshContraction.VertexDiagram{KeldyshContraction.Boson,4,2,1})
+    all_concrete(KeldyshContraction.VertexDiagram{KeldyshContraction.Boson})
     all_concrete(
         KeldyshContraction.EffectiveVertex{
-            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson,2,4,2,1
+            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson
         },
     )
-    all_concrete(KeldyshContraction.BetheSalpeterDiagram{KeldyshContraction.Boson,2,1})
+    all_concrete(KeldyshContraction.BetheSalpeterDiagram{KeldyshContraction.Boson})
     all_concrete(
         KeldyshContraction.BetheSalpeterKernel{
-            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson,2,2,1
+            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson
         },
     )
     all_concrete(
         KeldyshContraction.OffShellCollisionExpression{
             ComplexF64,
             KeldyshContraction.Boson,
-            1,
-            1,
-            0,
             0,
             KeldyshContraction.HomogeneousWignerContext,
         },
     )
-    all_concrete(KeldyshContraction.SpectralDispersiveTerm{KeldyshContraction.Boson,3,1})
+    all_concrete(KeldyshContraction.SpectralDispersiveTerm{KeldyshContraction.Boson})
     all_concrete(
         KeldyshContraction.SpectralDispersiveExpression{
             ComplexF64,
             KeldyshContraction.Boson,
-            3,
-            1,
             0,
             KeldyshContraction.HomogeneousWignerContext,
         },
@@ -83,9 +78,6 @@ using ExplicitImports
         KeldyshContraction.SpectralDispersiveCollision{
             ComplexF64,
             KeldyshContraction.Boson,
-            2,
-            3,
-            1,
             0,
             KeldyshContraction.HomogeneousWignerContext,
         },
@@ -112,7 +104,6 @@ using ExplicitImports
         KeldyshContraction.LinearizedCollisionKernel{
             KeldyshContraction.ComplexRationals,
             KeldyshContraction.Boson,
-            1,
             0,
             KeldyshContraction.HomogeneousWignerContext,
         },
@@ -123,7 +114,6 @@ using ExplicitImports
             KeldyshContraction.CollisionKernel{
                 KeldyshContraction.ComplexRationals,
                 KeldyshContraction.Boson,
-                1,
                 0,
                 KeldyshContraction.HomogeneousWignerContext,
             },
@@ -158,7 +148,6 @@ using ExplicitImports
         KeldyshContraction.BackgroundLinearizedCollisionKernel{
             Rational{Int64},
             KeldyshContraction.Boson,
-            1,
             0,
             KeldyshContraction.HomogeneousWignerContext,
         },
@@ -169,7 +158,6 @@ using ExplicitImports
             KeldyshContraction.ComplexRationals,
             KeldyshContraction.Boson,
             typeof(identity),
-            1,
             0,
             KeldyshContraction.HomogeneousWignerContext,
         },
@@ -180,9 +168,6 @@ using ExplicitImports
             KeldyshContraction.ComplexRationals,
             KeldyshContraction.Boson,
             typeof(identity),
-            1,
-            3,
-            1,
             0,
             KeldyshContraction.HomogeneousWignerContext,
         },
@@ -221,7 +206,7 @@ using ExplicitImports
         },
     )
     all_concrete(
-        KeldyshContraction.ExceptionalFrequencyClassification{KeldyshContraction.Boson,2,0}
+        KeldyshContraction.ExceptionalFrequencyClassification{KeldyshContraction.Boson}
     )
 
     all_concrete(KeldyshContraction.ResummedPairResponseValue{ComplexF64})
@@ -249,7 +234,7 @@ using ExplicitImports
     )
     all_concrete(
         KeldyshContraction.TwoPIOnePointEOM{
-            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson,2,3,1
+            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson
         },
     )
     all_concrete(
@@ -276,38 +261,35 @@ using ExplicitImports
     all_concrete(KeldyshContraction.PauliSpinModel)
     all_concrete(
         KeldyshContraction.IndexedDiagramTerm{
-            KeldyshContraction.Diagram{KeldyshContraction.Boson,1,0},
+            KeldyshContraction.Diagram{KeldyshContraction.Boson},
             KeldyshContraction.ComplexRationals,
         },
     )
     all_concrete(
         KeldyshContraction.IndexedDiagrams{
-            KeldyshContraction.Diagram{KeldyshContraction.Boson,1,0},
+            KeldyshContraction.Diagram{KeldyshContraction.Boson},
             KeldyshContraction.ComplexRationals,
         },
     )
     all_concrete(
         KeldyshContraction.IndexedSelfEnergy{
-            KeldyshContraction.Diagram{KeldyshContraction.Boson,1,0},
+            KeldyshContraction.Diagram{KeldyshContraction.Boson},
             KeldyshContraction.ComplexRationals,
             KeldyshContraction.Boson,
-            1,
         },
     )
     all_concrete(
         KeldyshContraction.IndexedDressedPropagator{
-            KeldyshContraction.Diagram{KeldyshContraction.Boson,3,0},
+            KeldyshContraction.Diagram{KeldyshContraction.Boson},
             KeldyshContraction.ComplexRationals,
             KeldyshContraction.Boson,
-            1,
         },
     )
     all_concrete(
         KeldyshContraction.IndexedTwoPIEffectiveAction{
-            KeldyshContraction.TwoPIDiagram{KeldyshContraction.Boson,2,0},
+            KeldyshContraction.TwoPIDiagram{KeldyshContraction.Boson},
             KeldyshContraction.ComplexRationals,
             KeldyshContraction.Boson,
-            1,
         },
     )
     all_concrete(KeldyshContraction.VertexKernel{typeof(identity),Val{:transfer}})
@@ -321,32 +303,17 @@ using ExplicitImports
         },
     )
     all_concrete(
-        KeldyshContraction.NonLocalFourierContribution{
-            KeldyshContraction.ComplexRationals,1
-        },
-    )
-    all_concrete(
-        KeldyshContraction.NonLocalFourierContribution{
-            KeldyshContraction.ComplexRationals,2
-        },
+        KeldyshContraction.NonLocalFourierContribution{KeldyshContraction.ComplexRationals}
     )
     all_concrete(
         KeldyshContraction.NonLocalFourierDiagrams{
-            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson,1,3,0
-        },
-    )
-    all_concrete(
-        KeldyshContraction.NonLocalFourierDiagrams{
-            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson,2,5,1
+            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson
         },
     )
     all_concrete(
         KeldyshContraction.NonLocalFourierDressedPropagator{
             KeldyshContraction.ComplexRationals,
             KeldyshContraction.Boson,
-            2,
-            5,
-            1,
             typeof(identity),
             Val{:transfer},
         },
@@ -355,31 +322,6 @@ using ExplicitImports
         KeldyshContraction.NonLocalFourierSelfEnergy{
             KeldyshContraction.ComplexRationals,
             KeldyshContraction.Boson,
-            2,
-            3,
-            1,
-            typeof(identity),
-            Val{:transfer},
-        },
-    )
-    all_concrete(
-        KeldyshContraction.NonLocalFourierDressedPropagator{
-            KeldyshContraction.ComplexRationals,
-            KeldyshContraction.Boson,
-            1,
-            3,
-            0,
-            typeof(identity),
-            Val{:transfer},
-        },
-    )
-    all_concrete(
-        KeldyshContraction.NonLocalFourierSelfEnergy{
-            KeldyshContraction.ComplexRationals,
-            KeldyshContraction.Boson,
-            1,
-            1,
-            0,
             typeof(identity),
             Val{:transfer},
         },
@@ -391,16 +333,13 @@ using ExplicitImports
     )
     all_concrete(
         KeldyshContraction.IndexedNonLocalFourierDiagrams{
-            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson,3,0
+            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson
         },
     )
     all_concrete(
         KeldyshContraction.IndexedNonLocalFourierDressedPropagator{
             KeldyshContraction.ComplexRationals,
             KeldyshContraction.Boson,
-            1,
-            3,
-            0,
             typeof(identity),
             Val{:transfer},
         },
@@ -409,9 +348,6 @@ using ExplicitImports
         KeldyshContraction.IndexedNonLocalFourierSelfEnergy{
             KeldyshContraction.ComplexRationals,
             KeldyshContraction.Boson,
-            1,
-            1,
-            0,
             typeof(identity),
             Val{:transfer},
         },

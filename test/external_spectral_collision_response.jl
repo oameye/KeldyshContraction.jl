@@ -66,6 +66,7 @@ function one_term_external_response_collision(
     return typeof(collision)(
         offset_one,
         distribution_one,
+        KC.order(collision),
         KC.target_family(collision),
         KC.parameters(collision),
         KC.wigner_context(collision),

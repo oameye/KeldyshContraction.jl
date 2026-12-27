@@ -42,13 +42,9 @@ function exceptional_term(
     lines = KineticLine{S}[first(pair) for pair in canonical]
     kinds = SpectralDispersiveKind[last(pair) for pair in canonical]
     carrier = KineticTerm(
-        KineticMonomial(lines, Val(E)),
-        KC.FixedVector{0,Int}(Int[]),
-        basis,
-        basis[1],
-        KC._kinematic_identity(),
+        KineticMonomial(lines, Val(E)), Int[], basis, basis[1], KC._kinematic_identity()
     )
-    return SpectralDispersiveTerm(carrier, KC.FixedVector{E,SpectralDispersiveKind}(kinds))
+    return SpectralDispersiveTerm(carrier, kinds)
 end
 
 @qfields exceptional_ϕ::Boson exceptional_χ::Boson
@@ -71,7 +67,7 @@ end
     )
 
     classification = @inferred classify_exceptional_frequency(term)
-    @test classification isa ExceptionalFrequencyClassification{Boson,3,0}
+    @test classification isa ExceptionalFrequencyClassification{Boson}
     @test exceptional_frequency_kind(classification) === FrequencyKramersKronigZero
     @test exceptional_frequency_term(classification) == term
     @test classification.spectral_rank == 1
@@ -194,7 +190,7 @@ end
     )
 
     classification = @inferred classify_exceptional_frequency(term)
-    @test classification isa ExceptionalFrequencyClassification{Fermion,2,0}
+    @test classification isa ExceptionalFrequencyClassification{Fermion}
     @test exceptional_frequency_kind(classification) === FrequencyKramersKronigZero
     @test exceptional_recursively_concrete(typeof(classification))
 end

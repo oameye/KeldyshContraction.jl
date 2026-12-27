@@ -252,9 +252,9 @@ function twopi_external_propagator_types(component::PhysicalComponent.T)
 end
 
 "Compute the self-energy component from the external propagator types."
-function self_energy_type(::Type{<:Statistics}, dict::SmallCollections.SmallDict)
-    out_t = dict[:out]
-    in_t = dict[:in]
+function self_energy_type(
+    ::Type{<:Statistics}, out_t::PropagatorType.T, in_t::PropagatorType.T
+)
     if out_t === PropagatorType.Keldysh && in_t === PropagatorType.Advanced
         return PropagatorType.Advanced
     elseif out_t === PropagatorType.Retarded && in_t === PropagatorType.Keldysh
@@ -263,6 +263,28 @@ function self_energy_type(::Type{<:Statistics}, dict::SmallCollections.SmallDict
         return PropagatorType.Keldysh
     end
     return error("external propagator combination for self-energy should be zero.")
+end
+function self_energy_type(::Type{S}, dict::AbstractDict) where {S<:Statistics}
+    return self_energy_type(S, dict[:out], dict[:in])
+end
+
+function _external_propagator_types(edges)::Tuple{PropagatorType.T,PropagatorType.T}
+    out_t = PropagatorType.Keldysh
+    in_t = PropagatorType.Keldysh
+    has_out = false
+    has_in = false
+    for edge in edges
+        cat = position_category(edge)
+        if cat === :out
+            out_t = propagator_type(edge)
+            has_out = true
+        elseif cat === :in
+            in_t = propagator_type(edge)
+            has_in = true
+        end
+    end
+    (has_out && has_in) || error("diagram is missing external :out or :in propagator")
+    return out_t, in_t
 end
 
 function assemble_keldysh_matrix(

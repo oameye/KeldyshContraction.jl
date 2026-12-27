@@ -31,14 +31,14 @@ end
     ΔΣ = @inferred retarded_minus_advanced(KΣ)
     AΣ = @inferred spectral_self_energy(KΣ)
 
-    @test G isa KC.CoordinateDressedPropagator{ComplexF64,Boson,1,3,0}
-    @test Σ isa KC.CoordinateSelfEnergy{ComplexF64,Boson,1,1,0}
+    @test G isa KC.CoordinateDressedPropagator{ComplexF64,Boson}
+    @test Σ isa KC.CoordinateSelfEnergy{ComplexF64,Boson}
 
-    @test Gk isa FourierDressedPropagator{ComplexF64,Boson,1,3,0}
-    @test Σk isa FourierSelfEnergy{ComplexF64,Boson,1,1,0}
-    @test GW isa WignerDressedPropagator{ComplexF64,Boson,1,3,0,0,HomogeneousWignerContext}
-    @test ΣW isa WignerSelfEnergy{ComplexF64,Boson,1,1,0,0,HomogeneousWignerContext}
-    @test KΣ isa KineticSelfEnergy{ComplexF64,Boson,1,1,0,0,HomogeneousWignerContext}
+    @test Gk isa FourierDressedPropagator{ComplexF64,Boson}
+    @test Σk isa FourierSelfEnergy{ComplexF64,Boson}
+    @test GW isa WignerDressedPropagator{ComplexF64,Boson,0,HomogeneousWignerContext}
+    @test ΣW isa WignerSelfEnergy{ComplexF64,Boson,0,HomogeneousWignerContext}
+    @test KΣ isa KineticSelfEnergy{ComplexF64,Boson,0,HomogeneousWignerContext}
     @test gradient_order(GW) == Val(0)
     @test gradient_order(ΣW) == Val(0)
     @test gradient_order(KΣ) == Val(0)
@@ -155,7 +155,7 @@ end
     χ = KC.real_field(:χ, Fermion)
     χ1, χ2 = χ[One], χ[Two]
     V = KC.transfer_kernel(:V, p -> 1.0 / (p^2 + 1.0))
-    NL = KC.NonLocalFourierDiagrams{KC.ComplexRationals,Fermion,1,1,0}()
+    NL = KC.NonLocalFourierDiagrams{KC.ComplexRationals,Fermion}()
     G_maj = DressedPropagator(NL, NL, NL, Val(1), KC.ParameterMonomial(:g), χ, V)
     Σ_maj = SelfEnergy(NL, NL, NL, Val(1), KC.ParameterMonomial(:g), χ, V)
     @test @inferred(KC.keldysh_basis(χ)) === KC.KeldyshBasis.MajoranaRAK

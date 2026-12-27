@@ -195,6 +195,7 @@ function certify_gp2_elastic(result)
 
     expected_occupation = typeof(result.occupation)(
         expected_terms,
+        KC.order(result.occupation),
         KC.target_family(result.occupation),
         KC.parameters(result.occupation),
         KC.wigner_context(result.occupation),
@@ -270,6 +271,7 @@ function certify_gamma2_loss(result)
 
     expected_occupation = typeof(result.occupation)(
         expected_terms,
+        KC.order(result.occupation),
         KC.target_family(result.occupation),
         KC.parameters(result.occupation),
         KC.wigner_context(result.occupation),

@@ -13,7 +13,7 @@ import KeldyshContraction as KC
 
     contractions = Contraction{Boson}[Contraction(c, bar(q)), Contraction(q, bar(c))]
     pairing = @inferred WickPairing(contractions, Int8(1), Val(2))
-    @test pairing isa WickPairing{Boson,2}
+    @test pairing isa WickPairing{Boson}
     @test isconcretetype(typeof(pairing))
     @test pairing.sign == Int8(1)
     @test pairing_sign(Boson, (2, 1)) == Int8(1)

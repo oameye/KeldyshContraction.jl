@@ -5,7 +5,6 @@ using KeldyshContraction:
     Contraction,
     Diagram,
     Edge,
-    FixedVector,
     FourierDiagram,
     In,
     LinearMomentum,
@@ -132,7 +131,7 @@ end
     diagram = first_order_boson_diagram()
     routed = @inferred FourierDiagram(diagram)
 
-    @test routed isa FourierDiagram{Boson,3,0,Nothing}
+    @test routed isa FourierDiagram{Boson,Nothing}
     @test coordinate_diagram(routed) == diagram
     @test external_momentum_count(routed) == 1
     @test loop_momentum_count(routed) == 1
@@ -157,13 +156,8 @@ end
 
     altered = collect(edge_momenta(routed))
     altered[1] = zero(altered[1])
-    changed = FourierDiagram{Boson,3,0,Nothing}(
-        diagram,
-        momentum_basis(routed),
-        FixedVector{3,LinearMomentum}(altered),
-        Int16(1),
-        Int16(1),
-        nothing,
+    changed = FourierDiagram{Boson,Nothing}(
+        diagram, momentum_basis(routed), altered, Int16(1), Int16(1), nothing
     )
     @test changed != routed
 end

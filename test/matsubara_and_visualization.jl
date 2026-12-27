@@ -475,7 +475,7 @@ end
     @test !isapprox(cy1, cy2; atol=1.0)
 
     # Empty diagram collection handling
-    empty_ds = KC.Diagrams{KC.ComplexRationals,Boson,1,0}()
+    empty_ds = KC.Diagrams{KC.ComplexRationals,Boson}()
     @test occursin("empty", KC.to_tikz(empty_ds))
     @test occursin("digraph \"FeynmanDiagram\"", KC.to_dot(empty_ds))
     @test occursin("empty diagram", KC.to_svg(empty_ds))

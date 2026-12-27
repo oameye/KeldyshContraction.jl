@@ -47,8 +47,8 @@ One collision contribution carrying a finite contour-time shift.
 No frequency reduction is attempted here. The exact source term, numerical coefficient,
 statistical monomial, and parameter provenance are retained for the later regulator layer.
 """
-struct ShiftedFrequencyCollisionTerm{C<:Number,S<:Statistics,E1,E2}
-    source::SpectralDispersiveTerm{S,E1,E2}
+struct ShiftedFrequencyCollisionTerm{C<:Number,S<:Statistics}
+    source::SpectralDispersiveTerm{S}
     coefficient::C
     statistical::StatisticalMonomial{S}
     parameter::ParameterMonomial
@@ -67,21 +67,20 @@ external `F_target(k)` multiplying the Kadanoff--Baym distribution coefficient, 
 before causal frequency expressions are merged. `shifted` retains finite-Trotter contributions
 without assigning them a contour value.
 """
-struct CanonicalFrequencyCollision{
-    C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext
-}
+struct CanonicalFrequencyCollision{C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
     expressions::Dict{CanonicalFrequencySector{S},CausalFrequencyExpression{C,S}}
-    shifted::Vector{ShiftedFrequencyCollisionTerm{C,S,E1,E2}}
+    shifted::Vector{ShiftedFrequencyCollisionTerm{C,S}}
+    order::Int
     target::FieldFamily{S}
     parameter::ParameterMonomial
     context::Ctx
 end
 
-order(::CanonicalFrequencyCollision{C,S,O}) where {C,S,O} = O
+order(collision::CanonicalFrequencyCollision) = collision.order
 statistics(::CanonicalFrequencyCollision{C,S}) where {C,S} = S
 target_family(collision::CanonicalFrequencyCollision) = collision.target
 parameters(collision::CanonicalFrequencyCollision) = collision.parameter
-gradient_order(::CanonicalFrequencyCollision{C,S,O,E1,E2,G}) where {C,S,O,E1,E2,G} = Val(G)
+gradient_order(::CanonicalFrequencyCollision{C,S,G}) where {C,S,G} = Val(G)
 wigner_context(collision::CanonicalFrequencyCollision) = collision.context
 function canonical_frequency_expressions(collision::CanonicalFrequencyCollision)
     return collision.expressions
@@ -172,8 +171,8 @@ end
 end
 
 function _causal_frequency_expression(
-    term::SpectralDispersiveTerm{S,E1,E2}, source_coefficient::C, target::FieldFamily{S}
-) where {C<:Number,S<:Statistics,E1,E2}
+    term::SpectralDispersiveTerm{S}, source_coefficient::C, target::FieldFamily{S}
+) where {C<:Number,S<:Statistics}
     D = _canonical_frequency_coefficient_type(C)
     partials = CausalFrequencyTerm{D,S}[CausalFrequencyTerm(
         convert(D, source_coefficient), CausalFrequencyDenominator{S}[]
@@ -235,10 +234,10 @@ function _merge_causal_frequency_expression!(
 end
 
 function _assemble_frequency_expression!(
-    out::CanonicalFrequencyCollision{D,S,O,E1,E2,G,Ctx},
-    expression::SpectralDispersiveExpression{C,S,E1,E2,G,Ctx},
+    out::CanonicalFrequencyCollision{D,S,G,Ctx},
+    expression::SpectralDispersiveExpression{C,S,G,Ctx},
     include_external::Bool,
-) where {C<:Number,D<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext}
+) where {C<:Number,D<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
     target = target_family(out)
     parameter = parameters(out)
     for (term, source_coefficient) in expression
@@ -247,9 +246,7 @@ function _assemble_frequency_expression!(
         if _has_trotter_shift(term)
             push!(
                 out.shifted,
-                ShiftedFrequencyCollisionTerm{D,S,E1,E2}(
-                    term, source, statistical, parameter
-                ),
+                ShiftedFrequencyCollisionTerm{D,S}(term, source, statistical, parameter),
             )
             continue
         end
@@ -278,12 +275,13 @@ regulator layer. No shell delta, principal value, occupation substitution, loop-
 quotient, or topology-specific rule is introduced here.
 """
 function canonical_frequency_collision(
-    collision::SpectralDispersiveCollision{C,S,O,E1,E2,G,Ctx}
-) where {C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext}
+    collision::SpectralDispersiveCollision{C,S,G,Ctx}
+) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
     D = _canonical_frequency_coefficient_type(C)
-    out = CanonicalFrequencyCollision{D,S,O,E1,E2,G,Ctx}(
+    out = CanonicalFrequencyCollision{D,S,G,Ctx}(
         Dict{CanonicalFrequencySector{S},CausalFrequencyExpression{D,S}}(),
-        ShiftedFrequencyCollisionTerm{D,S,E1,E2}[],
+        ShiftedFrequencyCollisionTerm{D,S}[],
+        collision.order,
         target_family(collision),
         parameters(collision),
         wigner_context(collision),

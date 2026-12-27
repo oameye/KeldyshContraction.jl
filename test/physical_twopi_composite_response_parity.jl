@@ -119,13 +119,13 @@ function composite_parity_outer_carrier_graph(outer)
         KC.Contraction{Boson}[outer.internal..., out_anchor, in_anchor], Val(4), Val(1)
     )
     routed, kinematic, _ = KC._canonical_fourier_source(source)
-    amputated = KC._amputate_fourier_graph(routed, Val(2), Val(1))
+    amputated = KC._amputate_fourier_graph(routed)
     response_index = KC._composite_response_edge_index(amputated, composite_parity_χ)
     return KC.CompositeFourierDiagram(amputated, response_index), kinematic
 end
 
 function composite_parity_expected_carrier_component(Γ2, kind::Symbol)
-    result = KC.CompositeFourierDiagrams{CompositeParityCoeff,Boson,2,1}()
+    result = KC.CompositeFourierDiagrams{CompositeParityCoeff,Boson}()
     for outer in composite_parity_twopi_cut_terms(Γ2, composite_parity_ψ)
         outer.kind === kind || continue
         graph, kinematic = composite_parity_outer_carrier_graph(outer)
@@ -211,14 +211,14 @@ function composite_parity_anchored_fourier_sunset(outer, contractions)
         KC.Contraction{Boson}[contractions..., out_anchor, in_anchor], Val(5), Val(1)
     )
     routed, kinematic, _ = KC._canonical_fourier_source(source)
-    amputated = KC._amputate_fourier_graph(routed, Val(3), Val(1))
+    amputated = KC._amputate_fourier_graph(routed)
     return amputated, kinematic
 end
 
 function composite_parity_expanded_component(
     Γ2, carrier, component_kind::Symbol, sector::Symbol
 )
-    result = KC.FourierDiagrams{CompositeParityCoeff,Boson,3,1}()
+    result = KC.FourierDiagrams{CompositeParityCoeff,Boson}()
     outer_terms = composite_parity_twopi_cut_terms(Γ2, composite_parity_ψ)
     bubble_terms = composite_parity_twopi_cut_terms(Γ2, composite_parity_χ)
     carrier_component = composite_parity_component(carrier, component_kind)

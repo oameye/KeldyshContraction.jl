@@ -10,8 +10,8 @@ belongs to the external leg and is applied only at the later occupation/on-shell
 stage. The physical target family is inherited from `KineticSelfEnergy` rather than repeated
 at the collision boundary.
 """
-const OffShellCollisionExpression{C,S,O,E1,E2,G,Ctx} = AffineCollision{
-    KineticExpression{C,S,E1,E2,G,Ctx},C,S,O,G,Ctx,:off_shell
+const OffShellCollisionExpression{C,S,G,Ctx} = AffineCollision{
+    KineticExpression{C,S,G,Ctx},C,S,G,Ctx,:off_shell
 }
 
 """
@@ -28,19 +28,24 @@ The physical target family is the one already selected by `DressedPropagator` an
 through amputation, Fourier transformation, Wigner transformation, and kinetic lowering.
 """
 function off_shell_collision(
-    Σ::KineticSelfEnergy{C,S,O,E1,E2,0,Ctx}
-) where {C<:Number,S<:Statistics,O,E1,E2,Ctx<:AbstractWignerContext}
+    Σ::KineticSelfEnergy{C,S,0,Ctx}
+) where {C<:Number,S<:Statistics,Ctx<:AbstractWignerContext}
     D = kinetic_coefficient_type(C)
     offset = convert(D, im) * Σ.keldysh
     distribution_coefficient = -spectral_self_energy(Σ)
-    return OffShellCollisionExpression{D,S,O,E1,E2,0,Ctx}(
-        offset, distribution_coefficient, target_family(Σ), Σ.parameter, wigner_context(Σ)
+    return OffShellCollisionExpression{D,S,0,Ctx}(
+        offset,
+        distribution_coefficient,
+        Σ.order,
+        target_family(Σ),
+        Σ.parameter,
+        wigner_context(Σ),
     )
 end
 
 function off_shell_collision(
-    ::KineticSelfEnergy{C,S,O,E1,E2,G,Ctx}
-) where {C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext}
+    ::KineticSelfEnergy{C,S,G,Ctx}
+) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
     return throw(
         ArgumentError(
             "off-shell collision construction supports only Wigner gradient order zero; got $G",
@@ -63,9 +68,9 @@ original R/A spelling cannot obstruct duplicate merging. `kinds` records the phy
 basis: `CollisionDispersive` for `D=(Gᴿ+Gᴬ)/2` and `CollisionSpectral` for
 `A=im*(Gᴿ-Gᴬ)`.
 """
-struct SpectralDispersiveTerm{S<:Statistics,E1,E2}
-    carrier::KineticTerm{S,E1,E2}
-    kinds::FixedVector{E1,SpectralDispersiveKind}
+struct SpectralDispersiveTerm{S<:Statistics}
+    carrier::KineticTerm{S}
+    kinds::Vector{SpectralDispersiveKind}
 end
 
 statistics(::SpectralDispersiveTerm{S}) where {S} = S
@@ -79,13 +84,9 @@ end
 topology(term::SpectralDispersiveTerm) = term.carrier.topology
 
 function Base.isequal(
-    a::SpectralDispersiveTerm{S1,E1a,E2a}, b::SpectralDispersiveTerm{S2,E1b,E2b}
-) where {S1<:Statistics,S2<:Statistics,E1a,E2a,E1b,E2b}
-    return S1 === S2 &&
-           E1a == E1b &&
-           E2a == E2b &&
-           isequal(a.carrier, b.carrier) &&
-           isequal(a.kinds, b.kinds)
+    a::SpectralDispersiveTerm{S1}, b::SpectralDispersiveTerm{S2}
+) where {S1<:Statistics,S2<:Statistics}
+    return S1 === S2 && isequal(a.carrier, b.carrier) && isequal(a.kinds, b.kinds)
 end
 Base.:(==)(a::SpectralDispersiveTerm, b::SpectralDispersiveTerm) = isequal(a, b)
 function Base.hash(term::SpectralDispersiveTerm, h::UInt)
@@ -93,8 +94,8 @@ function Base.hash(term::SpectralDispersiveTerm, h::UInt)
 end
 
 """Concrete exact polynomial in spectral/dispersive graph terms."""
-const SpectralDispersiveExpression{C,S,E1,E2,G,Ctx} = ContextExpression{
-    SpectralDispersiveTerm{S,E1,E2},C,S,G,Ctx,:spectral_dispersive
+const SpectralDispersiveExpression{C,S,G,Ctx} = ContextExpression{
+    SpectralDispersiveTerm{S},C,S,G,Ctx,:spectral_dispersive
 }
 
 """
@@ -103,8 +104,8 @@ Exact off-shell collision expression in the dispersive/spectral line basis.
 No shell delta function, principal-value denominator, or occupation approximation is encoded
 by this type.
 """
-const SpectralDispersiveCollision{C,S,O,E1,E2,G,Ctx} = AffineCollision{
-    SpectralDispersiveExpression{C,S,E1,E2,G,Ctx},C,S,O,G,Ctx,:spectral_dispersive
+const SpectralDispersiveCollision{C,S,G,Ctx} = AffineCollision{
+    SpectralDispersiveExpression{C,S,G,Ctx},C,S,G,Ctx,:spectral_dispersive
 }
 
 @inline function _spectral_dispersive_components(
@@ -150,8 +151,9 @@ end
 end
 
 function _spectral_dispersive_term(
-    source::KineticTerm{S,E1,E2}, kinds::Vector{SpectralDispersiveKind}
-) where {S<:Statistics,E1,E2}
+    source::KineticTerm{S}, kinds::Vector{SpectralDispersiveKind}
+) where {S<:Statistics}
+    E1 = length(kinetic_lines(source))
     length(kinds) == E1 || error("causal decomposition changed kinetic line count")
     pairs = Tuple{KineticLine{S},SpectralDispersiveKind}[
         (_normalized_collision_line(line), kind) for
@@ -160,22 +162,20 @@ function _spectral_dispersive_term(
     sort!(pairs; lt=_spectral_dispersive_pair_isless)
     lines = KineticLine{S}[first(pair) for pair in pairs]
     canonical_kinds = SpectralDispersiveKind[last(pair) for pair in pairs]
-    carrier = KineticTerm{S,E1,E2}(
-        KineticMonomial(lines, Val(E1)),
+    carrier = KineticTerm{S}(
+        KineticMonomial(lines),
         source.topology,
         source.basis,
         source.external_momentum,
         source.kinematic,
     )
-    return SpectralDispersiveTerm{S,E1,E2}(
-        carrier, FixedVector{E1,SpectralDispersiveKind}(canonical_kinds)
-    )
+    return SpectralDispersiveTerm{S}(carrier, canonical_kinds)
 end
 
 function _spectral_dispersive_expression(
-    expression::KineticExpression{C,S,E1,E2,G,Ctx}
-) where {C<:Number,S<:Statistics,E1,E2,G,Ctx<:AbstractWignerContext}
-    out = SpectralDispersiveExpression{C,S,E1,E2,G,Ctx}(wigner_context(expression))
+    expression::KineticExpression{C,S,G,Ctx}
+) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
+    out = SpectralDispersiveExpression{C,S,G,Ctx}(wigner_context(expression))
     for (source_term, source_coefficient) in expression
         partials = Pair{Vector{SpectralDispersiveKind},C}[SpectralDispersiveKind[] => source_coefficient]
         for line in kinetic_lines(source_term)
@@ -212,11 +212,12 @@ occupation approximation. Exact routing, equal-time regularisation shifts, deriv
 kinematics, parameter provenance, and the external target family are preserved.
 """
 function spectral_dispersive(
-    collision::OffShellCollisionExpression{C,S,O,E1,E2,G,Ctx}
-) where {C<:Number,S<:Statistics,O,E1,E2,G,Ctx<:AbstractWignerContext}
-    return SpectralDispersiveCollision{C,S,O,E1,E2,G,Ctx}(
+    collision::OffShellCollisionExpression{C,S,G,Ctx}
+) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
+    return SpectralDispersiveCollision{C,S,G,Ctx}(
         _spectral_dispersive_expression(collision.offset),
         _spectral_dispersive_expression(collision.distribution_coefficient),
+        collision.order,
         collision.target,
         collision.parameter,
         collision.context,

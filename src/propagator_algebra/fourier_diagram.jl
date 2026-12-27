@@ -8,10 +8,10 @@ the remaining `loop_count` variables are canonical loop momenta. `kinematic` is 
 separate from the numerical diagram coefficient; this routing-only layer uses
 `nothing` until derivative momentum polynomials are introduced.
 """
-struct FourierDiagram{S<:Statistics,E1,E2,K}
-    coordinate::Diagram{S,E1,E2}
+struct FourierDiagram{S<:Statistics,K}
+    coordinate::Diagram{S}
     basis::MomentumBasis
-    edge_momenta::FixedVector{E1,LinearMomentum}
+    edge_momenta::Vector{LinearMomentum}
     external_count::Int16
     loop_count::Int16
     kinematic::K
@@ -25,11 +25,9 @@ loop_momentum_count(diagram::FourierDiagram) = Int(diagram.loop_count)
 kinematic_factor(diagram::FourierDiagram) = diagram.kinematic
 
 function Base.isequal(
-    a::FourierDiagram{S1,E1a,E2a,K1}, b::FourierDiagram{S2,E1b,E2b,K2}
-) where {S1<:Statistics,S2<:Statistics,E1a,E2a,E1b,E2b,K1,K2}
+    a::FourierDiagram{S1,K1}, b::FourierDiagram{S2,K2}
+) where {S1<:Statistics,S2<:Statistics,K1,K2}
     return S1 === S2 &&
-           E1a == E1b &&
-           E2a == E2b &&
            isequal(a.coordinate, b.coordinate) &&
            isequal(a.basis, b.basis) &&
            isequal(a.edge_momenta, b.edge_momenta) &&
@@ -132,7 +130,8 @@ function _validate_two_point_external_flow(
     return nothing
 end
 
-function _diagram_affine_routing(d::Diagram{S,E1,E2}) where {S<:Statistics,E1,E2}
+function _diagram_affine_routing(d::Diagram{S}) where {S<:Statistics}
+    E1 = length(contractions(d))
     legged, added = with_external_legs(d)
     added >= 0 || throw(ArgumentError("cannot infer two-point external attachments"))
     _validate_two_point_external_flow(legged)
@@ -189,15 +188,12 @@ function _diagram_affine_routing(d::Diagram{S,E1,E2}) where {S<:Statistics,E1,E2
         assigned[legged_index] = routing.edge_momenta[column]
     end
 
-    fixed_momenta = FixedVector{E1,LinearMomentum}(assigned)
     return routing.basis,
-    fixed_momenta, convert(Int16, external_count),
+    assigned, convert(Int16, external_count),
     convert(Int16, loop_count)
 end
 
-function FourierDiagram(d::Diagram{S,E1,E2}) where {S<:Statistics,E1,E2}
+function FourierDiagram(d::Diagram{S}) where {S<:Statistics}
     basis, momenta, external_count, loop_count = _diagram_affine_routing(d)
-    return FourierDiagram{S,E1,E2,Nothing}(
-        d, basis, momenta, external_count, loop_count, nothing
-    )
+    return FourierDiagram{S,Nothing}(d, basis, momenta, external_count, loop_count, nothing)
 end

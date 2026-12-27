@@ -388,29 +388,6 @@ function bulk_multiplicity(vs::AbstractArray{<:Edge})
     return bulk_multiplicity(map(integer_positions, vs))
 end
 
-function bulk_multiplicity(edges::AbstractArray{Tuple{Int8,Int8}}, ::Val{E2}) where {E2}
-    edges = filter(is_not_equal_time_bulk_edge, edges)
-
-    vert = vertices(edges)
-    m = max_edges(length(vert))
-    @assert m == E2 "The supplied Val{topology} must match the topology size"
-
-    if iszero(E2)
-        mult = SmallCollections.MutableFixedVector{0,Int}(undef)
-    else
-        mult = SmallCollections.MutableFixedVector{E2,Int}(0 for _ in 1:E2)
-    end
-    for edge in edges
-        idx = edge_to_index(edge[1], edge[2], length(vert))
-        mult[idx] += 1
-    end
-    return SmallCollections.FixedVector(mult)
-end
-
-function bulk_multiplicity(vs::AbstractArray{<:Edge}, ::Val{E2}) where {E2}
-    return bulk_multiplicity(map(integer_positions, vs), Val(E2))
-end
-
 """
 Return the topology signature of a diagram: the multiplicities of the edges between distinct bulk
 vertices, with the bulk vertices labeled canonically.
@@ -418,12 +395,12 @@ vertices, with the bulk vertices labeled canonically.
 External legs, equal-time bulk edges, edge directions and edge colors are ignored. Two diagrams
 therefore have the same signature exactly when these undirected bulk multigraphs are isomorphic.
 """
-function topology_signature(vs, ::Val{E2}) where {E2}
+function topology_signature(vs)::Vector{Int}
     edges = filter(
         is_not_equal_time_bulk_edge,
         Tuple{Int8,Int8}[integer_positions(item) for item in vs],
     )
-    isempty(edges) && return bulk_multiplicity(edges, Val(E2))
+    isempty(edges) && return Int[]
     bulk = sort!(collect(vertices(edges)))
     vertex(position) = searchsortedfirst(bulk, position)
     graph_edges = Pair{Int,Int}[]
@@ -436,8 +413,9 @@ function topology_signature(vs, ::Val{E2}) where {E2}
     canonical_edges = Tuple{Int8,Int8}[
         (Int8(rank[vertex(a)]), Int8(rank[vertex(b)])) for (a, b) in edges
     ]
-    return bulk_multiplicity(canonical_edges, Val(E2))
+    return bulk_multiplicity(canonical_edges)
 end
+topology_signature(vs, ::Val{E2}) where {E2} = topology_signature(vs)
 
 function _canonicalize_typed(vs::Vector{T}) where {T}
     isempty(vs) && return copy(vs)
@@ -456,24 +434,30 @@ Canonicalize physical contractions and compute the established uncolored topolog
 The physical canonical form uses the new color-aware graph representation. Topology metadata is
 computed independently of physical edge colors, so they cannot fragment topology classes.
 """
-function _canonicalize_with_topology_typed(vs::Vector{T}, ::Val{E2}) where {T,E2}
-    isempty(vs) && return copy(vs), bulk_multiplicity(Tuple{Int8,Int8}[], Val(E2))
+function _canonicalize_with_topology_typed(vs::Vector{T}) where {T}
+    isempty(vs) && return copy(vs), Int[]
 
     graph_positions = canonicalization_positions(vs)
     physical_permutation, _, _, _ = canonicalization_permutations(vs, graph_positions)
     physical_map = make_permutation_dict(physical_permutation, graph_positions, vs)
     canonical_vs = T[relabel_bulk_positions(item, physical_map) for item in vs]
-    topology = topology_signature(vs, Val(E2))
+    topology = topology_signature(vs)
     return canonical_vs, topology
 end
 
+function canonicalize_with_topology(vs::Vector{Contraction{S}}) where {S<:Statistics}
+    return _canonicalize_with_topology_typed(vs)
+end
+function canonicalize_with_topology(vs::Vector{Edge{S}}) where {S<:Statistics}
+    return _canonicalize_with_topology_typed(vs)
+end
 function canonicalize_with_topology(
     vs::Vector{Contraction{S}}, ::Val{E2}
 ) where {S<:Statistics,E2}
-    return _canonicalize_with_topology_typed(vs, Val(E2))
+    return _canonicalize_with_topology_typed(vs)
 end
 function canonicalize_with_topology(vs::Vector{Edge{S}}, ::Val{E2}) where {S<:Statistics,E2}
-    return _canonicalize_with_topology_typed(vs, Val(E2))
+    return _canonicalize_with_topology_typed(vs)
 end
 
 function canonicalize(vs::Vector{Tuple{Field{S},Field{S}}}) where {S<:Statistics}

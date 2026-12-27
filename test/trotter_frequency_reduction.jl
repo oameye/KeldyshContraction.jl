@@ -29,20 +29,16 @@ function trotter_term(
     lines = KineticLine{S}[first(pair) for pair in canonical]
     kinds = SpectralDispersiveKind[last(pair) for pair in canonical]
     carrier = KineticTerm(
-        KineticMonomial(lines, Val(E)),
-        KC.FixedVector{0,Int}(Int[]),
-        basis,
-        basis[1],
-        KC._kinematic_identity(),
+        KineticMonomial(lines, Val(E)), Int[], basis, basis[1], KC._kinematic_identity()
     )
-    return SpectralDispersiveTerm(carrier, KC.FixedVector{E,SpectralDispersiveKind}(kinds))
+    return SpectralDispersiveTerm(carrier, kinds)
 end
 
 function trotter_state(
-    term::SpectralDispersiveTerm{S,E1,E2};
+    term::SpectralDispersiveTerm{S};
     coefficient::KC.ComplexRationals=one(KC.ComplexRationals),
-) where {S<:KC.Statistics,E1,E2}
-    shifted = KC.ShiftedFrequencyCollisionTerm{KC.ComplexRationals,S,E1,E2}(
+) where {S<:KC.Statistics}
+    shifted = KC.ShiftedFrequencyCollisionTerm{KC.ComplexRationals,S}(
         term, coefficient, KC.StatisticalMonomial{S}(), KC.ParameterMonomial(:λ)
     )
     return KC.TrotterFrequencyState(shifted)

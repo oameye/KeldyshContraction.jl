@@ -240,7 +240,7 @@ end
             expr_K, Val(3), Val(0); simplify=false, _set_reg_to_zero=true
         )
 
-        D = Diagrams{ComplexF64,Boson,1,0}
+        D = Diagrams{ComplexF64,Boson}
         self_energy = SmallCollections.SmallDict{3,PropagatorType.T,D}((
             PropagatorType.Advanced => D(),
             PropagatorType.Retarded => D(),

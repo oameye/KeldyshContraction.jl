@@ -237,102 +237,102 @@ function _latex_three_components(
 end
 
 function Base.show(
-    io::IO, ::MIME"text/plain", G::CoordinateDressedPropagator{C,S,O,E1,E2}
-) where {C<:Number,S<:Statistics,O,E1,E2}
+    io::IO, ::MIME"text/plain", G::CoordinateDressedPropagator{C,S}
+) where {C<:Number,S<:Statistics}
     return _plain_three_components(io, "Dressed propagator", G, ("G^K", "G^R", "G^A"))
 end
 
 function Base.show(
-    io::IO, ::MIME"text/latex", G::CoordinateDressedPropagator{C,S,O,E1,E2}
-) where {C<:Number,S<:Statistics,O,E1,E2}
+    io::IO, ::MIME"text/latex", G::CoordinateDressedPropagator{C,S}
+) where {C<:Number,S<:Statistics}
     return _latex_three_components(io, G, ("G^K", "G^R", "G^A"), "x_1,x_2")
 end
 
 function Base.show(
-    io::IO, ::MIME"text/plain", Σ::CoordinateSelfEnergy{C,S,O,E1,E2}
-) where {C<:Number,S<:Statistics,O,E1,E2}
+    io::IO, ::MIME"text/plain", Σ::CoordinateSelfEnergy{C,S}
+) where {C<:Number,S<:Statistics}
     return _plain_three_components(io, "1PI self-energy", Σ, ("Σ^K", "Σ^R", "Σ^A"))
 end
 
 function Base.show(
-    io::IO, ::MIME"text/latex", Σ::CoordinateSelfEnergy{C,S,O,E1,E2}
-) where {C<:Number,S<:Statistics,O,E1,E2}
+    io::IO, ::MIME"text/latex", Σ::CoordinateSelfEnergy{C,S}
+) where {C<:Number,S<:Statistics}
     return _latex_three_components(
         io, Σ, ("\\Sigma^K", "\\Sigma^R", "\\Sigma^A"), "x_1,x_2"
     )
 end
 
 function Base.show(
-    io::IO, ::MIME"text/plain", G::FourierDressedPropagator{C,S,O,E1,E2}
-) where {C<:Number,S<:Statistics,O,E1,E2}
+    io::IO, ::MIME"text/plain", G::FourierDressedPropagator{C,S}
+) where {C<:Number,S<:Statistics}
     return _plain_three_components(
         io, "Fourier dressed propagator", G, ("G_F^K", "G_F^R", "G_F^A")
     )
 end
 
 function Base.show(
-    io::IO, ::MIME"text/latex", G::FourierDressedPropagator{C,S,O,E1,E2}
-) where {C<:Number,S<:Statistics,O,E1,E2}
+    io::IO, ::MIME"text/latex", G::FourierDressedPropagator{C,S}
+) where {C<:Number,S<:Statistics}
     return _latex_three_components(io, G, ("G_F^K", "G_F^R", "G_F^A"), "k")
 end
 
 function Base.show(
-    io::IO, ::MIME"text/plain", Σ::FourierSelfEnergy{C,S,O,E1,E2}
-) where {C<:Number,S<:Statistics,O,E1,E2}
+    io::IO, ::MIME"text/plain", Σ::FourierSelfEnergy{C,S}
+) where {C<:Number,S<:Statistics}
     return _plain_three_components(
         io, "Fourier 1PI self-energy", Σ, ("Σ_F^K", "Σ_F^R", "Σ_F^A")
     )
 end
 
 function Base.show(
-    io::IO, ::MIME"text/latex", Σ::FourierSelfEnergy{C,S,O,E1,E2}
-) where {C<:Number,S<:Statistics,O,E1,E2}
+    io::IO, ::MIME"text/latex", Σ::FourierSelfEnergy{C,S}
+) where {C<:Number,S<:Statistics}
     return _latex_three_components(
         io, Σ, ("\\Sigma_F^K", "\\Sigma_F^R", "\\Sigma_F^A"), "k"
     )
 end
 
 function Base.show(
-    io::IO, ::MIME"text/plain", G::WignerDressedPropagator{C,S,O,E1,E2,GOrder,Ctx}
-) where {C<:Number,S<:Statistics,O,E1,E2,GOrder,Ctx<:AbstractWignerContext}
+    io::IO, ::MIME"text/plain", G::WignerDressedPropagator{C,S,GOrder,Ctx}
+) where {C<:Number,S<:Statistics,GOrder,Ctx<:AbstractWignerContext}
     return _plain_three_components(
         io, "Wigner dressed propagator", G, ("G_W^K", "G_W^R", "G_W^A")
     )
 end
 
 function Base.show(
-    io::IO, ::MIME"text/latex", G::WignerDressedPropagator{C,S,O,E1,E2,GOrder,Ctx}
-) where {C<:Number,S<:Statistics,O,E1,E2,GOrder,Ctx<:AbstractWignerContext}
+    io::IO, ::MIME"text/latex", G::WignerDressedPropagator{C,S,GOrder,Ctx}
+) where {C<:Number,S<:Statistics,GOrder,Ctx<:AbstractWignerContext}
     return _latex_three_components(io, G, ("G_W^K", "G_W^R", "G_W^A"), "X,k")
 end
 
 function Base.show(
-    io::IO, ::MIME"text/plain", Σ::WignerSelfEnergy{C,S,O,E1,E2,GOrder,Ctx}
-) where {C<:Number,S<:Statistics,O,E1,E2,GOrder,Ctx<:AbstractWignerContext}
+    io::IO, ::MIME"text/plain", Σ::WignerSelfEnergy{C,S,GOrder,Ctx}
+) where {C<:Number,S<:Statistics,GOrder,Ctx<:AbstractWignerContext}
     return _plain_three_components(
         io, "Wigner 1PI self-energy", Σ, ("Σ_W^K", "Σ_W^R", "Σ_W^A")
     )
 end
 
 function Base.show(
-    io::IO, ::MIME"text/latex", Σ::WignerSelfEnergy{C,S,O,E1,E2,GOrder,Ctx}
-) where {C<:Number,S<:Statistics,O,E1,E2,GOrder,Ctx<:AbstractWignerContext}
+    io::IO, ::MIME"text/latex", Σ::WignerSelfEnergy{C,S,GOrder,Ctx}
+) where {C<:Number,S<:Statistics,GOrder,Ctx<:AbstractWignerContext}
     return _latex_three_components(
         io, Σ, ("\\Sigma_W^K", "\\Sigma_W^R", "\\Sigma_W^A"), "X,k"
     )
 end
 
 function Base.show(
-    io::IO, ::MIME"text/plain", Σ::KineticSelfEnergy{C,S,O,E1,E2,GOrder,Ctx}
-) where {C<:Number,S<:Statistics,O,E1,E2,GOrder,Ctx<:AbstractWignerContext}
+    io::IO, ::MIME"text/plain", Σ::KineticSelfEnergy{C,S,GOrder,Ctx}
+) where {C<:Number,S<:Statistics,GOrder,Ctx<:AbstractWignerContext}
     return _plain_three_components(
         io, "Kinetic self-energy", Σ, ("Σ_kin^K", "Σ_kin^R", "Σ_kin^A")
     )
 end
 
 function Base.show(
-    io::IO, ::MIME"text/latex", Σ::KineticSelfEnergy{C,S,O,E1,E2,GOrder,Ctx}
-) where {C<:Number,S<:Statistics,O,E1,E2,GOrder,Ctx<:AbstractWignerContext}
+    io::IO, ::MIME"text/latex", Σ::KineticSelfEnergy{C,S,GOrder,Ctx}
+) where {C<:Number,S<:Statistics,GOrder,Ctx<:AbstractWignerContext}
     return _latex_three_components(
         io,
         Σ,
@@ -346,20 +346,16 @@ function Base.show(
 end
 
 function Base.show(
-    io::IO,
-    ::MIME"text/plain",
-    collision::OffShellCollisionExpression{C,S,O,E1,E2,GOrder,Ctx},
-) where {C<:Number,S<:Statistics,O,E1,E2,GOrder,Ctx<:AbstractWignerContext}
+    io::IO, ::MIME"text/plain", collision::OffShellCollisionExpression{C,S,GOrder,Ctx}
+) where {C<:Number,S<:Statistics,GOrder,Ctx<:AbstractWignerContext}
     _show_stage_plain(io, "Off-shell Kadanoff-Baym collision", collision)
     write(io, "\n  I_coll(k) = ", _off_shell_string(collision, false))
     return nothing
 end
 
 function Base.show(
-    io::IO,
-    ::MIME"text/latex",
-    collision::OffShellCollisionExpression{C,S,O,E1,E2,GOrder,Ctx},
-) where {C<:Number,S<:Statistics,O,E1,E2,GOrder,Ctx<:AbstractWignerContext}
+    io::IO, ::MIME"text/latex", collision::OffShellCollisionExpression{C,S,GOrder,Ctx}
+) where {C<:Number,S<:Statistics,GOrder,Ctx<:AbstractWignerContext}
     return _latex_display(io) do
         write(
             io,

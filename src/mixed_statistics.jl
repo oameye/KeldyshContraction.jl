@@ -203,28 +203,22 @@ statistics(::ChargedInteractionLagrangian{C,S}) where {C,S} = S
 
 function _production_wick_pairings(
     args_nc::Vector{Field{Mixed}},
-    ::Val{E},
-    ::Val{E2};
+    E::Int;
     regularise=true,
     _set_reg_to_zero=false,
     simplify=false,
-) where {E,E2}
-    return _wick_contraction(
-        args_nc, Val(E), Val(E2); regularise, _set_reg_to_zero, simplify
-    )
+)
+    return _wick_contraction_grouped(args_nc, E; regularise, _set_reg_to_zero, simplify)
 end
 
 function _direct_onepi_wick_pairings(
     args_nc::Vector{Field{Mixed}},
-    ::Val{E},
-    ::Val{E2};
+    E::Int;
     regularise=true,
     _set_reg_to_zero=false,
     simplify=false,
-) where {E,E2}
-    pairings = _wick_contraction(
-        args_nc, Val(E), Val(E2); regularise, _set_reg_to_zero, simplify
-    )
+)
+    pairings = _wick_contraction_grouped(args_nc, E; regularise, _set_reg_to_zero, simplify)
     filter!(entry -> is_irreducible(first(entry).contractions), pairings)
     return pairings
 end
@@ -298,13 +292,13 @@ end
 
 function DressedPropagator(
     L::InteractionLagrangian{C,Mixed},
-    order::Val{O},
-    edges::Val{E};
+    O::Int,
+    E::Int=_infer_propagator_edges(L, O);
     target=nothing,
     simplify=true,
     preserve_regularisation=true,
     kwargs...,
-) where {C<:Number,O,E}
+) where {C<:Number}
     isnothing(target) && throw(
         ArgumentError(
             "a mixed Boson-Fermion interaction requires an explicit `target` family"
@@ -317,23 +311,33 @@ function DressedPropagator(
         L,
         external_products,
         selected_target,
-        order,
-        edges;
+        O,
+        E;
         simplify,
         _set_reg_to_zero=(!preserve_regularisation),
         kwargs...,
     )
 end
+function DressedPropagator(
+    L::InteractionLagrangian{C,Mixed}, ::Val{O}, ::Val{E}; kwargs...
+) where {C<:Number,O,E}
+    return DressedPropagator(L, Int(O), Int(E); kwargs...)
+end
+function DressedPropagator(
+    L::InteractionLagrangian{C,Mixed}, ::Val{O}; kwargs...
+) where {C<:Number,O}
+    return DressedPropagator(L, Int(O); kwargs...)
+end
 
 function DressedPropagator(
     Ls::LagrangianSum{C,Mixed},
-    order::Val{O},
-    edges::Val{E};
+    O::Int,
+    E::Union{Int,Nothing}=nothing;
     target=nothing,
     simplify=true,
     preserve_regularisation=true,
     kwargs...,
-) where {C<:Number,O,E}
+) where {C<:Number}
     isnothing(target) && throw(
         ArgumentError(
             "a mixed Boson-Fermion interaction requires an explicit `target` family"
@@ -346,12 +350,22 @@ function DressedPropagator(
         Ls,
         external_products,
         selected_target,
-        order,
-        edges;
+        O,
+        E;
         simplify,
         _set_reg_to_zero=(!preserve_regularisation),
         kwargs...,
     )
+end
+function DressedPropagator(
+    Ls::LagrangianSum{C,Mixed}, ::Val{O}, ::Val{E}; kwargs...
+) where {C<:Number,O,E}
+    return DressedPropagator(Ls, Int(O), Int(E); kwargs...)
+end
+function DressedPropagator(
+    Ls::LagrangianSum{C,Mixed}, ::Val{O}; kwargs...
+) where {C<:Number,O}
+    return DressedPropagator(Ls, Int(O); kwargs...)
 end
 
 ########################
@@ -365,22 +379,22 @@ function _twopi_derivative_factor(
 end
 
 function twopi_self_energy(
-    Γ::TwoPIEffectiveAction{C,Mixed,O,E,E2},
+    Γ::TwoPIEffectiveAction{C,Mixed},
     target::FieldFamily{S};
     channel::Symbol=:normal,
     physical::Bool=false,
-) where {C<:Number,S<:Union{Boson,Fermion},O,E,E2}
+) where {C<:Number,S<:Union{Boson,Fermion}}
     return twopi_self_energy(Γ, promote_family(Mixed, target); channel, physical)
 end
 
 function nambu_twopi_self_energy(
-    Γ::TwoPIEffectiveAction{C,Mixed,O,E,E2}, target::FieldFamily{S}; physical::Bool=false
-) where {C<:Number,S<:Union{Boson,Fermion},O,E,E2}
+    Γ::TwoPIEffectiveAction{C,Mixed}, target::FieldFamily{S}; physical::Bool=false
+) where {C<:Number,S<:Union{Boson,Fermion}}
     return nambu_twopi_self_energy(Γ, promote_family(Mixed, target); physical)
 end
 
 function SelfEnergy(
-    Γ::TwoPIEffectiveAction{C,Mixed,O,E,E2}, target::FieldFamily{S}
-) where {C<:Number,S<:Statistics,O,E,E2}
+    Γ::TwoPIEffectiveAction{C,Mixed}, target::FieldFamily{S}
+) where {C<:Number,S<:Statistics}
     return physical_self_energy(twopi_self_energy(Γ, target))
 end

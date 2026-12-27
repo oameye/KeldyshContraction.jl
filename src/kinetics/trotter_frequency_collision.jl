@@ -48,10 +48,10 @@ sectors for which Trotter integration removed every loop frequency exactly. `unr
 partially reduced states whose remaining shifted factors are not structurally local and hence
 cannot be assigned a universal equal-time value.
 """
-struct TrotterFrequencyCollision{C<:Number,S<:Statistics,E1,E2}
+struct TrotterFrequencyCollision{C<:Number,S<:Statistics}
     expressions::Dict{TrotterFrequencyGroupKey{S},CausalFrequencyExpression{C,S}}
     constants::Dict{CanonicalFrequencySector{S},C}
-    unresolved::Vector{TrotterFrequencyState{C,S,E1,E2}}
+    unresolved::Vector{TrotterFrequencyState{C,S}}
 end
 
 function grouped_trotter_expressions(collision::TrotterFrequencyCollision)
@@ -130,11 +130,11 @@ terminal #303 objects and the direct input of the later repeated-pole/Plemelj bo
 `blocked` contains genuine frequency-integration blockers of the complete expression available at
 that stage. Boundary-value evaluation itself remains deferred.
 """
-struct CanonicalTrotterFrequencyReduction{C<:Number,S<:Statistics,E1,E2}
+struct CanonicalTrotterFrequencyReduction{C<:Number,S<:Statistics}
     constants::Dict{CanonicalFrequencySector{S},C}
     boundary::Dict{CanonicalFrequencySector{S},CausalFrequencyExpression{C,S}}
     blocked::Dict{TrotterFrequencyGroupKey{S},TrotterFrequencyBlockedContribution{C,S}}
-    unresolved::Vector{TrotterFrequencyState{C,S,E1,E2}}
+    unresolved::Vector{TrotterFrequencyState{C,S}}
 end
 
 function canonical_trotter_constants(reduction::CanonicalTrotterFrequencyReduction)
@@ -159,10 +159,10 @@ function Base.isempty(reduction::CanonicalTrotterFrequencyReduction)
 end
 
 function _complex_trotter_frequency_state(
-    state::TrotterFrequencyState{C,S,E1,E2}
-) where {C<:Number,S<:Statistics,E1,E2}
+    state::TrotterFrequencyState{C,S}
+) where {C<:Number,S<:Statistics}
     D = promote_type(C, ComplexRationals)
-    return TrotterFrequencyState{D,S,E1,E2}(
+    return TrotterFrequencyState{D,S}(
         state.source,
         convert(D, state.coefficient),
         state.statistical,
@@ -438,12 +438,12 @@ finite-Trotter frequencies, preserves the original spatial momentum basis, and r
 perturbative order, or graph label enters the grouping key.
 """
 function reduce_shifted_trotter_frequencies(
-    collision::CanonicalFrequencyCollision{C,S,O,E1,E2}
-) where {C<:Number,S<:Statistics,O,E1,E2}
+    collision::CanonicalFrequencyCollision{C,S}
+) where {C<:Number,S<:Statistics}
     D = promote_type(C, ComplexRationals)
     expressions = Dict{TrotterFrequencyGroupKey{S},CausalFrequencyExpression{D,S}}()
     constants = Dict{CanonicalFrequencySector{S},D}()
-    unresolved = TrotterFrequencyState{D,S,E1,E2}[]
+    unresolved = TrotterFrequencyState{D,S}[]
 
     for term in shifted_frequency_terms(collision)
         state = _complex_trotter_frequency_state(TrotterFrequencyState(term))
@@ -466,7 +466,7 @@ function reduce_shifted_trotter_frequencies(
         _merge_trotter_stage!(expressions, key, residual)
     end
 
-    return TrotterFrequencyCollision{D,S,E1,E2}(expressions, constants, unresolved)
+    return TrotterFrequencyCollision{D,S}(expressions, constants, unresolved)
 end
 
 """
@@ -494,8 +494,8 @@ are separated into `constants`; nontrivial causal energy-boundary expressions ar
 integration remain typed blockers. No finite regulator width or topology-specific rule is used.
 """
 function reduce_canonical_trotter_frequencies(
-    collision::CanonicalFrequencyCollision{C,S,O,E1,E2}
-) where {C<:Number,S<:Statistics,O,E1,E2}
+    collision::CanonicalFrequencyCollision{C,S}
+) where {C<:Number,S<:Statistics}
     D = promote_type(C, ComplexRationals)
     shifted = reduce_shifted_trotter_frequencies(collision)
     stages = Dict{TrotterFrequencyGroupKey{S},CausalFrequencyExpression{D,S}}()
@@ -589,7 +589,7 @@ function reduce_canonical_trotter_frequencies(
         end
     end
 
-    return CanonicalTrotterFrequencyReduction{D,S,E1,E2}(
+    return CanonicalTrotterFrequencyReduction{D,S}(
         constants, boundary, blocked, copy(unresolved_trotter_states(shifted))
     )
 end

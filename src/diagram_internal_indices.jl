@@ -794,8 +794,8 @@ function _contract_diagram_edges(
 end
 
 function _contract_diagram(
-    d::Diagram{S,E1,E2}, model::InternalSymmetryModel, target::Union{Nothing,FieldFamily}
-)::IndexTensor where {S<:Statistics,E1,E2}
+    d::Diagram{S}, model::InternalSymmetryModel, target::Union{Nothing,FieldFamily}
+)::IndexTensor where {S<:Statistics}
     edges = contractions(d)
     ext_flavored = target === nothing ? true : _is_family_flavored(model, target)
     if isempty(edges)
@@ -832,14 +832,14 @@ Contract symbolic internal indices along every flavored propagator line of a `Di
 (`ONModel`, `SUNModel`, or `PauliSpinModel`).
 """
 function contract_internal_indices(
-    d::Diagram{S,E1,E2}, model::InternalSymmetryModel
-)::IndexTensor where {S<:Statistics,E1,E2}
+    d::Diagram{S}, model::InternalSymmetryModel
+)::IndexTensor where {S<:Statistics}
     return _contract_diagram(d, model, nothing)
 end
 
 function contract_internal_indices(
-    d::TwoPIDiagram{S,E,E2}, model::InternalSymmetryModel
-)::IndexTensor where {S<:Statistics,E,E2}
+    d::TwoPIDiagram{S}, model::InternalSymmetryModel
+)::IndexTensor where {S<:Statistics}
     return _contract_diagram_edges(twopi_contractions(d), S, model, false, (0, 0), false)
 end
 
@@ -904,7 +904,7 @@ end
 Self-energy in the Retarded-Advanced-Keldysh basis with symbolic internal index tensors
 attached to every diagram.
 """
-const IndexedSelfEnergy{D,C,S,O} = SelfEnergy{IndexedDiagrams{D,C},S,O,Nothing}
+const IndexedSelfEnergy{D,C,S} = SelfEnergy{IndexedDiagrams{D,C},S,Nothing}
 
 """
     IndexedDressedPropagator
@@ -912,22 +912,21 @@ const IndexedSelfEnergy{D,C,S,O} = SelfEnergy{IndexedDiagrams{D,C},S,O,Nothing}
 Dressed propagator in the Retarded-Advanced-Keldysh basis with symbolic internal index
 tensors attached to every diagram.
 """
-const IndexedDressedPropagator{D,C,S,O} = DressedPropagator{
-    IndexedDiagrams{D,C},S,O,Nothing
-}
+const IndexedDressedPropagator{D,C,S} = DressedPropagator{IndexedDiagrams{D,C},S,Nothing}
 
 """
     IndexedTwoPIEffectiveAction
 
 2PI effective action with symbolic internal index tensors attached to every vacuum diagram.
 """
-struct IndexedTwoPIEffectiveAction{D,C<:Number,S<:Statistics,O}
+struct IndexedTwoPIEffectiveAction{D,C<:Number,S<:Statistics}
     terms::IndexedDiagrams{D,C}
+    order::Int
     parameter::ParameterMonomial
     families::Vector{FieldFamily{S}}
 end
 
-order(::IndexedTwoPIEffectiveAction{D,C,S,O}) where {D,C,S,O} = O
+order(Γ::IndexedTwoPIEffectiveAction) = Γ.order
 statistics(::IndexedTwoPIEffectiveAction{D,C,S}) where {D,C,S} = S
 parameters(Γ::IndexedTwoPIEffectiveAction) = Γ.parameter
 field_families(Γ::IndexedTwoPIEffectiveAction) = copy(Γ.families)
@@ -938,25 +937,25 @@ Base.iszero(Γ::IndexedTwoPIEffectiveAction) = iszero(Γ.terms)
 Base.iterate(Γ::IndexedTwoPIEffectiveAction) = iterate(Γ.terms)
 Base.iterate(Γ::IndexedTwoPIEffectiveAction, state) = iterate(Γ.terms, state)
 function Base.isequal(
-    a::IndexedTwoPIEffectiveAction{D1,C1,S1,O1}, b::IndexedTwoPIEffectiveAction{D2,C2,S2,O2}
-) where {D1,D2,C1<:Number,C2<:Number,S1<:Statistics,S2<:Statistics,O1,O2}
+    a::IndexedTwoPIEffectiveAction{D1,C1,S1}, b::IndexedTwoPIEffectiveAction{D2,C2,S2}
+) where {D1,D2,C1<:Number,C2<:Number,S1<:Statistics,S2<:Statistics}
     return S1 === S2 &&
-           O1 == O2 &&
+           a.order == b.order &&
            isequal(a.terms, b.terms) &&
            isequal(a.parameter, b.parameter) &&
            isequal(a.families, b.families)
 end
 Base.:(==)(a::IndexedTwoPIEffectiveAction, b::IndexedTwoPIEffectiveAction) = isequal(a, b)
-function Base.hash(Γ::IndexedTwoPIEffectiveAction{D,C,S,O}, h::UInt) where {D,C,S,O}
-    return hash(IndexedTwoPIEffectiveAction, hash((O, Γ.terms, Γ.parameter, Γ.families), h))
+function Base.hash(Γ::IndexedTwoPIEffectiveAction, h::UInt)
+    return hash(
+        IndexedTwoPIEffectiveAction, hash((Γ.order, Γ.terms, Γ.parameter, Γ.families), h)
+    )
 end
 
 function _contract_diagrams_with_target(
-    ds::Diagrams{C,S,E1,E2},
-    model::InternalSymmetryModel,
-    target::Union{Nothing,FieldFamily},
-)::IndexedDiagrams{Diagram{S,E1,E2},C} where {C<:Number,S<:Statistics,E1,E2}
-    D = Diagram{S,E1,E2}
+    ds::Diagrams{C,S}, model::InternalSymmetryModel, target::Union{Nothing,FieldFamily}
+)::IndexedDiagrams{Diagram{S},C} where {C<:Number,S<:Statistics}
+    D = Diagram{S}
     out = IndexedDiagramTerm{D,C}[]
     sizehint!(out, length(ds))
     for (diagram, coeff) in ds
@@ -968,43 +967,41 @@ function _contract_diagrams_with_target(
 end
 
 function contract_internal_indices(
-    ds::Diagrams{C,S,E1,E2}, model::InternalSymmetryModel
-)::IndexedDiagrams{Diagram{S,E1,E2},C} where {C<:Number,S<:Statistics,E1,E2}
+    ds::Diagrams{C,S}, model::InternalSymmetryModel
+)::IndexedDiagrams{Diagram{S},C} where {C<:Number,S<:Statistics}
     return _contract_diagrams_with_target(ds, model, nothing)
 end
 
 function contract_internal_indices(
-    Σ::CoordinateSelfEnergy{C,S,O,E1,E2}, model::InternalSymmetryModel
-)::IndexedSelfEnergy{Diagram{S,E1,E2},C,S,O} where {C<:Number,S<:Statistics,O,E1,E2}
+    Σ::CoordinateSelfEnergy{C,S}, model::InternalSymmetryModel
+)::IndexedSelfEnergy{Diagram{S},C,S} where {C<:Number,S<:Statistics}
     return SelfEnergy(
         _contract_diagrams_with_target(Σ.keldysh, model, Σ.target),
         _contract_diagrams_with_target(Σ.retarded, model, Σ.target),
         _contract_diagrams_with_target(Σ.advanced, model, Σ.target),
-        Val(O),
+        Σ.order,
         Σ.parameter,
         Σ.target,
     )
 end
 
 function contract_internal_indices(
-    G::CoordinateDressedPropagator{C,S,O,E1,E2}, model::InternalSymmetryModel
-)::IndexedDressedPropagator{Diagram{S,E1,E2},C,S,O} where {C<:Number,S<:Statistics,O,E1,E2}
+    G::CoordinateDressedPropagator{C,S}, model::InternalSymmetryModel
+)::IndexedDressedPropagator{Diagram{S},C,S} where {C<:Number,S<:Statistics}
     return DressedPropagator(
         _contract_diagrams_with_target(G.keldysh, model, G.target),
         _contract_diagrams_with_target(G.retarded, model, G.target),
         _contract_diagrams_with_target(G.advanced, model, G.target),
-        Val(O),
+        G.order,
         G.parameter,
         G.target,
     )
 end
 
 function contract_internal_indices(
-    Γ::TwoPIEffectiveAction{C,S,O,E,E2}, model::InternalSymmetryModel
-)::IndexedTwoPIEffectiveAction{
-    TwoPIDiagram{S,E,E2},C,S,O
-} where {C<:Number,S<:Statistics,O,E,E2}
-    D = TwoPIDiagram{S,E,E2}
+    Γ::TwoPIEffectiveAction{C,S}, model::InternalSymmetryModel
+)::IndexedTwoPIEffectiveAction{TwoPIDiagram{S},C,S} where {C<:Number,S<:Statistics}
+    D = TwoPIDiagram{S}
     out = IndexedDiagramTerm{D,C}[]
     sizehint!(out, length(Γ))
     for (diagram, coeff) in Γ
@@ -1012,8 +1009,8 @@ function contract_internal_indices(
         iszero(tensor) && continue
         push!(out, IndexedDiagramTerm{D,C}(diagram, coeff, tensor))
     end
-    return IndexedTwoPIEffectiveAction{D,C,S,O}(
-        IndexedDiagrams{D,C}(out), Γ.parameter, copy(Γ.families)
+    return IndexedTwoPIEffectiveAction{D,C,S}(
+        IndexedDiagrams{D,C}(out), Γ.order, Γ.parameter, copy(Γ.families)
     )
 end
 
@@ -1119,8 +1116,8 @@ function filter_large_n(
 end
 
 function filter_large_n(
-    Σ::IndexedSelfEnergy{D,C,S,O}; max_subleading::Integer=0
-)::IndexedSelfEnergy{D,C,S,O} where {D,C<:Number,S<:Statistics,O}
+    Σ::IndexedSelfEnergy{D,C,S}; max_subleading::Integer=0
+)::IndexedSelfEnergy{D,C,S} where {D,C<:Number,S<:Statistics}
     max_subleading >= 0 || throw(ArgumentError("max_subleading must be non-negative"))
     lead = large_n_order(Σ)
     lead == typemin(Int) && return Σ
@@ -1129,15 +1126,15 @@ function filter_large_n(
         _filter_indexed_diagrams(Σ.keldysh, min_power),
         _filter_indexed_diagrams(Σ.retarded, min_power),
         _filter_indexed_diagrams(Σ.advanced, min_power),
-        Val(O),
+        Σ.order,
         Σ.parameter,
         Σ.target,
     )
 end
 
 function filter_large_n(
-    G::IndexedDressedPropagator{D,C,S,O}; max_subleading::Integer=0
-)::IndexedDressedPropagator{D,C,S,O} where {D,C<:Number,S<:Statistics,O}
+    G::IndexedDressedPropagator{D,C,S}; max_subleading::Integer=0
+)::IndexedDressedPropagator{D,C,S} where {D,C<:Number,S<:Statistics}
     max_subleading >= 0 || throw(ArgumentError("max_subleading must be non-negative"))
     lead = large_n_order(G)
     lead == typemin(Int) && return G
@@ -1146,21 +1143,21 @@ function filter_large_n(
         _filter_indexed_diagrams(G.keldysh, min_power),
         _filter_indexed_diagrams(G.retarded, min_power),
         _filter_indexed_diagrams(G.advanced, min_power),
-        Val(O),
+        G.order,
         G.parameter,
         G.target,
     )
 end
 
 function filter_large_n(
-    Γ::IndexedTwoPIEffectiveAction{D,C,S,O}; max_subleading::Integer=0
-)::IndexedTwoPIEffectiveAction{D,C,S,O} where {D,C<:Number,S<:Statistics,O}
+    Γ::IndexedTwoPIEffectiveAction{D,C,S}; max_subleading::Integer=0
+)::IndexedTwoPIEffectiveAction{D,C,S} where {D,C<:Number,S<:Statistics}
     max_subleading >= 0 || throw(ArgumentError("max_subleading must be non-negative"))
     lead = large_n_order(Γ)
     lead == typemin(Int) && return Γ
     min_power = lead - Int(max_subleading)
-    return IndexedTwoPIEffectiveAction{D,C,S,O}(
-        _filter_indexed_diagrams(Γ.terms, min_power), Γ.parameter, copy(Γ.families)
+    return IndexedTwoPIEffectiveAction{D,C,S}(
+        _filter_indexed_diagrams(Γ.terms, min_power), Γ.order, Γ.parameter, copy(Γ.families)
     )
 end
 
@@ -1255,20 +1252,18 @@ function Base.hash(c::IndexedNonLocalFourierContribution, h::UInt)
 end
 
 """
-    IndexedNonLocalFourierDiagrams{C<:Number,S<:Statistics,E1,E2}
+    IndexedNonLocalFourierDiagrams{C<:Number,S<:Statistics}
 
 Collection of exact momentum-space diagrams carrying both non-local [`VertexFactor`](@ref)
 arguments and symbolic [`IndexTensor`](@ref) factors.
 """
-struct IndexedNonLocalFourierDiagrams{C<:Number,S<:Statistics,E1,E2}
-    diagrams::Dict{
-        FourierDiagram{S,E1,E2,Nothing},Vector{IndexedNonLocalFourierContribution{C}}
-    }
+struct IndexedNonLocalFourierDiagrams{C<:Number,S<:Statistics}
+    diagrams::Dict{FourierDiagram{S,Nothing},Vector{IndexedNonLocalFourierContribution{C}}}
 end
 
-function IndexedNonLocalFourierDiagrams{C,S,E1,E2}() where {C<:Number,S<:Statistics,E1,E2}
-    K = FourierDiagram{S,E1,E2,Nothing}
-    return IndexedNonLocalFourierDiagrams{C,S,E1,E2}(
+function IndexedNonLocalFourierDiagrams{C,S}() where {C<:Number,S<:Statistics}
+    K = FourierDiagram{S,Nothing}
+    return IndexedNonLocalFourierDiagrams{C,S}(
         Dict{K,Vector{IndexedNonLocalFourierContribution{C}}}()
     )
 end
@@ -1278,15 +1273,12 @@ Base.isempty(c::IndexedNonLocalFourierDiagrams) = isempty(c.diagrams)
 Base.iszero(c::IndexedNonLocalFourierDiagrams) = isempty(c.diagrams)
 Base.iterate(c::IndexedNonLocalFourierDiagrams) = iterate(c.diagrams)
 Base.iterate(c::IndexedNonLocalFourierDiagrams, state) = iterate(c.diagrams, state)
-function Base.eltype(::Type{IndexedNonLocalFourierDiagrams{C,S,E1,E2}}) where {C,S,E1,E2}
-    return Pair{
-        FourierDiagram{S,E1,E2,Nothing},Vector{IndexedNonLocalFourierContribution{C}}
-    }
+function Base.eltype(::Type{IndexedNonLocalFourierDiagrams{C,S}}) where {C,S}
+    return Pair{FourierDiagram{S,Nothing},Vector{IndexedNonLocalFourierContribution{C}}}
 end
 function Base.isequal(
-    a::IndexedNonLocalFourierDiagrams{C,S,E1,E2},
-    b::IndexedNonLocalFourierDiagrams{C,S,E1,E2},
-) where {C,S,E1,E2}
+    a::IndexedNonLocalFourierDiagrams{C,S}, b::IndexedNonLocalFourierDiagrams{C,S}
+) where {C,S}
     return isequal(a.diagrams, b.diagrams)
 end
 function Base.:(==)(a::IndexedNonLocalFourierDiagrams, b::IndexedNonLocalFourierDiagrams)
@@ -1300,8 +1292,8 @@ Base.hash(c::IndexedNonLocalFourierDiagrams, h::UInt) = hash(c.diagrams, h)
 Exact Fourier-space dressed propagator with both a non-local [`VertexKernel`](@ref) and
 contracted symbolic internal index tensors on every contribution.
 """
-const IndexedNonLocalFourierDressedPropagator{C,S,O,E1,E2,F,A} = DressedPropagator{
-    IndexedNonLocalFourierDiagrams{C,S,E1,E2},S,O,VertexKernel{F,A}
+const IndexedNonLocalFourierDressedPropagator{C,S,F,A} = DressedPropagator{
+    IndexedNonLocalFourierDiagrams{C,S},S,VertexKernel{F,A}
 }
 
 """
@@ -1310,8 +1302,8 @@ const IndexedNonLocalFourierDressedPropagator{C,S,O,E1,E2,F,A} = DressedPropagat
 Exact Fourier-space self-energy with both a non-local [`VertexKernel`](@ref) and contracted
 symbolic internal index tensors on every contribution.
 """
-const IndexedNonLocalFourierSelfEnergy{C,S,O,E1,E2,F,A} = SelfEnergy{
-    IndexedNonLocalFourierDiagrams{C,S,E1,E2},S,O,VertexKernel{F,A}
+const IndexedNonLocalFourierSelfEnergy{C,S,F,A} = SelfEnergy{
+    IndexedNonLocalFourierDiagrams{C,S},S,VertexKernel{F,A}
 }
 
 function _bilocal_vertex_tensor(
@@ -1379,12 +1371,13 @@ function _validate_nonlocal_contribution(contribution::NonLocalFourierContributi
 end
 
 function _collect_nonlocal_half_legs(
-    graph::FourierDiagram{S,E1,E2,Nothing},
+    graph::FourierDiagram{S,Nothing},
     target::FieldFamily{S},
-    ::Val{O},
+    O::Int,
     model::InternalSymmetryModel,
-) where {S<:Statistics,E1,E2,O}
+) where {S<:Statistics}
     edges = contractions(graph.coordinate)
+    E1 = length(edges)
     momenta = graph.edge_momenta
     verts = _sorted_bulk_vertices(edges)
     length(verts) == O || throw(
@@ -1507,13 +1500,13 @@ function _evaluate_bilocal_mask_tensor(
 end
 
 function _prepare_nonlocal_graph_splits(
-    graph::FourierDiagram{S,E1,E2,Nothing},
+    graph::FourierDiagram{S,Nothing},
     target::FieldFamily{S},
-    ::Val{O},
+    O::Int,
     model::InternalSymmetryModel,
-) where {S<:Statistics,E1,E2,O}
+) where {S<:Statistics}
     out_legs, in_legs, prop_deltas, contracted = _collect_nonlocal_half_legs(
-        graph, target, Val(O), model
+        graph, target, O, model
     )
     split_valid0 = Vector{Bool}(undef, O)
     split_valid1 = Vector{Bool}(undef, O)
@@ -1539,7 +1532,8 @@ function _prepare_nonlocal_graph_splits(
 end
 
 function _match_nonlocal_contribution_tensor(
-    contribution::NonLocalFourierContribution{C,O},
+    contribution::NonLocalFourierContribution{C},
+    O::Int,
     out_legs,
     in_legs,
     prop_tensor::IndexTensor,
@@ -1550,7 +1544,7 @@ function _match_nonlocal_contribution_tensor(
     split_q1::Vector{LinearMomentum},
     cand_qs::Vector{LinearMomentum},
     model::InternalSymmetryModel,
-)::IndexTensor where {C<:Number,O}
+)::IndexTensor where {C<:Number}
     _validate_nonlocal_contribution(contribution)
     target_qs = LinearMomentum[
         _canonicalize_momentum_sign(vf.arguments[1]) for vf in contribution.vertex_factors
@@ -1588,25 +1582,26 @@ function _match_nonlocal_contribution_tensor(
 end
 
 function _contract_nonlocal_diagrams(
-    ds::NonLocalFourierDiagrams{C,S,O,E1,E2},
+    ds::NonLocalFourierDiagrams{C,S},
     ::VertexKernel{F,A},
     target::FieldFamily{S},
-    ::Val{O},
+    O::Int,
     model::InternalSymmetryModel,
-)::IndexedNonLocalFourierDiagrams{C,S,E1,E2} where {C<:Number,S<:Statistics,O,E1,E2,F,A}
+)::IndexedNonLocalFourierDiagrams{C,S} where {C<:Number,S<:Statistics,F,A}
     _validate_nonlocal_index_model(A(), model)
-    K = FourierDiagram{S,E1,E2,Nothing}
+    K = FourierDiagram{S,Nothing}
     out = Dict{K,Vector{IndexedNonLocalFourierContribution{C}}}()
     cand_qs = Vector{LinearMomentum}(undef, O)
     for (graph, contributions) in ds
         out_legs, in_legs, prop_tensor, contracted, split_valid0, split_valid1, split_q0, split_q1 = _prepare_nonlocal_graph_splits(
-            graph, target, Val(O), model
+            graph, target, O, model
         )
         indexed = IndexedNonLocalFourierContribution{C}[]
         sizehint!(indexed, length(contributions))
         for contribution in contributions
             tensor = _match_nonlocal_contribution_tensor(
                 contribution,
+                O,
                 out_legs,
                 in_legs,
                 prop_tensor,
@@ -1629,20 +1624,18 @@ function _contract_nonlocal_diagrams(
         end
         isempty(indexed) || (out[graph] = indexed)
     end
-    return IndexedNonLocalFourierDiagrams{C,S,E1,E2}(out)
+    return IndexedNonLocalFourierDiagrams{C,S}(out)
 end
 
 function contract_internal_indices(
-    G::NonLocalFourierDressedPropagator{C,S,O,E1,E2,F,A}, model::InternalSymmetryModel
-)::IndexedNonLocalFourierDressedPropagator{
-    C,S,O,E1,E2,F,A
-} where {C<:Number,S<:Statistics,O,E1,E2,F,A}
+    G::NonLocalFourierDressedPropagator{C,S,F,A}, model::InternalSymmetryModel
+)::IndexedNonLocalFourierDressedPropagator{C,S,F,A} where {C<:Number,S<:Statistics,F,A}
     kernel = vertex_kernel(G)
     return DressedPropagator(
-        _contract_nonlocal_diagrams(G.keldysh, kernel, G.target, Val(O), model),
-        _contract_nonlocal_diagrams(G.retarded, kernel, G.target, Val(O), model),
-        _contract_nonlocal_diagrams(G.advanced, kernel, G.target, Val(O), model),
-        Val(O),
+        _contract_nonlocal_diagrams(G.keldysh, kernel, G.target, G.order, model),
+        _contract_nonlocal_diagrams(G.retarded, kernel, G.target, G.order, model),
+        _contract_nonlocal_diagrams(G.advanced, kernel, G.target, G.order, model),
+        G.order,
         G.parameter,
         G.target,
         kernel,
@@ -1650,16 +1643,14 @@ function contract_internal_indices(
 end
 
 function contract_internal_indices(
-    Σ::NonLocalFourierSelfEnergy{C,S,O,E1,E2,F,A}, model::InternalSymmetryModel
-)::IndexedNonLocalFourierSelfEnergy{
-    C,S,O,E1,E2,F,A
-} where {C<:Number,S<:Statistics,O,E1,E2,F,A}
+    Σ::NonLocalFourierSelfEnergy{C,S,F,A}, model::InternalSymmetryModel
+)::IndexedNonLocalFourierSelfEnergy{C,S,F,A} where {C<:Number,S<:Statistics,F,A}
     kernel = vertex_kernel(Σ)
     return SelfEnergy(
-        _contract_nonlocal_diagrams(Σ.keldysh, kernel, Σ.target, Val(O), model),
-        _contract_nonlocal_diagrams(Σ.retarded, kernel, Σ.target, Val(O), model),
-        _contract_nonlocal_diagrams(Σ.advanced, kernel, Σ.target, Val(O), model),
-        Val(O),
+        _contract_nonlocal_diagrams(Σ.keldysh, kernel, Σ.target, Σ.order, model),
+        _contract_nonlocal_diagrams(Σ.retarded, kernel, Σ.target, Σ.order, model),
+        _contract_nonlocal_diagrams(Σ.advanced, kernel, Σ.target, Σ.order, model),
+        Σ.order,
         Σ.parameter,
         Σ.target,
         kernel,
@@ -1691,9 +1682,9 @@ function large_n_order(G::IndexedNonLocalFourierDressedPropagator)::Int
 end
 
 function _filter_indexed_nonlocal_diagrams(
-    ds::IndexedNonLocalFourierDiagrams{C,S,E1,E2}, min_power::Int
-)::IndexedNonLocalFourierDiagrams{C,S,E1,E2} where {C<:Number,S<:Statistics,E1,E2}
-    K = FourierDiagram{S,E1,E2,Nothing}
+    ds::IndexedNonLocalFourierDiagrams{C,S}, min_power::Int
+)::IndexedNonLocalFourierDiagrams{C,S} where {C<:Number,S<:Statistics}
+    K = FourierDiagram{S,Nothing}
     out = Dict{K,Vector{IndexedNonLocalFourierContribution{C}}}()
     for (graph, contribs) in ds
         kept = IndexedNonLocalFourierContribution{C}[]
@@ -1709,12 +1700,12 @@ function _filter_indexed_nonlocal_diagrams(
         end
         isempty(kept) || (out[graph] = kept)
     end
-    return IndexedNonLocalFourierDiagrams{C,S,E1,E2}(out)
+    return IndexedNonLocalFourierDiagrams{C,S}(out)
 end
 
 function filter_large_n(
-    ds::IndexedNonLocalFourierDiagrams{C,S,E1,E2}; max_subleading::Integer=0
-)::IndexedNonLocalFourierDiagrams{C,S,E1,E2} where {C<:Number,S<:Statistics,E1,E2}
+    ds::IndexedNonLocalFourierDiagrams{C,S}; max_subleading::Integer=0
+)::IndexedNonLocalFourierDiagrams{C,S} where {C<:Number,S<:Statistics}
     max_subleading >= 0 || throw(ArgumentError("max_subleading must be non-negative"))
     lead = large_n_order(ds)
     lead == typemin(Int) && return ds
@@ -1722,10 +1713,8 @@ function filter_large_n(
 end
 
 function filter_large_n(
-    Σ::IndexedNonLocalFourierSelfEnergy{C,S,O,E1,E2,F,A}; max_subleading::Integer=0
-)::IndexedNonLocalFourierSelfEnergy{
-    C,S,O,E1,E2,F,A
-} where {C<:Number,S<:Statistics,O,E1,E2,F,A}
+    Σ::IndexedNonLocalFourierSelfEnergy{C,S,F,A}; max_subleading::Integer=0
+)::IndexedNonLocalFourierSelfEnergy{C,S,F,A} where {C<:Number,S<:Statistics,F,A}
     max_subleading >= 0 || throw(ArgumentError("max_subleading must be non-negative"))
     lead = large_n_order(Σ)
     lead == typemin(Int) && return Σ
@@ -1734,7 +1723,7 @@ function filter_large_n(
         _filter_indexed_nonlocal_diagrams(Σ.keldysh, min_power),
         _filter_indexed_nonlocal_diagrams(Σ.retarded, min_power),
         _filter_indexed_nonlocal_diagrams(Σ.advanced, min_power),
-        Val(O),
+        Σ.order,
         Σ.parameter,
         Σ.target,
         vertex_kernel(Σ),
@@ -1742,10 +1731,8 @@ function filter_large_n(
 end
 
 function filter_large_n(
-    G::IndexedNonLocalFourierDressedPropagator{C,S,O,E1,E2,F,A}; max_subleading::Integer=0
-)::IndexedNonLocalFourierDressedPropagator{
-    C,S,O,E1,E2,F,A
-} where {C<:Number,S<:Statistics,O,E1,E2,F,A}
+    G::IndexedNonLocalFourierDressedPropagator{C,S,F,A}; max_subleading::Integer=0
+)::IndexedNonLocalFourierDressedPropagator{C,S,F,A} where {C<:Number,S<:Statistics,F,A}
     max_subleading >= 0 || throw(ArgumentError("max_subleading must be non-negative"))
     lead = large_n_order(G)
     lead == typemin(Int) && return G
@@ -1754,7 +1741,7 @@ function filter_large_n(
         _filter_indexed_nonlocal_diagrams(G.keldysh, min_power),
         _filter_indexed_nonlocal_diagrams(G.retarded, min_power),
         _filter_indexed_nonlocal_diagrams(G.advanced, min_power),
-        Val(O),
+        G.order,
         G.parameter,
         G.target,
         vertex_kernel(G),

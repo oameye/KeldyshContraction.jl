@@ -32,7 +32,7 @@ import KeldyshContraction as KC
         KC.Contraction(c(Bulk()), bar(q)(In())),
     ]
     diagram = @inferred KC.Diagram(contractions, Val(3), Val(0))
-    diagrams = KC.Diagrams{ComplexF64,Boson,3,0}()
+    diagrams = KC.Diagrams{ComplexF64,Boson}()
     push!(diagrams, diagram, complex(-0.0, 1.0))
     stored = only(values(diagrams.diagrams))
     @test isequal(stored, complex(0.0, 1.0))

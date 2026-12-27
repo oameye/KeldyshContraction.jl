@@ -166,6 +166,7 @@ function expected_pwave_loss_kernel(occupation, sector)
     expected_polynomial = -n(k) * n(q)
     expected = typeof(occupation)(
         Dict(expected_sector => expected_polynomial),
+        KC.order(occupation),
         KC.target_family(occupation),
         KC.parameters(occupation),
         KC.wigner_context(occupation),

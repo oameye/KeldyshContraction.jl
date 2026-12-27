@@ -50,7 +50,7 @@ function bosonic_elastic_kinetic_self_energy(coefficient)
     return kinetic_expression(ΣW)
 end
 
-function edgewise_spectral_term(term::KineticTerm{S,E1,E2}) where {S<:KC.Statistics,E1,E2}
+function edgewise_spectral_term(term::KineticTerm{S}) where {S<:KC.Statistics}
     lines = KineticLine{S}[
         KineticLine{S}(
             line.family,
@@ -62,8 +62,8 @@ function edgewise_spectral_term(term::KineticTerm{S,E1,E2}) where {S<:KC.Statist
             line.statistical,
         ) for line in kinetic_lines(term)
     ]
-    return KineticTerm{S,E1,E2}(
-        KineticMonomial(lines, Val(E1)),
+    return KineticTerm{S}(
+        KineticMonomial(lines),
         term.topology,
         term.basis,
         term.external_momentum,
@@ -72,9 +72,9 @@ function edgewise_spectral_term(term::KineticTerm{S,E1,E2}) where {S<:KC.Statist
 end
 
 function edgewise_spectral_product_surrogate(
-    expression::KineticExpression{C,S,E1,E2,G,Ctx}
-) where {C<:Number,S<:KC.Statistics,E1,E2,G,Ctx<:KC.AbstractWignerContext}
-    out = KineticExpression{C,S,E1,E2,G,Ctx}(wigner_context(expression))
+    expression::KineticExpression{C,S,G,Ctx}
+) where {C<:Number,S<:KC.Statistics,G,Ctx<:KC.AbstractWignerContext}
+    out = KineticExpression{C,S,G,Ctx}(wigner_context(expression))
     for (term, coefficient) in expression
         push!(out, edgewise_spectral_term(term), coefficient)
     end
@@ -85,9 +85,8 @@ end
     KΣ = bosonic_loss_kinetic_self_energy(1 // 2)
     collision = @inferred off_shell_collision(KΣ)
 
-    @test collision isa OffShellCollisionExpression{
-        KC.ComplexRationals,Boson,1,1,0,0,HomogeneousWignerContext
-    }
+    @test collision isa
+        OffShellCollisionExpression{KC.ComplexRationals,Boson,0,HomogeneousWignerContext}
     @test KC.statistics(collision) === Boson
     @test KC.order(collision) == 1
     @test @inferred(target_family(KΣ)) === collision_ϕ
@@ -178,7 +177,7 @@ end
     collision = @inferred off_shell_collision(KΣ)
 
     @test collision isa OffShellCollisionExpression{
-        KC.ComplexRationals,Fermion,1,1,0,0,HomogeneousWignerContext
+        KC.ComplexRationals,Fermion,0,HomogeneousWignerContext
     }
     @test KC.statistics(collision) === Fermion
     @test @inferred(target_family(KΣ)) === collision_ψ

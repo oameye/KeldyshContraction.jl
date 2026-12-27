@@ -171,11 +171,10 @@ Regular strict-QP collision response evaluated around a supplied occupation back
 Collision-sector provenance is unchanged. Each sector now carries numerical or symbolic
 coefficients multiplying the explicit variation channels `δn_a`.
 """
-const BackgroundLinearizedCollisionKernel{C,S,O,G,Ctx} = CollisionKernelData{
+const BackgroundLinearizedCollisionKernel{C,S,G,Ctx} = CollisionKernelData{
     CollisionKernelSector{S},
     BackgroundOccupationLinearization{C,S},
     S,
-    O,
     G,
     Ctx,
     :background_linearized,
@@ -193,17 +192,17 @@ The same scope as [`OccupationBackground`](@ref) applies: the result is exact fo
 momentum-independent background or as a pointwise evaluation at one fixed phase-space point.
 """
 function evaluate_collision_background(
-    kernel::LinearizedCollisionKernel{C,S,O,G,Ctx},
+    kernel::LinearizedCollisionKernel{C,S,G,Ctx},
     background::PointwiseOccupationBackground{V},
-) where {C<:Number,S<:Statistics,O,G,Ctx<:AbstractWignerContext,V<:Number}
+) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext,V<:Number}
     D = promote_type(C, V)
     out = Dict{CollisionKernelSector{S},BackgroundOccupationLinearization{D,S}}()
     for (sector, linearization) in linearized_collision_terms(kernel)
         evaluated = evaluate_occupation_linearization(linearization, background)
         iszero(evaluated) || (out[sector] = evaluated)
     end
-    return BackgroundLinearizedCollisionKernel{D,S,O,G,Ctx}(
-        out, target_family(kernel), parameters(kernel), wigner_context(kernel)
+    return BackgroundLinearizedCollisionKernel{D,S,G,Ctx}(
+        out, kernel.order, target_family(kernel), parameters(kernel), wigner_context(kernel)
     )
 end
 

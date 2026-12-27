@@ -219,12 +219,12 @@ end
 
 function _gc_build_wick_problem(
     args_nc::Vector{Field{S}},
-    ::Val{E};
+    E::Int;
     regularise=true,
     _set_reg_to_zero=false,
     causal_pruning=true,
-) where {S<:Statistics,E}
-    destroys, creates = prepare_args(args_nc, Val(E))
+) where {S<:Statistics}
+    destroys, creates = prepare_args(args_nc, E)
     positions = _gc_matching_positions(args_nc)
     colors = _gc_vertex_colors(args_nc, positions)
 
@@ -254,7 +254,7 @@ function _gc_build_wick_problem(
     candidates = wick_candidates(
         destroys,
         creates,
-        Val(E);
+        E;
         regularise,
         _set_reg_to_zero,
         skip_external_pair=has_in(ps) && has_out(ps),
@@ -325,8 +325,8 @@ function _gc_wick_transport(
 end
 
 function _gc_completion_contractions(
-    edges::Vector{ColoredPortEdge}, lookup::Dict{NTuple{4,Int},Contraction{S}}, ::Val{E}
-)::Vector{Contraction{S}} where {S<:Statistics,E}
+    edges::Vector{ColoredPortEdge}, lookup::Dict{NTuple{4,Int},Contraction{S}}, E::Int
+)::Vector{Contraction{S}} where {S<:Statistics}
     length(edges) == E ||
         error("Internal error: GraphCombinations returned an incomplete Wick matching.")
     contractions = Vector{Contraction{S}}(undef, E)

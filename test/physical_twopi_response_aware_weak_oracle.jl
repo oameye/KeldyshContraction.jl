@@ -117,7 +117,7 @@ function c5_weak_outer_carrier_graph(outer)
         KC.Contraction{Boson}[outer.internal..., out_anchor, in_anchor], Val(4), Val(1)
     )
     routed, kinematic, _ = KC._canonical_fourier_source(source)
-    amputated = KC._amputate_fourier_graph(routed, Val(2), Val(1))
+    amputated = KC._amputate_fourier_graph(routed)
     response_index = KC._composite_response_edge_index(amputated, c5_weak_χ)
     return KC.CompositeFourierDiagram(amputated, response_index), kinematic
 end
@@ -214,7 +214,7 @@ function c5_weak_anchored_sunset(outer, contractions)
         KC.Contraction{Boson}[contractions..., out_anchor, in_anchor], Val(5), Val(1)
     )
     routed, kinematic, _ = KC._canonical_fourier_source(source)
-    return KC._amputate_fourier_graph(routed, Val(3), Val(1)), kinematic
+    return KC._amputate_fourier_graph(routed), kinematic
 end
 
 function c5_weak_wigner_graph(component, carrier_graph, carrier_kinematic)
@@ -232,7 +232,7 @@ end
 function c5_weak_expand_component(
     Γ2, response_wigner, component_kind::Symbol, sector::Symbol
 )
-    result = KC.FourierDiagrams{C5WeakCoeff,Boson,3,1}()
+    result = KC.FourierDiagrams{C5WeakCoeff,Boson}()
     outer_terms = c5_weak_cut_terms(Γ2, c5_weak_ψ)
     bubble_terms = c5_weak_cut_terms(Γ2, c5_weak_χ)
     component = c5_weak_component(response_wigner, component_kind)
@@ -294,7 +294,7 @@ function c5_weak_expand_kinetic_expression(
     q1_3 = KC.basis_momentum(basis3, 2)
     q2_3 = KC.basis_momentum(basis3, 3)
     pair_mom = q1_3 + q2_3
-    out = KC.KineticExpression{C5WeakCoeff,Boson,3,1,0,KC.HomogeneousWignerContext}(
+    out = KC.KineticExpression{C5WeakCoeff,Boson,0,KC.HomogeneousWignerContext}(
         KC.wigner_context(expression)
     )
 
@@ -363,7 +363,7 @@ function c5_weak_expand_kinetic_expression(
                         ),
                     )
                 end
-                term3 = KC.KineticTerm{Boson,3,1}(
+                term3 = KC.KineticTerm{Boson}(
                     KC.KineticMonomial(lines3, Val(3)),
                     outer_term.physical.topology,
                     basis3,
@@ -382,7 +382,7 @@ function c5_weak_expand_kinetic_self_energy(
     response_kinetic::KC.ResponseAwareKineticSelfEnergy, sector::Symbol, parameter
 )
     pol = KC.response_polarization(response_kinetic)
-    return KC.KineticSelfEnergy{C5WeakCoeff,Boson,2,3,1,0,KC.HomogeneousWignerContext}(
+    return KC.KineticSelfEnergy{C5WeakCoeff,Boson,0,KC.HomogeneousWignerContext}(
         c5_weak_expand_kinetic_expression(
             KC.keldysh_component(response_kinetic), pol, sector
         ),
@@ -392,6 +392,7 @@ function c5_weak_expand_kinetic_self_energy(
         c5_weak_expand_kinetic_expression(
             KC.advanced_component(response_kinetic), pol, sector
         ),
+        2,
         parameter,
         KC.target_family(response_kinetic),
         KC.wigner_context(response_kinetic),
@@ -404,15 +405,14 @@ function c5_weak_expand_collision(
     parameter,
 )
     pol = KC.response_polarization(response_collision)
-    return KC.OffShellCollisionExpression{
-        C5WeakCoeff,Boson,2,3,1,0,KC.HomogeneousWignerContext
-    }(
+    return KC.OffShellCollisionExpression{C5WeakCoeff,Boson,0,KC.HomogeneousWignerContext}(
         c5_weak_expand_kinetic_expression(
             KC.collision_offset(response_collision), pol, sector
         ),
         c5_weak_expand_kinetic_expression(
             KC.collision_distribution_coefficient(response_collision), pol, sector
         ),
+        2,
         KC.target_family(response_collision),
         parameter,
         KC.wigner_context(response_collision),
