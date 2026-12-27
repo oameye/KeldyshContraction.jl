@@ -140,22 +140,13 @@ function _twopi_formal_pairings(
 
     candidates = _twopi_formal_candidates(destroys, creates, E)
 
-    matching_weights = Dict{Vector{UInt8},Int}()
-    foreach_wick_matching(candidates, E) do contractions, permutation
-        key = wick_matching_key(contractions, candidates, E)
-        weight = Int(pairing_sign(S, destroys, permutation))
-        matching_weights[key] = get(matching_weights, key, 0) + weight
-        return nothing
-    end
-
     canonical_weights = Dict{Vector{Contraction{S}},Int}()
-    for (key, weight) in matching_weights
-        iszero(weight) && continue
-        contractions = contractions_from_matching_key(key, candidates, Contraction{S})
-        is_two_particle_irreducible(contractions) || continue
+    _foreach_wick_matching_weights(candidates, destroys, E) do contractions, weight
+        is_two_particle_irreducible(contractions) || return nothing
         canonical = canonicalize(contractions)
         canonical_key = sorted_wick_key(canonical)
         canonical_weights[canonical_key] = get(canonical_weights, canonical_key, 0) + weight
+        return nothing
     end
 
     result = Tuple{TwoPIDiagram{S},Int}[]

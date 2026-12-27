@@ -97,12 +97,16 @@ end
 """Canonical commutative product of physical kinetic lines."""
 struct KineticMonomial{S<:Statistics}
     lines::Vector{KineticLine{S}}
+
+    function KineticMonomial{S}(lines::AbstractVector{KineticLine{S}}) where {S<:Statistics}
+        canonical = collect(lines)
+        sort!(canonical)
+        return new{S}(canonical)
+    end
 end
 
 function KineticMonomial(lines::AbstractVector{KineticLine{S}}) where {S<:Statistics}
-    canonical = collect(lines)
-    sort!(canonical)
-    return KineticMonomial{S}(canonical)
+    return KineticMonomial{S}(lines)
 end
 
 function KineticMonomial(lines::Vector{KineticLine{S}}, ::Val{E}) where {S<:Statistics,E}
@@ -187,9 +191,7 @@ function Base.hash(term::KineticTerm{S}, h::UInt) where {S}
 end
 
 """Concrete spectral/statistical polynomial at fixed statistics and Wigner order."""
-const KineticExpression{C,S,G,Ctx} = ContextExpression{
-    KineticTerm{S},C,S,G,Ctx,:kinetic
-}
+const KineticExpression{C,S,G,Ctx} = ContextExpression{KineticTerm{S},C,S,G,Ctx,:kinetic}
 
 kinetic_coefficient_type(::Type{C}) where {C<:Number} = promote_type(C, ComplexRationals)
 

@@ -35,7 +35,8 @@ function trotter_term(
 end
 
 function trotter_state(
-    term::SpectralDispersiveTerm{S}; coefficient::KC.ComplexRationals=one(KC.ComplexRationals)
+    term::SpectralDispersiveTerm{S};
+    coefficient::KC.ComplexRationals=one(KC.ComplexRationals),
 ) where {S<:KC.Statistics}
     shifted = KC.ShiftedFrequencyCollisionTerm{KC.ComplexRationals,S}(
         term, coefficient, KC.StatisticalMonomial{S}(), KC.ParameterMonomial(:λ)

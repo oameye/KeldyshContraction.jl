@@ -298,9 +298,7 @@ function _accumulate_bs_diagram!(
     out2, in2 = _bs_cut_endpoints(cut2)
     ext_positions = Position[out1, in1, out2, in2]
     keldysh = (row1, col1, keldysh_index(cut2.in), keldysh_index(cut2.out))
-    bs_diag, endpoint_sign = _canonical_bs_diagram_with_sign(
-        rem, ext_positions, keldysh, O
-    )
+    bs_diag, endpoint_sign = _canonical_bs_diagram_with_sign(rem, ext_positions, keldysh, O)
     contribution = _simplify(weight * Int(endpoint_sign))
     combined = _simplify(get(diagrams, bs_diag, zero(C)) + contribution)
     if iszero(combined)
@@ -615,9 +613,7 @@ function bethe_salpeter_kernel(
                     push!(rem, cs[k])
                 end
 
-                _accumulate_bs_cut2!(
-                    diagrams, rem, out1, in1, row1, col1, cut2, coeff, O
-                )
+                _accumulate_bs_cut2!(diagrams, rem, out1, in1, row1, col1, cut2, coeff, O)
             end
         end
     end

@@ -321,7 +321,9 @@ function Base.hash(e::OccupationReducedExpression{C,S,G}, h::UInt) where {C,S,G}
 end
 
 function _occupation_reduced_expression(
-    collision::ReducedFrequencyCollision{C,S,G,Ctx}, lower::F; collision_normalized::Bool=true
+    collision::ReducedFrequencyCollision{C,S,G,Ctx},
+    lower::F;
+    collision_normalized::Bool=true,
 ) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext,F}
     D = promote_type(C, Rational{Int})
     terms = Dict{ReducedCollisionSector{S},OccupationPolynomial{D,S}}()

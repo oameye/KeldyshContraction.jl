@@ -6,17 +6,14 @@ function construct_self_energy!(
         _contractions = contractions(diagram)
         keep(_contractions) || continue
 
-        positions = position_category.(_contractions)
-        types_p = propagator_type.(_contractions)
-        dict = Dict{Symbol,PropagatorType.T}(p => t for (p, t) in zip(positions, types_p))
-
-        if is_keldysh(dict[:out]) && is_keldysh(dict[:in])
+        out_t, in_t = _external_propagator_types(_contractions)
+        if is_keldysh(out_t) && is_keldysh(in_t)
             continue
         end
 
         bulk_propagators = Edge{S}[edge for edge in _contractions if is_bulk(edge)]
         push!(
-            self_energy[self_energy_type(S, dict)],
+            self_energy[self_energy_type(S, out_t, in_t)],
             Diagram(bulk_propagators, canonical_topology(bulk_propagators)),
             prefactor,
         )

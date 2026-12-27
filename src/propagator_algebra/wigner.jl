@@ -182,9 +182,7 @@ end
 
 function _wigner_diagrams_with_context(
     diagrams::FourierDiagrams{C,S}, ::Val{G}, context::Ctx
-)::WignerDiagrams{
-    C,S,G,Ctx
-} where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
+)::WignerDiagrams{C,S,G,Ctx} where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
     out = WignerDiagrams{C,S,G,Ctx}(context)
     for (graph, contributions) in diagrams
         wigner_graph = _wigner_diagram_with_context(graph, Val(G), context)

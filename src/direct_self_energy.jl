@@ -16,9 +16,7 @@ function _direct_onepi_wick_pairings(
         return pairings
     end
 
-    pairings = _wick_contraction_grouped(
-        args_nc, E; regularise, _set_reg_to_zero, simplify
-    )
+    pairings = _wick_contraction_grouped(args_nc, E; regularise, _set_reg_to_zero, simplify)
     filter!(entry -> is_irreducible(first(entry).contractions), pairings)
     return pairings
 end
@@ -66,12 +64,7 @@ function _onepi_wick_contraction(
 end
 
 function _onepi_wick_contraction(
-    in_out::QMul{CI,S},
-    a::QAdd{CA,S},
-    O::Int,
-    E::Int;
-    simplify=true,
-    _set_reg_to_zero=false,
+    in_out::QMul{CI,S}, a::QAdd{CA,S}, O::Int, E::Int; simplify=true, _set_reg_to_zero=false
 ) where {CI<:Number,CA<:Number,S<:Statistics}
     C = diagram_coefficient_type(CI, CA)
     diagrams = Diagrams{C,S}()
@@ -96,13 +89,14 @@ function _onepi_wick_contraction(
     simplify::Vector{Bool},
     _set_reg_to_zero=false,
 ) where {CI<:Number,CL<:Number,S<:Statistics}
+    O > 0 || throw(ArgumentError("perturbation order must be positive, got $O"))
     ps = parameters(Ls)
     L_args = arguments(Ls)
 
     return map(Combinatorics.multiexponents(length(Ls), O)) do coefficients
         idxs = indices_from_counts(coefficients)
         E_sector = if E === nothing
-            total_half_edges = sum(_fields_per_vertex(L_args[idx]) for idx in idxs) + 2
+            total_half_edges = sum(_uniform_vertex_arity(L_args[idx]) for idx in idxs) + 2
             iseven(total_half_edges) || throw(
                 ArgumentError(
                     "order $O sector cannot form a self-energy (odd half-edge count $total_half_edges)",
@@ -116,7 +110,12 @@ function _onepi_wick_contraction(
         diagrams = if allequal(idxs)
             idx = first(idxs)
             _onepi_wick_contraction(
-                in_out, L_args[idx], O, E_sector; simplify=simplify[idx], _set_reg_to_zero
+                in_out,
+                L_args[idx],
+                O,
+                E_sector;
+                simplify=simplify[idx],
+                _set_reg_to_zero,
             )
         else
             mult = Combinatorics.multinomial(coefficients...)

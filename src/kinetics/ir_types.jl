@@ -595,9 +595,7 @@ function Base.isequal(
            isequal(a.context, b.context)
 end
 Base.:(==)(a::CollisionKernelData, b::CollisionKernelData) = isequal(a, b)
-function Base.hash(
-    k::CollisionKernelData{K,V,S,G,Ctx,Tag}, h::UInt
-) where {K,V,S,G,Ctx,Tag}
+function Base.hash(k::CollisionKernelData{K,V,S,G,Ctx,Tag}, h::UInt) where {K,V,S,G,Ctx,Tag}
     return hash(
         Tag,
         hash(

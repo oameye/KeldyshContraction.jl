@@ -72,7 +72,12 @@ end
         collision = SpectralDispersiveCollision{
             KC.ComplexRationals,Boson,0,KC.HomogeneousWignerContext
         }(
-            offset, distribution, 1, canonical_collision_φ, KC.ParameterMonomial(:γ), context
+            offset,
+            distribution,
+            1,
+            canonical_collision_φ,
+            KC.ParameterMonomial(:γ),
+            context,
         )
 
         assembled = @inferred KC.canonical_frequency_collision(collision)

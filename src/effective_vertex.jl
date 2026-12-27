@@ -122,9 +122,7 @@ function vertex_component(
     Γ::EffectiveVertex{C,S}, keldysh::NTuple{N,KeldyshIndex.T}
 ) where {C<:Number,S<:Statistics,N}
     N == Γ.n_legs || throw(
-        ArgumentError(
-            "expected $(Γ.n_legs) Keldysh indices for EffectiveVertex, got $N"
-        ),
+        ArgumentError("expected $(Γ.n_legs) Keldysh indices for EffectiveVertex, got $N"),
     )
     filtered = Dict{VertexDiagram{S},C}()
     for (diagram, coeff) in Γ.diagrams
@@ -565,19 +563,7 @@ function _vertex_onepi_pairings_for_term!(
         )
         any(isempty, candidates) && return nothing
 
-        matching_weights = Dict{Vector{UInt8},Int}()
-        foreach_wick_matching(candidates, E) do contractions_vec, permutation
-            key = wick_matching_key(contractions_vec, candidates, E)
-            weight = Int(pairing_sign(S, destroys, permutation))
-            matching_weights[key] = get(matching_weights, key, 0) + weight
-            return nothing
-        end
-
-        for (key, weight) in matching_weights
-            iszero(weight) && continue
-            contractions_vec = contractions_from_matching_key(
-                key, candidates, Contraction{S}
-            )
+        _foreach_wick_matching_weights(candidates, destroys, E) do contractions_vec, weight
             _accumulate_vertex_diagram!(
                 diagrams,
                 leg_fields,
@@ -589,6 +575,7 @@ function _vertex_onepi_pairings_for_term!(
                 O;
                 simplify,
             )
+            return nothing
         end
         return nothing
     end
@@ -671,7 +658,7 @@ function _infer_vertex_edges(L::AbstractSingleInteraction, O::Int, N::Int)::Int
     rem = only(valences) * O - N
     (rem >= 0 && iseven(rem)) || throw(
         ArgumentError(
-            "order $O with vertex arity $(only(valences)) cannot form a $N-point vertex",
+            "order $O with vertex arity $(only(valences)) cannot form a $N-point vertex"
         ),
     )
     return rem ÷ 2
@@ -784,7 +771,9 @@ end
 Extract the two-point 1PI effective vertex ``\\Gamma^{(2)} = -\\Sigma`` by amputating the two
 external propagator legs of `G` and filtering to 1PI diagrams.
 """
-function effective_vertex(G::CoordinateDressedPropagator{C,S}) where {C<:Number,S<:Statistics}
+function effective_vertex(
+    G::CoordinateDressedPropagator{C,S}
+) where {C<:Number,S<:Statistics}
     O = G.order
     diagrams = Dict{VertexDiagram{S},C}()
 
@@ -902,9 +891,7 @@ function EffectiveVertex(
     simplify::Bool=true,
     preserve_regularisation::Bool=true,
 ) where {O,N,E}
-    return effective_vertex(
-        L, Int(O), Int(N), Int(E); simplify, preserve_regularisation
-    )
+    return effective_vertex(L, Int(O), Int(N), Int(E); simplify, preserve_regularisation)
 end
 function EffectiveVertex(
     L::AbstractSingleInteraction,

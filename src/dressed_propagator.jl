@@ -9,8 +9,9 @@ abstract type AbstractTwoPointFunction{S<:Statistics} end
 $(DocStringExtensions.TYPEDEF)
 
 A dressed propagator in the statistics-specific Keldysh basis. Its component representation
-type `R` (coordinate, Fourier, Wigner, non-local, or indexed), statistics `S`, perturbation
-order `O`, and optional stage metadata `M` are encoded in the type.
+type `R` (coordinate, Fourier, Wigner, non-local, or indexed), statistics `S`, and optional
+stage metadata `M` are encoded in the type, while perturbation order is stored in the `order`
+field.
 
 # Fields
 $(DocStringExtensions.FIELDS)
@@ -380,7 +381,13 @@ function _dressed_propagator_sum(
         )
     else
         wick_contraction(
-            keldysh_inout, Ls, O, E; simplify=simplify_flags, _set_reg_to_zero, kwargs...
+            keldysh_inout,
+            Ls,
+            O,
+            E;
+            simplify=simplify_flags,
+            _set_reg_to_zero,
+            kwargs...,
         )
     end
     retarded_pairs = if E === nothing
@@ -389,7 +396,13 @@ function _dressed_propagator_sum(
         )
     else
         wick_contraction(
-            retarded_inout, Ls, O, E; simplify=simplify_flags, _set_reg_to_zero, kwargs...
+            retarded_inout,
+            Ls,
+            O,
+            E;
+            simplify=simplify_flags,
+            _set_reg_to_zero,
+            kwargs...,
         )
     end
     advanced_pairs = if E === nothing
@@ -398,7 +411,13 @@ function _dressed_propagator_sum(
         )
     else
         wick_contraction(
-            advanced_inout, Ls, O, E; simplify=simplify_flags, _set_reg_to_zero, kwargs...
+            advanced_inout,
+            Ls,
+            O,
+            E;
+            simplify=simplify_flags,
+            _set_reg_to_zero,
+            kwargs...,
         )
     end
 

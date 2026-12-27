@@ -85,9 +85,8 @@ end
     KΣ = bosonic_loss_kinetic_self_energy(1 // 2)
     collision = @inferred off_shell_collision(KΣ)
 
-    @test collision isa OffShellCollisionExpression{
-        KC.ComplexRationals,Boson,0,HomogeneousWignerContext
-    }
+    @test collision isa
+        OffShellCollisionExpression{KC.ComplexRationals,Boson,0,HomogeneousWignerContext}
     @test KC.statistics(collision) === Boson
     @test KC.order(collision) == 1
     @test @inferred(target_family(KΣ)) === collision_ϕ

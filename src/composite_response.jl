@@ -92,9 +92,7 @@ end
 function Base.isequal(
     a::CompositeFourierDiagram{S1}, b::CompositeFourierDiagram{S2}
 ) where {S1<:Statistics,S2<:Statistics}
-    return S1 === S2 &&
-           isequal(a.fourier, b.fourier) &&
-           a.response_edge == b.response_edge
+    return S1 === S2 && isequal(a.fourier, b.fourier) && a.response_edge == b.response_edge
 end
 Base.:(==)(a::CompositeFourierDiagram, b::CompositeFourierDiagram) = isequal(a, b)
 function Base.hash(diagram::CompositeFourierDiagram, h::UInt)

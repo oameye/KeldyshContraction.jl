@@ -649,7 +649,7 @@ function _route_nonlocal_pairing(
     end
     _sort_fourier_source_with_slots!(stripped, decorated, slots)
 
-    stripped_diagram = Diagram(stripped)
+    stripped_diagram = Diagram(stripped, canonical_topology(stripped))
     decorated_diagram = Diagram(decorated, topology(stripped_diagram))
 
     routed = _routing_only_fourier_diagram(stripped_diagram)
@@ -873,16 +873,18 @@ function _external_endpoints(ext_mul::QMul{C,S}) where {C<:Number,S<:Statistics}
 end
 
 """
+    fourier_dressed_propagator(L::NonLocalVertex, order::Int[, edges::Int]; target=nothing, preserve_regularisation=true)
     fourier_dressed_propagator(L::NonLocalVertex, ::Val{O}, ::Val{E}; target=nothing, preserve_regularisation=true)
     fourier_dressed_propagator(L::NonLocalVertex, ::Val{E}; target=nothing, preserve_regularisation=true)
     fourier_dressed_propagator(L::NonLocalVertex; target=nothing, preserve_regularisation=true)
 
 Compute the order-`O` Fourier-space dressed propagator for a [`NonLocalVertex`](@ref),
 retaining exact routed momentum arguments in each diagram's canonically ordered
-`NTuple{O,VertexFactor}` alongside derivative kinematics. Pass `SelfEnergy(GF)` to
+`Vector{VertexFactor}` alongside derivative kinematics. Pass `SelfEnergy(GF)` to
 amputate external legs and retain only 1PI contributions.
 
-The two-argument and one-argument forms default to first order (`Val(1)`). Equal-time
+The two-argument `Val{E}` and one-argument forms default to first order (`order = 1`),
+whereas `fourier_dressed_propagator(L, order::Int)` takes perturbation order. Equal-time
 `advanced_to_retarded` simplification is intentionally not applied, matching
 `DressedPropagator(...; simplify=false)`, while causal loop filtering treats each bulk vertex
 as an instantaneous spatial interaction `V(x - y) δ(t_x - t_y)`.
@@ -898,7 +900,7 @@ function fourier_dressed_propagator(
     expected_E = number_of_propagators(L) * O + 1
     expected_E == E || throw(
         ArgumentError(
-            "edge count $E does not match expected propagator count $expected_E for order $O"
+            "edge count $E does not match expected propagator count $expected_E for order $O",
         ),
     )
     f1, f2 = _nonlocal_propagator_fields(L, target)
@@ -917,15 +919,7 @@ function fourier_dressed_propagator(
         ((keldysh, keldysh_ext), (retarded, retarded_ext), (advanced, advanced_ext))
         ext_out, ext_in, ext_coeff = _external_endpoints(ext_mul)
         _contract_nonlocal_component!(
-            dest,
-            ext_out,
-            ext_in,
-            ext_coeff,
-            L,
-            O,
-            E;
-            regularise,
-            _set_reg_to_zero,
+            dest, ext_out, ext_in, ext_coeff, L, O, E; regularise, _set_reg_to_zero
         )
     end
 
@@ -971,15 +965,12 @@ function _construct_nonlocal_fourier_self_energy!(
         coordinate_edges = contractions(graph.coordinate)
         is_irreducible(coordinate_edges) || continue
 
-        external_types = Dict{Symbol,PropagatorType.T}()
-        for edge in coordinate_edges
-            external_types[position_category(edge)] = propagator_type(edge)
-        end
-        if is_keldysh(external_types[:out]) && is_keldysh(external_types[:in])
+        out_t, in_t = _external_propagator_types(coordinate_edges)
+        if is_keldysh(out_t) && is_keldysh(in_t)
             continue
         end
 
-        component = self_energy_type(S, external_types)
+        component = self_energy_type(S, out_t, in_t)
         amputated = _amputate_fourier_graph(graph)
         for contribution in contributions
             _push_nonlocal_fourier!(

@@ -67,7 +67,7 @@ end
     )
 
     classification = @inferred classify_exceptional_frequency(term)
-    @test classification isa ExceptionalFrequencyClassification{Boson,3,0}
+    @test classification isa ExceptionalFrequencyClassification{Boson}
     @test exceptional_frequency_kind(classification) === FrequencyKramersKronigZero
     @test exceptional_frequency_term(classification) == term
     @test classification.spectral_rank == 1
@@ -190,7 +190,7 @@ end
     )
 
     classification = @inferred classify_exceptional_frequency(term)
-    @test classification isa ExceptionalFrequencyClassification{Fermion,2,0}
+    @test classification isa ExceptionalFrequencyClassification{Fermion}
     @test exceptional_frequency_kind(classification) === FrequencyKramersKronigZero
     @test exceptional_recursively_concrete(typeof(classification))
 end

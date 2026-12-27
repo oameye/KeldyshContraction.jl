@@ -388,29 +388,6 @@ function bulk_multiplicity(vs::AbstractArray{<:Edge})
     return bulk_multiplicity(map(integer_positions, vs))
 end
 
-function bulk_multiplicity(edges::AbstractArray{Tuple{Int8,Int8}}, ::Val{E2}) where {E2}
-    edges = filter(is_not_equal_time_bulk_edge, edges)
-
-    vert = vertices(edges)
-    m = max_edges(length(vert))
-    @assert m == E2 "The supplied Val{topology} must match the topology size"
-
-    if iszero(E2)
-        mult = SmallCollections.MutableFixedVector{0,Int}(undef)
-    else
-        mult = SmallCollections.MutableFixedVector{E2,Int}(0 for _ in 1:E2)
-    end
-    for edge in edges
-        idx = edge_to_index(edge[1], edge[2], length(vert))
-        mult[idx] += 1
-    end
-    return SmallCollections.FixedVector(mult)
-end
-
-function bulk_multiplicity(vs::AbstractArray{<:Edge}, ::Val{E2}) where {E2}
-    return bulk_multiplicity(map(integer_positions, vs), Val(E2))
-end
-
 """
 Return the topology signature of a diagram: the multiplicities of the edges between distinct bulk
 vertices, with the bulk vertices labeled canonically.

@@ -240,7 +240,8 @@ function resolved_only(
 end
 
 function Base.isequal(
-    a::FiniteWidthLinearization{C1,S,G1,Ctx1,M1}, b::FiniteWidthLinearization{C2,S,G2,Ctx2,M2}
+    a::FiniteWidthLinearization{C1,S,G1,Ctx1,M1},
+    b::FiniteWidthLinearization{C2,S,G2,Ctx2,M2},
 ) where {C1,C2,S,G1,G2,Ctx1,Ctx2,M1,M2}
     return M1 === M2 &&
            a.order == b.order &&
@@ -301,15 +302,7 @@ function _append_finite_width_linearization_component!(
     variation_fn::FV,
     ::Type{D},
 ) where {
-    C<:Number,
-    S<:Statistics,
-    G,
-    Ctx<:AbstractWignerContext,
-    B<:Number,
-    R<:Real,
-    FW,
-    FV,
-    D<:Number,
+    C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext,B<:Number,R<:Real,FW,FV,D<:Number
 }
     for (term, coefficient) in expression
         if finite_width_reduction_kind(term) === FiniteWidthUnsupported
@@ -355,15 +348,7 @@ function _assemble_finite_width_linearization(
     variation_fn::FV,
     ::Type{D},
 ) where {
-    C<:Number,
-    S<:Statistics,
-    G,
-    Ctx<:AbstractWignerContext,
-    B<:Number,
-    R<:Real,
-    FW,
-    FV,
-    D<:Number,
+    C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext,B<:Number,R<:Real,FW,FV,D<:Number
 }
     combined = Dict{FiniteWidthFrequencyTerm{S},BackgroundOccupationLinearization{D,S}}()
     occupation_response = Dict{
@@ -435,14 +420,7 @@ function linearize_finite_width_collision(
     response::OccupationSpectralResponse{R,S},
     ω_external::A,
 ) where {
-    C<:Number,
-    S<:Statistics,
-    G,
-    Ctx<:AbstractWignerContext,
-    M<:Real,
-    B<:Number,
-    R<:Real,
-    A<:Real,
+    C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext,M<:Real,B<:Number,R<:Real,A<:Real
 }
     D = promote_type(
         C, typeof(one(M) / one(M)), B, R, typeof(one(A) / one(A)), Rational{Int}
@@ -559,8 +537,7 @@ function _evaluate_external_finite_width_expression(
 end
 
 function evaluate_external_finite_width_collision(
-    collision::FiniteWidthFrequencyCollision{C,S,G,Ctx},
-    model::LorentzianSpectralModel{M,S},
+    collision::FiniteWidthFrequencyCollision{C,S,G,Ctx}, model::LorentzianSpectralModel{M,S}
 ) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext,M<:Real}
     target = target_family(collision)
     offset = _evaluate_external_finite_width_expression(

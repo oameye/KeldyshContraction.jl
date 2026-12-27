@@ -73,8 +73,9 @@ function benchmark_loop_quotient_fixture(nloops::Int=2)
     for loop in Iterators.drop(loops, 2)
         raw += n(loop) + n(q + loop)
     end
-    return KC.OccupationReducedExpression{C,Boson,2,0,KC.HomogeneousWignerContext}(
+    return KC.OccupationReducedExpression{C,Boson,0,KC.HomogeneousWignerContext}(
         Dict(sector => raw),
+        2,
         benchmark_collision_ϕ,
         KC.ParameterMonomial(:g)^2,
         KC.HomogeneousWignerContext(),

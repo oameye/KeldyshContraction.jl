@@ -228,7 +228,7 @@ function _canonical_fourier_source(
     end
     _sort_fourier_source!(stripped, decorated)
 
-    stripped_diagram = Diagram(stripped)
+    stripped_diagram = Diagram(stripped, canonical_topology(stripped))
     decorated_diagram = Diagram(decorated, topology(stripped_diagram))
 
     routed = _routing_only_fourier_diagram(stripped_diagram)
@@ -292,14 +292,9 @@ function _amputate_fourier_graph(graph::FourierDiagram{S,Nothing}) where {S<:Sta
         push!(edges, edge)
         push!(momenta, momentum)
     end
-    coordinate = Diagram(edges)
+    coordinate = Diagram(edges, canonical_topology(edges))
     return FourierDiagram{S,Nothing}(
-        coordinate,
-        graph.basis,
-        momenta,
-        graph.external_count,
-        graph.loop_count,
-        nothing,
+        coordinate, graph.basis, momenta, graph.external_count, graph.loop_count, nothing
     )
 end
 
@@ -310,15 +305,12 @@ function construct_fourier_self_energy!(
         coordinate_edges = contractions(graph.coordinate)
         is_irreducible(coordinate_edges) || continue
 
-        external_types = Dict{Symbol,PropagatorType.T}()
-        for edge in coordinate_edges
-            external_types[position_category(edge)] = propagator_type(edge)
-        end
-        if is_keldysh(external_types[:out]) && is_keldysh(external_types[:in])
+        out_t, in_t = _external_propagator_types(coordinate_edges)
+        if is_keldysh(out_t) && is_keldysh(in_t)
             continue
         end
 
-        component = self_energy_type(S, external_types)
+        component = self_energy_type(S, out_t, in_t)
         amputated = _amputate_fourier_graph(graph)
         for contribution in contributions
             _push_fourier!(

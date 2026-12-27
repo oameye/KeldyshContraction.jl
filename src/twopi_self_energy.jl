@@ -26,9 +26,7 @@ function TwoPISelfEnergyDiagram(
     )
 end
 
-function Base.isequal(
-    a::TwoPISelfEnergyDiagram{S}, b::TwoPISelfEnergyDiagram{S}
-) where {S}
+function Base.isequal(a::TwoPISelfEnergyDiagram{S}, b::TwoPISelfEnergyDiagram{S}) where {S}
     return a.cached_hash == b.cached_hash &&
            a.row === b.row &&
            a.column === b.column &&
@@ -36,9 +34,7 @@ function Base.isequal(
            a.in_position === b.in_position &&
            isequal(a.contractions, b.contractions)
 end
-function Base.:(==)(
-    a::TwoPISelfEnergyDiagram{S}, b::TwoPISelfEnergyDiagram{S}
-) where {S}
+function Base.:(==)(a::TwoPISelfEnergyDiagram{S}, b::TwoPISelfEnergyDiagram{S}) where {S}
     return isequal(a, b)
 end
 Base.hash(d::TwoPISelfEnergyDiagram, h::UInt) = hash(d.cached_hash, h)
@@ -113,8 +109,7 @@ function Base.hash(Σ::TwoPISelfEnergyFunctional, h::UInt)
     return hash(
         TwoPISelfEnergyFunctional,
         hash(
-            Σ.order,
-            hash(Σ.channel, hash(Σ.target, hash(Σ.parameter, hash(Σ.diagrams, h)))),
+            Σ.order, hash(Σ.channel, hash(Σ.target, hash(Σ.parameter, hash(Σ.diagrams, h))))
         ),
     )
 end
@@ -275,7 +270,14 @@ function _twopi_self_energy_impl(
                 if channel === :normal
                     base = _simplify(derivative_factor * coefficient)
                     _accumulate_twopi_cut!(
-                        diagrams, contractions, cut_index, cut, base, target, channel, physical
+                        diagrams,
+                        contractions,
+                        cut_index,
+                        cut,
+                        base,
+                        target,
+                        channel,
+                        physical,
                     )
                     rev_cut = Contraction(cut.in, cut.out)
                     _accumulate_twopi_cut!(
@@ -585,7 +587,9 @@ function _physical_project_nambu_block(
         _twopi_nambu_internal_is_physical(diag.contractions) || continue
         filtered[diag] = coeff
     end
-    return TwoPISelfEnergyFunctional{C,S}(filtered, Σ.order, parameters(Σ), target, Σ.channel)
+    return TwoPISelfEnergyFunctional{C,S}(
+        filtered, Σ.order, parameters(Σ), target, Σ.channel
+    )
 end
 
 function physical_project(Σ::NambuTwoPISelfEnergy{C,S}) where {C<:Number,S<:Statistics}

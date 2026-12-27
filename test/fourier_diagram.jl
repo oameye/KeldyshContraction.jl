@@ -157,12 +157,7 @@ end
     altered = collect(edge_momenta(routed))
     altered[1] = zero(altered[1])
     changed = FourierDiagram{Boson,Nothing}(
-        diagram,
-        momentum_basis(routed),
-        altered,
-        Int16(1),
-        Int16(1),
-        nothing,
+        diagram, momentum_basis(routed), altered, Int16(1), Int16(1), nothing
     )
     @test changed != routed
 end

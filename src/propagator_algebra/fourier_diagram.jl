@@ -189,7 +189,8 @@ function _diagram_affine_routing(d::Diagram{S}) where {S<:Statistics}
     end
 
     return routing.basis,
-    assigned, convert(Int16, external_count), convert(Int16, loop_count)
+    assigned, convert(Int16, external_count),
+    convert(Int16, loop_count)
 end
 
 function FourierDiagram(d::Diagram{S}) where {S<:Statistics}

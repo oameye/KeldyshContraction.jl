@@ -240,7 +240,7 @@ end
 function _gc_wick_contraction_with_stats(
     args_nc::Vector{Field{S}}, ::Val{E}, ::Val{E2}; kwargs...
 ) where {S<:Statistics,E,E2}
-    return _gc_wick_contraction_with_stats(args_nc, E; kwargs...)
+    return _gc_wick_contraction_with_stats(args_nc, Int(E); kwargs...)
 end
 
 ######################
@@ -265,7 +265,7 @@ end
 function _production_wick_pairings(
     args_nc::Vector{Field{S}}, ::Val{E}, ::Val{E2}; kwargs...
 ) where {S<:Statistics,E,E2}
-    return _production_wick_pairings(args_nc, E; kwargs...)
+    return _production_wick_pairings(args_nc, Int(E); kwargs...)
 end
 
 function make_diagram_pair(
@@ -313,9 +313,7 @@ function wick_contraction!(
     return nothing
 end
 
-function _wick_contraction(
-    a::QAdd{C,S}, E::Int; kwargs...
-) where {C<:Number,S<:Statistics}
+function _wick_contraction(a::QAdd{C,S}, E::Int; kwargs...) where {C<:Number,S<:Statistics}
     args = terms(a)
     @assert all(number_of_propagators(arg) == E for arg in args)
 
@@ -328,9 +326,7 @@ function _wick_contraction(
     return diagrams
 end
 
-function _wick_contraction(
-    a::QMul{C,S}, E::Int; kwargs...
-) where {C<:Number,S<:Statistics}
+function _wick_contraction(a::QMul{C,S}, E::Int; kwargs...) where {C<:Number,S<:Statistics}
     @assert is_conserved(a)
     @assert is_physical(a)
     @assert number_of_propagators(a) == E
@@ -345,27 +341,27 @@ end
 function _wick_contraction(
     a::QAdd{C,S}, ::Val{E}, ::Val{E2}; kwargs...
 ) where {C<:Number,S<:Statistics,E,E2}
-    return _wick_contraction(a, E; kwargs...)
+    return _wick_contraction(a, Int(E); kwargs...)
 end
 
 function _wick_contraction(
     a::QMul{C,S}, ::Val{E}, ::Val{E2}; kwargs...
 ) where {C<:Number,S<:Statistics,E,E2}
-    return _wick_contraction(a, E; kwargs...)
+    return _wick_contraction(a, Int(E); kwargs...)
 end
 
 function _wick_contraction(
     a::QAdd{C,S}, ::Val{E}; kwargs...
 ) where {C<:Number,S<:Statistics,E}
     @assert is_bulk(a) "The private two-argument _wick_contraction entry point is for vacuum terms"
-    return _wick_contraction(a, E; kwargs...)
+    return _wick_contraction(a, Int(E); kwargs...)
 end
 
 function _wick_contraction(
     a::QMul{C,S}, ::Val{E}; kwargs...
 ) where {C<:Number,S<:Statistics,E}
     @assert is_bulk(a) "The private two-argument _wick_contraction entry point is for vacuum terms"
-    return _wick_contraction(a, E; kwargs...)
+    return _wick_contraction(a, Int(E); kwargs...)
 end
 
 @inline function _wick_contraction(
@@ -425,12 +421,12 @@ end
 function wick_contraction(
     in_out::QMul{CI,S}, L::AbstractSingleInteraction{CL,S}, ::Val{O}, ::Val{E}; kwargs...
 ) where {CI<:Number,CL<:Number,S<:Statistics,O,E}
-    return wick_contraction(in_out, L, O, E; kwargs...)
+    return wick_contraction(in_out, L, Int(O), Int(E); kwargs...)
 end
 function wick_contraction(
     in_out::QMul{CI,S}, L::AbstractSingleInteraction{CL,S}, ::Val{O}; kwargs...
 ) where {CI<:Number,CL<:Number,S<:Statistics,O}
-    return wick_contraction(in_out, L, O; kwargs...)
+    return wick_contraction(in_out, L, Int(O); kwargs...)
 end
 
 function wick_contraction(
@@ -454,9 +450,7 @@ function wick_contraction(
         idxs = indices_from_counts(coefficients)
         diagrams = if allequal(idxs)
             idx = first(idxs)
-            wick_contraction(
-                in_out, L_args[idx], O, E; simplify=simplify[idx], kwargs...
-            )
+            wick_contraction(in_out, L_args[idx], O, E; simplify=simplify[idx], kwargs...)
         else
             mult = Combinatorics.multinomial(coefficients...)
             qadd = mult * prod(L_args[j](i).lagrangian for (i, j) in enumerate(idxs))
@@ -469,19 +463,16 @@ function wick_contraction(
     return pairs
 end
 function wick_contraction(
-    in_out::QMul{CI,S},
-    Ls::LagrangianSum{CL,S},
-    O::Int;
-    simplify::Vector{Bool},
-    kwargs...,
+    in_out::QMul{CI,S}, Ls::LagrangianSum{CL,S}, O::Int; simplify::Vector{Bool}, kwargs...
 ) where {CI<:Number,CL<:Number,S<:Statistics}
+    O > 0 || throw(ArgumentError("perturbation order must be positive, got $O"))
     ps = parameters(Ls)
     exponents = Combinatorics.multiexponents(length(Ls), O)
     L_args = arguments(Ls)
 
     pairs = map(exponents) do coefficients
         idxs = indices_from_counts(coefficients)
-        total_half_edges = sum(_fields_per_vertex(L_args[idx]) for idx in idxs) + 2
+        total_half_edges = sum(_uniform_vertex_arity(L_args[idx]) for idx in idxs) + 2
         iseven(total_half_edges) || throw(
             ArgumentError(
                 "order $O sector cannot form a two-point function (odd half-edge count $total_half_edges)",
@@ -512,14 +503,10 @@ function wick_contraction(
     simplify::Vector{Bool},
     kwargs...,
 ) where {CI<:Number,CL<:Number,S<:Statistics,O,E}
-    return wick_contraction(in_out, Ls, O, E; simplify, kwargs...)
+    return wick_contraction(in_out, Ls, Int(O), Int(E); simplify, kwargs...)
 end
 function wick_contraction(
-    in_out::QMul{CI,S},
-    Ls::LagrangianSum{CL,S},
-    ::Val{O};
-    simplify::Vector{Bool},
-    kwargs...,
+    in_out::QMul{CI,S}, Ls::LagrangianSum{CL,S}, ::Val{O}; simplify::Vector{Bool}, kwargs...
 ) where {CI<:Number,CL<:Number,S<:Statistics,O}
-    return wick_contraction(in_out, Ls, O; simplify, kwargs...)
+    return wick_contraction(in_out, Ls, Int(O); simplify, kwargs...)
 end

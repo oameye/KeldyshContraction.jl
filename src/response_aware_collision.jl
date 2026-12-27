@@ -36,9 +36,7 @@ const ResponseAwareKineticExpression{C,S,Ctx} = ContextExpression{
 }
 
 function _lower_response_aware_kinetic_term(
-    graph::ResponseAwareWignerDiagram{S,Ctx},
-    contribution::WignerContribution{C},
-    ::Type{D},
+    graph::ResponseAwareWignerDiagram{S,Ctx}, contribution::WignerContribution{C}, ::Type{D}
 ) where {C<:Number,D<:Number,S<:Statistics,Ctx<:AbstractWignerContext}
     response_index = response_edge_index(graph.composite)
     source_edges = contractions(coordinate_diagram(graph))

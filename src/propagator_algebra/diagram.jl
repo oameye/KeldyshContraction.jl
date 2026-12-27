@@ -56,7 +56,6 @@ Base.:(==)(d1::Diagram{S}, d2::Diagram{S}) where {S} = isequal(d1, d2)
 Base.hash(d::Diagram, h::UInt) = hash(d.cached_hash, h)
 contractions(d::Diagram) = d.contractions
 topology(d::Diagram) = d.topology
-topology_length(x::Int) = max(0, x - 4) # TODO review this
 
 Base.isempty(d::Diagram) = isempty(d.contractions)
 
@@ -94,7 +93,9 @@ function Diagrams{C,S}() where {C<:Number,S<:Statistics}
     return Diagrams{C,S}(Dict{Diagram{S},C}())
 end
 
-function Diagrams(diagrams::Vector{Diagram{S}}, prefactor::C) where {C<:Number,S<:Statistics}
+function Diagrams(
+    diagrams::Vector{Diagram{S}}, prefactor::C
+) where {C<:Number,S<:Statistics}
     value = _simplify(prefactor)
     dict = Dict{Diagram{S},C}(d => value for d in diagrams)
     return Diagrams{C,S}(dict)
@@ -104,8 +105,7 @@ function Diagrams(
     contractions::Vector{Vector{Contraction{S}}}, prefactor::C, ::Val{E}, ::Val{E2}
 ) where {C<:Number,S<:Statistics,E,E2}
     @assert !isempty(contractions) "Contraction vector must not be empty"
-    c = first(contractions)
-    @assert length(c) == E "The supplied Val{edges} must match the contraction count"
+    @assert all(cn -> length(cn) == E, contractions) "The supplied Val{edges} must match the contraction count"
 
     D = diagram_coefficient_type(C)
     imag_factor = convert(D, im^E)
@@ -375,10 +375,14 @@ Keldysh component, orientation, regularisation, and propagator type. `Diagram.to
 different contract: it identifies the undirected bulk multigraph up to isomorphism, independently
 of physical edge colors (see `topology_signature`).
 """
-canonical_topology(edges::AbstractVector{Edge{S}}) where {S<:Statistics} =
-    topology_signature(edges)
-canonical_topology(edges::AbstractVector{Edge{S}}, ::Val{E2}) where {S<:Statistics,E2} =
-    topology_signature(edges)
+function canonical_topology(edges::AbstractVector{Edge{S}}) where {S<:Statistics}
+    return topology_signature(edges)
+end
+function canonical_topology(
+    edges::AbstractVector{Edge{S}}, ::Val{E2}
+) where {S<:Statistics,E2}
+    return topology_signature(edges)
+end
 
 function topologies(ds::Diagrams{C,S}) where {C<:Number,S<:Statistics}
     terms = collect(keys(ds.diagrams))

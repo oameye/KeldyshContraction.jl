@@ -202,19 +202,23 @@ statistics(::InteractionLagrangian{C,S}) where {C,S} = S
 statistics(::ChargedInteractionLagrangian{C,S}) where {C,S} = S
 
 function _production_wick_pairings(
-    args_nc::Vector{Field{Mixed}}, E::Int; regularise=true, _set_reg_to_zero=false, simplify=false
+    args_nc::Vector{Field{Mixed}},
+    E::Int;
+    regularise=true,
+    _set_reg_to_zero=false,
+    simplify=false,
 )
-    return _wick_contraction_grouped(
-        args_nc, E; regularise, _set_reg_to_zero, simplify
-    )
+    return _wick_contraction_grouped(args_nc, E; regularise, _set_reg_to_zero, simplify)
 end
 
 function _direct_onepi_wick_pairings(
-    args_nc::Vector{Field{Mixed}}, E::Int; regularise=true, _set_reg_to_zero=false, simplify=false
+    args_nc::Vector{Field{Mixed}},
+    E::Int;
+    regularise=true,
+    _set_reg_to_zero=false,
+    simplify=false,
 )
-    pairings = _wick_contraction_grouped(
-        args_nc, E; regularise, _set_reg_to_zero, simplify
-    )
+    pairings = _wick_contraction_grouped(args_nc, E; regularise, _set_reg_to_zero, simplify)
     filter!(entry -> is_irreducible(first(entry).contractions), pairings)
     return pairings
 end
