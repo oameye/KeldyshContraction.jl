@@ -777,7 +777,7 @@ end
 function Base.show(io::IO, j::WignerPhaseSpaceJet)
     write(
         io,
-        "WignerPhaseSpaceJet(val=",
+        "WignerJet(val=",
         string(j.value),
         ", ∂X=",
         string(j.dX),
@@ -791,7 +791,7 @@ end
 function Base.show(io::IO, ::MIME"text/plain", j::WignerPhaseSpaceJet)
     write(
         io,
-        "WignerPhaseSpaceJet\n  value: ",
+        "WignerJet\n  value: ",
         string(j.value),
         "\n  ∂X:    ",
         string(j.dX),

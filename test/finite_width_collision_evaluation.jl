@@ -167,7 +167,8 @@ end
         @test !Base.isexported(KC, name)
         @test !Base.ispublic(KC, name)
     end
-    for name in (:evaluate, :FixedFrequency, :resolved_only)
+    @test Base.isexported(KC, :evaluate)
+    for name in (:Lorentzian, :AbstractSpectralModel, :resolved_only)
         @test !Base.isexported(KC, name)
         @test Base.ispublic(KC, name)
     end
