@@ -12,6 +12,20 @@ struct FieldFamily{S<:Statistics}
     indices::FieldIndices
     stats::FieldStatistics.T
     self_conjugate::Bool
+    charge::Int
+
+    function FieldFamily{S}(
+        name::Symbol,
+        indices::FieldIndices,
+        stats::FieldStatistics.T,
+        self_conjugate::Bool,
+        charge::Int,
+    ) where {S<:Statistics}
+        self_conjugate &&
+            charge != 0 &&
+            throw(ArgumentError("real/self-conjugate fields must have charge 0, got $charge"))
+        return new{S}(name, indices, stats, self_conjugate, charge)
+    end
 end
 
 default_field_statistics(::Type{Boson}) = FieldStatistics.Bosonic
@@ -29,29 +43,45 @@ promote_statistics(::Type{<:Statistics}, ::Type{<:Statistics}) = Mixed
 
 promote_family(::Type{S}, f::FieldFamily{S}) where {S<:Statistics} = f
 function promote_family(::Type{Mixed}, f::FieldFamily{S}) where {S<:Statistics}
-    return FieldFamily{Mixed}(f.name, f.indices, f.stats, f.self_conjugate)
+    return FieldFamily{Mixed}(f.name, f.indices, f.stats, f.self_conjugate, f.charge)
 end
 
 function FieldFamily{S}(
-    name::Symbol, indices::FieldIndices, stats::FieldStatistics.T
+    name::Symbol, indices::FieldIndices, stats::FieldStatistics.T, self_conjugate::Bool
 ) where {S<:Statistics}
-    return FieldFamily{S}(name, indices, stats, false)
+    return FieldFamily{S}(name, indices, stats, self_conjugate, self_conjugate ? 0 : 1)
 end
 function FieldFamily{S}(
-    name::Symbol, indices::FieldIndices; self_conjugate::Bool=false
+    name::Symbol, indices::FieldIndices, stats::FieldStatistics.T
 ) where {S<:Statistics}
-    return FieldFamily{S}(name, indices, default_field_statistics(S), self_conjugate)
+    return FieldFamily{S}(name, indices, stats, false, 1)
 end
-function FieldFamily{S}(name::Symbol; self_conjugate::Bool=false) where {S<:Statistics}
-    return FieldFamily{S}(name, FieldIndices(), default_field_statistics(S), self_conjugate)
+function FieldFamily{S}(
+    name::Symbol,
+    indices::FieldIndices;
+    self_conjugate::Bool=false,
+    real::Bool=self_conjugate,
+    charge::Int=(real ? 0 : 1),
+) where {S<:Statistics}
+    return FieldFamily{S}(name, indices, default_field_statistics(S), real, charge)
+end
+function FieldFamily{S}(
+    name::Symbol;
+    self_conjugate::Bool=false,
+    real::Bool=self_conjugate,
+    charge::Int=(real ? 0 : 1),
+) where {S<:Statistics}
+    return FieldFamily{S}(name, FieldIndices(), default_field_statistics(S), real, charge)
 end
 function FieldFamily(
     name::Symbol,
     ::Type{S};
     indices::FieldIndices=FieldIndices(),
     self_conjugate::Bool=false,
+    real::Bool=self_conjugate,
+    charge::Int=(real ? 0 : 1),
 ) where {S<:Statistics}
-    return FieldFamily{S}(name, indices, default_field_statistics(S), self_conjugate)
+    return FieldFamily{S}(name, indices, default_field_statistics(S), real, charge)
 end
 
 """
@@ -85,12 +115,15 @@ is_bosonic(f::FieldFamily) = field_statistics(f) === FieldStatistics.Bosonic
 is_fermionic(f::FieldFamily) = field_statistics(f) === FieldStatistics.Fermionic
 """Return whether a field family or field is self-conjugate (`bar(φ) == φ`)."""
 is_self_conjugate(f::FieldFamily) = f.self_conjugate
+"""Return the U(1) charge carried by a field family (`0` for real/self-conjugate fields)."""
+field_charge(f::FieldFamily) = f.charge
 
 function Base.isequal(a::FieldFamily{S}, b::FieldFamily{S}) where {S<:Statistics}
     return isequal(name(a), name(b)) &&
            isequal(field_indices(a), field_indices(b)) &&
            field_statistics(a) === field_statistics(b) &&
-           is_self_conjugate(a) == is_self_conjugate(b)
+           is_self_conjugate(a) == is_self_conjugate(b) &&
+           field_charge(a) == field_charge(b)
 end
 Base.:(==)(a::FieldFamily{S}, b::FieldFamily{S}) where {S<:Statistics} = isequal(a, b)
 function Base.isless(a::FieldFamily{S}, b::FieldFamily{S}) where {S<:Statistics}
@@ -99,7 +132,9 @@ function Base.isless(a::FieldFamily{S}, b::FieldFamily{S}) where {S<:Statistics}
         return isless(field_indices(a), field_indices(b))
     field_statistics(a) === field_statistics(b) ||
         return Int(field_statistics(a)) < Int(field_statistics(b))
-    return is_self_conjugate(a) < is_self_conjugate(b)
+    is_self_conjugate(a) == is_self_conjugate(b) ||
+        return is_self_conjugate(a) < is_self_conjugate(b)
+    return field_charge(a) < field_charge(b)
 end
 
 #########################
@@ -338,23 +373,61 @@ Base.zero(::Type{Field{S}}) where {S<:Statistics} = QMul{Int,S}(0, Field{S}[])
 
 """
     @qfields name::Statistics ...
+    @qfields name::Boson(real=true) name2::Boson(charge=2) ...
 
-Declare physical [`FieldFamily`](@ref) bindings for bosonic or fermionic fields.
+Declare physical [`FieldFamily`](@ref) bindings for bosonic or fermionic fields, with
+optional `real=true` (self-conjugate) and `charge=k` attributes.
 """
 macro qfields(qs...)
     defs = map(qs) do q
         q isa Expr && q.head == :(::) && length(q.args) == 2 ||
             throw(ArgumentError("expected field declaration of the form name::Statistics"))
 
-        fname, statistics_expr = q.args
+        fname, spec = q.args
         fname isa Symbol || throw(ArgumentError("field family name must be a symbol"))
-        statistics_expr isa Symbol || throw(
-            ArgumentError(
-                "@qfields declares families only; construct components with family[Classical] or family[Quantum]",
-            ),
-        )
-
-        return :($(esc(fname)) = FieldFamily{$(esc(statistics_expr))}($(QuoteNode(fname))))
+        if spec isa Symbol
+            return :($(esc(fname)) = FieldFamily{$(esc(spec))}($(QuoteNode(fname))))
+        elseif spec isa Expr && spec.head === :call
+            stat_sym = spec.args[1]
+            stat_sym isa Symbol || throw(
+                ArgumentError(
+                    "expected statistics type Boson or Fermion in @qfields, got $stat_sym"
+                ),
+            )
+            kwargs = Expr[]
+            for arg in spec.args[2:end]
+                if arg isa Expr && arg.head === :parameters
+                    for kw in arg.args
+                        kw isa Expr && kw.head === :kw ||
+                            throw(ArgumentError("invalid keyword option $kw in @qfields"))
+                        push!(kwargs, Expr(:kw, kw.args[1], esc(kw.args[2])))
+                    end
+                elseif arg isa Expr && arg.head === :kw
+                    push!(kwargs, Expr(:kw, arg.args[1], esc(arg.args[2])))
+                elseif arg isa Expr && arg.head === :(=)
+                    push!(kwargs, Expr(:kw, arg.args[1], esc(arg.args[2])))
+                else
+                    throw(
+                        ArgumentError(
+                            "@qfields options must be keyword assignments like `(real=true)` or `(charge=2)`, got $arg",
+                        ),
+                    )
+                end
+            end
+            call = Expr(
+                :call,
+                :(FieldFamily{$(esc(stat_sym))}),
+                Expr(:parameters, kwargs...),
+                QuoteNode(fname),
+            )
+            return :($(esc(fname)) = $call)
+        else
+            throw(
+                ArgumentError(
+                    "@qfields declares families only; construct components with family[Classical] or family[Quantum]",
+                ),
+            )
+        end
     end
 
     names = map(q -> esc(q.args[1]), qs)

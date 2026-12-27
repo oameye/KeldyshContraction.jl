@@ -3,6 +3,11 @@ import KeldyshContraction as KC
 
 const EXPECTED_EXPORTS = Set{Symbol}([
     Symbol("@qfields"),
+    Symbol("@params"),
+    Symbol("@cfields"),
+    Symbol("@coords"),
+    Symbol("@dims"),
+    Symbol("@indices"),
     :FieldFamily,
     :Field,
     :Boson,
@@ -14,6 +19,14 @@ const EXPECTED_EXPORTS = Set{Symbol}([
     :Two,
     :bar,
     :partial,
+    :substitute,
+    :coherent_action,
+    :lindblad_action,
+    :contour_action,
+    :keldysh_rotate,
+    :propagator,
+    :self_energy,
+    :twopi_action,
     :InteractionLagrangian,
     :ChargedInteractionLagrangian,
     :NonLocalVertex,
@@ -96,6 +109,31 @@ const EXPECTED_PUBLIC = Set{Symbol}([
     :MatsubaraKeldyshBlock,
     :langreth_product,
     :langreth_convolution,
+    :QExpr,
+    :DimPoly,
+    :AbstractIndexSpace,
+    :IndexSpace,
+    :SpinSpace,
+    :PauliSpace,
+    :AbstractTensor,
+    :Delta,
+    :Epsilon,
+    :Pauli,
+    :SUNGenerator,
+    :TensorExpr,
+    :contract_tensors,
+    :Kernel,
+    :AbstractKeldyshBasis,
+    :DefaultBasis,
+    :SymmetricRAK,
+    :AsymmetricRAK,
+    :LarkinOvchinnikov,
+    :MajoranaRAK,
+    :shift,
+    :large_n_order,
+    :WeightedFourierDiagrams,
+    :SymbolicTwoPIAction,
+    :SymbolicTwoPISelfEnergy,
 ])
 
 @testset "exact public API manifest" begin
@@ -106,7 +144,7 @@ const EXPECTED_PUBLIC = Set{Symbol}([
 
     @test exported == EXPECTED_EXPORTS
     @test qualified_public == EXPECTED_PUBLIC
-    @test length(all_public) == 91
+    @test length(all_public) == length(EXPECTED_EXPORTS) + length(EXPECTED_PUBLIC)
 
     # Internal IR types and legacy verbose names are strictly private.
     for sym in (

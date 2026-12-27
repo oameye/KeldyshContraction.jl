@@ -47,10 +47,14 @@ end
 """Statistics sign `σ` in the unified relation `F = 1 + 2σ n`."""
 occupation_statistics_sign(::Type{Boson}) = Int8(1)
 occupation_statistics_sign(::Type{Fermion}) = Int8(-1)
+occupation_statistics_sign(family::FieldFamily) = is_bosonic(family) ? Int8(1) : Int8(-1)
 
 """Exact collision normalization `σ/2` relating `I_package` to `C_n`."""
 function occupation_collision_factor(::Type{S}) where {S<:Statistics}
     return Int(occupation_statistics_sign(S)) // 2
+end
+function occupation_collision_factor(family::FieldFamily)
+    return Int(occupation_statistics_sign(family)) // 2
 end
 
 """Substitute every statistical atom according to `F = 1 + 2σ n`."""
@@ -59,10 +63,10 @@ function occupation_substitute(
 ) where {C<:Number,S<:Statistics}
     D = promote_type(C, Rational{Int})
     out = zero(OccupationPolynomial{D,S})
-    _, slope = statistical_occupation_coefficients(S)
     for (monomial, coefficient) in polynomial
         partial = one(OccupationPolynomial{D,S})
         for atom in monomial
+            _, slope = statistical_occupation_coefficients(atom.family)
             occupation_atom = OccupationAtom{S}(atom.family, atom.momentum)
             affine =
                 one(OccupationPolynomial{D,S}) +
@@ -86,5 +90,14 @@ function occupation_collision_polynomial(
     expanded = occupation_substitute(polynomial)
     D = promote_type(C, Rational{Int})
     factor = convert(D, occupation_collision_factor(S))
+    return factor * expanded
+end
+
+function occupation_collision_polynomial(
+    polynomial::StatisticalPolynomial{C,S}, target::FieldFamily{S}
+) where {C<:Number,S<:Statistics}
+    expanded = occupation_substitute(polynomial)
+    D = promote_type(C, Rational{Int})
+    factor = convert(D, occupation_collision_factor(target))
     return factor * expanded
 end

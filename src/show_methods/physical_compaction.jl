@@ -153,8 +153,8 @@ function _physical_basis_occupation_string(
     valid || return _expanded_polynomial_parts(polynomial, basis, external, latex, D)
 
     n = length(atoms)
-    sigma = Int(occupation_statistics_sign(S))
     for variable in 0:(n - 1)
+        sigma_var = Int(occupation_statistics_sign(atoms[variable + 1].family))
         bit = 1 << variable
         for mask in 0:((1 << n) - 1)
             iszero(mask & bit) || continue
@@ -162,7 +162,7 @@ function _physical_basis_occupation_string(
             i1 = (mask | bit) + 1
             a0 = coefficients[i0]
             a1 = coefficients[i1]
-            coefficients[i0] = a1 - sigma * a0
+            coefficients[i0] = a1 - sigma_var * a0
             coefficients[i1] = a0
         end
     end
@@ -176,9 +176,10 @@ function _physical_basis_occupation_string(
         factors = String[]
         for (index, atom) in enumerate(atoms)
             gain = !iszero(state & (1 << (index - 1)))
+            sigma_atom = Int(occupation_statistics_sign(atom.family))
             push!(
                 factors,
-                _occupation_literal_string(atom, gain, basis, external, latex, sigma),
+                _occupation_literal_string(atom, gain, basis, external, latex, sigma_atom),
             )
         end
         push!(rendered, _term_string(coefficient, factors, latex))

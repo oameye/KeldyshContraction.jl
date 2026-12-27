@@ -508,7 +508,7 @@ function _finite_width_occupation_polynomial(
         finite_width_source_term(term), target, include_external
     )
     polynomial = StatisticalPolynomial{C,S}([statistical => coefficient])
-    return occupation_collision_polynomial(polynomial)
+    return occupation_collision_polynomial(polynomial, target)
 end
 
 function _append_finite_width_occupation_component!(

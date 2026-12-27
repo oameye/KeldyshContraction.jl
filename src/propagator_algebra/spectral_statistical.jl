@@ -326,6 +326,9 @@ end
 """Affine coefficients `(offset, slope)` in `F = offset + slope*n`."""
 statistical_occupation_coefficients(::Type{Boson}) = (Int8(1), Int8(2))
 statistical_occupation_coefficients(::Type{Fermion}) = (Int8(1), Int8(-2))
+function statistical_occupation_coefficients(family::FieldFamily)
+    return is_bosonic(family) ? (Int8(1), Int8(2)) : (Int8(1), Int8(-2))
+end
 
 function statistical_from_occupation(::Type{S}, n::N) where {S<:Statistics,N<:Number}
     offset, slope = statistical_occupation_coefficients(S)
