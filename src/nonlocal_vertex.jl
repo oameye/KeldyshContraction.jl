@@ -791,16 +791,10 @@ function _contract_nonlocal_component!(
                 completion.port_edges, lookup, E
             )
             passes_wick_filters(contractions_vec) || continue
-            coeff = _simplify(term_prefactor * (Int(init_sign) * Int(completion.weight)))
+            signed_weight = init_sign == 1 ? completion.weight : -completion.weight
+            coeff = _simplify(term_prefactor * convert(CD, signed_weight))
             _route_and_push_nonlocal_pairing!(
-                out,
-                contractions_vec,
-                edge_local_slots,
-                vertex_legs,
-                L.kernel,
-                O,
-                E,
-                coeff,
+                out, contractions_vec, edge_local_slots, vertex_legs, L.kernel, O, E, coeff
             )
         end
     end

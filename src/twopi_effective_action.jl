@@ -1,4 +1,6 @@
 const _UNINDEXED_EDGE_SLOT = InternalIndex(:_, :none)
+const _EMPTY_EDGE_INDICES = Tuple{InternalIndex,InternalIndex}[]
+const _EMPTY_INDEX_TENSOR = IndexTensor()
 
 """Formal full-propagator vacuum diagram used inside the 2PI effective action."""
 struct TwoPIDiagram{S<:Statistics}
@@ -13,11 +15,7 @@ function TwoPIDiagram(
     contractions::Vector{Contraction{S}}, topology::Vector{Int}
 ) where {S<:Statistics}
     return TwoPIDiagram{S}(
-        contractions,
-        topology,
-        Tuple{InternalIndex,InternalIndex}[],
-        IndexTensor(),
-        hash(contractions),
+        contractions, topology, _EMPTY_EDGE_INDICES, _EMPTY_INDEX_TENSOR, hash(contractions)
     )
 end
 
@@ -70,10 +68,18 @@ function _twopi_cut_edge_tensor(
     cut_index::Int,
     ext_out::InternalIndex,
     ext_in::InternalIndex;
+    reversed::Bool=false,
     dimension::Symbol=:N,
     dimension_value::Int=0,
 )::IndexTensor
-    isempty(d.edge_indices) && return IndexTensor(FlavorPolynomial(1, dimension))
+    if isempty(d.edge_indices)
+        isempty(d.contractions) || throw(
+            ArgumentError(
+                "cannot differentiate unindexed TwoPIDiagram with $(length(d.contractions)) contractions",
+            ),
+        )
+        return IndexTensor(FlavorPolynomial(1, dimension))
+    end
     tensor = d.vertex_tensor
     contracted = InternalIndex[]
     for (k, (o_idx, i_idx)) in enumerate(d.edge_indices)
@@ -82,11 +88,13 @@ function _twopi_cut_edge_tensor(
         push!(contracted, i_idx)
         if k == cut_index
             # In Σ_{row, col} ∝ δΓ₂ / δG_{col, row}, cut.in carries row (ext_out)
-            # and cut.out carries column (ext_in).
+            # and cut.out carries column (ext_in); for a reversed cut (rev_cut),
+            # endpoints swap so cut.out carries row (ext_out) and cut.in carries column (ext_in).
+            row_idx, col_idx = reversed ? (o_idx, i_idx) : (i_idx, o_idx)
             tensor =
                 tensor *
-                IndexTensor(KroneckerDelta(i_idx, ext_out), dimension) *
-                IndexTensor(KroneckerDelta(o_idx, ext_in), dimension)
+                IndexTensor(KroneckerDelta(row_idx, ext_out), dimension) *
+                IndexTensor(KroneckerDelta(col_idx, ext_in), dimension)
         else
             tensor = tensor * IndexTensor(KroneckerDelta(o_idx, i_idx), dimension)
         end

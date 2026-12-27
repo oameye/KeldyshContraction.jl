@@ -933,8 +933,11 @@ function _index_occurs_in_monomial(
         (isequal(d.first, target) || isequal(d.second, target)) && return true
     end
     @inbounds for e in epsilons
-        (isequal(e.first, target) || isequal(e.second, target) || isequal(e.third, target)) &&
-            return true
+        (
+            isequal(e.first, target) ||
+            isequal(e.second, target) ||
+            isequal(e.third, target)
+        ) && return true
     end
     @inbounds for p in paulis
         (isequal(p.axis, target) || isequal(p.row, target) || isequal(p.col, target)) &&
@@ -956,12 +959,12 @@ function _try_contract_delta!(
     for i in eachindex(deltas)
         d = deltas[i]
         if isequal(d.first, d.second)
-            if _index_occurs_in_monomial(d.first, deltas, i, canon_eps, paulis)
+            if !(d.first in contracted_set) ||
+                _index_occurs_in_monomial(d.first, deltas, i, canon_eps, paulis)
                 rem_deltas = KroneckerDelta[deltas[j] for j in eachindex(deltas) if j != i]
                 push!(worklist, (IndexMonomial(rem_deltas, canon_eps, paulis), c))
                 return true
             end
-            d.first in contracted_set || continue
             rem_deltas = KroneckerDelta[deltas[j] for j in eachindex(deltas) if j != i]
             dim_factor = _space_dimension(d.first.space, dimension, dimension_value)
             push!(worklist, (IndexMonomial(rem_deltas, canon_eps, paulis), c * dim_factor))

@@ -1089,7 +1089,8 @@ function _build_edge_indexed_twopi_diagram(
     for (rank, v) in enumerate(verts)
         v_out_legs = InternalIndex[t[4] for t in out_tagged[v]]
         v_in_legs = InternalIndex[t[4] for t in in_tagged[v]]
-        vertex_tensor = vertex_tensor * _vertex_tensor(model, S, v_out_legs, v_in_legs, rank)
+        vertex_tensor =
+            vertex_tensor * _vertex_tensor(model, S, v_out_legs, v_in_legs, rank)
     end
 
     return TwoPIDiagram(copy(edges), copy(twopi_topology(d)), edge_indices, vertex_tensor)
@@ -1113,12 +1114,31 @@ function contract_internal_indices(
         push!(out, IndexedDiagramTerm{D,C}(indexed_diag, coeff, tensor))
     end
     return IndexedTwoPIEffectiveAction{D,C,S}(
-        IndexedDiagrams{D,C}(out), Γ.order, Γ.parameter, copy(Γ.families), dim, dim_val, space
+        IndexedDiagrams{D,C}(out),
+        Γ.order,
+        Γ.parameter,
+        copy(Γ.families),
+        dim,
+        dim_val,
+        space,
     )
 end
 
+function _factor_indexed_tensor(
+    ::Type{C}, weighted::IndexTensor
+)::Tuple{C,IndexTensor} where {C<:Number}
+    iszero(weighted) && return zero(C), weighted
+    monomials = sort!(collect(keys(weighted.terms)))
+    first_poly = weighted.terms[first(monomials)]
+    max_deg = maximum(keys(first_poly.coeffs))
+    lead_c = first_poly.coeffs[max_deg]
+    scalar = convert(C, lead_c)
+    inv_lead = inv(lead_c)
+    return scalar, inv_lead * weighted
+end
+
 function _accumulate_indexed_twopi_cut!(
-    acc::Dict{Tuple{TwoPISelfEnergyDiagram{S},IndexTensor},C},
+    acc::Dict{TwoPISelfEnergyDiagram{S},Tuple{C,IndexTensor}},
     vacuum::TwoPIDiagram{S},
     cut_index::Int,
     cut::Contraction{S},
@@ -1129,7 +1149,8 @@ function _accumulate_indexed_twopi_cut!(
     ext_out::InternalIndex,
     ext_in::InternalIndex,
     dimension::Symbol,
-    dimension_value::Int,
+    dimension_value::Int;
+    reversed::Bool=false,
 ) where {C<:Number,S<:Statistics}
     open_diagram, endpoint_sign = _twopi_canonical_cut(
         twopi_contractions(vacuum), cut_index, cut
@@ -1141,16 +1162,31 @@ function _accumulate_indexed_twopi_cut!(
         _twopi_nambu_internal_is_physical(open_diagram.contractions) || return nothing
     end
     cut_tensor = _twopi_cut_edge_tensor(
-        vacuum, cut_index, ext_out, ext_in; dimension, dimension_value
+        vacuum, cut_index, ext_out, ext_in; reversed, dimension, dimension_value
     )
     iszero(cut_tensor) && return nothing
-    key = (open_diagram, cut_tensor)
     contribution = _simplify(prefactor * endpoint_sign)
-    combined = _simplify(get(acc, key, zero(C)) + contribution)
-    if iszero(combined)
-        delete!(acc, key)
+    iszero(contribution) && return nothing
+    existing = get(acc, open_diagram, nothing)
+    if existing === nothing
+        acc[open_diagram] = (contribution, cut_tensor)
     else
-        acc[key] = combined
+        c0, t0 = existing
+        if isequal(t0, cut_tensor)
+            combined = _simplify(c0 + contribution)
+            if iszero(combined)
+                delete!(acc, open_diagram)
+            else
+                acc[open_diagram] = (combined, t0)
+            end
+        else
+            weighted = c0 * t0 + contribution * cut_tensor
+            if iszero(weighted)
+                delete!(acc, open_diagram)
+            else
+                acc[open_diagram] = _factor_indexed_tensor(C, weighted)
+            end
+        end
     end
     return nothing
 end
@@ -1168,7 +1204,7 @@ function _resolve_indexed_twopi_target(
     end
     fam = S === Mixed ? promote_family(Mixed, target) : target
     fam in iΓ.families || throw(
-        ArgumentError("target field family is not present in IndexedTwoPIEffectiveAction")
+        ArgumentError("target field family is not present in IndexedTwoPIEffectiveAction"),
     )
     return fam
 end
@@ -1194,14 +1230,18 @@ function twopi_self_energy(
         ),
     )
     selected = _resolve_indexed_twopi_target(iΓ, target)
-    deriv_factor = _nambu_derivative_factor(selected, C)
+    deriv_factor = if channel === :normal
+        _twopi_derivative_factor(S, selected, C)
+    else
+        _nambu_derivative_factor(selected, C)
+    end
     bosonic_target = is_bosonic(selected)
     self_conj = is_self_conjugate(selected)
     swap_sign = bosonic_target ? Int8(1) : Int8(-1)
     ext_out = InternalIndex(:a, iΓ.space)
     ext_in = InternalIndex(:b, iΓ.space)
 
-    acc = Dict{Tuple{TwoPISelfEnergyDiagram{S},IndexTensor},C}()
+    acc = Dict{TwoPISelfEnergyDiagram{S},Tuple{C,IndexTensor}}()
     for term in iΓ
         vacuum = term.diagram
         coefficient = term.coefficient
@@ -1225,7 +1265,8 @@ function twopi_self_energy(
                         ext_out,
                         ext_in,
                         iΓ.dimension,
-                        iΓ.dimension_value,
+                        iΓ.dimension_value;
+                        reversed=false,
                     )
                     rev_cut = Contraction(cut.in, cut.out)
                     _accumulate_indexed_twopi_cut!(
@@ -1240,7 +1281,8 @@ function twopi_self_energy(
                         ext_out,
                         ext_in,
                         iΓ.dimension,
-                        iΓ.dimension_value,
+                        iΓ.dimension_value;
+                        reversed=true,
                     )
                 elseif channel === :normal_transpose
                     base = _simplify(deriv_factor * coefficient * swap_sign)
@@ -1257,7 +1299,8 @@ function twopi_self_energy(
                         ext_out,
                         ext_in,
                         iΓ.dimension,
-                        iΓ.dimension_value,
+                        iΓ.dimension_value;
+                        reversed=true,
                     )
                     _accumulate_indexed_twopi_cut!(
                         acc,
@@ -1271,7 +1314,8 @@ function twopi_self_energy(
                         ext_out,
                         ext_in,
                         iΓ.dimension,
-                        iΓ.dimension_value,
+                        iΓ.dimension_value;
+                        reversed=false,
                     )
                 end
             elseif channel === :normal
@@ -1289,7 +1333,8 @@ function twopi_self_energy(
                     ext_out,
                     ext_in,
                     iΓ.dimension,
-                    iΓ.dimension_value,
+                    iΓ.dimension_value;
+                    reversed=false,
                 )
             elseif channel === :normal_transpose
                 kind === :normal || continue
@@ -1307,7 +1352,8 @@ function twopi_self_energy(
                     ext_out,
                     ext_in,
                     iΓ.dimension,
-                    iΓ.dimension_value,
+                    iΓ.dimension_value;
+                    reversed=true,
                 )
             elseif channel === :anomalous
                 kind === :anomalous_bar || continue
@@ -1324,7 +1370,8 @@ function twopi_self_energy(
                     ext_out,
                     ext_in,
                     iΓ.dimension,
-                    iΓ.dimension_value,
+                    iΓ.dimension_value;
+                    reversed=false,
                 )
                 rev_cut = Contraction(cut.in, cut.out)
                 _accumulate_indexed_twopi_cut!(
@@ -1339,7 +1386,8 @@ function twopi_self_energy(
                     ext_out,
                     ext_in,
                     iΓ.dimension,
-                    iΓ.dimension_value,
+                    iΓ.dimension_value;
+                    reversed=true,
                 )
             else
                 kind === :anomalous || continue
@@ -1356,7 +1404,8 @@ function twopi_self_energy(
                     ext_out,
                     ext_in,
                     iΓ.dimension,
-                    iΓ.dimension_value,
+                    iΓ.dimension_value;
+                    reversed=false,
                 )
                 rev_cut = Contraction(cut.in, cut.out)
                 _accumulate_indexed_twopi_cut!(
@@ -1371,7 +1420,8 @@ function twopi_self_energy(
                     ext_out,
                     ext_in,
                     iΓ.dimension,
-                    iΓ.dimension_value,
+                    iΓ.dimension_value;
+                    reversed=true,
                 )
             end
         end
@@ -1380,7 +1430,7 @@ function twopi_self_energy(
     D_out = TwoPISelfEnergyDiagram{S}
     terms_out = IndexedDiagramTerm{D_out,C}[]
     sizehint!(terms_out, length(acc))
-    for ((diag, tensor), coeff) in acc
+    for (diag, (coeff, tensor)) in acc
         push!(terms_out, IndexedDiagramTerm{D_out,C}(diag, coeff, tensor))
     end
     return IndexedDiagrams{D_out,C}(terms_out)

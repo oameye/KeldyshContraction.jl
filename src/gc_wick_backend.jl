@@ -121,11 +121,7 @@ _gc_with_rule(::PrunedMultiplicities, rule) = PrunedMultiplicities(rule)
 _gc_with_rule(t::_GCFermionTransport, rule) = _GCFermionTransport(t.signs, rule)
 function _gc_with_rule(t::_GCMixedTransport, rule)
     return _GCMixedTransport(
-        t.fermion_sources,
-        t.fermion_targets,
-        t.is_fermion_source,
-        t.is_fermion_target,
-        rule,
+        t.fermion_sources, t.fermion_targets, t.is_fermion_source, t.is_fermion_target, rule
     )
 end
 
@@ -174,10 +170,7 @@ function _gc_fermion_relabeling_sign(
 end
 
 function _gc_fermion_ports_before(
-    counts::AbstractMatrix{<:Integer},
-    vertex::Int,
-    color::Int,
-    is_fermion::Vector{Bool},
+    counts::AbstractMatrix{<:Integer}, vertex::Int, color::Int, is_fermion::Vector{Bool}
 )::Int
     before = 0
     @inbounds for v in 1:(vertex - 1)
@@ -192,10 +185,7 @@ function _gc_fermion_ports_before(
 end
 
 function GraphCombinations.initial_weight(
-    t::_GCMixedTransport,
-    ::ColoredPortState,
-    ::ColoredPortState,
-    witness::PortRelabeling,
+    t::_GCMixedTransport, ::ColoredPortState, ::ColoredPortState, witness::PortRelabeling
 )::BigInt
     return big(
         _gc_port_order_sign(t.fermion_sources, witness) *

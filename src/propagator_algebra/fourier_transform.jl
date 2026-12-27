@@ -48,9 +48,15 @@ struct FourierContribution{W}
 end
 
 function FourierContribution{W}(
-    weight::W, kinematic::MomentumPolynomial{ComplexRationals}
+    weight, kinematic::MomentumPolynomial{ComplexRationals}
 ) where {W}
-    return FourierContribution{W}(weight, kinematic, VertexFactor[])
+    return FourierContribution{W}(convert(W, weight), kinematic, VertexFactor[])
+end
+
+function FourierContribution{W}(
+    weight, kinematic::MomentumPolynomial{ComplexRationals}, vf::VertexFactor
+) where {W}
+    return FourierContribution{W}(convert(W, weight), kinematic, VertexFactor[vf])
 end
 
 function FourierContribution(
