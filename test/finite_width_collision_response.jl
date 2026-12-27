@@ -217,7 +217,8 @@ end
 end
 
 @testset "finite-width response API boundary" begin
-    for name in (:OccupationBackground, :linearize, :FixedFrequency, :IntegrateExternal)
+    @test Base.isexported(KC, :linearize)
+    for name in (:BackgroundStyle, :PointwiseBackground, :MomentumBackground, :Lorentzian)
         @test !Base.isexported(KC, name)
         @test Base.ispublic(KC, name)
     end

@@ -141,6 +141,7 @@ const ComplexRationals = Complex{Rational{Int64}}
     include("algebra/qexpr.jl")
     include("algebra/contour_rotation.jl")
     include("algebra/lowering.jl")
+    include("open_protocols.jl")
     include("show_methods/v02_show.jl")
 end
 
@@ -187,7 +188,7 @@ export @qfields,
     BetheSalpeterKernel,
     CollisionKernel
 
-# Qualified public API (native Julia 1.12 public symbols; legacy model wrappers removed).
+# Qualified public API (native Julia 1.12 public symbols; open protocols throughout).
 public Regularisation,
     is_self_conjugate,
     field_family,
@@ -209,12 +210,12 @@ public Regularisation,
     physical_project,
     fluctuation_sector,
     one_point_eom,
-    InhomogeneousWignerContext,
-    WignerPhaseSpaceJet,
-    moyal_star_product,
-    moyal_poisson_bracket,
-    vlasov_drift_term,
-    kadanoff_baym_gradient_lhs,
+    # Open Wigner jet protocol
+    WignerJet,
+    poisson_bracket,
+    moyal_star,
+    kadanoff_baym_lhs,
+    # Kinetic pipeline & open background / spectral protocols
     kinetic_expression,
     off_shell_collision,
     spectral_dispersive,
@@ -223,16 +224,24 @@ public Regularisation,
     quotient_momenta,
     NumberMoment,
     EnergyMoment,
-    OccupationBackground,
-    LorentzianSpectralData,
-    LorentzianSpectralModel,
-    FixedFrequency,
-    IntegrateExternal,
+    BackgroundStyle,
+    PointwiseBackground,
+    MomentumBackground,
+    background_style,
+    background_value,
+    AbstractSpectralModel,
+    Lorentzian,
     resolved_only,
     CollectiveModePole,
     collective_mode_poles,
+    # Open contour protocol
     ContourBranch,
-    MatsubaraKeldyshBlock,
+    AbstractContour,
+    KeldyshContour,
+    KonstantinovPerelContour,
+    ContourBlock,
+    contour,
+    restrict_contour,
     langreth_product,
     langreth_convolution,
     # Expression-first Keldysh algebra public types & open protocols

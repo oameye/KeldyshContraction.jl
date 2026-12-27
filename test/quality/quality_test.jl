@@ -385,6 +385,25 @@ using ExplicitImports
     all_concrete(KeldyshContraction.SymbolicTwoPIAction{KeldyshContraction.Mixed})
     all_concrete(KeldyshContraction.SymbolicTwoPISelfEnergy{KeldyshContraction.Mixed})
     all_concrete(KeldyshContraction.SymbolicNambuSelfEnergy{KeldyshContraction.Mixed})
+
+    # v0.2 open protocols (PR 5)
+    all_concrete(KeldyshContraction.PointwiseBackground)
+    all_concrete(KeldyshContraction.MomentumBackground)
+    all_concrete(KeldyshContraction.Lorentzian{Float64,Float64,Float64})
+    all_concrete(KeldyshContraction.KeldyshContour)
+    all_concrete(KeldyshContraction.KonstantinovPerelContour{Float64})
+    all_concrete(
+        KeldyshContraction.ContourBlock{
+            KeldyshContraction.KeldyshContour,KeldyshContraction.Fermion,Matrix{ComplexF64}
+        },
+    )
+    all_concrete(
+        KeldyshContraction.ContourBlock{
+            KeldyshContraction.KonstantinovPerelContour{Float64},
+            KeldyshContraction.Fermion,
+            Matrix{ComplexF64},
+        },
+    )
 end
 
 @testset "No DispatchDoctor exemptions" begin

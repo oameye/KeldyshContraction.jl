@@ -2457,27 +2457,22 @@ function _scale_diagrams(ds::Diagrams{C,S}, scale::C)::Diagrams{C,S} where {C<:N
 end
 
 """
-    collision_kernel(S::QExpr, order::Int; target=nothing, resolved_only=false)
+    collision_kernel(S::QExpr, order::Int; target=nothing, spectral=nothing, resolved_only=false)
 
 Generate the quantum-kinetic collision kernel directly from a local `QExpr` action at
-perturbation order `order`. Set `resolved_only=true` to project only the finite regular
-collision branch when unresolved Trotter or causal-pinch blockers are present.
+perturbation order `order`.
+- Default (`spectral=nothing`): strict quasiparticle `CollisionKernel`. Set
+  `resolved_only=true` to project only the finite regular collision branch when unresolved
+  Trotter or causal-pinch blockers are present.
+- `spectral=Lorentzian`: finite-width `FiniteWidthFrequencyCollision` ready for
+  `evaluate(fw, Lorentzian(E, Γ))` and `linearize(fw, Lorentzian(E, Γ), bg; ...)`.
 """
 function collision_kernel(
-    S::QExpr, O::Int; target::Union{Nothing,FieldFamily}=nothing, resolved_only::Bool=false
+    S::QExpr,
+    O::Int;
+    target::Union{Nothing,FieldFamily}=nothing,
+    spectral=nothing,
+    resolved_only::Bool=false,
 )
-    G = _lower_to_coordinate_propagator(S, O; target)
-    GF = fourier_transform(G)
-    ΣF = SelfEnergy(GF)
-    ΣW = wigner_transform(ΣF; gradient_order=Val(0))
-    KΣ = kinetic_expression(ΣW)
-    I = off_shell_collision(KΣ)
-    SD = spectral_dispersive(I)
-    R = reduce_frequencies(SD)
-    if resolved_only
-        occ = reduce_occupations(R)
-        q = quotient_momenta(occ)
-        return collision_kernel(q)
-    end
-    return collision_kernel(R)
+    return _collision_kernel_from_qexpr(S, O, target, resolved_only, spectral)
 end
