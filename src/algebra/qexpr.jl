@@ -1,142 +1,8 @@
-# Unified expression-first Keldysh algebra (`QExpr`):
-# - Concrete `ScalarMonomial` (params, cfields, dimpoly, tensors, kernels)
-# - Concrete `QTermExpr` (ExactScalar coeff, ScalarMonomial, canonical FieldAtom vector)
-# - Concrete merged-key `QExpr` (sorted terms, exact cancellation, Grassmann nilpotency)
-# - Exact `bar`, `adjoint`, `partial`, simultaneous `substitute`, `diff`, `shift`, `one_point_eom`
+# Unified expression-first Keldysh algebra (`QExpr <: AbstractWeightedSum{FieldMonomial}`)
+# and structured `Action(contour, S_bg, S_lin, S0, S_int)` backed by `ExactCoefficients.Coeff`.
 
 #########################
-#     ScalarMonomial
-#########################
-
-"""Single symbolic coupling parameter raised to a positive integer power."""
-struct ParamFactor
-    param::Param
-    conjugated::Bool
-    power::Int
-end
-
-function Base.isequal(a::ParamFactor, b::ParamFactor)::Bool
-    return isequal(a.param, b.param) && a.conjugated == b.conjugated && a.power == b.power
-end
-Base.:(==)(a::ParamFactor, b::ParamFactor) = isequal(a, b)
-function Base.hash(p::ParamFactor, h::UInt)
-    return hash(ParamFactor, hash(p.power, hash(p.conjugated, hash(p.param, h))))
-end
-function Base.isless(a::ParamFactor, b::ParamFactor)::Bool
-    isequal(a.param, b.param) || return isless(a.param, b.param)
-    a.conjugated == b.conjugated || return a.conjugated < b.conjugated
-    return a.power < b.power
-end
-
-function _conj_param_factor(p::ParamFactor)::ParamFactor
-    p.param.is_complex || return p
-    return ParamFactor(p.param, !p.conjugated, p.power)
-end
-
-function _normalize_param_factors(raw::Vector{ParamFactor})::Vector{ParamFactor}
-    isempty(raw) && return ParamFactor[]
-    sorted = sort(raw; by=x -> (x.param, x.conjugated))
-    out = ParamFactor[]
-    sizehint!(out, length(sorted))
-    cur_p = sorted[1].param
-    cur_c = sorted[1].conjugated
-    cur_e = sorted[1].power
-    @inbounds for i in 2:length(sorted)
-        f = sorted[i]
-        if isequal(f.param, cur_p) && f.conjugated == cur_c
-            cur_e += f.power
-        else
-            cur_e > 0 && push!(out, ParamFactor(cur_p, cur_c, cur_e))
-            cur_p = f.param
-            cur_c = f.conjugated
-            cur_e = f.power
-        end
-    end
-    cur_e > 0 && push!(out, ParamFactor(cur_p, cur_c, cur_e))
-    return out
-end
-
-"""Concrete commuting scalar part of a `QTermExpr`."""
-struct ScalarMonomial
-    params::Vector{ParamFactor}
-    cfields::Vector{CFieldAtom}
-    dimpoly::DimPoly
-    tensors::Vector{TensorAtom}
-    kernels::Vector{KernelFactor}
-end
-
-const EMPTY_SCALARS = ScalarMonomial(
-    ParamFactor[], CFieldAtom[], one(DimPoly), TensorAtom[], KernelFactor[]
-)
-
-@inline function is_empty_scalars(s::ScalarMonomial)::Bool
-    return isempty(s.params) &&
-           isempty(s.cfields) &&
-           isone(s.dimpoly) &&
-           isempty(s.tensors) &&
-           isempty(s.kernels)
-end
-
-function Base.isequal(a::ScalarMonomial, b::ScalarMonomial)::Bool
-    return isequal(a.params, b.params) &&
-           isequal(a.cfields, b.cfields) &&
-           isequal(a.dimpoly, b.dimpoly) &&
-           isequal(a.tensors, b.tensors) &&
-           isequal(a.kernels, b.kernels)
-end
-Base.:(==)(a::ScalarMonomial, b::ScalarMonomial) = isequal(a, b)
-function Base.hash(s::ScalarMonomial, h::UInt)
-    return hash(
-        ScalarMonomial,
-        hash(
-            s.kernels, hash(s.tensors, hash(s.dimpoly, hash(s.cfields, hash(s.params, h))))
-        ),
-    )
-end
-
-function Base.isless(a::ScalarMonomial, b::ScalarMonomial)::Bool
-    isequal(a.params, b.params) || return _vec_isless(a.params, b.params)
-    isequal(a.cfields, b.cfields) || return _vec_isless(a.cfields, b.cfields)
-    isequal(a.kernels, b.kernels) || return _vec_isless(a.kernels, b.kernels)
-    isequal(a.tensors, b.tensors) || return _vec_isless(a.tensors, b.tensors)
-    return isless(a.dimpoly, b.dimpoly)
-end
-
-function _mul_scalars(a::ScalarMonomial, b::ScalarMonomial)::Tuple{Int8,ScalarMonomial}
-    is_empty_scalars(a) && return (Int8(1), b)
-    is_empty_scalars(b) && return (Int8(1), a)
-    dp = a.dimpoly * b.dimpoly
-    iszero(dp) && return (Int8(0), EMPTY_SCALARS)
-    params = _normalize_param_factors(vcat(a.params, b.params))
-    cfields = sort!(vcat(a.cfields, b.cfields))
-    tsign, tensors = _canonicalize_tensor_list(vcat(a.tensors, b.tensors))
-    iszero(tsign) && return (Int8(0), EMPTY_SCALARS)
-    kernels = sort!(vcat(a.kernels, b.kernels))
-    return (tsign, ScalarMonomial(params, cfields, dp, tensors, kernels))
-end
-
-function _conj_tensor_atom(t::TensorAtom)::TensorAtom
-    if (t.kind === TensorKind.Pauli || t.kind === TensorKind.SUNGenerator) &&
-        length(t.indices) == 3
-        return TensorAtom(
-            t.kind, t.name, SymIndex[t.indices[1], t.indices[3], t.indices[2]]
-        )
-    end
-    return t
-end
-
-function _conj_scalars(s::ScalarMonomial)::ScalarMonomial
-    is_empty_scalars(s) && return EMPTY_SCALARS
-    params = _normalize_param_factors(ParamFactor[_conj_param_factor(p) for p in s.params])
-    cfields = sort!(CFieldAtom[bar(c) for c in s.cfields])
-    _, tensors = _canonicalize_tensor_list(
-        TensorAtom[_conj_tensor_atom(t) for t in s.tensors]
-    )
-    return ScalarMonomial(params, cfields, conj(s.dimpoly), tensors, copy(s.kernels))
-end
-
-#########################
-#   QTermExpr & QExpr
+#     FieldMonomial
 #########################
 
 function _canonicalize_field_atoms!(fs::Vector{FieldAtom})::Int8
@@ -160,204 +26,168 @@ function _canonicalize_field_atoms!(fs::Vector{FieldAtom})::Int8
     return sign
 end
 
-"""Single canonical monomial term in a [`QExpr`](@ref)."""
-struct QTermExpr
-    coeff::ExactScalar
-    scalars::ScalarMonomial
+"""Canonical Grassmann-ordered product of [`FieldAtom`](@ref)s with cached hash."""
+struct FieldMonomial
     fields::Vector{FieldAtom}
+    cached_hash::UInt
 end
 
-function _make_qterm(
-    coeff::ExactScalar, scalars::ScalarMonomial, fields::Vector{FieldAtom}
-)::QTermExpr
-    (iszero(coeff) || iszero(scalars.dimpoly)) &&
-        return QTermExpr(zero(ExactScalar), EMPTY_SCALARS, FieldAtom[])
-    tsign, canon_tensors = _canonicalize_tensor_list(scalars.tensors)
-    iszero(tsign) && return QTermExpr(zero(ExactScalar), EMPTY_SCALARS, FieldAtom[])
-    fs = copy(fields)
-    fsign = _canonicalize_field_atoms!(fs)
-    iszero(fsign) && return QTermExpr(zero(ExactScalar), EMPTY_SCALARS, FieldAtom[])
-    final_c = (Int(tsign) * Int(fsign)) == 1 ? coeff : -coeff
-    # Pull pure constant DimPoly into ExactScalar coeff so `2 * (1 * ψ)` merges with `2 * ψ`!
-    final_scalars = if is_constant_dim(scalars.dimpoly)
-        c_dim = constant_dim_value(scalars.dimpoly)
-        final_c = final_c * exact_scalar(c_dim)
-        ScalarMonomial(
-            scalars.params,
-            scalars.cfields,
-            one(DimPoly),
-            canon_tensors,
-            scalars.kernels,
-        )
-    else
-        ScalarMonomial(
-            scalars.params,
-            scalars.cfields,
-            scalars.dimpoly,
-            canon_tensors,
-            scalars.kernels,
-        )
-    end
-    iszero(final_c) && return QTermExpr(zero(ExactScalar), EMPTY_SCALARS, FieldAtom[])
-    return QTermExpr(final_c, final_scalars, fs)
+const EMPTY_FIELD_ATOMS = FieldAtom[]
+const EMPTY_FIELD_MONOMIAL = FieldMonomial(
+    EMPTY_FIELD_ATOMS, hash(FieldMonomial, hash(EMPTY_FIELD_ATOMS))
+)
+
+function _make_field_monomial(raw::Vector{FieldAtom})::Tuple{Int8,FieldMonomial}
+    isempty(raw) && return (Int8(1), EMPTY_FIELD_MONOMIAL)
+    fs = copy(raw)
+    s = _canonicalize_field_atoms!(fs)
+    iszero(s) && return (Int8(0), EMPTY_FIELD_MONOMIAL)
+    return (s, FieldMonomial(fs, hash(FieldMonomial, hash(fs))))
 end
 
-Base.iszero(t::QTermExpr) = iszero(t.coeff)
-function Base.isequal(a::QTermExpr, b::QTermExpr)::Bool
-    return isequal(a.coeff, b.coeff) &&
-           isequal(a.scalars, b.scalars) &&
-           isequal(a.fields, b.fields)
+Base.isempty(m::FieldMonomial) = isempty(m.fields)
+Base.length(m::FieldMonomial) = length(m.fields)
+function Base.isequal(a::FieldMonomial, b::FieldMonomial)::Bool
+    a.cached_hash == b.cached_hash || return false
+    return isequal(a.fields, b.fields)
 end
-Base.:(==)(a::QTermExpr, b::QTermExpr) = isequal(a, b)
-function Base.hash(t::QTermExpr, h::UInt)
-    return hash(QTermExpr, hash(t.fields, hash(t.scalars, hash(t.coeff, h))))
-end
+Base.:(==)(a::FieldMonomial, b::FieldMonomial) = isequal(a, b)
+Base.hash(m::FieldMonomial, h::UInt) = hash(m.cached_hash, h)
+Base.isless(a::FieldMonomial, b::FieldMonomial)::Bool = _vec_isless(a.fields, b.fields)
 
-@inline function _qterm_key_isless(a::QTermExpr, b::QTermExpr)::Bool
-    isequal(a.fields, b.fields) || return _vec_isless(a.fields, b.fields)
-    return isless(a.scalars, b.scalars)
-end
+#########################
+#         QExpr
+#########################
 
-@inline function _qterm_same_key(a::QTermExpr, b::QTermExpr)::Bool
-    return isequal(a.fields, b.fields) && isequal(a.scalars, b.scalars)
-end
-
-function _normalize_qexpr_terms(raw::Vector{QTermExpr})::Vector{QTermExpr}
-    nonzeros = QTermExpr[t for t in raw if !iszero(t)]
-    isempty(nonzeros) && return QTermExpr[]
-    sort!(nonzeros; lt=_qterm_key_isless)
-    out = QTermExpr[]
+function _normalize_qexpr_pairs(
+    raw::Vector{Pair{FieldMonomial,WeightExpr}}
+)::Vector{Pair{FieldMonomial,WeightExpr}}
+    nonzeros = Pair{FieldMonomial,WeightExpr}[(k => w) for (k, w) in raw if !iszero(w)]
+    isempty(nonzeros) && return Pair{FieldMonomial,WeightExpr}[]
+    sort!(nonzeros; by=first)
+    out = Pair{FieldMonomial,WeightExpr}[]
     sizehint!(out, length(nonzeros))
-    cur = nonzeros[1]
+    cur_k = nonzeros[1].first
+    cur_w = nonzeros[1].second
     @inbounds for i in 2:length(nonzeros)
-        t = nonzeros[i]
-        if _qterm_same_key(cur, t)
-            cur = QTermExpr(cur.coeff + t.coeff, cur.scalars, cur.fields)
+        k, w = nonzeros[i]
+        if isequal(k, cur_k)
+            cur_w = cur_w + w
         else
-            !iszero(cur.coeff) && push!(out, cur)
-            cur = t
+            !iszero(cur_w) && push!(out, cur_k => cur_w)
+            cur_k = k
+            cur_w = w
         end
     end
-    !iszero(cur.coeff) && push!(out, cur)
+    !iszero(cur_w) && push!(out, cur_k => cur_w)
     return out
 end
 
 """
-    QExpr
+    QExpr <: AbstractWeightedSum{FieldMonomial}
 
-Unified expression-first Keldysh algebra value. Holds a canonical merged-key sum of
-monomials carrying exact `Sqrt2{ComplexRationals}` coefficients, coupling parameters,
-c-number backgrounds, `DimPoly` dimension factors, internal-symmetry tensors, non-local
-kernels, and quantum field atoms.
+Unified 0-parameter expression-first Keldysh algebra value. Holds a canonical merged-key
+sum of `FieldMonomial => WeightExpr` pairs alongside concrete [`ContourMeta`](@ref)
+provenance (contour geometry, active basis, and auto-derived normalization).
 """
-struct QExpr
-    terms::Vector{QTermExpr}
+struct QExpr <: AbstractWeightedSum{FieldMonomial}
+    terms::Vector{Pair{FieldMonomial,WeightExpr}}
+    contour::ContourMeta
 
-    function QExpr(terms::Vector{QTermExpr})
-        return new(_normalize_qexpr_terms(terms))
+    function QExpr(
+        terms::Vector{Pair{FieldMonomial,WeightExpr}},
+        contour::ContourMeta=DEFAULT_CONTOUR_META,
+    )
+        return new(_normalize_qexpr_pairs(terms), contour)
     end
 end
 
-QExpr() = QExpr(QTermExpr[])
+function QExpr(contour::ContourMeta=DEFAULT_CONTOUR_META)
+    return QExpr(Pair{FieldMonomial,WeightExpr}[], contour)
+end
 
-function qexpr(x::QExpr)::QExpr
-    return x
+# 4-method AbstractWeightedSum{FieldMonomial} protocol
+weighted_pairs(e::QExpr) = e.terms
+function get_weight(e::QExpr, k::FieldMonomial)::WeightExpr
+    for (mk, w) in e.terms
+        isequal(mk, k) && return w
+    end
+    return zero(WeightExpr)
 end
-function qexpr(c::ExactScalar)::QExpr
-    iszero(c) && return QExpr()
-    return QExpr(QTermExpr[QTermExpr(c, EMPTY_SCALARS, FieldAtom[])])
+function rebuild_sum(e::QExpr, pairs::Vector{Pair{FieldMonomial,WeightExpr}})::QExpr
+    return QExpr(pairs, e.contour)
 end
-qexpr(c::Number)::QExpr = qexpr(exact_scalar(c))
+empty_sum(e::QExpr)::QExpr = QExpr(e.contour)
+
+function _make_qexpr_term(
+    w::WeightExpr, fields::Vector{FieldAtom}, contour::ContourMeta=DEFAULT_CONTOUR_META
+)::QExpr
+    iszero(w) && return QExpr(contour)
+    fsign, mono = _make_field_monomial(fields)
+    iszero(fsign) && return QExpr(contour)
+    fw = fsign == 1 ? w : -w
+    return QExpr(Pair{FieldMonomial,WeightExpr}[mono => fw], contour)
+end
+
+qexpr(x::QExpr)::QExpr = x
+function qexpr(w::WeightExpr)::QExpr
+    iszero(w) && return QExpr()
+    return QExpr(Pair{FieldMonomial,WeightExpr}[EMPTY_FIELD_MONOMIAL => w])
+end
+qexpr(c::Coeff)::QExpr = qexpr(WeightExpr(c))
+qexpr(c::Number)::QExpr = qexpr(WeightExpr(c))
+qexpr(c::SymbolicUtils.BasicSymbolic)::QExpr = qexpr(WeightExpr(c))
 function qexpr(a::FieldAtom)::QExpr
-    return QExpr(QTermExpr[_make_qterm(one(ExactScalar), EMPTY_SCALARS, FieldAtom[a])])
+    return _make_qexpr_term(one(WeightExpr), FieldAtom[a])
 end
 qexpr(f::FieldFamily)::QExpr = qexpr(field_atom(f))
 qexpr(f::Field)::QExpr = qexpr(field_atom(f))
 function qexpr(q::QMul)::QExpr
     iszero(q) && return QExpr()
     fs = FieldAtom[field_atom(f) for f in q.args_nc]
-    return QExpr(QTermExpr[_make_qterm(exact_scalar(q.arg_c), EMPTY_SCALARS, fs)])
+    return _make_qexpr_term(WeightExpr(to_cnum(q.arg_c)), fs)
 end
 function qexpr(q::QAdd)::QExpr
-    raw = QTermExpr[]
+    raw = Pair{FieldMonomial,WeightExpr}[]
     sizehint!(raw, length(q.arguments))
     for t in q.arguments
         iszero(t) && continue
         fs = FieldAtom[field_atom(f) for f in t.args_nc]
-        push!(raw, _make_qterm(exact_scalar(t.arg_c), EMPTY_SCALARS, fs))
+        s, mono = _make_field_monomial(fs)
+        iszero(s) && continue
+        c = to_cnum(t.arg_c)
+        push!(raw, mono => WeightExpr(s == 1 ? c : -c))
     end
     return QExpr(raw)
 end
-function qexpr(p::Param)::QExpr
-    sc = ScalarMonomial(
-        ParamFactor[ParamFactor(p, false, 1)],
-        CFieldAtom[],
-        one(DimPoly),
-        TensorAtom[],
-        KernelFactor[],
-    )
-    return QExpr(QTermExpr[QTermExpr(one(ExactScalar), sc, FieldAtom[])])
-end
-function qexpr(c::CFieldAtom)::QExpr
-    sc = ScalarMonomial(
-        ParamFactor[], CFieldAtom[c], one(DimPoly), TensorAtom[], KernelFactor[]
-    )
-    return QExpr(QTermExpr[QTermExpr(one(ExactScalar), sc, FieldAtom[])])
-end
-qexpr(c::CFieldFamily)::QExpr = qexpr(CFieldAtom(c))
-function qexpr(p::DimPoly)::QExpr
-    iszero(p) && return QExpr()
-    raw = QTermExpr[]
-    sizehint!(raw, length(p.terms))
-    for (m, c) in p.terms
-        dp = DimPoly(Pair{DimMonomial,ComplexRationals}[m => one(ComplexRationals)])
-        sc = ScalarMonomial(ParamFactor[], CFieldAtom[], dp, TensorAtom[], KernelFactor[])
-        push!(raw, _make_qterm(exact_scalar(c), sc, FieldAtom[]))
-    end
-    return QExpr(raw)
-end
-function qexpr(k::KernelFactor)::QExpr
-    sc = ScalarMonomial(
-        ParamFactor[], CFieldAtom[], one(DimPoly), TensorAtom[], KernelFactor[k]
-    )
-    return QExpr(QTermExpr[QTermExpr(one(ExactScalar), sc, FieldAtom[])])
-end
-function qexpr(t::TensorAtom)::QExpr
-    sc = ScalarMonomial(
-        ParamFactor[], CFieldAtom[], one(DimPoly), TensorAtom[t], KernelFactor[]
-    )
-    return QExpr(QTermExpr[_make_qterm(one(ExactScalar), sc, FieldAtom[])])
-end
-qexpr(t::AbstractTensor)::QExpr = qexpr(tensor_atom(t))
-function qexpr(te::TensorExpr)::QExpr
-    iszero(te) && return QExpr()
-    raw = QTermExpr[]
-    for (atoms, dp) in te.terms
-        for (m, c) in dp.terms
-            mono_dp = DimPoly(
-                Pair{DimMonomial,ComplexRationals}[m => one(ComplexRationals)]
-            )
-            sc = ScalarMonomial(
-                ParamFactor[], CFieldAtom[], mono_dp, copy(atoms), KernelFactor[]
-            )
-            push!(raw, _make_qterm(exact_scalar(c), sc, FieldAtom[]))
-        end
-    end
-    return QExpr(raw)
-end
+qexpr(c::CFieldAtom)::QExpr = qexpr(WeightExpr(c))
+qexpr(c::CFieldFamily)::QExpr = qexpr(WeightExpr(c))
+qexpr(k::KernelAtom)::QExpr = qexpr(WeightExpr(k))
+qexpr(t::TensorAtom)::QExpr = qexpr(WeightExpr(t))
+qexpr(t::AbstractTensor)::QExpr = qexpr(WeightExpr(t))
+qexpr(te::TensorExpr)::QExpr = qexpr(WeightExpr(te))
+
+Base.convert(::Type{QExpr}, x::Union{Coeff,WeightExpr})::QExpr = qexpr(x)
 
 Base.zero(::Type{QExpr}) = QExpr()
-Base.zero(::QExpr) = QExpr()
-Base.one(::Type{QExpr}) = qexpr(one(ExactScalar))
-Base.one(::QExpr) = one(QExpr)
-Base.iszero(e::QExpr) = isempty(e.terms)
-function Base.isone(e::QExpr)
-    return length(e.terms) == 1 &&
-           isone(e.terms[1].coeff) &&
-           is_empty_scalars(e.terms[1].scalars) &&
-           isempty(e.terms[1].fields)
+Base.zero(e::QExpr) = QExpr(e.contour)
+Base.one(::Type{QExpr}) = qexpr(one(Coeff))
+function Base.one(e::QExpr)
+    return QExpr(
+        Pair{FieldMonomial,WeightExpr}[EMPTY_FIELD_MONOMIAL => one(WeightExpr)], e.contour
+    )
 end
-Base.length(e::QExpr) = length(e.terms)
+Base.iszero(e::QExpr) = isempty(e.terms)
+function Base.isone(e::QExpr)::Bool
+    return length(e.terms) == 1 && isempty(e.terms[1].first) && isone(e.terms[1].second)
+end
+function Base.length(e::QExpr)::Int
+    total = 0
+    @inbounds for (_, w) in e.terms
+        total += length(w.terms)
+    end
+    return total
+end
 terms(e::QExpr) = copy(e.terms)
 
 Base.isequal(a::QExpr, b::QExpr) = isequal(a.terms, b.terms)
@@ -369,53 +199,48 @@ Base.hash(e::QExpr, h::UInt) = hash(QExpr, hash(e.terms, h))
 #########################
 
 function _neg_qexpr(e::QExpr)::QExpr
-    return QExpr(QTermExpr[QTermExpr(-t.coeff, t.scalars, t.fields) for t in e.terms])
+    return QExpr(Pair{FieldMonomial,WeightExpr}[k => -w for (k, w) in e.terms], e.contour)
 end
 
 function _add_qexpr(a::QExpr, b::QExpr)::QExpr
-    isempty(a.terms) && return b
-    isempty(b.terms) && return a
-    raw = Vector{QTermExpr}(undef, length(a.terms) + length(b.terms))
+    cm = _merge_contour_meta(a.contour, b.contour)
+    isempty(a.terms) && return QExpr(b.terms, cm)
+    isempty(b.terms) && return QExpr(a.terms, cm)
+    raw = Vector{Pair{FieldMonomial,WeightExpr}}(undef, length(a.terms) + length(b.terms))
     copyto!(raw, 1, a.terms, 1, length(a.terms))
     copyto!(raw, length(a.terms) + 1, b.terms, 1, length(b.terms))
-    return QExpr(raw)
+    return QExpr(raw, cm)
 end
 
 function _mul_qexpr(a::QExpr, b::QExpr)::QExpr
-    (isempty(a.terms) || isempty(b.terms)) && return QExpr()
-    raw = QTermExpr[]
+    cm = _merge_contour_meta(a.contour, b.contour)
+    (isempty(a.terms) || isempty(b.terms)) && return QExpr(cm)
+    raw = Pair{FieldMonomial,WeightExpr}[]
     sizehint!(raw, length(a.terms) * length(b.terms))
-    for ta in a.terms
-        for tb in b.terms
-            sc_sign, sc = _mul_scalars(ta.scalars, tb.scalars)
-            iszero(sc_sign) && continue
-            c = ta.coeff * tb.coeff
-            sc_sign != 1 && (c = -c)
-            fs = vcat(ta.fields, tb.fields)
-            # Expand DimPoly sum if sc.dimpoly has > 1 terms
-            if length(sc.dimpoly.terms) <= 1
-                push!(raw, _make_qterm(c, sc, fs))
+    for (ma, wa) in a.terms
+        for (mb, wb) in b.terms
+            w = wa * wb
+            iszero(w) && continue
+            fs = if isempty(ma.fields)
+                mb.fields
+            elseif isempty(mb.fields)
+                ma.fields
             else
-                for (m, mc) in sc.dimpoly.terms
-                    dp_m = DimPoly(
-                        Pair{DimMonomial,ComplexRationals}[m => one(ComplexRationals)]
-                    )
-                    sc_m = ScalarMonomial(
-                        sc.params, sc.cfields, dp_m, sc.tensors, sc.kernels
-                    )
-                    push!(raw, _make_qterm(c * exact_scalar(mc), sc_m, fs))
-                end
+                vcat(ma.fields, mb.fields)
             end
+            s, mono = _make_field_monomial(fs)
+            iszero(s) && continue
+            push!(raw, mono => (s == 1 ? w : -w))
         end
     end
-    return QExpr(raw)
+    return QExpr(raw, cm)
 end
 
 function _pow_qexpr(e::QExpr, n::Integer)::QExpr
     k = Int(n)
     k < 0 && throw(DomainError(k, "negative powers of QExpr are not supported"))
-    k == 0 && return one(QExpr)
-    acc = one(QExpr)
+    k == 0 && return one(e)
+    acc = one(e)
     base = e
     while k > 0
         isodd(k) && (acc = _mul_qexpr(acc, base))
@@ -426,21 +251,25 @@ function _pow_qexpr(e::QExpr, n::Integer)::QExpr
 end
 
 const _QExprPure = Union{
-    QExpr,FieldAtom,FieldFamily,Param,CFieldFamily,CFieldAtom,KernelFactor,TensorAtom
-}
-const _QExprOperand = Union{
-    _QExprPure,TensorExpr,AbstractTensor,DimPoly,ExactScalar,Field,QMul,QAdd,Number
+    QExpr,FieldAtom,FieldFamily,CFieldFamily,CFieldAtom,KernelAtom,TensorAtom
 }
 
 Base.:-(a::_QExprPure) = _neg_qexpr(qexpr(a))
 
-# Pure QExpr-family arithmetic
 Base.:+(a::_QExprPure, b::_QExprPure) = _add_qexpr(qexpr(a), qexpr(b))
 Base.:-(a::_QExprPure, b::_QExprPure) = _add_qexpr(qexpr(a), _neg_qexpr(qexpr(b)))
 Base.:*(a::_QExprPure, b::_QExprPure) = _mul_qexpr(qexpr(a), qexpr(b))
 
-# Pairwise interactions with Number, DimPoly, ExactScalar, AbstractTensor, TensorExpr, and legacy QField
-for Other in (Number, DimPoly, ExactScalar, AbstractTensor, TensorExpr, Field, QMul, QAdd)
+for Other in (
+    Number,
+    Coeff,
+    SymbolicUtils.BasicSymbolic,
+    AbstractTensor,
+    TensorExpr,
+    Field,
+    QMul,
+    QAdd,
+)
     @eval begin
         Base.:+(a::_QExprPure, b::$Other) = _add_qexpr(qexpr(a), qexpr(b))
         Base.:+(a::$Other, b::_QExprPure) = _add_qexpr(qexpr(a), qexpr(b))
@@ -451,16 +280,19 @@ for Other in (Number, DimPoly, ExactScalar, AbstractTensor, TensorExpr, Field, Q
     end
 end
 
-# Exact division by scalars and single-term DimPoly (e.g. `λ / (24 * N)`, `g / sqrt(N)`).
-Base.:/(a::_QExprPure, b::Number) = _mul_qexpr(qexpr(a), qexpr(inv(exact_scalar(b))))
-Base.://(a::_QExprPure, b::Number) = a / b
-Base.:/(a::_QExprPure, b::ExactScalar) = _mul_qexpr(qexpr(a), qexpr(inv(b)))
-Base.:/(a::_QExprPure, b::DimPoly) = _mul_qexpr(qexpr(a), qexpr(inv(b)))
+Base.:+(a::QExpr, b::WeightExpr) = _add_qexpr(a, qexpr(b))
+Base.:+(a::WeightExpr, b::QExpr) = _add_qexpr(qexpr(a), b)
+Base.:-(a::QExpr, b::WeightExpr) = _add_qexpr(a, _neg_qexpr(qexpr(b)))
+Base.:-(a::WeightExpr, b::QExpr) = _add_qexpr(qexpr(a), _neg_qexpr(b))
+Base.:*(a::QExpr, b::WeightExpr) = _mul_qexpr(a, qexpr(b))
+Base.:*(a::WeightExpr, b::QExpr) = _mul_qexpr(qexpr(a), b)
 
+Base.:/(a::_QExprPure, b::Number) = _mul_qexpr(qexpr(a), qexpr(inv(to_cnum(b))))
+Base.://(a::_QExprPure, b::Number) = a / b
+Base.:/(a::_QExprPure, b::Coeff) = _mul_qexpr(qexpr(a), qexpr(inv(b)))
 Base.:^(a::_QExprPure, n::Integer) = _pow_qexpr(qexpr(a), n)
 
-# Allow QField (Field, QMul, QAdd) to interact with DimPoly, AbstractTensor, TensorExpr, ExactScalar
-for Other in (DimPoly, AbstractTensor, TensorExpr, ExactScalar)
+for Other in (Coeff, AbstractTensor, TensorExpr)
     @eval begin
         Base.:*(a::QField, b::$Other) = _mul_qexpr(qexpr(a), qexpr(b))
         Base.:*(a::$Other, b::QField) = _mul_qexpr(qexpr(a), qexpr(b))
@@ -470,79 +302,86 @@ for Other in (DimPoly, AbstractTensor, TensorExpr, ExactScalar)
         Base.:-(a::$Other, b::QField) = _add_qexpr(qexpr(a), _neg_qexpr(qexpr(b)))
     end
 end
-Base.:/(a::QField, b::DimPoly) = _mul_qexpr(qexpr(a), qexpr(inv(b)))
+Base.:/(a::QField, b::Coeff) = _mul_qexpr(qexpr(a), qexpr(inv(b)))
+
+Base.getindex(x::AbstractWeightedSum, m::QExpr) = sector(x, m)
 
 #########################
-#  bar, adjoint, partial
+#  bar, adjoint, partial, covariant_partial, integrate_by_parts
 #########################
 
 function bar(e::QExpr)::QExpr
-    raw = QTermExpr[]
+    raw = Pair{FieldMonomial,WeightExpr}[]
     sizehint!(raw, length(e.terms))
-    for t in e.terms
-        # Reverse field order so Grassmann conjugation preserves exact signs: bar(ψ̄ ψ) == ψ̄ ψ!
-        rev_fs = FieldAtom[bar(t.fields[i]) for i in length(t.fields):-1:1]
-        push!(raw, _make_qterm(conj(t.coeff), _conj_scalars(t.scalars), rev_fs))
+    for (mono, w) in e.terms
+        rev_fs = FieldAtom[bar(mono.fields[i]) for i in length(mono.fields):-1:1]
+        s, nmono = _make_field_monomial(rev_fs)
+        iszero(s) && continue
+        cw = conj(w)
+        push!(raw, nmono => (s == 1 ? cw : -cw))
     end
-    return QExpr(raw)
+    return QExpr(raw, e.contour)
 end
 
 function Base.adjoint(e::QExpr)::QExpr
-    raw = QTermExpr[]
+    raw = Pair{FieldMonomial,WeightExpr}[]
     sizehint!(raw, length(e.terms))
-    for t in e.terms
-        rev_fs = FieldAtom[adjoint(t.fields[i]) for i in length(t.fields):-1:1]
-        push!(raw, _make_qterm(conj(t.coeff), _conj_scalars(t.scalars), rev_fs))
+    for (mono, w) in e.terms
+        rev_fs = FieldAtom[adjoint(mono.fields[i]) for i in length(mono.fields):-1:1]
+        s, nmono = _make_field_monomial(rev_fs)
+        iszero(s) && continue
+        cw = conj(w)
+        push!(raw, nmono => (s == 1 ? cw : -cw))
     end
-    return QExpr(raw)
+    return QExpr(raw, e.contour)
 end
-Base.adjoint(p::Param)::QExpr =
-    if p.is_complex
-        QExpr(
-            QTermExpr[QTermExpr(
-                one(ExactScalar),
-                ScalarMonomial(
-                    ParamFactor[ParamFactor(p, true, 1)],
-                    CFieldAtom[],
-                    one(DimPoly),
-                    TensorAtom[],
-                    KernelFactor[],
-                ),
-                FieldAtom[],
-            ),],
-        )
-    else
-        qexpr(p)
+
+bar(c::Coeff)::Coeff = conj(c)
+
+function _partial_weight(w::WeightExpr, axis)::WeightExpr
+    raw = Pair{FactorKey,Coeff}[]
+    for (fk, c) in w.terms
+        for i in eachindex(fk.cfields)
+            cfs = copy(fk.cfields)
+            cfs[i] = partial(cfs[i], axis)
+            sort!(cfs)
+            push!(raw, FactorKey(cfs, fk.kernels, fk.tensors, fk.mom_monomial) => c)
+        end
     end
-bar(p::Param)::QExpr = adjoint(p)
-Base.conj(p::Param)::QExpr = adjoint(p)
+    return WeightExpr(raw)
+end
 
 function partial(e::QExpr, axis::Symbol)::QExpr
     derivative_axis_slot(axis)
-    raw = QTermExpr[]
-    for t in e.terms
-        # Differentiate each cfield factor (Leibniz rule)
-        for i in eachindex(t.scalars.cfields)
-            cfs = copy(t.scalars.cfields)
-            cfs[i] = partial(cfs[i], axis)
-            sort!(cfs)
-            sc = ScalarMonomial(
-                t.scalars.params,
-                cfs,
-                t.scalars.dimpoly,
-                t.scalars.tensors,
-                t.scalars.kernels,
-            )
-            push!(raw, _make_qterm(t.coeff, sc, t.fields))
-        end
-        # Differentiate each quantum field atom preserving Grassmann order
-        for i in eachindex(t.fields)
-            fs = copy(t.fields)
+    raw = Pair{FieldMonomial,WeightExpr}[]
+    for (mono, w) in e.terms
+        dw = _partial_weight(w, axis)
+        iszero(dw) || push!(raw, mono => dw)
+        for i in eachindex(mono.fields)
+            fs = copy(mono.fields)
             fs[i] = partial(fs[i], axis)
-            push!(raw, _make_qterm(t.coeff, t.scalars, fs))
+            s, nmono = _make_field_monomial(fs)
+            iszero(s) && continue
+            push!(raw, nmono => (s == 1 ? w : -w))
         end
     end
-    return QExpr(raw)
+    return QExpr(raw, e.contour)
+end
+
+function partial(e::QExpr, μ::SymIndex)::QExpr
+    raw = Pair{FieldMonomial,WeightExpr}[]
+    for (mono, w) in e.terms
+        dw = _partial_weight(w, μ)
+        iszero(dw) || push!(raw, mono => dw)
+        for i in eachindex(mono.fields)
+            fs = copy(mono.fields)
+            fs[i] = partial(fs[i], μ)
+            s, nmono = _make_field_monomial(fs)
+            iszero(s) && continue
+            push!(raw, nmono => (s == 1 ? w : -w))
+        end
+    end
+    return QExpr(raw, e.contour)
 end
 
 function partial(e::QExpr, axis::Symbol, n::Integer)::QExpr
@@ -554,35 +393,40 @@ function partial(e::QExpr, axis::Symbol, n::Integer)::QExpr
     end
     return out
 end
+
 function partial(e::QExpr, c::CoordExpr)::QExpr
     axis = _coord_axis_symbol(c)
-    raw = QTermExpr[]
-    for t in e.terms
-        for i in eachindex(t.scalars.cfields)
-            cf = t.scalars.cfields[i]
-            (is_local_coord(cf.coord) || isequal(cf.coord, c)) || continue
-            cfs = copy(t.scalars.cfields)
-            cfs[i] = partial(cf, axis)
-            sort!(cfs)
-            sc = ScalarMonomial(
-                t.scalars.params,
-                cfs,
-                t.scalars.dimpoly,
-                t.scalars.tensors,
-                t.scalars.kernels,
-            )
-            push!(raw, _make_qterm(t.coeff, sc, t.fields))
+    raw = Pair{FieldMonomial,WeightExpr}[]
+    for (mono, w) in e.terms
+        dw_raw = Pair{FactorKey,Coeff}[]
+        for (fk, cf_val) in w.terms
+            for i in eachindex(fk.cfields)
+                cf = fk.cfields[i]
+                (is_local_coord(cf.coord) || isequal(cf.coord, c)) || continue
+                cfs = copy(fk.cfields)
+                cfs[i] = partial(cf, axis)
+                sort!(cfs)
+                push!(
+                    dw_raw,
+                    FactorKey(cfs, fk.kernels, fk.tensors, fk.mom_monomial) => cf_val,
+                )
+            end
         end
-        for i in eachindex(t.fields)
-            fa = t.fields[i]
+        dw = WeightExpr(dw_raw)
+        iszero(dw) || push!(raw, mono => dw)
+        for i in eachindex(mono.fields)
+            fa = mono.fields[i]
             (is_local_coord(fa.coord) || isequal(fa.coord, c)) || continue
-            fs = copy(t.fields)
+            fs = copy(mono.fields)
             fs[i] = partial(fa, axis)
-            push!(raw, _make_qterm(t.coeff, t.scalars, fs))
+            s, nmono = _make_field_monomial(fs)
+            iszero(s) && continue
+            push!(raw, nmono => (s == 1 ? w : -w))
         end
     end
-    return QExpr(raw)
+    return QExpr(raw, e.contour)
 end
+
 function partial(e::QExpr, c::CoordExpr, n::Integer)::QExpr
     n < 0 && throw(ArgumentError("derivative order must be non-negative, got $n"))
     _coord_axis_symbol(c)
@@ -593,6 +437,181 @@ function partial(e::QExpr, c::CoordExpr, n::Integer)::QExpr
     return out
 end
 
+"""
+    covariant_partial(field, μ, gauge; coupling=1, generator=nothing, adjoint_index=nothing, contracted_index=nothing)
+
+Gauge-covariant derivative `D_μ φ = ∂_μ φ - i g A_μ φ` (Abelian when `generator === nothing`),
+`D_μ ψ_i = ∂_μ ψ_i - i g A^a_μ T^a_{ij} ψ_j` (`generator === :fundamental`), or custom
+3-index generator constructor `generator(a, i, j)`.
+"""
+function covariant_partial(
+    field,
+    μ::SymIndex,
+    gauge;
+    coupling=1,
+    generator=nothing,
+    adjoint_index::Union{Nothing,SymIndex}=nothing,
+    contracted_index::Union{Nothing,SymIndex}=nothing,
+)::QExpr
+    f_atom = field isa FieldAtom ? field : field_atom(field)
+    d_term = qexpr(partial(f_atom, μ))
+    ig = to_cnum(ComplexRationals(0, -1)) * to_cnum(coupling)
+    if generator === nothing
+        g_term =
+            if gauge isa FieldFamily ||
+                gauge isa CFieldFamily ||
+                gauge isa FieldAtom ||
+                gauge isa CFieldAtom
+                qexpr(gauge[μ])
+            else
+                qexpr(gauge)
+            end
+        return d_term + ig * g_term * qexpr(f_atom)
+    elseif generator === :fundamental
+        isempty(f_atom.indices) && throw(
+            ArgumentError("fundamental covariant_partial requires a color-indexed field"),
+        )
+        i_idx = f_atom.indices[end]
+        j_idx = if contracted_index === nothing
+            SymIndex(Symbol(:_j, hash(i_idx) % 997), i_idx.space, i_idx.variance, UInt16(0))
+        else
+            contracted_index
+        end
+        adj_sp = AdjointSpace(space_dim(i_idx.space))
+        a_idx = if adjoint_index === nothing
+            SymIndex(:_a, adj_sp, adj_sp.default_var, UInt16(0))
+        else
+            adjoint_index
+        end
+        f_j = reconstruct_atom(
+            f_atom; indices=vcat(f_atom.indices[1:(end - 1)], SymIndex[j_idx])
+        )
+        g_aμ = qexpr(gauge[a_idx, μ])
+        return d_term + ig * g_aμ * SUNGenerator(a_idx, i_idx, j_idx) * qexpr(f_j)
+    else
+        isempty(f_atom.indices) && throw(
+            ArgumentError("custom generator covariant_partial requires an indexed field"),
+        )
+        i_idx = f_atom.indices[end]
+        j_idx = if contracted_index === nothing
+            SymIndex(Symbol(:_j, hash(i_idx) % 997), i_idx.space, i_idx.variance, UInt16(0))
+        else
+            contracted_index
+        end
+        a_idx = if adjoint_index === nothing
+            SymIndex(:_a, i_idx.space, i_idx.space.default_var, UInt16(0))
+        else
+            adjoint_index
+        end
+        f_j = reconstruct_atom(
+            f_atom; indices=vcat(f_atom.indices[1:(end - 1)], SymIndex[j_idx])
+        )
+        g_aμ = qexpr(gauge[a_idx, μ])
+        return d_term + ig * g_aμ * qexpr(generator(a_idx, i_idx, j_idx)) * qexpr(f_j)
+    end
+end
+
+function _has_deriv(a::FieldAtom, axis::Symbol)::Bool
+    slot = derivative_axis_slot(axis)
+    return derivative_order(a.deriv, slot) > 0
+end
+function _has_deriv(a::FieldAtom, μ::SymIndex)::Bool
+    return any(x -> isequal(x, μ), a.indexed_derivs)
+end
+
+function _strip_deriv(a::FieldAtom, axis::Symbol)::FieldAtom
+    slot = derivative_axis_slot(axis)
+    order = derivative_order(a.deriv, slot)
+    order > 0 || throw(ArgumentError("field $(a) has no ∂_$axis derivative"))
+    dec = UInt32(1) << derivative_shift(slot)
+    return reconstruct_atom(a; deriv=DerivativeMultiIndex(a.deriv.orders - dec))
+end
+
+function _strip_deriv(a::FieldAtom, μ::SymIndex)::FieldAtom
+    pos = findfirst(x -> isequal(x, μ), a.indexed_derivs)
+    pos === nothing && throw(ArgumentError("field $(a) has no ∂_$μ derivative"))
+    rem = copy(a.indexed_derivs)
+    deleteat!(rem, pos)
+    return reconstruct_atom(a; indexed_derivs=rem)
+end
+
+"""
+    integrate_by_parts(expr::QExpr, axis_or_idx; on=nothing)
+
+Move one derivative `∂_axis` (or `∂_μ`) off a matching field in each term onto all other
+factors in the term with an exact minus sign (dropping surface terms).
+"""
+function integrate_by_parts(e::QExpr, axis::Union{Symbol,SymIndex}; on=nothing)::QExpr
+    axis isa Symbol && derivative_axis_slot(axis)
+    raw = Pair{FieldMonomial,WeightExpr}[]
+    for (mono, w) in e.terms
+        target_i = nothing
+        for (i, f) in enumerate(mono.fields)
+            _has_deriv(f, axis) || continue
+            if on === nothing ||
+                (on isa FieldFamily && _matches_field_family(f, on)) ||
+                (on isa FieldAtom && isequal(f, on))
+                target_i = i
+                break
+            end
+        end
+        if target_i === nothing
+            push!(raw, mono => w)
+            continue
+        end
+        base_fs = copy(mono.fields)
+        base_fs[target_i] = _strip_deriv(base_fs[target_i], axis)
+        dw = _partial_weight(w, axis)
+        if !iszero(dw)
+            s, nmono = _make_field_monomial(base_fs)
+            iszero(s) || push!(raw, nmono => (s == 1 ? -dw : dw))
+        end
+        for j in eachindex(base_fs)
+            j == target_i && continue
+            fs = copy(base_fs)
+            fs[j] = partial(fs[j], axis)
+            s, nmono = _make_field_monomial(fs)
+            iszero(s) || push!(raw, nmono => (s == 1 ? -w : w))
+        end
+    end
+    return QExpr(raw, e.contour)
+end
+
+#########################
+#  at_branch on QExpr
+#########################
+
+function at_branch(e::QExpr, b::BranchId)::QExpr
+    raw = Pair{FieldMonomial,WeightExpr}[]
+    sizehint!(raw, length(e.terms))
+    for (mono, w) in e.terms
+        new_fs = FieldAtom[
+            reconstruct_atom(fa; branch=(is_unbranched(fa.branch) ? b : fa.branch)) for
+            fa in mono.fields
+        ]
+        s, nmono = _make_field_monomial(new_fs)
+        iszero(s) && continue
+        w_raw = Pair{FactorKey,Coeff}[]
+        for (fk, c) in w.terms
+            new_cfs = if isempty(fk.cfields)
+                EMPTY_CFIELDS
+            else
+                sort!(
+                    CFieldAtom[
+                        is_unbranched(cf.branch) ? at_branch(cf, b) : cf for
+                        cf in fk.cfields
+                    ],
+                )
+            end
+            nfk = FactorKey(new_cfs, fk.kernels, fk.tensors, fk.mom_monomial)
+            push!(w_raw, nfk => c)
+        end
+        nw = WeightExpr(w_raw)
+        push!(raw, nmono => (s == 1 ? nw : -nw))
+    end
+    return QExpr(raw, e.contour)
+end
+
 #########################
 #  Simultaneous substitute & shift
 #########################
@@ -600,233 +619,260 @@ end
 function _apply_atom_decorators(
     e::QExpr,
     orientation::Orientation.T,
-    branch::FieldBranch.T,
+    branch::BranchId,
     indices::Vector{SymIndex},
     coord::CoordExpr,
     reg::Regularisation.T,
     deriv::DerivativeMultiIndex,
+    indexed_derivs::Vector{SymIndex}=EMPTY_SYM_INDICES,
 )::QExpr
-    out = e
-    if orientation === Orientation.Barred
-        out = bar(out)
-    end
-    raw = QTermExpr[]
-    for t in out.terms
-        new_cfs = CFieldAtom[
-            CFieldAtom(
-                cf.family,
-                cf.orientation,
-                branch === FieldBranch.Unbranched ? cf.branch : branch,
-                isempty(indices) ? copy(cf.indices) : vcat(cf.indices, indices),
-                is_local_coord(coord) ? cf.coord : coord,
-                cf.deriv,
-            ) for cf in t.scalars.cfields
-        ]
-        sort!(new_cfs)
+    out = orientation === Orientation.Barred ? bar(e) : e
+    raw = Pair{FieldMonomial,WeightExpr}[]
+    for (mono, w) in out.terms
         new_fs = FieldAtom[
             reconstruct_atom(
                 fa;
-                branch=(branch === FieldBranch.Unbranched ? fa.branch : branch),
+                branch=(is_unbranched(branch) ? fa.branch : branch),
                 indices=(isempty(indices) ? copy(fa.indices) : vcat(fa.indices, indices)),
                 coord=(is_local_coord(coord) ? fa.coord : coord),
                 reg=(reg === Regularisation.Zero ? fa.reg : reg),
-            ) for fa in t.fields
+            ) for fa in mono.fields
         ]
-        sc = ScalarMonomial(
-            t.scalars.params,
-            new_cfs,
-            t.scalars.dimpoly,
-            t.scalars.tensors,
-            t.scalars.kernels,
-        )
-        push!(raw, _make_qterm(t.coeff, sc, new_fs))
+        s, nmono = _make_field_monomial(new_fs)
+        iszero(s) && continue
+        w_raw = Pair{FactorKey,Coeff}[]
+        for (fk, c) in w.terms
+            new_cfs = if isempty(fk.cfields)
+                EMPTY_CFIELDS
+            else
+                sort!(
+                    CFieldAtom[
+                        CFieldAtom(
+                            cf.family,
+                            cf.orientation,
+                            is_unbranched(branch) ? cf.branch : branch,
+                            if isempty(indices)
+                                copy(cf.indices)
+                            else
+                                vcat(cf.indices, indices)
+                            end,
+                            is_local_coord(coord) ? cf.coord : coord,
+                            cf.deriv,
+                            copy(cf.indexed_derivs),
+                            cf.momentum,
+                        ) for cf in fk.cfields
+                    ],
+                )
+            end
+            nfk = FactorKey(new_cfs, fk.kernels, fk.tensors, fk.mom_monomial)
+            push!(w_raw, nfk => c)
+        end
+        nw = WeightExpr(w_raw)
+        push!(raw, nmono => (s == 1 ? nw : -nw))
     end
-    decorated = QExpr(raw)
+    decorated = QExpr(raw, out.contour)
     if !isempty(deriv)
         for axis in derivative_axes(deriv)
             decorated = partial(decorated, axis)
         end
     end
-    return decorated
-end
-
-function _merge_derivs(
-    a::DerivativeMultiIndex, b::DerivativeMultiIndex
-)::DerivativeMultiIndex
-    out = a
-    for axis in derivative_axes(b)
-        out = append_derivative(out, axis)
+    if !isempty(indexed_derivs)
+        for μ in indexed_derivs
+            decorated = partial(decorated, μ)
+        end
     end
-    return out
+    return decorated
 end
 
 @inline function _matches_field_family(a::FieldAtom, f::FieldFamily)::Bool
     return a.name === name(f) &&
            a.stats === field_statistics(f) &&
+           a.kind === field_kind_tag(f) &&
            a.real == is_self_conjugate(f) &&
            Int(a.charge) == field_charge(f) &&
            isequal(a.family_indices, field_indices(f))
 end
 
+const _SubstitutableQExpr = Union{
+    QExpr,FieldAtom,CFieldAtom,FieldFamily,QField,TensorExpr,AbstractTensor,KernelAtom
+}
+
 """
     substitute(expr, rules::Pair...)
 
-Simultaneous algebraic homomorphism replacing fields, field families, c-fields, coupling
-parameters, or Trotter regulators across `expr`.
+Simultaneous algebraic homomorphism replacing fields, field families, c-fields, parameters,
+symbolic dimensions (`d => 4 - 2*ε`), phases, kernels, or Trotter regulators across `expr`.
 """
-function substitute(expr, rules::Pair...)::QExpr
+function substitute(expr::_SubstitutableQExpr, rules::Pair...)::QExpr
     e = qexpr(expr)
     isempty(rules) && return e
-    result = zero(QExpr)
-    for t in e.terms
-        term_acc = qexpr(t.coeff)
-        # 1. Parameters
-        for pf in t.scalars.params
-            replaced = false
-            for (lhs, rhs) in rules
-                if lhs isa Param && isequal(lhs, pf.param)
-                    val = pf.conjugated ? bar(qexpr(rhs)) : qexpr(rhs)
-                    term_acc = _mul_qexpr(term_acc, _pow_qexpr(val, pf.power))
-                    replaced = true
-                    break
-                end
-            end
-            if !replaced
-                sc = ScalarMonomial(
-                    ParamFactor[pf],
-                    CFieldAtom[],
-                    one(DimPoly),
-                    TensorAtom[],
-                    KernelFactor[],
-                )
-                term_acc = _mul_qexpr(
-                    term_acc, QExpr(QTermExpr[QTermExpr(one(ExactScalar), sc, FieldAtom[])])
-                )
-            end
+    scalar_pairs = Pair{Any,Any}[]
+    for (lhs, rhs) in rules
+        if (
+            lhs isa Coeff ||
+            lhs isa Num ||
+            lhs isa SymbolicUtils.BasicSymbolic ||
+            lhs isa Symbol
+        ) && _is_scalar_sub_rhs(rhs)
+            push!(scalar_pairs, (lhs isa Symbol ? dim_var(lhs) : lhs) => rhs)
         end
-        # 2. DimPoly, tensors, kernels
-        if !isone(t.scalars.dimpoly) ||
-            !isempty(t.scalars.tensors) ||
-            !isempty(t.scalars.kernels)
-            sc = ScalarMonomial(
-                ParamFactor[],
-                CFieldAtom[],
-                t.scalars.dimpoly,
-                t.scalars.tensors,
-                t.scalars.kernels,
-            )
-            term_acc = _mul_qexpr(
-                term_acc, QExpr(QTermExpr[QTermExpr(one(ExactScalar), sc, FieldAtom[])])
-            )
-        end
-        # 3. CFields (exact matches before conjugate / family fallbacks)
-        for cf in t.scalars.cfields
-            replaced = false
-            for (lhs, rhs) in rules
-                if lhs isa CFieldAtom && isequal(lhs, cf)
-                    term_acc = _mul_qexpr(term_acc, qexpr(rhs))
-                    replaced = true
-                    break
-                end
-            end
-            if !replaced
-                for (lhs, rhs) in rules
-                    if lhs isa CFieldAtom &&
-                        isequal(lhs.family, cf.family) &&
-                        lhs.branch === cf.branch &&
-                        isempty(lhs.indices) &&
-                        is_local_coord(lhs.coord) &&
-                        isempty(lhs.deriv) &&
-                        lhs.orientation === Orientation.Unbarred &&
-                        cf.orientation === Orientation.Barred
-                        term_acc = _mul_qexpr(
-                            term_acc,
-                            _apply_atom_decorators(
-                                qexpr(rhs),
-                                Orientation.Barred,
-                                FieldBranch.Unbranched,
-                                cf.indices,
-                                cf.coord,
-                                Regularisation.Zero,
-                                cf.deriv,
-                            ),
-                        )
-                        replaced = true
-                        break
-                    elseif lhs isa CFieldFamily && isequal(lhs, cf.family)
-                        term_acc = _mul_qexpr(
-                            term_acc,
-                            _apply_atom_decorators(
-                                qexpr(rhs),
-                                cf.orientation,
-                                cf.branch,
-                                cf.indices,
-                                cf.coord,
-                                Regularisation.Zero,
-                                cf.deriv,
-                            ),
-                        )
-                        replaced = true
-                        break
-                    end
-                end
-            end
-            if !replaced
-                term_acc = _mul_qexpr(term_acc, qexpr(cf))
-            end
-        end
-        # 4. Quantum fields (exact matches before family / regulator fallbacks)
-        for fa in t.fields
-            replaced = false
-            for (lhs, rhs) in rules
-                if (lhs isa FieldAtom && isequal(lhs, fa)) ||
-                    (lhs isa Field && isequal(field_atom(lhs), fa))
-                    term_acc = _mul_qexpr(term_acc, qexpr(rhs))
-                    replaced = true
-                    break
-                end
-            end
-            if !replaced
-                for (lhs, rhs) in rules
-                    if lhs isa FieldFamily && _matches_field_family(fa, lhs)
-                        term_acc = _mul_qexpr(
-                            term_acc,
-                            _apply_atom_decorators(
-                                qexpr(rhs),
-                                fa.orientation,
-                                fa.branch,
-                                fa.indices,
-                                fa.coord,
-                                fa.reg,
-                                fa.deriv,
-                            ),
-                        )
-                        replaced = true
-                        break
-                    elseif lhs isa Regularisation.T && fa.reg === lhs
-                        new_reg = rhs::Regularisation.T
-                        term_acc = _mul_qexpr(
-                            term_acc, qexpr(reconstruct_atom(fa; reg=new_reg))
-                        )
-                        replaced = true
-                        break
-                    end
-                end
-            end
-            if !replaced
-                term_acc = _mul_qexpr(term_acc, qexpr(fa))
-            end
-        end
-        result = _add_qexpr(result, term_acc)
     end
-    return result
+    result = QExpr(e.contour)
+    for (mono, w) in e.terms
+        for (fk, c) in w.terms
+            sc = isempty(scalar_pairs) ? c : SymbolicUtils.substitute(c, scalar_pairs...)
+            iszero(sc) && continue
+            term_acc = qexpr(sc)
+
+            # Kernels, tensors, mom_monomial
+            if !isempty(fk.kernels) || !isempty(fk.tensors) || !isempty(fk.mom_monomial)
+                new_kernels = KernelAtom[]
+                for ka in fk.kernels
+                    k_rep = ka
+                    for (lhs, rhs) in rules
+                        if lhs isa Kernel && lhs.name === ka.name
+                            rhs isa Kernel || throw(
+                                ArgumentError("kernel substitution requires Kernel on RHS"),
+                            )
+                            if !lhs.retarded && rhs.retarded
+                                throw(
+                                    ArgumentError(
+                                        "cannot substitute static kernel $(lhs.name) with retarded dynamic kernel $(rhs.name); rebuild with `influence_action`",
+                                    ),
+                                )
+                            end
+                            k_rep = KernelAtom(
+                                rhs.name,
+                                ka.args,
+                                rhs.symmetric,
+                                rhs.retarded,
+                                ka.component,
+                                ka.mom_args,
+                            )
+                            break
+                        end
+                    end
+                    push!(new_kernels, k_rep)
+                end
+                rem_fk = FactorKey(EMPTY_CFIELDS, new_kernels, fk.tensors, fk.mom_monomial)
+                term_acc = _mul_qexpr(term_acc, qexpr(WeightExpr(rem_fk)))
+            end
+
+            # CFields
+            for cf in fk.cfields
+                replaced = false
+                for (lhs, rhs) in rules
+                    if lhs isa CFieldAtom && isequal(lhs, cf)
+                        term_acc = _mul_qexpr(term_acc, qexpr(rhs))
+                        replaced = true
+                        break
+                    end
+                end
+                if !replaced
+                    for (lhs, rhs) in rules
+                        if lhs isa CFieldAtom &&
+                            isequal(lhs.family, cf.family) &&
+                            isequal(lhs.branch, cf.branch) &&
+                            isempty(lhs.indices) &&
+                            is_local_coord(lhs.coord) &&
+                            isempty(lhs.deriv) &&
+                            isempty(lhs.indexed_derivs) &&
+                            lhs.orientation === Orientation.Unbarred &&
+                            cf.orientation === Orientation.Barred
+                            term_acc = _mul_qexpr(
+                                term_acc,
+                                _apply_atom_decorators(
+                                    qexpr(rhs),
+                                    Orientation.Barred,
+                                    UNBRANCHED_BRANCH,
+                                    cf.indices,
+                                    cf.coord,
+                                    Regularisation.Zero,
+                                    cf.deriv,
+                                    cf.indexed_derivs,
+                                ),
+                            )
+                            replaced = true
+                            break
+                        elseif lhs isa CFieldFamily && isequal(lhs, cf.family)
+                            term_acc = _mul_qexpr(
+                                term_acc,
+                                _apply_atom_decorators(
+                                    qexpr(rhs),
+                                    cf.orientation,
+                                    cf.branch,
+                                    cf.indices,
+                                    cf.coord,
+                                    Regularisation.Zero,
+                                    cf.deriv,
+                                    cf.indexed_derivs,
+                                ),
+                            )
+                            replaced = true
+                            break
+                        end
+                    end
+                end
+                if !replaced
+                    term_acc = _mul_qexpr(term_acc, qexpr(cf))
+                end
+            end
+
+            # Quantum fields
+            for fa in mono.fields
+                replaced = false
+                for (lhs, rhs) in rules
+                    if (lhs isa FieldAtom && isequal(lhs, fa)) ||
+                        (lhs isa Field && isequal(field_atom(lhs), fa))
+                        term_acc = _mul_qexpr(term_acc, qexpr(rhs))
+                        replaced = true
+                        break
+                    end
+                end
+                if !replaced
+                    for (lhs, rhs) in rules
+                        if lhs isa FieldFamily && _matches_field_family(fa, lhs)
+                            term_acc = _mul_qexpr(
+                                term_acc,
+                                _apply_atom_decorators(
+                                    qexpr(rhs),
+                                    fa.orientation,
+                                    fa.branch,
+                                    fa.indices,
+                                    fa.coord,
+                                    fa.reg,
+                                    fa.deriv,
+                                    fa.indexed_derivs,
+                                ),
+                            )
+                            replaced = true
+                            break
+                        elseif lhs isa Regularisation.T && fa.reg === lhs
+                            new_reg = rhs::Regularisation.T
+                            term_acc = _mul_qexpr(
+                                term_acc, qexpr(reconstruct_atom(fa; reg=new_reg))
+                            )
+                            replaced = true
+                            break
+                        end
+                    end
+                end
+                if !replaced
+                    term_acc = _mul_qexpr(term_acc, qexpr(fa))
+                end
+            end
+
+            result = _add_qexpr(result, term_acc)
+        end
+    end
+    return QExpr(result.terms, e.contour)
 end
 
 """
     shift(expr, ψ => φ)
 
 Shift quantum field family `ψ` by background c-number field `φ` (`ψ -> φ + ψ`), propagating
-the shift simultaneously across Keldysh branches, orientation (`bar`), internal indices,
+the shift simultaneously across contour branches, orientation (`bar`), internal indices,
 spacetime coordinates, regularisation, and derivatives.
 """
 function shift(expr, rules::Pair{<:FieldFamily,<:Union{CFieldFamily,CFieldAtom}}...)::QExpr
@@ -841,82 +887,164 @@ Retain only terms in `expr` with total quantum-field degree equal to `degree`.
 """
 function fluctuation_sector(expr, degree::Int)::QExpr
     e = qexpr(expr)
-    return QExpr(QTermExpr[t for t in e.terms if length(t.fields) == degree])
+    return QExpr(
+        Pair{FieldMonomial,WeightExpr}[
+            (m => w) for (m, w) in e.terms if length(m) == degree
+        ],
+        e.contour,
+    )
 end
 
 #########################
-#  Functional Variation (diff)
+#  Action & split_action
 #########################
 
 """
-    diff(expr, atom)
+    Action(contour, S_bg, S_lin, S0, S_int)
 
-Exact algebraic derivative of `expr` with respect to a `CFieldAtom`, `FieldAtom`, `Field`,
-or `Param` (using exact Grassmann left-derivative signs for fermionic fields).
+Structured Keldysh action split by quantum-field degree:
+- `S_bg`: degree 0 (classical background action)
+- `S_lin`: degree 1 (tadpoles / 1-point EOM sources)
+- `S0`: degree 2 (quadratic bare inverse propagator `G_0^{-1}`)
+- `S_int`: degree >= 3 (interaction vertices)
 """
-function Base.diff(expr::QExpr, target::CFieldAtom)::QExpr
-    raw = QTermExpr[]
-    for t in expr.terms
-        cnt = count(c -> isequal(c, target), t.scalars.cfields)
-        cnt == 0 && continue
-        rem = CFieldAtom[]
-        removed = false
-        for c in t.scalars.cfields
-            if !removed && isequal(c, target)
-                removed = true
-            else
-                push!(rem, c)
-            end
+struct Action
+    contour::ContourMeta
+    S_bg::QExpr
+    S_lin::QExpr
+    S0::QExpr
+    S_int::QExpr
+end
+
+function split_action(S::QExpr)::Action
+    bg = Pair{FieldMonomial,WeightExpr}[]
+    lin = Pair{FieldMonomial,WeightExpr}[]
+    quad = Pair{FieldMonomial,WeightExpr}[]
+    inter = Pair{FieldMonomial,WeightExpr}[]
+    for (m, w) in S.terms
+        deg = length(m)
+        if deg == 0
+            push!(bg, m => w)
+        elseif deg == 1
+            push!(lin, m => w)
+        elseif deg == 2
+            push!(quad, m => w)
+        else
+            push!(inter, m => w)
         end
-        sc = ScalarMonomial(
-            t.scalars.params, rem, t.scalars.dimpoly, t.scalars.tensors, t.scalars.kernels
-        )
-        push!(raw, _make_qterm(t.coeff * cnt, sc, t.fields))
     end
-    return QExpr(raw)
+    return Action(
+        S.contour,
+        QExpr(bg, S.contour),
+        QExpr(lin, S.contour),
+        QExpr(quad, S.contour),
+        QExpr(inter, S.contour),
+    )
+end
+
+function substitute(a::Action, rules::Pair...)::Action
+    return split_action(substitute(a.S_bg + a.S_lin + a.S0 + a.S_int, rules...))
+end
+
+function Base.isequal(a::Action, b::Action)
+    return isequal(a.contour, b.contour) &&
+           isequal(a.S_bg, b.S_bg) &&
+           isequal(a.S_lin, b.S_lin) &&
+           isequal(a.S0, b.S0) &&
+           isequal(a.S_int, b.S_int)
+end
+Base.:(==)(a::Action, b::Action) = isequal(a, b)
+
+function Base.show(io::IO, a::Action)
+    write(
+        io,
+        "Action(",
+        string(a.contour.contour_tag),
+        "/",
+        string(a.contour.basis_tag),
+        ", bg=",
+        string(length(a.S_bg)),
+        ", lin=",
+        string(length(a.S_lin)),
+        ", S0=",
+        string(length(a.S0)),
+        ", S_int=",
+        string(length(a.S_int)),
+        ")",
+    )
+    return nothing
+end
+
+#########################
+#  Functional Variation (diff / differentiate / δ)
+#########################
+
+function Base.diff(expr::QExpr, target::CFieldAtom)::QExpr
+    raw = Pair{FieldMonomial,WeightExpr}[]
+    for (mono, w) in expr.terms
+        w_raw = Pair{FactorKey,Coeff}[]
+        for (fk, c) in w.terms
+            cnt = count(cf -> isequal(cf, target), fk.cfields)
+            cnt == 0 && continue
+            rem = CFieldAtom[]
+            removed = false
+            for cf in fk.cfields
+                if !removed && isequal(cf, target)
+                    removed = true
+                else
+                    push!(rem, cf)
+                end
+            end
+            nfk = FactorKey(rem, fk.kernels, fk.tensors, fk.mom_monomial)
+            push!(w_raw, nfk => (c * cnt))
+        end
+        nw = WeightExpr(w_raw)
+        iszero(nw) || push!(raw, mono => nw)
+    end
+    return QExpr(raw, expr.contour)
 end
 
 function Base.diff(expr::QExpr, target::FieldAtom)::QExpr
-    raw = QTermExpr[]
-    for t in expr.terms
+    raw = Pair{FieldMonomial,WeightExpr}[]
+    for (mono, w) in expr.terms
         ferm_before = 0
-        for (i, f) in enumerate(t.fields)
+        for (i, f) in enumerate(mono.fields)
             if isequal(f, target)
                 sign = (is_fermionic(target) && isodd(ferm_before)) ? -1 : 1
-                rem = FieldAtom[t.fields[j] for j in eachindex(t.fields) if j != i]
-                push!(raw, _make_qterm(sign == 1 ? t.coeff : -t.coeff, t.scalars, rem))
+                rem = FieldAtom[mono.fields[j] for j in eachindex(mono.fields) if j != i]
+                s, nmono = _make_field_monomial(rem)
+                iszero(s) && continue
+                net = sign * Int(s)
+                push!(raw, nmono => (net == 1 ? w : -w))
             end
             is_fermionic(f) && (ferm_before += 1)
         end
     end
-    return QExpr(raw)
+    return QExpr(raw, expr.contour)
 end
 
 Base.diff(expr::QExpr, target::Field) = diff(expr, field_atom(target))
 
-function Base.diff(expr::QExpr, target::Param)::QExpr
-    raw = QTermExpr[]
-    for t in expr.terms
-        for (i, pf) in enumerate(t.scalars.params)
-            (isequal(pf.param, target) && !pf.conjugated) || continue
-            new_params = copy(t.scalars.params)
-            if pf.power == 1
-                deleteat!(new_params, i)
-            else
-                new_params[i] = ParamFactor(pf.param, pf.conjugated, pf.power - 1)
-            end
-            sc = ScalarMonomial(
-                new_params,
-                t.scalars.cfields,
-                t.scalars.dimpoly,
-                t.scalars.tensors,
-                t.scalars.kernels,
-            )
-            push!(raw, _make_qterm(t.coeff * pf.power, sc, t.fields))
+function Base.diff(expr::QExpr, target::Union{Coeff,Num})::QExpr
+    t_num = target isa Coeff ? real(to_num(target)) : target
+    raw = Pair{FieldMonomial,WeightExpr}[]
+    for (mono, w) in expr.terms
+        w_raw = Pair{FactorKey,Coeff}[]
+        for (fk, c) in w.terms
+            cn = to_num(c)
+            dre = Symbolics.derivative(real(cn), t_num)
+            dim = Symbolics.derivative(imag(cn), t_num)
+            dc = to_cnum(Complex(dre, dim))
+            iszero(dc) || push!(w_raw, fk => dc)
         end
+        nw = WeightExpr(w_raw)
+        iszero(nw) || push!(raw, mono => nw)
     end
-    return QExpr(raw)
+    return QExpr(raw, expr.contour)
 end
+
+differentiate(expr::QExpr, target) = diff(expr, target)
+const δ = differentiate
 
 """
     one_point_eom(S_shifted::QExpr, φ::CFieldFamily)
@@ -932,58 +1060,163 @@ function one_point_eom(S_shifted::QExpr, φ::CFieldFamily)::QExpr
 end
 
 #########################
+#  TermInterface v2 & SymbolicUtils Rewriting on QExpr
+#########################
+
+function TermInterface.iscall(e::QExpr)::Bool
+    isempty(e.terms) && return false
+    length(e) > 1 && return true
+    mono, w = e.terms[1]
+    fk, c = w.terms[1]
+    n_factors =
+        (isone(c) ? 0 : 1) +
+        length(fk.cfields) +
+        length(fk.kernels) +
+        length(fk.tensors) +
+        length(mono.fields)
+    return n_factors > 1
+end
+
+function TermInterface.operation(e::QExpr)
+    length(e) > 1 && return (+)
+    return (*)
+end
+
+function TermInterface.arguments(e::QExpr)
+    if length(e) > 1
+        out = QExpr[]
+        for (mono, w) in e.terms
+            for (fk, c) in w.terms
+                push!(
+                    out,
+                    QExpr(
+                        Pair{FieldMonomial,WeightExpr}[mono => WeightExpr(fk, c)], e.contour
+                    ),
+                )
+            end
+        end
+        return out
+    end
+    mono, w = e.terms[1]
+    fk, c = w.terms[1]
+    out = Any[]
+    !isone(c) && push!(out, c)
+    for cf in fk.cfields
+        push!(out, cf)
+    end
+    for k in fk.kernels
+        push!(out, k)
+    end
+    for t in fk.tensors
+        push!(out, t)
+    end
+    for f in mono.fields
+        push!(out, f)
+    end
+    return out
+end
+
+function TermInterface.maketerm(::Type{QExpr}, f, args, metadata=nothing)
+    return qexpr(f(args...))
+end
+
+function _postwalk_rewrite(x, rule)
+    if TermInterface.iscall(x)
+        args = TermInterface.arguments(x)
+        changed = false
+        new_args = Vector{Any}(undef, length(args))
+        for i in eachindex(args)
+            new_arg = _postwalk_rewrite(args[i], rule)
+            new_args[i] = new_arg
+            if new_arg !== args[i] && !isequal(new_arg, args[i])
+                changed = true
+            end
+        end
+        if changed
+            x = TermInterface.maketerm(
+                typeof(x), TermInterface.operation(x), new_args, nothing
+            )
+        end
+    end
+    y = rule(x)
+    return y === nothing ? x : y
+end
+
+"""
+    rewrite(expr, rule)
+
+Apply a `SymbolicUtils.@rule` (or any callable returning a replacement or `nothing`) in
+bottom-up postorder across a `QExpr`, `WeightExpr`, or legacy `QField` via `TermInterface` v2.
+"""
+function rewrite(expr::Union{QExpr,WeightExpr}, rule)
+    return _postwalk_rewrite(expr, rule)
+end
+rewrite(expr::QField, rule) = rewrite(qexpr(expr), rule)
+
+# Virtual `partial` TermInterface v2 on legacy Field so `partial(ϕ[Classical], :x)` works
+TermInterface.iscall(f::Field)::Bool = !isempty(derivative_multiindex(f))
+function TermInterface.operation(f::Field)
+    TermInterface.iscall(f) && return partial
+    return throw(ArgumentError("non-call Field has no operation"))
+end
+function TermInterface.arguments(f::Field)
+    d = derivative_multiindex(f)
+    isempty(d) && return Any[]
+    new_d, last_ax = _strip_one_fixed_deriv(d)
+    return Any[reconstruct(f; derivative=new_d), last_ax]
+end
+function TermInterface.maketerm(::Type{Field{S}}, f, args, metadata=nothing) where {S}
+    return f(args...)
+end
+
+for _T in (QExpr, WeightExpr, FieldAtom, TensorAtom)
+    @eval SymbolicUtils.vartype(::Type{$_T}) = SymbolicUtils.SymReal
+    @eval SymbolicUtils.vartype(::$_T) = SymbolicUtils.SymReal
+end
+SymbolicUtils.vartype(::Type{<:Field}) = SymbolicUtils.SymReal
+SymbolicUtils.vartype(::Field) = SymbolicUtils.SymReal
+
+#########################
 #     Base.show
 #########################
 
-function _show_scalar_monomial(io::IO, s::ScalarMonomial)::Bool
+function _show_qexpr_monomial(io::IO, mono::FieldMonomial, fk::FactorKey, c::Coeff)
+    has_fk = !is_unit_factor_key(fk)
+    has_f = !isempty(mono.fields)
+    if !has_fk && !has_f
+        show(io, c)
+        return nothing
+    end
     wrote = false
-    if !isone(s.dimpoly)
-        write(io, "(")
-        show(io, s.dimpoly)
-        write(io, ")")
-        wrote = true
+    if !isone(c)
+        if c == -one(Coeff)
+            write(io, "-")
+        elseif length(ExactCoefficients.poly_terms(c)) > 1
+            write(io, "(")
+            show(io, c)
+            write(io, ")*")
+        else
+            show(io, c)
+            write(io, "*")
+        end
     end
-    for pf in s.params
-        wrote && write(io, "*")
-        write(io, string(pf.param.name))
-        pf.conjugated && write(io, "̄")
-        pf.power > 1 && write(io, "^", string(pf.power))
-        wrote = true
-    end
-    for k in s.kernels
+    for k in fk.kernels
         wrote && write(io, "*")
         show(io, k)
         wrote = true
     end
-    for t in s.tensors
+    for t in fk.tensors
         wrote && write(io, "*")
         show(io, t)
         wrote = true
     end
-    for c in s.cfields
+    for cf in fk.cfields
         wrote && write(io, "*")
-        show(io, c)
+        show(io, cf)
         wrote = true
     end
-    return wrote
-end
-
-function Base.show(io::IO, t::QTermExpr)
-    has_sc = !is_empty_scalars(t.scalars)
-    has_f = !isempty(t.fields)
-    if !has_sc && !has_f
-        show(io, t.coeff)
-        return nothing
-    end
-    if t.coeff == -one(ExactScalar)
-        write(io, "-")
-    elseif !isone(t.coeff)
-        show(io, t.coeff)
-        write(io, "*")
-    end
-    wrote_sc = _show_scalar_monomial(io, t.scalars)
-    for (i, f) in enumerate(t.fields)
-        (wrote_sc || i > 1) && write(io, "*")
+    for (i, f) in enumerate(mono.fields)
+        (wrote || i > 1) && write(io, "*")
         show(io, f)
     end
     return nothing
@@ -994,9 +1227,13 @@ function Base.show(io::IO, e::QExpr)
         write(io, "0")
         return nothing
     end
-    for (i, t) in enumerate(e.terms)
-        i > 1 && write(io, " + ")
-        show(io, t)
+    first_item = true
+    for (mono, w) in e.terms
+        for (fk, c) in w.terms
+            first_item || write(io, " + ")
+            first_item = false
+            _show_qexpr_monomial(io, mono, fk, c)
+        end
     end
     return nothing
 end
@@ -1006,11 +1243,17 @@ function Base.show(io::IO, ::MIME"text/plain", e::QExpr)
         write(io, "QExpr (0)")
         return nothing
     end
+    n = length(e)
     write(
         io,
         "QExpr with ",
-        string(length(e.terms)),
-        length(e.terms) == 1 ? " term:\n  " : " terms:\n  ",
+        string(n),
+        n == 1 ? " term" : " terms",
+        " [",
+        string(e.contour.contour_tag),
+        " / ",
+        string(e.contour.basis_tag),
+        "]:\n  ",
     )
     show(io, e)
     return nothing

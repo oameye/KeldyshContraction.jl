@@ -13,6 +13,7 @@ struct FieldFamily{S<:Statistics}
     stats::FieldStatistics.T
     self_conjugate::Bool
     charge::Int
+    kind::FieldKindTag.T
 
     function FieldFamily{S}(
         name::Symbol,
@@ -20,13 +21,14 @@ struct FieldFamily{S<:Statistics}
         stats::FieldStatistics.T,
         self_conjugate::Bool,
         charge::Int,
+        kind::FieldKindTag.T=_default_field_kind_tag(stats, self_conjugate),
     ) where {S<:Statistics}
         self_conjugate &&
             charge != 0 &&
             throw(
                 ArgumentError("real/self-conjugate fields must have charge 0, got $charge")
             )
-        return new{S}(name, indices, stats, self_conjugate, charge)
+        return new{S}(name, indices, stats, self_conjugate, charge, kind)
     end
 end
 
@@ -45,7 +47,9 @@ promote_statistics(::Type{<:Statistics}, ::Type{<:Statistics}) = Mixed
 
 promote_family(::Type{S}, f::FieldFamily{S}) where {S<:Statistics} = f
 function promote_family(::Type{Mixed}, f::FieldFamily{S}) where {S<:Statistics}
-    return FieldFamily{Mixed}(f.name, f.indices, f.stats, f.self_conjugate, f.charge)
+    return FieldFamily{Mixed}(
+        f.name, f.indices, f.stats, f.self_conjugate, f.charge, f.kind
+    )
 end
 
 function FieldFamily{S}(
@@ -64,16 +68,20 @@ function FieldFamily{S}(
     self_conjugate::Bool=false,
     real::Bool=self_conjugate,
     charge::Int=(real ? 0 : 1),
+    kind::FieldKindTag.T=_default_field_kind_tag(default_field_statistics(S), real),
 ) where {S<:Statistics}
-    return FieldFamily{S}(name, indices, default_field_statistics(S), real, charge)
+    return FieldFamily{S}(name, indices, default_field_statistics(S), real, charge, kind)
 end
 function FieldFamily{S}(
     name::Symbol;
     self_conjugate::Bool=false,
     real::Bool=self_conjugate,
     charge::Int=(real ? 0 : 1),
+    kind::FieldKindTag.T=_default_field_kind_tag(default_field_statistics(S), real),
 ) where {S<:Statistics}
-    return FieldFamily{S}(name, FieldIndices(), default_field_statistics(S), real, charge)
+    return FieldFamily{S}(
+        name, FieldIndices(), default_field_statistics(S), real, charge, kind
+    )
 end
 function FieldFamily(
     name::Symbol,
@@ -82,8 +90,67 @@ function FieldFamily(
     self_conjugate::Bool=false,
     real::Bool=self_conjugate,
     charge::Int=(real ? 0 : 1),
+    kind::FieldKindTag.T=_default_field_kind_tag(default_field_statistics(S), real),
 ) where {S<:Statistics}
-    return FieldFamily{S}(name, indices, default_field_statistics(S), real, charge)
+    return FieldFamily{S}(name, indices, default_field_statistics(S), real, charge, kind)
+end
+
+field_kind_tag(f::FieldFamily) = f.kind
+exchange_statistics(f::FieldFamily) = exchange_statistics(f.kind)
+kms_statistics(f::FieldFamily) = kms_statistics(f.kind)
+causal_structure(f::FieldFamily) = causal_structure(f.kind)
+conjugation_structure(f::FieldFamily) = conjugation_structure(f.kind)
+
+function make_field_family(
+    name::Symbol,
+    ::Type{S};
+    self_conjugate::Bool=false,
+    real::Bool=self_conjugate,
+    charge::Int=(real ? 0 : 1),
+    indices::FieldIndices=FieldIndices(),
+) where {S<:Statistics}
+    return FieldFamily{S}(name, indices; real, charge)
+end
+function make_field_family(
+    name::Symbol, ::Type{RealBoson}; indices::FieldIndices=FieldIndices()
+)
+    return FieldFamily{Boson}(
+        name, indices; real=true, charge=0, kind=FieldKindTag.RealBoson
+    )
+end
+function make_field_family(
+    name::Symbol, ::Type{Majorana}; indices::FieldIndices=FieldIndices()
+)
+    return FieldFamily{Fermion}(
+        name, indices; real=true, charge=0, kind=FieldKindTag.Majorana
+    )
+end
+function make_field_family(
+    name::Symbol, ::Type{Ghost}; charge::Int=1, indices::FieldIndices=FieldIndices()
+)
+    return FieldFamily{Fermion}(name, indices; real=false, charge, kind=FieldKindTag.Ghost)
+end
+function make_field_family(
+    name::Symbol,
+    ::Type{QuenchedDisorder};
+    variance=nothing,
+    indices::FieldIndices=FieldIndices(),
+)
+    return FieldFamily{Boson}(
+        name, indices; real=true, charge=0, kind=FieldKindTag.QuenchedDisorder
+    )
+end
+function make_field_family(
+    name::Symbol, ::Type{MSRField}; indices::FieldIndices=FieldIndices()
+)
+    return FieldFamily{Boson}(name, indices; real=true, charge=0, kind=FieldKindTag.MSR)
+end
+function make_field_family(
+    name::Symbol, ::Type{PopovFedotov}; charge::Int=1, indices::FieldIndices=FieldIndices()
+)
+    return FieldFamily{Fermion}(
+        name, indices; real=false, charge, kind=FieldKindTag.PopovFedotov
+    )
 end
 
 """
@@ -125,7 +192,8 @@ function Base.isequal(a::FieldFamily{S}, b::FieldFamily{S}) where {S<:Statistics
            isequal(field_indices(a), field_indices(b)) &&
            field_statistics(a) === field_statistics(b) &&
            is_self_conjugate(a) == is_self_conjugate(b) &&
-           field_charge(a) == field_charge(b)
+           field_charge(a) == field_charge(b) &&
+           a.kind === b.kind
 end
 Base.:(==)(a::FieldFamily{S}, b::FieldFamily{S}) where {S<:Statistics} = isequal(a, b)
 function Base.isless(a::FieldFamily{S}, b::FieldFamily{S}) where {S<:Statistics}
@@ -136,7 +204,8 @@ function Base.isless(a::FieldFamily{S}, b::FieldFamily{S}) where {S<:Statistics}
         return Int(field_statistics(a)) < Int(field_statistics(b))
     is_self_conjugate(a) == is_self_conjugate(b) ||
         return is_self_conjugate(a) < is_self_conjugate(b)
-    return field_charge(a) < field_charge(b)
+    field_charge(a) == field_charge(b) || return field_charge(a) < field_charge(b)
+    return Int(a.kind) < Int(b.kind)
 end
 
 #########################
@@ -388,12 +457,12 @@ macro qfields(qs...)
         fname, spec = q.args
         fname isa Symbol || throw(ArgumentError("field family name must be a symbol"))
         if spec isa Symbol
-            return :($(esc(fname)) = FieldFamily{$(esc(spec))}($(QuoteNode(fname))))
+            return :($(esc(fname)) = make_field_family($(QuoteNode(fname)), $(esc(spec))))
         elseif spec isa Expr && spec.head === :call
             stat_sym = spec.args[1]
             stat_sym isa Symbol || throw(
                 ArgumentError(
-                    "expected statistics type Boson or Fermion in @qfields, got $stat_sym",
+                    "expected statistics or field-kind type in @qfields, got $stat_sym"
                 ),
             )
             kwargs = Expr[]
@@ -418,9 +487,10 @@ macro qfields(qs...)
             end
             call = Expr(
                 :call,
-                :(FieldFamily{$(esc(stat_sym))}),
+                :make_field_family,
                 Expr(:parameters, kwargs...),
                 QuoteNode(fname),
+                esc(stat_sym),
             )
             return :($(esc(fname)) = $call)
         else

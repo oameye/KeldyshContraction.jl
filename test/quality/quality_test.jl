@@ -355,29 +355,36 @@ using ExplicitImports
     all_concrete(KeldyshContraction.FixedFrequency{Float64})
     all_concrete(KeldyshContraction.IntegrateExternal)
 
-    # v0.2 expression-first Keldysh algebra types
-    all_concrete(KeldyshContraction.Sqrt2{KeldyshContraction.ComplexRationals})
-    all_concrete(KeldyshContraction.DimMonomial)
-    all_concrete(KeldyshContraction.DimPoly)
+    # v0.2 / CAS expression-first Keldysh algebra types (backed by ExactCoefficients.Coeff)
+    all_concrete(KeldyshContraction.Coeff)
     all_concrete(KeldyshContraction.IndexSpace)
     all_concrete(KeldyshContraction.SymIndex)
     all_concrete(KeldyshContraction.Delta)
+    all_concrete(KeldyshContraction.Metric)
     all_concrete(KeldyshContraction.Epsilon)
     all_concrete(KeldyshContraction.Pauli)
     all_concrete(KeldyshContraction.SUNGenerator)
+    all_concrete(KeldyshContraction.MomVec)
+    all_concrete(KeldyshContraction.MomDot)
     all_concrete(KeldyshContraction.TensorAtom)
     all_concrete(KeldyshContraction.TensorExpr)
+    all_concrete(KeldyshContraction.BranchId)
+    all_concrete(KeldyshContraction.Mat2{KeldyshContraction.Coeff})
+    all_concrete(KeldyshContraction.BasisNormalization)
+    all_concrete(KeldyshContraction.ContourMeta)
+    all_concrete(KeldyshContraction.FloquetContour{Float64})
     all_concrete(KeldyshContraction.CoordExpr)
     all_concrete(KeldyshContraction.Kernel)
-    all_concrete(KeldyshContraction.KernelFactor)
-    all_concrete(KeldyshContraction.Param)
+    all_concrete(KeldyshContraction.KernelAtom)
     all_concrete(KeldyshContraction.CFieldFamily)
     all_concrete(KeldyshContraction.CFieldAtom)
     all_concrete(KeldyshContraction.FieldAtom)
-    all_concrete(KeldyshContraction.ParamFactor)
-    all_concrete(KeldyshContraction.ScalarMonomial)
-    all_concrete(KeldyshContraction.QTermExpr)
+    all_concrete(KeldyshContraction.FactorKey)
+    all_concrete(KeldyshContraction.WeightExpr)
+    all_concrete(KeldyshContraction.FieldMonomial)
     all_concrete(KeldyshContraction.QExpr)
+    all_concrete(KeldyshContraction.Action)
+    all_concrete(KeldyshContraction.ContractionContext)
     all_concrete(KeldyshContraction.LoweredVertexTerm)
     all_concrete(KeldyshContraction.LoweredAction)
     all_concrete(KeldyshContraction.WeightedFourierDiagrams{KeldyshContraction.Mixed})
@@ -430,8 +437,10 @@ end
         KeldyshContraction.PairingKind,
         KeldyshContraction.TadpoleKind,
         KeldyshContraction.ContourBranch,
-        KeldyshContraction.FieldBranch,
-        KeldyshContraction.TensorKind,
+        KeldyshContraction.BranchKind,
+        KeldyshContraction.IndexVariance,
+        KeldyshContraction.MetricKind,
+        KeldyshContraction.FieldKindTag,
     )
 
     @test check_no_implicit_imports(KeldyshContraction; allow_unanalyzable) == nothing

@@ -51,8 +51,9 @@ end
 
 function _format_weight_for_mul(w::TensorExpr)::String
     s = string(w)
-    return if length(w.terms) > 1 ||
-        (length(w.terms) == 1 && length(w.terms[1].second.terms) > 1)
+    return if length(w.terms) > 1 || (
+        length(w.terms) == 1 && length(ExactCoefficients.poly_terms(w.terms[1].second)) > 1
+    )
         string("(", s, ")")
     else
         s
