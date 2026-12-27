@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: InteractionLagrangian
 using KeldyshContraction: topologies
 using KeldyshContraction: Regularisation.Plus as Plus
 using KeldyshContraction: Regularisation.Minus as Minus

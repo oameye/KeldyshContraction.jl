@@ -1013,6 +1013,19 @@ Base.iszero(Γ::SymbolicTwoPIAction) = isempty(Γ.diagrams)
 Base.iterate(Γ::SymbolicTwoPIAction) = iterate(Γ.diagrams)
 Base.iterate(Γ::SymbolicTwoPIAction, state) = iterate(Γ.diagrams, state)
 Base.pairs(Γ::SymbolicTwoPIAction) = pairs(Γ.diagrams)
+function Base.isequal(a::SymbolicTwoPIAction{S}, b::SymbolicTwoPIAction{S}) where {S}
+    return a.order == b.order &&
+           isequal(a.parameter, b.parameter) &&
+           isequal(a.families, b.families) &&
+           isequal(a.diagrams, b.diagrams)
+end
+Base.:(==)(a::SymbolicTwoPIAction, b::SymbolicTwoPIAction) = isequal(a, b)
+function Base.hash(Γ::SymbolicTwoPIAction, h::UInt)
+    return hash(
+        SymbolicTwoPIAction,
+        hash(Γ.diagrams, hash(Γ.families, hash(Γ.parameter, hash(Γ.order, h)))),
+    )
+end
 
 """2PI self-energy obtained by functional differentiation of a [`SymbolicTwoPIAction`](@ref)."""
 struct SymbolicTwoPISelfEnergy{S<:Statistics}
@@ -1033,6 +1046,23 @@ Base.iszero(Σ::SymbolicTwoPISelfEnergy) = isempty(Σ.diagrams)
 Base.iterate(Σ::SymbolicTwoPISelfEnergy) = iterate(Σ.diagrams)
 Base.iterate(Σ::SymbolicTwoPISelfEnergy, state) = iterate(Σ.diagrams, state)
 Base.pairs(Σ::SymbolicTwoPISelfEnergy) = pairs(Σ.diagrams)
+function Base.isequal(a::SymbolicTwoPISelfEnergy{S}, b::SymbolicTwoPISelfEnergy{S}) where {S}
+    return a.order == b.order &&
+           a.channel === b.channel &&
+           isequal(a.target, b.target) &&
+           isequal(a.parameter, b.parameter) &&
+           isequal(a.diagrams, b.diagrams)
+end
+Base.:(==)(a::SymbolicTwoPISelfEnergy, b::SymbolicTwoPISelfEnergy) = isequal(a, b)
+function Base.hash(Σ::SymbolicTwoPISelfEnergy, h::UInt)
+    return hash(
+        SymbolicTwoPISelfEnergy,
+        hash(
+            Σ.diagrams,
+            hash(Σ.parameter, hash(Σ.target, hash(Σ.channel, hash(Σ.order, h)))),
+        ),
+    )
+end
 
 function _contract_symbolic_twopi_vacuum(
     edge_indices::Vector{Tuple{Vector{SymIndex},Vector{SymIndex}}},
@@ -1323,6 +1353,144 @@ function _sample_edge_indices_for_target(
     end
     return SymIndex[]
 end
+
+"""2x2 Nambu-Gor'kov 2PI self-energy block obtained from a [`SymbolicTwoPIAction`](@ref)."""
+struct SymbolicNambuSelfEnergy{S<:Statistics}
+    normal::SymbolicTwoPISelfEnergy{S}
+    anomalous::SymbolicTwoPISelfEnergy{S}
+    anomalous_bar::SymbolicTwoPISelfEnergy{S}
+    normal_transpose::SymbolicTwoPISelfEnergy{S}
+    order::Int
+    parameter::ParameterMonomial
+    target::FieldFamily{S}
+end
+
+order(Σ::SymbolicNambuSelfEnergy) = Σ.order
+statistics(::SymbolicNambuSelfEnergy{S}) where {S} = S
+parameters(Σ::SymbolicNambuSelfEnergy) = Σ.parameter
+target_family(Σ::SymbolicNambuSelfEnergy) = Σ.target
+
+function Base.isequal(a::SymbolicNambuSelfEnergy{S}, b::SymbolicNambuSelfEnergy{S}) where {S}
+    return a.order == b.order &&
+           isequal(a.normal, b.normal) &&
+           isequal(a.anomalous, b.anomalous) &&
+           isequal(a.anomalous_bar, b.anomalous_bar) &&
+           isequal(a.normal_transpose, b.normal_transpose) &&
+           isequal(a.parameter, b.parameter) &&
+           isequal(a.target, b.target)
+end
+Base.:(==)(a::SymbolicNambuSelfEnergy, b::SymbolicNambuSelfEnergy) = isequal(a, b)
+function Base.hash(Σ::SymbolicNambuSelfEnergy, h::UInt)
+    return hash(
+        SymbolicNambuSelfEnergy,
+        hash(
+            Σ.target,
+            hash(
+                Σ.parameter,
+                hash(
+                    Σ.order,
+                    hash(
+                        Σ.normal_transpose,
+                        hash(Σ.anomalous_bar, hash(Σ.anomalous, hash(Σ.normal, h))),
+                    ),
+                ),
+            ),
+        ),
+    )
+end
+
+function component(Σ::SymbolicNambuSelfEnergy, which::Symbol)
+    if which === :normal
+        return Σ.normal
+    elseif which === :anomalous
+        return Σ.anomalous
+    elseif which === :anomalous_bar
+        return Σ.anomalous_bar
+    elseif which === :normal_transpose
+        return Σ.normal_transpose
+    end
+    throw(
+        ArgumentError(
+            "unknown SymbolicNambuSelfEnergy component :$which; expected :normal, :anomalous, :anomalous_bar, or :normal_transpose",
+        ),
+    )
+end
+
+"""
+    nambu_self_energy(Γ::SymbolicTwoPIAction[, target]; physical=true)
+
+Differentiate a [`SymbolicTwoPIAction`](@ref) into the full 2x2 Nambu-Gor'kov self-energy
+block `(:normal, :anomalous, :anomalous_bar, :normal_transpose)` with respect to `target`.
+"""
+function nambu_self_energy(
+    Γ::SymbolicTwoPIAction{Mixed},
+    target_pos::Union{Nothing,FieldFamily}=nothing;
+    target::Union{Nothing,FieldFamily}=target_pos,
+    physical::Bool=true,
+)::SymbolicNambuSelfEnergy{Mixed}
+    normal = self_energy(Γ, target; physical, channel=:normal)
+    anomalous = self_energy(Γ, target; physical, channel=:anomalous)
+    anomalous_bar = self_energy(Γ, target; physical, channel=:anomalous_bar)
+    normal_transpose = self_energy(Γ, target; physical, channel=:normal_transpose)
+    return SymbolicNambuSelfEnergy{Mixed}(
+        normal, anomalous, anomalous_bar, normal_transpose, Γ.order, Γ.parameter, normal.target
+    )
+end
+
+function _scalar_twopi_from_symbolic(
+    Γ::SymbolicTwoPIAction{Mixed}
+)::TwoPIEffectiveAction{ComplexRationals,Mixed}
+    out = Dict{TwoPIDiagram{Mixed},ComplexRationals}()
+    for (diag, w) in Γ.diagrams
+        iszero(w) && continue
+        (length(w.terms) == 1 && isempty(w.terms[1].first)) || throw(
+            ArgumentError(
+                "bethe_salpeter(::SymbolicTwoPIAction) currently requires unindexed scalar 2PI vacuum weights, got $w",
+            ),
+        )
+        poly = w.terms[1].second
+        (length(poly.terms) == 1 && isempty(poly.terms[1].first.powers)) || throw(
+            ArgumentError(
+                "bethe_salpeter(::SymbolicTwoPIAction) currently requires dimension-free numeric vacuum weights; call evaluate(Γ, N => ...) first",
+            ),
+        )
+        c = poly.terms[1].second
+        base_diag = TwoPIDiagram(diag.contractions, diag.topology)
+        out[base_diag] = get(out, base_diag, zero(ComplexRationals)) + c
+        iszero(out[base_diag]) && delete!(out, base_diag)
+    end
+    return TwoPIEffectiveAction{ComplexRationals,Mixed}(
+        out, Γ.order, Γ.parameter, copy(Γ.families)
+    )
+end
+
+"""
+    bethe_salpeter(Γ::SymbolicTwoPIAction[, target1[, target2]]; physical=true)
+
+Compute the four-point 2PI Bethe-Salpeter kernel `δ²Γ₂ / (δG_{target2} δG_{target1})` from
+a [`SymbolicTwoPIAction`](@ref).
+"""
+function bethe_salpeter(
+    Γ::SymbolicTwoPIAction{Mixed},
+    target1::Union{Nothing,FieldFamily}=nothing,
+    target2::Union{Nothing,FieldFamily}=target1;
+    physical::Bool=true,
+)::BetheSalpeterKernel{ComplexRationals,Mixed}
+    scalar_Γ = _scalar_twopi_from_symbolic(Γ)
+    t1 = if target1 === nothing
+        length(Γ.families) == 1 || throw(
+            ArgumentError("multi-family SymbolicTwoPIAction requires an explicit target1")
+        )
+        only(Γ.families)
+    else
+        promote_family(Mixed, target1)
+    end
+    t2 = target2 === nothing ? t1 : promote_family(Mixed, target2)
+    return bethe_salpeter_kernel(scalar_Γ, t1, t2; physical)
+end
+
+fourier_transform(G::DressedPropagator{WeightedFourierDiagrams{S},S,Nothing}) where {S} = G
+fourier_transform(Σ::SelfEnergy{WeightedFourierDiagrams{S},S,Nothing}) where {S} = Σ
 
 """
     self_energy(Γ::SymbolicTwoPIAction[, target]; physical=true, channel=:normal)
@@ -1969,25 +2137,20 @@ end
 #  Direct Collision Kernel from QExpr
 #########################
 
-function _lower_to_coordinate_propagator(
-    S::QExpr, O::Int; target::Union{Nothing,FieldFamily}=nothing
-)::CoordinateDressedPropagator{ComplexRationals,Mixed}
+function _lower_to_local_interaction(
+    S::QExpr, O::Int; caller::String="lowering"
+)::Tuple{InteractionLagrangian{ComplexRationals,Mixed},Bool}
     action = lower_action(S)
     action.has_kernels &&
-        throw(ArgumentError("collision_kernel(S, order) currently requires a local action"))
-    action.has_indices && throw(
-        ArgumentError(
-            "collision_kernel(S, order) currently requires an unindexed local action"
-        ),
-    )
-    selected_target = _resolve_lowered_target(action, target)
+        throw(ArgumentError("$caller currently requires a local action"))
+    action.has_indices &&
+        throw(ArgumentError("$caller currently requires an unindexed local action"))
 
-    # Check if all terms share a common √2 factor (e.g. odd-degree vertices)
     all_rat = all(t -> is_rational_scalar(t.coeff), action.terms)
     all_irrat = all(t -> iszero(t.coeff.rat) && !iszero(t.coeff.irrat), action.terms)
     (all_rat || (all_irrat && iseven(O))) || throw(
         ArgumentError(
-            "collision_kernel requires exact rational vertex weights at order $O (got mixed √2 factors)",
+            "$caller requires exact rational vertex weights at order $O (got mixed √2 factors)",
         ),
     )
 
@@ -1997,11 +2160,18 @@ function _lower_to_coordinate_propagator(
         push!(qmuls, canonical_qmul(c, copy(t.fields)))
     end
     L_expr = normalized_add(qmuls)
-    L_int = InteractionLagrangian(L_expr, _action_parameter(action))
+    return InteractionLagrangian(L_expr, _action_parameter(action)), all_irrat
+end
+
+function _lower_to_coordinate_propagator(
+    S::QExpr, O::Int; target::Union{Nothing,FieldFamily}=nothing
+)::CoordinateDressedPropagator{ComplexRationals,Mixed}
+    action = lower_action(S)
+    selected_target = _resolve_lowered_target(action, target)
+    L_int, all_irrat = _lower_to_local_interaction(S, O; caller="collision_kernel(S, order)")
     E = _infer_propagator_edges(L_int, O)
     G = DressedPropagator(L_int, O, E; target=selected_target)
     if all_irrat
-        # Each vertex was divided by √2, so O vertices scale by 2^(O ÷ 2)
         scale = ComplexRationals(2^(O ÷ 2), 0)
         return DressedPropagator(
             _scale_diagrams(G.keldysh, scale),
@@ -2014,6 +2184,48 @@ function _lower_to_coordinate_propagator(
         )
     end
     return G
+end
+
+function _scale_effective_vertex(
+    Γ::EffectiveVertex{C,S}, scale::C
+)::EffectiveVertex{C,S} where {C<:Number,S}
+    out = Dict{VertexDiagram{S},C}()
+    for (d, c) in Γ.diagrams
+        out[d] = c * scale
+    end
+    return EffectiveVertex{C,S}(out, Γ.order, Γ.n_legs, Γ.parameter, copy(Γ.families))
+end
+
+"""
+    effective_vertex(S::QExpr, external_fields::NTuple{N,Field}, order::Int; simplify=true, preserve_regularisation=true)
+    effective_vertex(S::QExpr, order::Int, n_legs::Int; simplify=true, preserve_regularisation=true)
+
+Compute the order-`order` amputated 1PI effective `N`-point vertex directly from a local
+`QExpr` action.
+"""
+function effective_vertex(
+    S::QExpr,
+    external_fields::NTuple{N,Field},
+    O::Int;
+    simplify::Bool=true,
+    preserve_regularisation::Bool=true,
+)::EffectiveVertex{ComplexRationals,Mixed} where {N}
+    L_int, all_irrat = _lower_to_local_interaction(S, O; caller="effective_vertex(S, ...)")
+    mixed_legs = ntuple(i -> promote_field(Mixed, external_fields[i]), Val(N))
+    Γ = effective_vertex(L_int, mixed_legs, O; simplify, preserve_regularisation)
+    return all_irrat ? _scale_effective_vertex(Γ, ComplexRationals(2^(O ÷ 2), 0)) : Γ
+end
+
+function effective_vertex(
+    S::QExpr,
+    O::Int,
+    n_legs::Int;
+    simplify::Bool=true,
+    preserve_regularisation::Bool=true,
+)::EffectiveVertex{ComplexRationals,Mixed}
+    L_int, all_irrat = _lower_to_local_interaction(S, O; caller="effective_vertex(S, ...)")
+    Γ = effective_vertex(L_int, O, n_legs; simplify, preserve_regularisation)
+    return all_irrat ? _scale_effective_vertex(Γ, ComplexRationals(2^(O ÷ 2), 0)) : Γ
 end
 
 function _scale_diagrams(ds::Diagrams{C,S}, scale::C)::Diagrams{C,S} where {C<:Number,S}

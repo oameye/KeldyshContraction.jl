@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: ChargedInteractionLagrangian
 import KeldyshContraction as KC
 
 @qfields physical_twopi_ψ::Boson physical_twopi_χ::Boson

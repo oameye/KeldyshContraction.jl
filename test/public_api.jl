@@ -1,5 +1,6 @@
 using KeldyshContraction, LinearAlgebra, Test
 import KeldyshContraction as KC
+using KeldyshContraction: InteractionLagrangian, ChargedInteractionLagrangian, NonLocalVertex
 
 const EXPECTED_EXPORTS = Set{Symbol}([
     Symbol("@qfields"),
@@ -27,24 +28,26 @@ const EXPECTED_EXPORTS = Set{Symbol}([
     :propagator,
     :self_energy,
     :twopi_action,
-    :InteractionLagrangian,
-    :ChargedInteractionLagrangian,
-    :NonLocalVertex,
+    :nambu_self_energy,
+    :bethe_salpeter,
+    :effective_vertex,
+    :fourier_transform,
+    :wigner_transform,
+    :collision_kernel,
+    :evaluate,
+    :linearize,
+    :project,
+    :filter_large_n,
     :DressedPropagator,
     :SelfEnergy,
     :TwoPIEffectiveAction,
     :EffectiveVertex,
     :BetheSalpeterKernel,
-    :wick_contraction,
-    :fourier_transform,
-    :wigner_transform,
     :CollisionKernel,
-    :collision_kernel,
 ])
 
 const EXPECTED_PUBLIC = Set{Symbol}([
     :Regularisation,
-    :real_field,
     :is_self_conjugate,
     :field_family,
     :field_families,
@@ -63,15 +66,8 @@ const EXPECTED_PUBLIC = Set{Symbol}([
     :NambuSelfEnergy,
     :differentiate,
     :physical_project,
-    :skeleton_self_energy,
-    :BackgroundField,
-    :shift_field,
-    :classical_lagrangian,
     :fluctuation_sector,
-    :set_quantum_background_zero,
     :one_point_eom,
-    :VertexKernel,
-    :transfer_kernel,
     :InhomogeneousWignerContext,
     :WignerPhaseSpaceJet,
     :moyal_star_product,
@@ -84,9 +80,6 @@ const EXPECTED_PUBLIC = Set{Symbol}([
     :reduce_frequencies,
     :reduce_occupations,
     :quotient_momenta,
-    :evaluate,
-    :linearize,
-    :project,
     :NumberMoment,
     :EnergyMoment,
     :OccupationBackground,
@@ -97,14 +90,6 @@ const EXPECTED_PUBLIC = Set{Symbol}([
     :resolved_only,
     :CollectiveModePole,
     :collective_mode_poles,
-    :ONModel,
-    :SUNModel,
-    :PauliSpinModel,
-    :KroneckerDelta,
-    :LeviCivita,
-    :PauliMatrix,
-    :contract_indices,
-    :filter_large_n,
     :ContourBranch,
     :MatsubaraKeldyshBlock,
     :langreth_product,
@@ -134,6 +119,7 @@ const EXPECTED_PUBLIC = Set{Symbol}([
     :WeightedFourierDiagrams,
     :SymbolicTwoPIAction,
     :SymbolicTwoPISelfEnergy,
+    :SymbolicNambuSelfEnergy,
 ])
 
 @testset "exact public API manifest" begin
@@ -146,8 +132,27 @@ const EXPECTED_PUBLIC = Set{Symbol}([
     @test qualified_public == EXPECTED_PUBLIC
     @test length(all_public) == length(EXPECTED_EXPORTS) + length(EXPECTED_PUBLIC)
 
-    # Internal IR types and legacy verbose names are strictly private.
+    # Legacy model wrappers, internal IR types, and verbose names are strictly private.
     for sym in (
+        :InteractionLagrangian,
+        :ChargedInteractionLagrangian,
+        :NonLocalVertex,
+        :VertexKernel,
+        :transfer_kernel,
+        :ONModel,
+        :SUNModel,
+        :PauliSpinModel,
+        :real_field,
+        :KroneckerDelta,
+        :LeviCivita,
+        :PauliMatrix,
+        :contract_indices,
+        :BackgroundField,
+        :shift_field,
+        :classical_lagrangian,
+        :set_quantum_background_zero,
+        :wick_contraction,
+        :skeleton_self_energy,
         :QTerm,
         :QMul,
         :QAdd,
@@ -439,4 +444,49 @@ end
     model_int = KC.LorentzianSpectralModel(KC.LorentzianSpectralData(1, 3), fw)
     ev_int = KC.evaluate(fw, model_int, KC.FixedFrequency(0))
     @test valtype(typeof(ev_int.offset.resolved)) === ComplexF64
+end
+
+@testset "v0.2 lowercase verb API and mandatory show contract" begin
+    @params g_v4 γ_v4
+    @qfields b_v4::Boson
+    S_v4 = coherent_action((g_v4 // 2) * bar(b_v4)^2 * b_v4^2)
+    S_loss = lindblad_action(b_v4^2, γ_v4)
+
+    # Verbs on QExpr
+    G1 = @inferred propagator(S_v4, 1)
+    Σ1 = @inferred self_energy(S_v4, 1)
+    @test Σ1 == self_energy(G1)
+    @test fourier_transform(G1) === G1
+    @test fourier_transform(Σ1) === Σ1
+
+    Γ2 = @inferred twopi_action(S_v4, 2)
+    Σ2 = @inferred self_energy(Γ2, b_v4)
+    Σ_nambu = @inferred nambu_self_energy(Γ2, b_v4)
+    @test KC.component(Σ_nambu, :normal) == Σ2
+    @test KC.order(Σ_nambu) == 2
+
+    Λ2 = @inferred bethe_salpeter(Γ2, b_v4, b_v4)
+    @test length(Λ2) > 0
+
+    V4 = @inferred effective_vertex(S_v4, 1, 4)
+    @test length(V4) > 0
+
+    K1 = collision_kernel(S_loss, 1)
+    lin1 = linearize(K1, KC.OccupationBackground(1.0))
+    proj1 = project(K1, KC.NumberMoment())
+    op1 = project(lin1, (:n,), (:n,), (_, _) -> 1.0, (_, _, _, r) -> real(r))
+    poles = KC.collective_mode_poles(op1)
+    jet = KC.WignerPhaseSpaceJet(1.0, [0.1], [0.2])
+
+    # Every public return type must have concise 2-arg show AND formatted 3-arg text/plain show
+    # with zero raw Dict{...} or Vector{...} struct dumps.
+    for obj in (S_v4, G1, Σ1, Γ2, Σ2, Σ_nambu, Λ2, V4, K1, lin1, proj1, op1, first(poles), jet)
+        s2 = repr(obj)
+        s3 = repr(MIME"text/plain"(), obj)
+        @test !isempty(s2)
+        @test !isempty(s3)
+        @test !occursin("Dict{", s2)
+        @test !occursin("Dict{", s3)
+        @test !occursin("Vector{", s2)
+    end
 end

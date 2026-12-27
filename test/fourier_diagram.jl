@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: InteractionLagrangian
 using KeldyshContraction:
     AffineMomentumRouting,
     Bulk,

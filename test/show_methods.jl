@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: InteractionLagrangian
 using KeldyshContraction: derivatives
 using SymbolicUtils: @syms
 using KeldyshContraction: In, Out, Edge, Bulk, write_latex

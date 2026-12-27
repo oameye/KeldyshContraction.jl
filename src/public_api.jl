@@ -275,6 +275,112 @@ function render(
 end
 
 #########################
+#  Lowercase Verb Dispatch on Core IR Types
+#########################
+
+"""
+    propagator(S, order::Int; target=nothing, simplify=true, preserve_regularisation=true)
+
+Compute the order-`order` dressed Keldysh propagator for a `QExpr` or local interaction.
+"""
+function propagator(
+    L::AbstractLocalInteraction,
+    O::Int;
+    target::Union{Nothing,FieldFamily}=nothing,
+    simplify::Bool=true,
+)
+    return DressedPropagator(L, O; target, simplify)
+end
+
+function self_energy(
+    G::Union{CoordinateDressedPropagator,FourierDressedPropagator}; skeleton::Bool=false
+)
+    return skeleton ? skeleton_self_energy(G) : SelfEnergy(G)
+end
+
+function self_energy(
+    Γ::TwoPIEffectiveAction,
+    target_pos::Union{Nothing,FieldFamily}=nothing;
+    target::Union{Nothing,FieldFamily}=target_pos,
+    physical::Bool=true,
+    channel::Symbol=:normal,
+)
+    selected = if target === nothing
+        fams = field_families(Γ)
+        length(fams) == 1 || throw(
+            ArgumentError("multi-family TwoPIEffectiveAction requires an explicit target")
+        )
+        only(fams)
+    else
+        target
+    end
+    return twopi_self_energy(Γ, selected; physical, channel)
+end
+
+function twopi_action(L::AbstractLocalInteraction, O::Int; anomalous::Bool=false)
+    return TwoPIEffectiveAction(L, O; anomalous)
+end
+
+"""
+    nambu_self_energy(Γ[, target]; physical=true)
+
+Compute the full 2x2 Nambu-Gor'kov 2PI self-energy block from a 2PI effective action `Γ`.
+"""
+function nambu_self_energy(
+    Γ::TwoPIEffectiveAction,
+    target_pos::Union{Nothing,FieldFamily}=nothing;
+    target::Union{Nothing,FieldFamily}=target_pos,
+    physical::Bool=true,
+)
+    selected = if target === nothing
+        fams = field_families(Γ)
+        length(fams) == 1 || throw(
+            ArgumentError("multi-family TwoPIEffectiveAction requires an explicit target")
+        )
+        only(fams)
+    else
+        target
+    end
+    return NambuSelfEnergy(Γ, selected; physical)
+end
+
+"""
+    bethe_salpeter(Γ[, target1[, target2]]; physical=true)
+    bethe_salpeter(Σ[, target2]; physical=true)
+
+Compute the four-point 2PI Bethe-Salpeter irreducible kernel `δΣ / δG` from a 2PI
+effective action `Γ` or 2PI self-energy `Σ`.
+"""
+function bethe_salpeter(
+    Γ::TwoPIEffectiveAction,
+    target1::Union{Nothing,FieldFamily}=nothing,
+    target2::Union{Nothing,FieldFamily}=target1;
+    physical::Bool=true,
+)
+    if target1 === nothing
+        return bethe_salpeter_kernel(Γ; physical)
+    end
+    t2 = target2 === nothing ? target1 : target2
+    return bethe_salpeter_kernel(Γ, target1, t2; physical)
+end
+
+function bethe_salpeter(
+    Σ::TwoPISelfEnergyFunctional,
+    target2::Union{Nothing,FieldFamily}=nothing;
+    physical::Bool=true,
+)
+    t2 = target2 === nothing ? target_family(Σ) : target2
+    return bethe_salpeter_kernel(Σ, t2; physical)
+end
+
+function bethe_salpeter(
+    Σ::CoordinateSelfEnergy, target2::Union{Nothing,FieldFamily}=nothing
+)
+    t2 = target2 === nothing ? target_family(Σ) : target2
+    return bethe_salpeter_kernel(Σ, t2)
+end
+
+#########################
 #  2PI `differentiate` & `physical_project`
 #########################
 

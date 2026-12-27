@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: InteractionLagrangian
 using KeldyshContraction: field_family
 using KeldyshContraction: FieldIndex, FieldIndices, In, Out
 using KeldyshContraction: Regularisation.Plus as Plus

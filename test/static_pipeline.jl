@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: InteractionLagrangian, wick_contraction
 using KeldyshContraction: kinetic_expression
 import KeldyshContraction as KC
 

@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: ChargedInteractionLagrangian
 import KeldyshContraction as KC
 
 @testset "exact KC-native regular HS response" begin

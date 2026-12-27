@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: InteractionLagrangian
 using SymbolicUtils: @syms
 using KeldyshContraction: In, Out, _wick_contraction
 using OrderedCollections

@@ -384,6 +384,7 @@ using ExplicitImports
     all_concrete(KeldyshContraction.SymbolicTwoPIDiagram{KeldyshContraction.Mixed})
     all_concrete(KeldyshContraction.SymbolicTwoPIAction{KeldyshContraction.Mixed})
     all_concrete(KeldyshContraction.SymbolicTwoPISelfEnergy{KeldyshContraction.Mixed})
+    all_concrete(KeldyshContraction.SymbolicNambuSelfEnergy{KeldyshContraction.Mixed})
 end
 
 @testset "No DispatchDoctor exemptions" begin

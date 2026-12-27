@@ -1,4 +1,5 @@
 using KeldyshContraction, LinearAlgebra, Test
+using KeldyshContraction: InteractionLagrangian, ChargedInteractionLagrangian
 using KeldyshContraction:
     kinetic_expression, off_shell_collision, spectral_dispersive, reduce_frequencies
 import KeldyshContraction as KC

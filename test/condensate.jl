@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: InteractionLagrangian
 using SymbolicUtils: @syms
 import KeldyshContraction as KC
 

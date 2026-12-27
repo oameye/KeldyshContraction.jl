@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: InteractionLagrangian
 using KeldyshContraction: is_connected, is_irreducible
 
 @testset "Irreducibility for Vector{Contraction}" begin
