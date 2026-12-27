@@ -19,14 +19,14 @@ $(DocStringExtensions.FIELDS)
 # Examples
 
 ```jldoctest
-julia> @qfields ϕ::Boson; c, q = ϕ[Classical], ϕ[Quantum];
+julia> @qfields ϕ::Boson; @params g;
 
-julia> L = InteractionLagrangian(-((1//2) * (c^2 + q^2) * bar(c) * bar(q) + (1//2) * c * q * (bar(c)^2 + bar(q)^2)), :g);
+julia> S = coherent_action((g // 2) * bar(ϕ)^2 * ϕ^2);
 
-julia> G = DressedPropagator(L, Val(1), Val(3));
+julia> G = propagator(S, 1);
 
 julia> KeldyshContraction.order(G), KeldyshContraction.statistics(G)
-(1, Boson)
+(1, Mixed)
 ```
 
 See also [`SelfEnergy`](@ref), [`fourier_transform`](@ref), [Perturbation theory and 2PI](@ref perturbation-theory).
@@ -62,11 +62,11 @@ $(DocStringExtensions.FIELDS)
 # Examples
 
 ```jldoctest
-julia> @qfields ϕ::Boson; c, q = ϕ[Classical], ϕ[Quantum];
+julia> @qfields ϕ::Boson; @params g;
 
-julia> L = InteractionLagrangian(-((1//2) * (c^2 + q^2) * bar(c) * bar(q) + (1//2) * c * q * (bar(c)^2 + bar(q)^2)), :g);
+julia> S = coherent_action((g // 2) * bar(ϕ)^2 * ϕ^2);
 
-julia> Σ = SelfEnergy(L, 1);
+julia> Σ = self_energy(S, 1);
 
 julia> length(KeldyshContraction.component(Σ, :retarded))
 1

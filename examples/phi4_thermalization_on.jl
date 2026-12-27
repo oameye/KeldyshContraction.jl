@@ -9,9 +9,9 @@
 # order (``\mathcal{O}(N^{-1})``) through the two-loop sunset diagram.
 #
 # In this example we construct the self-conjugate real scalar action on the
-# Schwinger–Keldysh contour, derive the one-loop tadpole and two-loop sunset from
-# `TwoPIEffectiveAction`, compile the sunset collision kernel, and reproduce the exact
-# ``O(N)`` power counting that separates collisionless LO dynamics from thermalizing NLO
+# Schwinger–Keldysh contour, compile the two-loop sunset collision kernel, and promote the
+# scalar directly to an ``O(N)`` vector field with symbolic dimension ``N`` to reproduce the
+# exact large-``N`` separation between collisionless LO dynamics and thermalizing NLO
 # dynamics.
 
 using KeldyshContraction
@@ -20,110 +20,70 @@ import KeldyshContraction as KC
 # ## Self-conjugate real ϕ⁴ Keldysh action
 #
 # Unlike a complex Schrödinger field, a real scalar obeys ``\bar\phi = \phi``, so every
-# Wick pairing between two ``\phi`` fields is allowed. We declare a self-conjugate bosonic
-# field with `real_field`:
+# Wick pairing between two ``\phi`` fields is allowed. Declare a self-conjugate bosonic
+# field directly with `@qfields ϕ::Boson(real=true)` and let `coherent_action` perform the
+# symmetric RAK rotation ``\phi_\pm = (\phi_c \pm \phi_q)/\sqrt{2}``:
 
-ϕ = KC.real_field(:ϕ, Boson)
-c, q = ϕ[Classical], ϕ[Quantum]
-(bar(c) == c, bar(q) == q)
+@qfields ϕ::Boson(real=true)
+@params λ
 
-# Rotating the contour interaction ``-\frac{\lambda}{4!}(\phi_+^4 - \phi_-^4)`` via
-# ``\phi_\pm = (\phi_c \pm \phi_q)/\sqrt{2}`` yields
-# ``-\frac{\lambda}{12}(\phi_c^3 \phi_q + \phi_c \phi_q^3)``:
-
-L = InteractionLagrangian(-(1 // 12) * (c^3 * q + c * q^3), :λ)
-
-# ## One-loop tadpole and two-loop sunset from 2PI
-#
-# At first order (`O = 1` vertex, `E = 2` full propagator lines), the 2PI vacuum functional
-# ``\Gamma_2[G]`` is the figure-eight diagram. Functional differentiation yields the local
-# one-loop tadpole self-energy:
-
-Γ2_1 = TwoPIEffectiveAction(L, Val(1), Val(2))
-Σ1_2pi = SelfEnergy(Γ2_1)
-Σ1_2pi
-
-# Because the retarded component ``\Sigma_1^R \propto i\,G^K(y_1, y_1)`` is purely local in
-# space-time, its Fourier transform is momentum- and frequency-independent: it renormalizes
-# the mass squared without generating any collisional damping. Its retarded component
-# matches the 1PI skeleton self-energy identically:
-
-Σ1_1pi = KC.skeleton_self_energy(DressedPropagator(L, Val(1), Val(3)))
-KC.component(Σ1_2pi, :retarded) == KC.component(Σ1_1pi, :retarded)
-
-# Moving to two loops (`O = 2` vertices, `E = 4` lines), the 2PI vacuum functional is the
-# basketball diagram. Cutting any internal line produces the nonlocal two-loop sunset
-# self-energy:
-
-Γ2_2 = TwoPIEffectiveAction(L, Val(2), Val(4))
-Σ2_2pi = SelfEnergy(Γ2_2)
-Σ2_2pi
-
-# Across all Keldysh components, the 2PI functional derivative matches the 1PI skeleton
-# self-energy diagram by diagram:
-
-G2 = DressedPropagator(L, Val(2), Val(5))
-Σ2_1pi = KC.skeleton_self_energy(G2)
-Σ2_2pi == Σ2_1pi
+S_phi4 = coherent_action((λ // 24) * ϕ^4)
+(self_conjugate=KC.is_self_conjugate(ϕ), terms=length(S_phi4.terms))
 
 # ## Two-loop sunset collision kernel
 #
-# Because the sunset self-energy is nonlocal in time, it acquires a nonzero spectral width
-# and drives equilibration. Compiling `G2` directly with `collision_kernel` produces the
-# canonical strict-quasiparticle sunset collision integral:
+# At first order, the local Hartree tadpole shifts the effective mass squared without
+# generating collisional damping. At second order, the nonlocal two-loop sunset self-energy
+# acquires a nonzero spectral width and drives equilibration. Compiling `S_phi4` directly at
+# `order = 2` yields the canonical strict-quasiparticle sunset collision kernel:
 
-C2 = collision_kernel(G2)
+C2 = collision_kernel(S_phi4, 2)
 C2
 
-# Notice two physical features in the displayed kernel. First, alongside the on-shell
-# energy-conserving ``\delta(\Delta E)`` sectors (including ``2 \leftrightarrow 2`` elastic
-# scattering and the off-number ``1 \leftrightarrow 3`` channels permitted because a real
-# scalar has no conserved U(1) charge), the compiler keeps the off-shell principal-value
-# dispersive shifts explicitly. Second, conservation laws can be checked directly by
-# projecting `C2` onto `NumberMoment()` or `EnergyMoment()` with `project`.
+# Alongside the ``2 \leftrightarrow 2`` elastic channels, notice the ``1 \leftrightarrow 3``
+# number-changing channels permitted because a real scalar carries zero ``U(1)`` charge.
 #
 # ## O(N) large-N expansion: collisionless LO vs thermalizing NLO
 #
-# Now promote ``\phi`` to an ``N``-component ``O(N)`` vector with the standard ``\lambda/N``
-# coupling normalization (`coupling_power = -1`) and contract internal flavor indices on
-# both the one-loop tadpole and the two-loop sunset:
+# Now promote ``\phi`` to an ``N``-component ``O(N)`` vector by declaring a symbolic
+# dimension `N`, binding internal indices `(a, b) in N`, and writing the ``\lambda / (4N)``
+# quartic interaction directly as a single `QExpr`:
 
-on_model = KC.ONModel(:N; coupling_power=-1)
-iΣ1 = KC.contract_indices(SelfEnergy(L, Val(1), Val(3)), on_model)
-iΣ2 = KC.contract_indices(Σ2_2pi, on_model);
+@dims N
+@indices (a, b) in N
 
-# Inspect the retarded one-loop tadpole before and after `filter_large_n`:
+S_on = coherent_action((λ / (4 * N)) * (ϕ[a] * ϕ[a]) * (ϕ[b] * ϕ[b]))
 
-KC.component(iΣ1, :retarded)
+# Computing the one-loop self-energy directly via `self_energy(S_on, 1)` contracts the
+# internal flavor indices symbolically, producing the exact factor
+# ``\frac{i}{2}(1 + 2/N)\,\delta_{ab}``:
 
-# The full one-loop tadpole carries the flavor factor ``(\frac{1}{3} + \frac{2}{3N})\delta_{ab}``:
-# the ``\mathcal{O}(N^0)`` piece comes from the closed Hartree flavor loop (``N / N = 1``),
-# while the ``\mathcal{O}(N^{-1})`` piece comes from the two Fock contractions where the
-# loop index is tied to the external index. Filtering to leading order (`max_subleading = 0`)
-# drops the ``1/N`` Fock correction and leaves the pure ``\mathcal{O}(N^0)`` Hartree mass
-# shift:
+Σ1_on = self_energy(S_on, 1)
+Σ1_on
 
-lo_Σ1 = KC.filter_large_n(iΣ1; max_subleading=0)
-KC.component(lo_Σ1, :retarded)
+# Filtering to leading order (`max_subleading = 0`) drops the ``\mathcal{O}(N^{-1})`` Fock
+# correction and isolates the pure ``\mathcal{O}(N^0)`` collisionless Hartree tadpole:
 
-# Now compare the two-loop sunset `iΣ2`:
+lo_Σ1 = filter_large_n(Σ1_on; dim=N, max_subleading=0)
+(full_order=KC.large_n_order(Σ1_on; dim=N), lo_Σ1=lo_Σ1)
 
-KC.component(iΣ2, :retarded)
+# Now compute the two-loop 2PI effective action and differentiate it with respect to ``\phi``
+# to obtain the 7 physical Keldysh sunset diagrams:
 
-# Every sunset diagram carries the flavor factor
-# ``(\frac{1}{3N} + \frac{2}{3N^2})\delta_{ab}``: even its leading planar contraction has
-# only one closed flavor loop against two ``\lambda/N`` vertices, placing it at
-# ``\mathcal{O}(N^{-1})``. Applying `filter_large_n(iΣ2; max_subleading = 0)` keeps this
-# NLO ``\mathcal{O}(N^{-1})`` sunset while discarding the ``\mathcal{O}(N^{-2})``
-# non-planar piece:
+Γ2_on = twopi_action(S_on, 2)
+Σ2_on = self_energy(Γ2_on, ϕ)
+(sunset_diagrams=length(Σ2_on), leading_power=KC.large_n_order(Σ2_on; dim=N))
 
-nlo_sunset = KC.filter_large_n(iΣ2; max_subleading=0)
-KC.component(nlo_sunset, :retarded)
+# Every sunset diagram carries ``\mathcal{O}(N^{-1})`` (planar single-loop contraction) plus
+# ``\mathcal{O}(N^{-2})`` (non-planar contraction). Applying `filter_large_n` keeps the
+# leading ``\mathcal{O}(N^{-1})`` thermalizing sunset while discarding the ``1/N^2`` piece:
 
-# Together, `lo_Σ1` and `nlo_sunset` reproduce the hierarchy of [Berges2004](@cite): at
-# ``\mathcal{O}(N^0)`` only the local Hartree tadpole survives, so the theory is
-# collisionless; scattering and thermalization turn on at ``\mathcal{O}(N^{-1})`` with the
-# planar sunset.
+nlo_sunset = filter_large_n(Σ2_on; dim=N, max_subleading=0)
+first(pairs(nlo_sunset))
+
+# Together, `lo_Σ1` (``\mathcal{O}(N^0)``) and `nlo_sunset` (``\mathcal{O}(N^{-1})``)
+# reproduce the hierarchy of [Berges2004](@cite): collisionless Hartree dynamics at LO and
+# collisional thermalization turning on at NLO.
 #
 # ## References
 #

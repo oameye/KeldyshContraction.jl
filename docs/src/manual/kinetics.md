@@ -4,26 +4,29 @@ CurrentModule = KeldyshContraction
 
 # [Kinetic reduction and linear response](@id kinetics-manual)
 
-The kinetic compiler turns a perturbative two-point function into a canonical Boltzmann-type
-collision kernel, linearizes it around a supplied occupation background, and projects the
-linearized operator onto moments or collective-mode matrices. For the underlying Kadanoff–Baym
-derivation, see [Quantum kinetic theory](@ref kinetics-theory).
+The kinetic compiler turns a perturbative action or dressed propagator into a canonical
+Boltzmann-type collision kernel, linearizes it around any occupation background, and projects
+the linearized operator onto moments or collective-mode matrices. For the underlying
+Kadanoff–Baym derivation, see [Quantum kinetic theory](@ref kinetics-theory).
 
 ## Direct collision compilation
 
-For a selected perturbative [`DressedPropagator`](@ref) sector `G`, [`collision_kernel`](@ref)
-runs the full homogeneous zeroth-gradient compiler and returns a [`CollisionKernel`](@ref).
+Call [`collision_kernel`](@ref) directly on a local [`QExpr`](@ref) action at perturbation
+order `O` to compile a canonical [`CollisionKernel`](@ref) in one step. Pass
+`resolved_only=true` when a dissipative sector contains genuine causal-frequency pinches or
+unresolved finite-Trotter terms and you explicitly want the finite regular collision branch.
 
 ```@example kinetics
 using KeldyshContraction
 
 @qfields ϕ::Boson
-c, q = ϕ[Classical], ϕ[Quantum]
-elastic = -((1 // 2) * (c^2 + q^2) * bar(c) * bar(q) + (1 // 2) * c * q * (bar(c)^2 + bar(q)^2))
-L = InteractionLagrangian(elastic, :g)
+@params g γ
+Sg = coherent_action((g // 2) * bar(ϕ)^2 * ϕ^2)
+Sγ = lindblad_action(ϕ^2, γ)
 
-G2 = DressedPropagator(L, Val(2), Val(5))
-C = collision_kernel(G2)
+Cg2 = collision_kernel(Sg, 2)
+Cγ1 = collision_kernel(Sγ, 1)
+(Cg2, Cγ1)
 ```
 
 ```@docs
@@ -33,21 +36,10 @@ CollisionKernel
 
 ## Inspecting intermediate stages
 
-The high-level call is the exact composition of the public compiler stages below. Stepping
-through them exposes the off-shell Kadanoff–Baym expression, spectral/dispersive integrand,
-and frequency-reduction diagnostics. If a sector contains genuine causal-frequency pinches or
-unresolved finite-Trotter terms, [`collision_kernel`](@ref) refuses to hide them; call
-[`resolved_only`](@ref) explicitly when you intend to retain only the regular branch.
-
-```@example kinetics
-ΣW = wigner_transform(SelfEnergy(fourier_transform(G2)); gradient_order=Val(0))
-KΣ = KeldyshContraction.kinetic_expression(ΣW)
-I = KeldyshContraction.off_shell_collision(KΣ)
-SD = KeldyshContraction.spectral_dispersive(I)
-R = KeldyshContraction.reduce_frequencies(SD)
-C_explicit = collision_kernel(KeldyshContraction.quotient_momenta(KeldyshContraction.reduce_occupations(R)))
-C == C_explicit
-```
+Each intermediate stage of the homogeneous zeroth-gradient kinetic pipeline remains public for
+derivations and diagnostics: [`kinetic_expression`](@ref), [`off_shell_collision`](@ref),
+[`spectral_dispersive`](@ref), [`reduce_frequencies`](@ref), [`reduce_occupations`](@ref),
+[`quotient_momenta`](@ref), and [`resolved_only`](@ref).
 
 ```@docs
 kinetic_expression
@@ -59,26 +51,31 @@ quotient_momenta
 resolved_only
 ```
 
-## Background evaluation, linearization, and projection
+## Open background protocol, evaluation, linearization, and projection
 
-Linearize a [`CollisionKernel`](@ref) (or finite-width collision) with [`linearize`](@ref),
-evaluate symbolic kernels, non-local vertices, flavor polynomials, or backgrounds with
-[`evaluate`](@ref), and project onto moments or finite-dimensional matrices with
-[`project`](@ref).
+Background occupation distributions dispatch through the open [`BackgroundStyle`](@ref) trait
+([`PointwiseBackground`](@ref) vs [`MomentumBackground`](@ref), via [`background_style`](@ref)
+and [`background_value`](@ref)). Plain numbers (`1.0`), `Dict` maps, plain momentum functions
+(`p -> n(p)`), and user-defined distribution structs work directly in [`evaluate`](@ref) and
+[`linearize`](@ref).
 
-Use `OccupationBackground(f, V)` for pointwise backgrounds and
-`OccupationBackground(f, V, Val(:momentum))` to preserve loop-momentum dependence for
-downstream quadrature. Built-in moment descriptors [`NumberMoment`](@ref) and
-[`EnergyMoment`](@ref) represent ``\dot N = \int C`` and ``\dot E = \int \varepsilon_k C``.
+Project collision kernels onto built-in moments ([`NumberMoment`](@ref), [`EnergyMoment`](@ref))
+or finite-dimensional Galerkin matrices using [`project`](@ref) (including the concise pair
+shorthand `project(lin, (:n => Returns(1.0),))`).
 
 ```@example kinetics
-bg = KeldyshContraction.OccupationBackground(_ -> 1.0, Float64)
-lin = KeldyshContraction.linearize(C, bg)
-num_proj = KeldyshContraction.project(C, KeldyshContraction.NumberMoment())
+lin = linearize(Cγ1, 1.0)
+num_proj = project(Cγ1, KeldyshContraction.NumberMoment())
+K_mat = project(lin, (:n => Returns(1.0),))
+KeldyshContraction.matrix(K_mat)
 ```
 
 ```@docs
-OccupationBackground
+BackgroundStyle
+PointwiseBackground
+MomentumBackground
+background_style
+background_value
 evaluate
 linearize
 project

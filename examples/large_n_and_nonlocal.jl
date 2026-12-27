@@ -8,108 +8,80 @@
 # and only the closed Hartree loop picks up a factor of the flavor number ``N``
 # [Berges2004, Kamenev2011](@cite).
 #
-# In this example we construct a screened finite-range potential ``V(p) = 1 / (1 + p^2)``,
-# derive the one-loop ``SU(N)`` Hartree–Fock self-energy for both bosons and spin-1/2
-# fermions, and connect the result to the large-``N`` suppression of exchange in an
-# ``O(N)`` theory.
+# In this example we combine a symbolic non-local `Kernel` with open `SU(N)` internal
+# indices in a single `QExpr`, evaluate the one-loop Hartree–Fock self-energy for both
+# bosons and spin-1/2 fermions at a screened potential ``V(p) = 1 / (1 + p^2)``, and connect
+# the result to the large-``N`` suppression of exchange.
 
 using KeldyshContraction
 import KeldyshContraction as KC
+using KeldyshContraction: Kernel
 
-# ## Screened finite-range interaction
+# ## Screened finite-range interaction and SU(N) flavor space
 #
-# Represent the momentum-transfer potential ``V(p) = 1 / (1 + p^2)`` symbolically with
-# `transfer_kernel`:
+# Declare a symbolic dimension `N`, internal indices `(a, b) in N`, discrete spacetime
+# sites `x, y`, and a symmetric non-local potential `V = Kernel(:V; symmetric=true)`:
 
-V = KC.transfer_kernel(:V, p -> 1.0 / (1.0 + p^2))
+@dims N
+@indices (a, b) in N
+@coords x y
+V = Kernel(:V; symmetric=true)
+v_screened(p) = 1.0 / (1.0 + p^2)
 
-# Build the bilocal bosonic density–density vertex
-# ``V(x - y)\,(\bar\phi_a(x)\phi_a(x))\,(\bar\phi_b(y)\phi_b(y))`` in the RAK basis with
-# `NonLocalVertex`:
+# ## Bosonic SU(N) Hartree–Fock self-energy
+#
+# Write the bilocal bosonic density–density Hamiltonian
+# ``\frac{1}{2} V(x - y)\,\bar\phi_a(x)\bar\phi_b(y)\phi_b(y)\phi_a(x)``, rotate it with
+# `coherent_action`, and compute its one-loop momentum-space self-energy in two lines:
 
 @qfields ϕ::Boson
-c, q = ϕ[Classical], ϕ[Quantum]
-L_nl_b = NonLocalVertex(
-    V, -(1 // 2) * (bar(c) * q + bar(q) * c), bar(c) * c + bar(q) * q; parameter=:g
-)
+S_nl_b = coherent_action((1 // 2) * V(x - y) * bar(ϕ[a](x)) * bar(ϕ[b](y)) * ϕ[b](y) * ϕ[a](x))
+Σ_nl_b = self_energy(S_nl_b, 1)
+Σ_nl_b
 
-# Because `DressedPropagator` on a `NonLocalVertex` works directly in momentum space, the
-# direct momentum transfer ``0`` (Hartree) and exchange momentum transfer ``k - q`` (Fock)
-# remain distinct after amputating the external legs into `Σ_nl_b`:
+# Evaluate the retarded component numerically at external momentum ``k = 1.5``, loop
+# momentum ``q = 0.5`` (so ``k - q = 1.0``), and ``N = 2`` flavors. Here ``V(0) = 1`` and
+# ``V(1) = 1/2``, so the bosonic Hartree + Fock combination gives
+# ``\frac{i}{2}(2\,V(0) + V(1)) = 1.25i``:
 
-G_nl_b = DressedPropagator(L_nl_b, Val(1), Val(3))
-Σ_nl_b = SelfEnergy(G_nl_b);
-
-# ## Bosonic SU(N) Hartree–Fock weights
-#
-# Now assign ``N`` internal flavors using `SUNModel(:N)`. Contracting internal indices
-# multiplies the closed Hartree tadpole loop by ``N`` while leaving weight ``1`` on the
-# open Fock exchange line:
-
-iΣ_nl_b = KC.contract_indices(Σ_nl_b, KC.SUNModel(:N))
-_, contribs_b = first(KC.component(iΣ_nl_b, :retarded))
-
-# Evaluate each routed contribution numerically at external momentum ``k = 1.0``, loop
-# momentum ``q = 0.0``, and ``N = 2`` flavors. Here ``V(0) = 1`` and ``V(1) = 1/2``, so
-# the bosonic Hartree + Fock combination gives ``2\,V(0) + V(1) = 2.5``:
-
-k, q_mom, N_val = 1.0, 0.0, 2.0
-vals_b = [KC.evaluate(V, contrib, [k, q_mom], N_val) for contrib in contribs_b]
-(
-    contributions=vals_b,
-    total=sum(vals_b),
-    expected=N_val * (1.0 / (1.0 + 0.0^2)) + 1.0 / (1.0 + (k - q_mom)^2),
-)
+k, q_mom = 1.5, 0.5
+val_b = evaluate(Σ_nl_b, (k, q_mom), N => 2; kernels=(V=v_screened,))
+(evaluated=val_b, expected=(im / 2) * (2 * v_screened(0.0) + v_screened(k - q_mom)))
 
 # ## Fermionic exchange sign for spin-1/2 electrons
 #
-# Repeat the exact same bilocal density–density construction for a fermionic field ``\psi``
-# in the Larkin–Ovchinnikov basis:
+# Repeat the exact same bilocal density–density construction for a fermionic field ``\psi``:
 
 @qfields ψ::Fermion
-ψ1, ψ2 = ψ[One], ψ[Two]
-bψ1, bψ2 = bar(ψ1), bar(ψ2)
+S_nl_f = coherent_action((1 // 2) * V(x - y) * bar(ψ[a](x)) * bar(ψ[b](y)) * ψ[b](y) * ψ[a](x))
+Σ_nl_f = self_energy(S_nl_f, 1)
 
-L_nl_f = NonLocalVertex(
-    V, -(1 // 2) * (bψ1 * ψ2 + bψ2 * ψ1), bψ1 * ψ1 + bψ2 * ψ2; parameter=:g
-)
-Σ_nl_f = SelfEnergy(DressedPropagator(L_nl_f, Val(1), Val(3)))
-iΣ_nl_f = KC.contract_indices(Σ_nl_f, KC.SUNModel(:N))
-_, contribs_f = first(KC.component(iΣ_nl_f, :retarded))
+# Evaluating at the same kinematics for spin-1/2 electrons (``N = 2``), Grassmann
+# permutation parity flips the Fock exchange sign automatically, giving
+# ``-\frac{i}{2}(2\,V(0) - V(1)) = -0.75i``:
 
-# Evaluating at the same kinematics ``(k = 1.0, q = 0.0)`` for spin-1/2 electrons
-# (``N = 2``), Grassmann permutation parity flips the Fock exchange sign automatically,
-# giving ``2\,V(0) - V(1) = 1.5``:
-
-vals_f = [KC.evaluate(V, contrib, [k, q_mom], N_val) for contrib in contribs_f]
-(
-    contributions=vals_f,
-    total=sum(vals_f),
-    expected=N_val * (1.0 / (1.0 + 0.0^2)) - 1.0 / (1.0 + (k - q_mom)^2),
-)
+val_f = evaluate(Σ_nl_f, (k, q_mom), N => 2; kernels=(V=v_screened,))
+(evaluated=val_f, expected=(-im / 2) * (2 * v_screened(0.0) - v_screened(k - q_mom)))
 
 # ## Large-N suppression of Fock exchange
 #
 # That factor-of-``N`` contrast between Hartree and Fock explains why exchange drops out in
-# the large-``N`` limit. Taking the local interaction limit with standard ``\lambda / N``
-# coupling scaling (`ONModel(:N; coupling_power = -1)`), the one-loop self-energy keeps the
-# closed Hartree loop at ``\mathcal{O}(N^0)`` while suppressing the Fock exchange to
-# ``\mathcal{O}(N^{-1})``:
+# the large-``N`` limit. Scaling the interaction by ``1/N`` puts the closed Hartree loop at
+# ``\mathcal{O}(N^0)`` while suppressing Fock exchange to ``\mathcal{O}(N^{-1})``:
 
-elastic = -(
-    (1 // 2) * (c^2 + q^2) * bar(c) * bar(q) + (1 // 2) * c * q * (bar(c)^2 + bar(q)^2)
+S_nl_largeN = coherent_action(
+    (1 / (2 * N)) * V(x - y) * bar(ψ[a](x)) * bar(ψ[b](y)) * ψ[b](y) * ψ[a](x)
 )
-L_loc = InteractionLagrangian(elastic, :λ)
+Σ_largeN = self_energy(S_nl_largeN, 1)
+Σ_lo = filter_large_n(Σ_largeN; dim=N, max_subleading=0)
 
-model_on = KC.ONModel(:N; coupling_power=-1)
-iΣ1 = KC.contract_indices(SelfEnergy(L_loc, Val(1), Val(3)), model_on)
-KC.component(iΣ1, :retarded)
+# Evaluating `Σ_lo` confirms that only the ``\mathcal{O}(N^0)`` Hartree contribution
+# ``-\frac{i}{2} V(0) = -0.5i`` survives:
 
-# Calling `filter_large_n` with `max_subleading = 0` strips the ``\mathcal{O}(N^{-1})``
-# exchange piece and isolates the exact leading-order ``\mathcal{O}(N^0)`` Hartree tadpole:
-
-lo_Σ1 = KC.filter_large_n(iΣ1; max_subleading=0)
-KC.component(lo_Σ1, :retarded)
+(
+    leading_order=KC.large_n_order(Σ_largeN; dim=N),
+    hartree_only=evaluate(Σ_lo, (k, q_mom), N => 2; kernels=(V=v_screened,)),
+)
 
 # For the two-loop ``\mathcal{O}(N^{-1})`` sunset diagram that restores scattering and
 # thermalization at next-to-leading order, see

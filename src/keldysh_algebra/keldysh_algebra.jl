@@ -302,7 +302,7 @@ julia> bar(bar(ϕ[Classical])) == ϕ[Classical]
 true
 ```
 
-See also [`real_field`](@ref), [`is_self_conjugate`](@ref).
+See also [`is_self_conjugate`](@ref).
 """
 function bar(f::Field)
     is_self_conjugate(f) && return f

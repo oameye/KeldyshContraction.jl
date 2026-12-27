@@ -10,44 +10,39 @@ convolutions analytically, then composes directly with [`evaluate`](@ref),
 [`reduce_occupations`](@ref), [`linearize`](@ref), and [`project`](@ref). For the analytic
 integrals and the repeated-line caveat, see [Finite-width spectral models](@ref finite-width-theory).
 
-## Spectral models and frequency boundaries
+## Open spectral models and Lorentzian evaluation
 
-Specify each broadened spectral line with [`LorentzianSpectralData`](@ref) and assemble a
-model over every resolved line of a finite-width collision with
-[`LorentzianSpectralModel`](@ref). Choose how the microscopic external frequency is handled
-when calling [`evaluate`](@ref) or [`linearize`](@ref):
+Pass `spectral=Lorentzian` to [`collision_kernel`](@ref) to obtain the finite-width frequency
+collision directly from a [`QExpr`](@ref) action. Specify broadened quasiparticle lines with
+[`Lorentzian`](@ref) (a concrete [`AbstractSpectralModel`](@ref) accepting constant or
+callable `(E, Γ, Z)` parameters) and choose how the external frequency is treated via the `ω`
+keyword:
 
-- [`FixedFrequency`](@ref) evaluates the collision at a fixed microscopic frequency
-  ``\omega_{\mathrm{ext}}``.
-- [`IntegrateExternal`](@ref) integrates the remaining external Lorentzian line analytically
-  by Cauchy stability.
+- `ω=nothing` (default) integrates the remaining external Lorentzian line analytically by
+  Cauchy stability.
+- `ω::Real` evaluates at a fixed microscopic frequency ``\omega_{\mathrm{ext}}``.
 
 ```@example finite_width
 using KeldyshContraction
+using KeldyshContraction: Lorentzian
 
 @qfields ϕ::Boson
-c, q = ϕ[Classical], ϕ[Quantum]
-elastic = -((1 // 2) * (c^2 + q^2) * bar(c) * bar(q) + (1 // 2) * c * q * (bar(c)^2 + bar(q)^2))
-L = InteractionLagrangian(elastic, :g)
+@params g
+Sg = coherent_action((g // 2) * bar(ϕ)^2 * ϕ^2)
 
-ΣW = wigner_transform(SelfEnergy(fourier_transform(DressedPropagator(L, Val(2), Val(5)))); gradient_order=Val(0))
-sd = KeldyshContraction.spectral_dispersive(KeldyshContraction.off_shell_collision(KeldyshContraction.kinetic_expression(ΣW)))
-fw = KeldyshContraction.reduce_frequencies(sd, KeldyshContraction.LorentzianSpectralModel)
-
-model = KeldyshContraction.LorentzianSpectralModel(
-    KeldyshContraction.LorentzianSpectralData(1.0, 0.25, 1.0), fw
-)
-ev = KeldyshContraction.evaluate(fw, model, KeldyshContraction.IntegrateExternal())
+fw = collision_kernel(Sg, 2; spectral=Lorentzian)
+lor = Lorentzian(1.0, 0.25)
+ev_ext = evaluate(fw, lor)
+ev_fix = evaluate(fw, lor; ω=1.0)
+lin_sc = linearize(fw, lor, 1.0; response=(_atom, _line) -> (0.0, 0.1, 0.0))
+(ev_ext, ev_fix, lin_sc)
 ```
 
-To linearize self-consistently when ``(E, \Gamma, Z)`` depend on the occupation state, pass a
-response callback `(atom, line) -> (δE, δΓ, δZ)` to [`linearize`](@ref); inspect the total,
-occupation, and spectral-response pieces with [`component`](@ref) (`:total`, `:occupation`,
-`:spectral`), and project the result onto a matrix with [`project`](@ref).
+Inspect the total, occupation, and spectral-response pieces of `lin_sc` with
+[`component`](@ref) (`:total`, `:occupation`, `:spectral`), and project the result onto a
+matrix with [`project`](@ref).
 
 ```@docs
-LorentzianSpectralData
-LorentzianSpectralModel
-FixedFrequency
-IntegrateExternal
+AbstractSpectralModel
+Lorentzian
 ```

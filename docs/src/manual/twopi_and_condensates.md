@@ -10,62 +10,62 @@ formal derivation, see [Perturbation theory and 2PI](@ref perturbation-theory).
 
 ## 2PI effective action and functional derivatives
 
-Build the closed vacuum skeletons with [`TwoPIEffectiveAction`](@ref) (pass `anomalous=true` to
+Build the closed vacuum skeletons with [`twopi_action`](@ref) (pass `anomalous=true` to
 include Nambu–Gor'kov anomalous pairings ``\langle\psi\psi\rangle`` and
-``\langle\bar\psi\bar\psi\rangle``).
+``\langle\bar\psi\bar\psi\rangle``). For [`QExpr`](@ref) actions this returns a
+[`SymbolicTwoPIAction`](@ref) that retains edge-level internal indices and vertex tensors for
+exact functional differentiation via [`self_energy`](@ref) ([`SymbolicTwoPISelfEnergy`](@ref)),
+[`nambu_self_energy`](@ref) ([`SymbolicNambuSelfEnergy`](@ref)), and
+[`bethe_salpeter`](@ref) ([`BetheSalpeterKernel`](@ref)).
 
-For everyday work, [`SelfEnergy`](@ref), [`NambuSelfEnergy`](@ref), and
-[`BetheSalpeterKernel`](@ref) differentiate ``\Gamma_2`` and project onto the physical Keldysh
-manifold in one step. When inspecting formal full-propagator diagrams before physical
-projection (where ``G_{qq}`` lines are still present), call [`differentiate`](@ref) followed by
-[`physical_project`](@ref).
+When inspecting formal full-propagator diagrams before physical projection (where ``G_{qq}``
+lines are still present), call [`differentiate`](@ref) followed by [`physical_project`](@ref)
+on a [`TwoPIEffectiveAction`](@ref).
 
 ```@example twopi
 using KeldyshContraction
 
 @qfields ϕ::Boson
-c, q = ϕ[Classical], ϕ[Quantum]
-elastic = -((1 // 2) * (c^2 + q^2) * bar(c) * bar(q) + (1 // 2) * c * q * (bar(c)^2 + bar(q)^2))
-L = InteractionLagrangian(elastic, :g)
+@params g
+S = coherent_action((g // 2) * bar(ϕ)^2 * ϕ^2)
 
-Γ2 = TwoPIEffectiveAction(L, Val(1), Val(2))
-Σ_2pi = SelfEnergy(Γ2)
-Λ_bs = BetheSalpeterKernel(Γ2)
-(KeldyshContraction.order(Σ_2pi), KeldyshContraction.order(Λ_bs))
+Γ2 = twopi_action(S, 2)
+Σ_2pi = self_energy(Γ2, ϕ)
+Σ_nambu = nambu_self_energy(Γ2, ϕ)
+Λ_bs = bethe_salpeter(Γ2, ϕ, ϕ)
+(KeldyshContraction.order(Σ_2pi), length(Λ_bs))
 ```
 
 ```@docs
+twopi_action
+nambu_self_energy
+bethe_salpeter
 TwoPIEffectiveAction
 NambuSelfEnergy
 BetheSalpeterKernel
+SymbolicTwoPIAction
+SymbolicTwoPISelfEnergy
+SymbolicNambuSelfEnergy
 differentiate
 physical_project
 ```
 
 ## Symmetry breaking and condensates
 
-To expand around a spacetime-uniform bosonic condensate ``\psi \to \varphi + \delta\psi``,
-call [`shift_field`](@ref) with `quantum=true` so the quantum background component
-``\varphi_q`` remains available for variation. Extract the pure background part with
-[`classical_lagrangian`](@ref) and individual fluctuation degrees (Bogoliubov ``L_2``,
-Beliaev–Landau ``L_3``, quartic ``L_4``) with [`fluctuation_sector`](@ref). Call
-[`one_point_eom`](@ref) on either the shifted Lagrangian or a [`TwoPIEffectiveAction`](@ref) to
-differentiate with respect to a quantum [`BackgroundField`](@ref) and evaluate at
-``\varphi_q = 0``, or impose ``\varphi_q = 0`` directly with
-[`set_quantum_background_zero`](@ref).
+Expand an action around a spacetime-uniform bosonic condensate ``\psi \to \varphi + \delta\psi``
+using [`shift`](@ref) with a [`@cfields`](@ref) background. Extract individual fluctuation
+degrees (Bogoliubov quadratic, Beliaev–Landau cubic, quartic) with [`fluctuation_sector`](@ref)
+and derive the Gross–Pitaevskii equation of motion directly with [`one_point_eom`](@ref).
 
 ```@example twopi
-L_shifted = KeldyshContraction.shift_field(L, ϕ => :φ)
-L3 = KeldyshContraction.fluctuation_sector(L_shifted, 3; physical_background=true)
-φq_bar = bar(KeldyshContraction.BackgroundField(:φ, Quantum))
-eom = KeldyshContraction.one_point_eom(L_shifted, φq_bar)
+@cfields φ
+S_shifted = KeldyshContraction.shift(S, ϕ => φ)
+S_cubic = KeldyshContraction.fluctuation_sector(S_shifted, 3)
+eom = KeldyshContraction.one_point_eom(S_shifted, φ)
 ```
 
 ```@docs
-BackgroundField
-shift_field
-classical_lagrangian
+shift
 fluctuation_sector
-set_quantum_background_zero
 one_point_eom
 ```

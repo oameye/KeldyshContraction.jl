@@ -9,122 +9,81 @@
 # phase into a Bose–Einstein condensate (BEC). Starting from the normal-phase 2PI
 # self-energy and Bethe–Salpeter vertex, we turn on anomalous pairing for
 # Hartree–Fock–Bogoliubov theory, shift the field around a condensate to obtain the
-# Gross–Pitaevskii equation and Beliaev–Landau damping self-energy, and finish with a
-# charged auxiliary pair field.
+# Gross–Pitaevskii equation and Beliaev–Landau cubic fluctuation sector, and finish with a
+# charge-2 auxiliary pair field.
 
 using KeldyshContraction
 import KeldyshContraction as KC
 
 # ## Normal-phase 2PI self-energy and Bethe–Salpeter kernel
 #
-# Start with a complex bosonic field ``\psi`` and its coherent contact interaction in the
-# RAK basis:
+# Start with a complex bosonic field ``\psi`` and its coherent contact action:
 
 @qfields ψ::Boson
-c, q = ψ[Classical], ψ[Quantum]
+@params g
 
-elastic = -(
-    (1 // 2) * (c^2 + q^2) * bar(c) * bar(q) + (1 // 2) * c * q * (bar(c)^2 + bar(q)^2)
-)
-L = InteractionLagrangian(elastic, :g)
+S = coherent_action((g // 2) * bar(ψ)^2 * ψ^2)
 
-# At one-loop self-energy order (`O = 1` vertex, `E = 2` full lines), `TwoPIEffectiveAction`
-# constructs the figure-eight vacuum functional while retaining formal Keldysh propagators
-# (including ``G_{qq}``) so functional derivatives act before physical projection:
+# At one-loop (`order = 1`, figure-eight) and two-loop (`order = 2`, basketball) orders,
+# `twopi_action` constructs the closed vacuum functional ``\Gamma_2[G]``. Differentiating
+# with `self_energy` and `bethe_salpeter` generates the conserving self-energy and
+# four-point Bethe–Salpeter kernel directly:
 
-Γ2_1 = TwoPIEffectiveAction(L, Val(1), Val(2))
-Σ_2pi_1 = SelfEnergy(Γ2_1)
-Σ_2pi_1
-
-# As required by Baym's conserving construction, differentiating ``\Gamma_2`` and projecting
-# onto the physical Keldysh manifold reproduces the 1PI skeleton self-energy identically:
-
-Σ_1pi_1 = KC.skeleton_self_energy(DressedPropagator(L, Val(1), Val(3)))
-Σ_formal = KC.differentiate(Γ2_1)
-(
-    matches_1pi_skeleton=Σ_2pi_1 == Σ_1pi_1,
-    matches_explicit_projection=KC.physical_project(Σ_formal) == Σ_2pi_1,
-)
-
-# Taking a second functional derivative of ``\Gamma_2`` generates the conserving four-point
-# Bethe–Salpeter kernel ``\Lambda = i\,\delta^2 \Gamma_2 / \delta G\,\delta G`` that
-# enters linear response and collective-mode resummations:
-
-Λ_bs = BetheSalpeterKernel(Γ2_1)
-Λ_bs
+Γ2_1 = twopi_action(S, 1)
+Σ_2pi_1 = self_energy(Γ2_1, ψ)
+Λ_bs_1 = bethe_salpeter(Γ2_1, ψ, ψ)
+(Σ_2pi_1, Λ_bs_1)
 
 # ## Anomalous pairing and Nambu–Gor'kov self-energy
 #
-# Below the condensation temperature, U(1) symmetry breaks spontaneously and anomalous
+# Below the condensation temperature, ``U(1)`` symmetry breaks spontaneously and anomalous
 # pairings ``F = -i\langle\psi\psi\rangle`` and ``\bar F = -i\langle\bar\psi\bar\psi\rangle``
 # become nonzero alongside the normal propagator ``G``. Setting `anomalous = true` in
-# `TwoPIEffectiveAction` includes those anomalous contractions in the figure-eight
-# functional, and `NambuSelfEnergy` organizes the resulting functional derivatives into the
-# ``2 \times 2`` Hartree–Fock–Bogoliubov self-energy matrix:
+# `twopi_action` includes those anomalous contractions, and `nambu_self_energy` organizes the
+# resulting functional derivatives into the ``2 \times 2`` Hartree–Fock–Bogoliubov block:
 
-Γ2_anom = TwoPIEffectiveAction(L, Val(1), Val(2); anomalous=true)
-Σ_nambu = KC.NambuSelfEnergy(Γ2_anom, ψ)
+Γ2_anom = twopi_action(S, 1; anomalous=true)
+Σ_nambu = nambu_self_energy(Γ2_anom, ψ)
 Σ_nambu
 
-# Inspecting the off-diagonal anomalous block ``\Sigma_{12}`` directly shows the pairing
-# self-energy driven by ``F^K(y_1, y_1)``:
+# Inspecting the normal and anomalous channels via `component`:
 
-KC.component(Σ_nambu, :anomalous)
-
-# ## Condensate shift, Gross–Pitaevskii equation, and Beliaev–Landau damping
-#
-# To couple the macroscopic condensate ``\varphi`` explicitly to thermal and quantum
-# fluctuations ``\delta\psi``, shift ``\psi_c \to \varphi_c + \delta\psi_c`` and
-# ``\psi_q \to \varphi_q + \delta\psi_q`` with `shift_field`. The zeroth-order fluctuation
-# sector is the classical Gross–Pitaevskii Keldysh Lagrangian:
-
-L_shifted = KC.shift_field(L, ψ => :φ)
-L0 = KC.classical_lagrangian(L_shifted)
-L0
-
-# Varying the full shifted action with respect to the quantum background ``\bar\varphi_q``
-# and setting ``\varphi_q = 0`` produces the quantum-corrected Gross–Pitaevskii one-point
-# equation of motion, combining the tree-level ``|\varphi_c|^2 \varphi_c`` interaction with
-# the normal and anomalous equal-time Hartree–Fock–Bogoliubov tadpoles:
-
-φq_bar = bar(KC.BackgroundField(:φ, Quantum))
-eom = KC.one_point_eom(L_shifted, φq_bar)
-eom
-
-# At cubic order in the fluctuations, the condensate induces the Beliaev–Landau vertex
-# ``L_3 \propto \varphi_c \delta\bar\psi^2 \delta\psi + \mathrm{h.c.}`` that allows one
-# quasiparticle to decay into two (or two to merge into one). Extracting `L3` at physical
-# background (``\varphi_q = 0``) and feeding it straight back into `TwoPIEffectiveAction`
-# yields the condensate-dependent Beliaev–Landau self-energy:
-
-L3 = KC.fluctuation_sector(L_shifted, 3; physical_background=true)
-Γ2_beliaev = TwoPIEffectiveAction(L3, Val(2), Val(3))
-Σ_beliaev = SelfEnergy(Γ2_beliaev)
-KC.component(Σ_beliaev, :retarded)
-
-# Notice the explicit ``\varphi_c \bar\varphi_c = |\varphi_c|^2`` factor multiplying each
-# two-propagator loop: Beliaev–Landau damping turns on linearly with the condensate density
-# and vanishes identically in the normal phase.
-#
-# ## Auxiliary pair fields via ChargedInteractionLagrangian
-#
-# When strong pairing correlations require resumming particle–particle ladders directly,
-# decouple the interaction with a charge-2 Hubbard–Stratonovich field ``\chi`` using
-# `ChargedInteractionLagrangian`. Differentiating the resulting ``G^2 D`` 2PI functional
-# yields both the matter self-energy ``\Sigma_\psi`` and the pair-bubble self-energy
-# ``\Sigma_\chi``:
-
-@qfields χ::Boson
-χc, χq = χ[Classical], χ[Quantum]
-
-forward = (1 // 2) * c^2 * bar(χq) + c * q * bar(χc) + (1 // 2) * q^2 * bar(χq)
-L_cubic = ChargedInteractionLagrangian(
-    -im * (forward + bar(forward)), ψ => 1, χ => 2; parameter=:h
+(
+    normal_diagrams=length(KC.component(Σ_nambu, :normal)),
+    anomalous_diagrams=length(KC.component(Σ_nambu, :anomalous)),
 )
 
-Γ2_cubic = TwoPIEffectiveAction(L_cubic, Val(2), Val(3))
-Σ_χ = SelfEnergy(Γ2_cubic, χ)
-Σ_χ
+# ## Condensate shift, Gross–Pitaevskii equation, and Beliaev–Landau vertex
+#
+# To couple the macroscopic condensate ``\varphi`` explicitly to thermal and quantum
+# fluctuations ``\delta\psi``, declare a uniform background `@cfields φ` and apply
+# `shift(S, ψ => φ)`. Varying with respect to ``\bar\varphi_q`` at ``\varphi_q = 0`` via
+# `one_point_eom` yields the tree-level Gross–Pitaevskii interaction term
+# ``-\frac{g}{2}|\varphi_c|^2 \varphi_c``:
+
+@cfields φ
+S_shifted = KC.shift(S, ψ => φ)
+eom = KC.one_point_eom(S_shifted, φ)
+eom
+
+# Extracting the cubic fluctuation sector with `fluctuation_sector(S_shifted, 3)` isolates the
+# condensate-induced Beliaev–Landau three-boson vertex ``\propto \varphi_c \delta\bar\psi^2 \delta\psi + \mathrm{h.c.}``:
+
+S_beliaev = KC.fluctuation_sector(S_shifted, 3)
+(cubic_terms=length(S_beliaev.terms), quartic_terms=length(KC.fluctuation_sector(S_shifted, 4).terms))
+
+# ## Auxiliary charge-2 pair fields
+#
+# When strong pairing correlations require resumming particle–particle ladders directly,
+# declare a charge-2 Hubbard–Stratonovich field `χ::Boson(charge=2)` and differentiate the
+# resulting ``G^2 D`` 2PI functional with respect to both ``\psi`` and ``\chi``:
+
+@qfields ψ_p::Boson(charge=1) χ::Boson(charge=2)
+@params h
+
+S_cubic = coherent_action(im * h * (ψ_p^2 * bar(χ) + adjoint(ψ_p^2 * bar(χ))))
+Γ2_cubic = twopi_action(S_cubic, 2)
+(Σ_ψ=self_energy(Γ2_cubic, ψ_p), Σ_χ=self_energy(Γ2_cubic, χ))
 
 # For a full worked application of this Hubbard–Stratonovich 2PI construction to
 # dissipative hydrodynamics, see

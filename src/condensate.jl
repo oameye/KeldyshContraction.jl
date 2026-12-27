@@ -566,7 +566,7 @@ Set every `Quantum` Keldysh background component (`keldysh_index(b) === Quantum`
 Works on background polynomials, field expressions, shifted interaction Lagrangians,
 [`TwoPIEffectiveAction`](@ref), and [`SelfEnergy`](@ref).
 
-See also [`shift_field`](@ref), [`one_point_eom`](@ref).
+See also [`shift`](@ref), [`one_point_eom`](@ref).
 """
 function set_quantum_background_zero(p::BackgroundPolynomial{C}) where {C<:Number}
     iszero(p) && return p
@@ -1113,7 +1113,7 @@ end
 Extract the zero-fluctuation (pure background) part ``L_0(\\varphi)`` of a shifted field
 expression or shifted interaction Lagrangian.
 
-See also [`shift_field`](@ref), [`fluctuation_sector`](@ref).
+See also [`shift`](@ref), [`fluctuation_sector`](@ref).
 """
 function classical_lagrangian(q::QAdd{C,S}) where {C<:Number,S<:Statistics}
     acc = zero(C)
@@ -1135,7 +1135,7 @@ When `physical_background=true`, quantum background components are set to zero f
 On a shifted interaction Lagrangian with `degree >= 1`, returns a shifted interaction
 suitable for [`TwoPIEffectiveAction`](@ref).
 
-See also [`shift_field`](@ref), [`classical_lagrangian`](@ref).
+See also [`shift`](@ref), [`one_point_eom`](@ref).
 """
 function fluctuation_sector(
     q::QAdd{C,S}, degree::Int; physical_background::Bool=false
@@ -1461,7 +1461,7 @@ for a complex boson or `φ_q` for a real scalar) and evaluates at `φ_q = 0`.
   evaluated at `φ_q = 0`, projected onto the physical Keldysh propagator manifold when
   `physical=true`.
 
-See also [`shift_field`](@ref), [`BackgroundField`](@ref), [`TwoPIEffectiveAction`](@ref).
+See also [`shift`](@ref), [`@cfields`](@ref), [`TwoPIEffectiveAction`](@ref).
 """
 function one_point_eom(
     q::QAdd{BackgroundPolynomial{C},S},

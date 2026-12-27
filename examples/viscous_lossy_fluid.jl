@@ -16,7 +16,7 @@
 
 using KeldyshContraction
 import KeldyshContraction as KC
-using KeldyshContraction: Regularisation
+using KeldyshContraction: AsymmetricRAK
 
 # ## Hubbard–Stratonovich Keldysh action (SM Sec. I.1)
 #
@@ -28,57 +28,45 @@ using KeldyshContraction: Regularisation
 #
 # To resum repeated pair scatterings and losses nonperturbatively, decouple the quartic
 # contact interaction in the pairing channel with an auxiliary charge-2 field ``\chi``.
-# Under the asymmetric Keldysh rotation of SM Eq. (9),
-# ``O^{\mathrm{cl}} = (O^+ + O^-)/2`` and ``O^{\mathrm{q}} = O^+ - O^-``, the cubic
-# interaction ``-i\,\gamma_{abc}(\chi^a \bar\psi^b \bar\psi^c + \psi^a \psi^b \bar\chi^c)``
-# carries ``\gamma_{\mathrm{clclq}} = 1`` and ``\gamma_{\mathrm{qqq}} = 1/4``. We encode
-# this U(1)-conserving cubic vertex with `ChargedInteractionLagrangian`, assigning charge 1
-# to ``\psi`` and charge 2 to ``\chi``:
+# Declaring `ψ::Boson(charge=1)` and `χ::Boson(charge=2)` enforces exact ``U(1)`` charge
+# conservation automatically, and passing `basis=AsymmetricRAK()` to `coherent_action`
+# applies the asymmetric Keldysh rotation of SM Eq. (9),
+# ``O^{\mathrm{cl}} = (O^+ + O^-)/2`` and ``O^{\mathrm{q}} = O^+ - O^-``, without hand
+# expansion:
 
-@qfields ψ::Boson χ::Boson
-ψc, ψq = ψ[Classical], ψ[Quantum]
-χc, χq = χ[Classical], χ[Quantum]
+@qfields ψ::Boson(charge=1) χ::Boson(charge=2)
+@params h g γ
 
-forward_sm = ψc^2 * bar(χq) + 2 * ψc * ψq * bar(χc) + (1 // 4) * ψq^2 * bar(χq)
-L_hs = ChargedInteractionLagrangian(
-    -im * (forward_sm + bar(forward_sm)), ψ => 1, χ => 2; parameter=:h
-)
+H_hs = im * h * (ψ^2 * bar(χ) + adjoint(ψ^2 * bar(χ)))
+S_hs = coherent_action(H_hs; basis=AsymmetricRAK())
 
 # ## Leading-order 2PI self-energies (SM Sec. I.2)
 #
 # At leading loop order, the two-particle-irreducible vacuum functional ``\Gamma_2[G, D]``
-# consists of the single closed ``G^2 D`` skeleton built from two cubic vertices (`O = 2`)
-# and three full propagator lines (`E = 3`: two particle lines ``G`` and one pair line
-# ``D``). Constructing `TwoPIEffectiveAction` retains formal Keldysh propagators until
-# functional differentiation is taken:
+# consists of the single closed ``G^2 D`` skeleton built from two cubic vertices (`order = 2`,
+# three full propagator lines: two particle lines ``G`` and one pair line ``D``):
 
-Γ2 = TwoPIEffectiveAction(L_hs, Val(2), Val(3))
+Γ2 = twopi_action(S_hs, 2)
 
 # Differentiating ``\Gamma_2[G, D]`` with respect to the particle propagator ``G`` and
 # projecting onto the physical Keldysh manifold yields the matter self-energy
-# ``\Sigma_\psi``:
+# ``\Sigma_\psi`` (SM Eq. (18) of [Mikheev2026](@cite)):
 
-Σ_ψ = SelfEnergy(Γ2, ψ)
+Σ_ψ = self_energy(Γ2, ψ)
 Σ_ψ
 
-# Reading the displayed components directly against SM Eq. (18) of [Mikheev2026](@cite),
-# ``\Sigma_\psi^R`` and ``\Sigma_\psi^A`` each pair one particle line with one pair line
-# (``G^A D^K + G^K D^R`` and its conjugate), while ``\Sigma_\psi^K`` sums the three
-# ``G^K D^K``, ``G^R D^A``, and ``G^A D^R`` contractions with the exact relative factor of
-# 4 coming from the asymmetric rotation.
-#
 # Differentiating the same functional ``\Gamma_2[G, D]`` with respect to the pair propagator
 # ``D`` yields the pair-bubble self-energy ``\Omega_\chi``:
 
-Ω_χ = SelfEnergy(Γ2, χ)
+Ω_χ = self_energy(Γ2, χ)
 Ω_χ
 
-# Here ``\Omega_\chi^R`` and ``\Omega_\chi^A`` are single particle–particle pair bubbles
-# (``G^K G^R`` and ``G^K G^A``), and ``\Omega_\chi^K`` contains ``G^K G^K``, ``G^R G^R``,
-# and ``G^A G^A``. Causality also requires the classical–classical entry of both self-energy
-# matrices to vanish identically:
+# Counting the surviving physical Keldysh diagrams confirms all 7 components of
+# ``\Sigma_\psi`` (``G^A D^K + G^K D^R`` in ``\Sigma_\psi^R``, its conjugate in
+# ``\Sigma_\psi^A``, and ``G^K D^K``, ``G^R D^A``, ``G^A D^R`` in ``\Sigma_\psi^K``) and all
+# 5 symmetric particle–particle pair bubbles in ``\Omega_\chi``:
 
-(Σ_ψ_cc_zero=iszero(KC.matrix(Σ_ψ)[1, 1]), Ω_χ_cc_zero=iszero(KC.matrix(Ω_χ)[1, 1]))
+(n_Σ_ψ=length(Σ_ψ), n_Ω_χ=length(Ω_χ))
 
 # ## Weak-coupling check: loss-induced scattering and Zeno suppression (SM Sec. I.3)
 #
@@ -89,53 +77,32 @@ L_hs = ChargedInteractionLagrangian(
 # ``-(\gamma_2 / |u|^2)|T^R|^2``.
 #
 # To verify how both effects emerge directly from microscopic perturbation theory without
-# introducing ``\chi``, we build the bare quartic coherent contact action ``L_g`` and the
-# Trotter-regulated two-body loss action ``L_\gamma``:
+# introducing ``\chi``, construct the bare quartic coherent contact action `Sg` and the
+# Trotter-regulated two-body loss action `Sγ` directly from the Hamiltonian and Lindblad
+# jump operator ``L = \psi^2``:
 
-plus = Regularisation.Plus
-minus = Regularisation.Minus
+Sg = coherent_action((g // 2) * bar(ψ)^2 * ψ^2)
+Sγ = lindblad_action(ψ^2, γ)
 
-elastic = -(
-    (1 // 2) * (ψc^2 + ψq^2) * bar(ψc) * bar(ψq) +
-    (1 // 2) * ψc * ψq * (bar(ψc)^2 + bar(ψq)^2)
-)
-loss =
-    (1 // 2) *
-    im *
-    (
-        bar(ψc) * bar(ψq) * (ψc(minus)^2 + ψq(minus)^2) -
-        ψc(plus) * ψq(plus) * (bar(ψc)^2 + bar(ψq)^2) +
-        2 * bar(ψc) * bar(ψq) * (ψc(plus) * ψq(plus) + ψc(minus) * ψq(minus))
-    )
-
-Lg = InteractionLagrangian(elastic, :g)
-Lγ = InteractionLagrangian(loss, :γ)
-
-# At first order in ``\gamma``, the Trotter regulator cancels the vacuum tadpole and
-# `collision_kernel` gives the leading Markovian two-body loss rate
+# At first order in ``\gamma``, `lindblad_action`'s automatic Trotter regularization cancels
+# the vacuum tadpole and `collision_kernel` gives the leading Markovian two-body loss rate
 # ``C_n^{(\gamma)}(k) = -4\gamma \int_q n_k n_q``:
 
-Cγ1 = collision_kernel(DressedPropagator(Lγ, Val(1), Val(3)))
+Cγ1 = collision_kernel(Sγ, 1)
 Cγ1
 
 # At second order in the coherent coupling ``g``, the same pipeline produces the standard
 # purely elastic Bose-enhanced Boltzmann collision integral:
 
-Cg2 = collision_kernel(DressedPropagator(Lg, Val(2), Val(5)))
+Cg2 = collision_kernel(Sg, 2)
 Cg2
 
 # Now examine second order in pure two-body loss (``\gamma^2``, with ``g = 0``). Expanding
 # a Markovian Lindblad vertex to second order produces equal-time causal pinch blockers
-# alongside the regular energy-conserving shell branch. Because `collision_kernel` never
-# discards causal pinches silently, we run the Wigner and frequency-reduction stages
-# explicitly and select the regular shell branch with `resolved_only`:
+# alongside the regular energy-conserving shell branch. Passing `resolved_only=true`
+# extracts the finite regular shell branch explicitly:
 
-Gγ2 = DressedPropagator(Lγ, Val(2), Val(5))
-ΣW_γ2 = wigner_transform(SelfEnergy(fourier_transform(Gγ2)); gradient_order=Val(0))
-R_γ2 = KC.reduce_frequencies(
-    KC.spectral_dispersive(KC.off_shell_collision(KC.kinetic_expression(ΣW_γ2)))
-)
-Cγ2_reg = collision_kernel(KC.resolved_only(R_γ2))
+Cγ2_reg = collision_kernel(Sγ, 2; resolved_only=true)
 Cγ2_reg
 
 # Comparing the dilute (``n \ll 1``) quadratic terms of `Cg2` and `Cγ2_reg` reveals the two

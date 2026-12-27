@@ -14,11 +14,20 @@
 #    equilibrium unless paired with the Botermans–Malfliet backflow term.
 #
 # In this example we relax each assumption in turn and verify both exact identities
-# numerically with `MatsubaraKeldyshBlock`, `langreth_convolution`, and
-# `WignerPhaseSpaceJet`.
+# numerically with `KonstantinovPerelContour`, `ContourBlock`, `restrict_contour`, and
+# `WignerJet` arithmetic.
 
 using KeldyshContraction
 import KeldyshContraction as KC
+using KeldyshContraction:
+    KeldyshContour,
+    KonstantinovPerelContour,
+    ContourBlock,
+    restrict_contour,
+    langreth_convolution,
+    WignerJet,
+    poisson_bracket,
+    kadanoff_baym_lhs
 using LinearAlgebra: norm
 
 # ## Thermal initial state on the Konstantinov–Perel contour
@@ -32,7 +41,8 @@ using LinearAlgebra: norm
 # ``G^\rceil(t, \tau)`` and ``G^\lceil(\tau, t)`` [Stefanucci2013](@cite).
 #
 # Discretize the real-time window ``[0, T]`` and the Matsubara track ``[0, \beta]`` and
-# assemble the exact free thermal propagator as a `MatsubaraKeldyshBlock`:
+# assemble the exact free thermal propagator as a `ContourBlock` on
+# `KonstantinovPerelContour(β)`:
 
 β = 1.5
 ω0 = 1.2
@@ -56,7 +66,9 @@ GM = [
 Grm = [im * nF * exp(-im * ω0 * ts[i] + ω0 * τs[j]) for i in 1:nt, j in 1:nτ]
 Glm = [-im * (1 - nF) * exp(-ω0 * τs[i] + im * ω0 * ts[j]) for i in 1:nτ, j in 1:nt]
 
-G_blk = KC.MatsubaraKeldyshBlock(
+kp = KonstantinovPerelContour(β)
+G_blk = ContourBlock(
+    kp,
     Fermion;
     retarded=GR,
     advanced=GA,
@@ -65,7 +77,7 @@ G_blk = KC.MatsubaraKeldyshBlock(
     matsubara=GM,
     right_mixing=Grm,
     left_mixing=Glm,
-);
+)
 
 # Because the mode starts in fermionic thermal equilibrium, the vertical endpoints satisfy
 # the Kubo–Martin–Schwinger (KMS) antiperiodicity condition
@@ -79,8 +91,9 @@ kms_ratio =
 # ## Generalized Langreth convolution and initial-correlation memory
 #
 # In the Kadanoff–Baym equations, self-energy convolutions ``C = A \circ_{\mathcal{C}} B``
-# integrate over the entire three-branch contour. Applying the generalized Langreth rules
-# via `langreth_convolution` adds a vertical-leg memory term to the lesser component:
+# integrate over the entire three-branch contour. On `KonstantinovPerelContour(β)`,
+# `langreth_convolution` infers ``\Delta\tau = \beta / n_\tau`` automatically and adds the
+# vertical-leg memory term to the lesser component:
 #
 # ```math
 # C^<(t, t') =
@@ -91,22 +104,13 @@ kms_ratio =
 #
 # To isolate that initial-correlation memory integral directly, evaluate
 # ``C = G \circ_{\mathcal{C}} G`` on the full three-branch contour and subtract the
-# asymptotic ``t_0 \to -\infty`` limit obtained by zeroing the mixing legs
-# (``G^\rceil = G^\lceil = 0``):
+# asymptotic ``t_0 \to -\infty`` limit obtained by restricting the contour to
+# `KeldyshContour()` with `restrict_contour`:
 
-C_full = KC.langreth_convolution(G_blk, G_blk; dt=dt, dtau=dτ)
+C_full = langreth_convolution(G_blk, G_blk; dt=dt)
 
-G_asym = KC.MatsubaraKeldyshBlock(
-    Fermion;
-    retarded=GR,
-    advanced=GA,
-    lesser=GL,
-    greater=GG,
-    matsubara=GM,
-    right_mixing=zero(Grm),
-    left_mixing=zero(Glm),
-)
-C_asym = KC.langreth_convolution(G_asym, G_asym; dt=dt, dtau=dτ)
+G_kel = restrict_contour(G_blk, KeldyshContour())
+C_asym = langreth_convolution(G_kel, G_kel; dt=dt)
 
 memory_term = KC.component(C_full, :lesser) - KC.component(C_asym, :lesser)
 expected_memory = -im * dτ * (Grm * Glm)
@@ -122,56 +126,38 @@ expected_memory = -im * dτ * (Grm * Glm)
 # ## Spatial gradients and Botermans–Malfliet equilibrium cancellation
 #
 # Now relax the second idealization (spatial homogeneity) and examine the first-order
-# Wigner gradient expansion of the Kadanoff–Baym left-hand side [KadanoffBaym1962, Botermans1990](@cite).
-# For an off-shell retarded propagator obeying the Wigner Dyson equation
-# ``G^R = (M + i\Gamma / 2)^{-1}`` with ``M = G_0^{-1} - \mathrm{Re}\,\Sigma^R`` and
-# spectral width ``\Gamma = A_\Sigma``, the real and spectral parts are
+# Wigner gradient expansion of the Kadanoff–Baym left-hand side
+# [KadanoffBaym1962, Botermans1990](@cite). For an off-shell retarded propagator obeying
+# the Wigner Dyson equation ``G^R = (M + i\Gamma / 2)^{-1}`` with
+# ``M = G_0^{-1} - \mathrm{Re}\,\Sigma^R`` and spectral width ``\Gamma = A_\Sigma``,
+# consider an inhomogeneous off-shell equilibrium with spatially varying ``M(X, p)`` and
+# ``\Gamma(X, p)`` but constant distribution ``F_0``, so that ``G^K = -i F_0 (-2\,\mathrm{Im}\,G^R)``
+# and ``\Sigma^K = -i F_0 \Gamma``.
 #
-# ```math
-# \mathrm{Re}\,G^R = \frac{M}{M^2 + \Gamma^2 / 4},
-# \qquad
-# A = \frac{\Gamma}{M^2 + \Gamma^2 / 4}.
-# ```
-#
-# Consider an inhomogeneous off-shell equilibrium with spatially varying ``M(X, p)`` and
-# ``\Gamma(X, p)`` but constant distribution ``F_0``, so that ``G^K = -i F_0 A`` and
-# ``\Sigma^K = -i F_0 \Gamma``. One might expect the Vlasov drift bracket
-# ``\{G_0^{-1} - \mathrm{Re}\,\Sigma^R, G^K\}_{\mathrm{PB}}`` to vanish on its own, just
-# as it does for sharp on-shell quasiparticles. With a finite spatially varying width
-# ``\Gamma(X, p)``, however, the Vlasov bracket fails to vanish; exact equilibrium
-# cancellation holds only after subtracting the Botermans–Malfliet backflow bracket
-# ``\{\Sigma^K, \mathrm{Re}\,G^R\}_{\mathrm{PB}}``.
-#
-# Build exact first-order phase-space jets `(value, ∂_X, ∂_p)` using `WignerPhaseSpaceJet`
-# for generic nonzero gradients of ``M`` and ``\Gamma``:
+# Because `WignerJet` implements full first-order jet arithmetic (`+`, `-`, `*`, `/`,
+# `inv`, `real`, `imag`, `conj`), inverting `M + (im / 2) * Γ` propagates all phase-space
+# derivatives automatically without manual chain-rule differentiation:
 
-M_val, dX_M, dp_M = 1.3, (0.4, -0.2), (0.5, 0.1)
-Γ_val, dX_Γ, dp_Γ = 0.6, (-0.1, 0.3), (0.2, -0.15)
-D_denom = M_val^2 + Γ_val^2 / 4
-
-dX_Gre = @. (dX_M * D_denom - M_val * (2 * M_val * dX_M + 0.5 * Γ_val * dX_Γ)) / D_denom^2
-dp_Gre = @. (dp_M * D_denom - M_val * (2 * M_val * dp_M + 0.5 * Γ_val * dp_Γ)) / D_denom^2
-dX_A = @. (dX_Γ * D_denom - Γ_val * (2 * M_val * dX_M + 0.5 * Γ_val * dX_Γ)) / D_denom^2
-dp_A = @. (dp_Γ * D_denom - Γ_val * (2 * M_val * dp_M + 0.5 * Γ_val * dp_Γ)) / D_denom^2
-
+M = WignerJet(1.3, (0.4, -0.2), (0.5, 0.1))
+Σ_re = WignerJet(0.2, (0.1, 0.05), (-0.03, 0.07))
+Γ = WignerJet(0.6, (-0.1, 0.3), (0.2, -0.15))
 F0 = 1.7
-G0_inv = KC.WignerPhaseSpaceJet(M_val + 0.2, dX_M .+ (0.1, 0.05), dp_M .+ (-0.03, 0.07))
-Σ_re = KC.WignerPhaseSpaceJet(0.2, (0.1, 0.05), (-0.03, 0.07))
-G_re = KC.WignerPhaseSpaceJet(M_val / D_denom, dX_Gre, dp_Gre)
-G_K = KC.WignerPhaseSpaceJet(
-    -im * F0 * (Γ_val / D_denom), -im * F0 .* dX_A, -im * F0 .* dp_A
-)
-Σ_K = KC.WignerPhaseSpaceJet(-im * F0 * Γ_val, -im * F0 .* dX_Γ, -im * F0 .* dp_Γ)
+
+GR_jet = inv(M + (im / 2) * Γ)
+G_K = (-im * F0) * (-2 * imag(GR_jet))
+Σ_K = (-im * F0) * Γ
+G_re = real(GR_jet)
+G0_inv = M + Σ_re
 
 # Compare the naive Vlasov-only Poisson bracket against the complete Kadanoff–Baym gradient
-# left-hand side `kadanoff_baym_gradient_lhs`:
+# left-hand side `kadanoff_baym_lhs`:
 
-vlasov_only = KC.moyal_poisson_bracket(G0_inv, G_K) - KC.moyal_poisson_bracket(Σ_re, G_K)
-full_kb_lhs = KC.kadanoff_baym_gradient_lhs(G0_inv, Σ_re, G_K, Σ_K, G_re)
+vlasov_only = poisson_bracket(G0_inv, G_K) - poisson_bracket(Σ_re, G_K)
+full_kb_lhs = kadanoff_baym_lhs(G0_inv, Σ_re, G_K, Σ_K, G_re)
 (vlasov_only=vlasov_only, full_kb_lhs=full_kb_lhs, cancellation_error=abs(full_kb_lhs))
 
 # While `vlasov_only` leaves a spurious nonzero drift, including the Botermans–Malfliet
-# backflow term cancels it to floating-point roundoff (``\sim 10^{-17}``), confirming that
+# backflow term cancels it to floating-point roundoff (``\sim 10^{-16}``), confirming that
 # off-shell equilibrium is an exact stationary solution of the gradient-expanded
 # Kadanoff–Baym equation.
 #

@@ -453,9 +453,9 @@ physical_project(Λ::BetheSalpeterKernel) = physical_bethe_salpeter_kernel(Λ)
 
 Evaluate a symbolic momentum, vertex, flavor, background, kinetic, or spectral object.
 
-Supports `LinearMomentum`, kinematic polynomials, [`VertexKernel`](@ref) factors, flavor
+Supports `LinearMomentum`, kinematic polynomials, [`Kernel`](@ref) factors, flavor
 polynomials, background polynomials, occupation polynomials, collision kernels, spectral
-self-energy kernels, [`LorentzianSpectralData`](@ref), and finite-width collision
+self-energy kernels, [`Lorentzian`](@ref) spectral models, and finite-width collision
 expressions at supplied numerical or symbolic data.
 """
 evaluate(m::LinearMomentum, basis_momenta) = evaluate_linear_momentum(m, basis_momenta)
