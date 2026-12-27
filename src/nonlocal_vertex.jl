@@ -77,42 +77,6 @@ function Base.hash(k::VertexKernel{F,A}, h::UInt) where {F,A}
     return hash(k.symmetric, h)
 end
 
-"""
-    VertexFactor(kernel_name::Symbol, arguments::Vector{LinearMomentum})
-
-Exact routed momentum arguments entering one non-local vertex kernel in a Fourier diagram.
-For a momentum-transfer kernel `V(q)`, `arguments` has length 1 (`[q]`). For a general
-`n`-leg kernel `V(p_1, ..., p_n)`, `arguments` has length `n` in vertex slot order.
-"""
-struct VertexFactor
-    kernel_name::Symbol
-    arguments::Vector{LinearMomentum}
-end
-
-"""
-    vertex_arguments(vf::VertexFactor)
-    vertex_arguments(c::NonLocalFourierContribution{C,1})
-
-Return the exact routed `LinearMomentum` arguments of a `VertexFactor` (or of the sole
-vertex factor in a first-order `NonLocalFourierContribution`).
-"""
-vertex_arguments(vf::VertexFactor) = vf.arguments
-
-Base.length(vf::VertexFactor) = length(vf.arguments)
-Base.getindex(vf::VertexFactor, i::Int) = vf.arguments[i]
-Base.iterate(vf::VertexFactor) = iterate(vf.arguments)
-Base.iterate(vf::VertexFactor, state) = iterate(vf.arguments, state)
-Base.eltype(::Type{VertexFactor}) = LinearMomentum
-Base.IteratorSize(::Type{VertexFactor}) = Base.HasLength()
-
-function Base.isequal(a::VertexFactor, b::VertexFactor)
-    return a.kernel_name === b.kernel_name && isequal(a.arguments, b.arguments)
-end
-Base.:(==)(a::VertexFactor, b::VertexFactor) = isequal(a, b)
-function Base.hash(vf::VertexFactor, h::UInt)
-    return hash(VertexFactor, hash(vf.arguments, hash(vf.kernel_name, h)))
-end
-
 """One ordered field monomial in a non-local interaction vertex."""
 struct NonLocalTerm{C<:Number,S<:Statistics}
     coefficient::C
@@ -401,71 +365,8 @@ end
 #  Non-local Fourier Representation
 ############################################################
 
-"""
-    NonLocalFourierContribution{C<:Number}
-
-Numeric coefficient, exact derivative `MomentumPolynomial`, and exact routed
-`Vector{VertexFactor}` (canonically sorted across the bulk vertices) attached to one
-canonical Fourier graph.
-"""
-struct NonLocalFourierContribution{C<:Number}
-    coefficient::C
-    kinematic::MomentumPolynomial{ComplexRationals}
-    vertex_factors::Vector{VertexFactor}
-end
-
-function NonLocalFourierContribution(
-    coefficient::C, kinematic::MomentumPolynomial{ComplexRationals}, vf::VertexFactor
-) where {C<:Number}
-    return NonLocalFourierContribution{C}(coefficient, kinematic, VertexFactor[vf])
-end
-
-function Base.getproperty(c::NonLocalFourierContribution, s::Symbol)
-    if s === :vertex_factor
-        vfs = getfield(c, :vertex_factors)
-        length(vfs) == 1 || throw(
-            ArgumentError(
-                "vertex_factor is only defined for a single-vertex contribution; use vertex_factors(c)",
-            ),
-        )
-        return vfs[1]
-    end
-    return getfield(c, s)
-end
-
-kinematic_factor(c::NonLocalFourierContribution) = c.kinematic
-
-"""
-    vertex_factors(c::NonLocalFourierContribution)
-
-Return the canonically ordered `Vector{VertexFactor}` carried by a
-[`NonLocalFourierContribution`](@ref).
-"""
-vertex_factors(c::NonLocalFourierContribution) = c.vertex_factors
-
-function vertex_arguments(c::NonLocalFourierContribution)
-    length(c.vertex_factors) == 1 || throw(
-        ArgumentError(
-            "vertex_arguments is only defined for a single-vertex contribution; use vertex_factors(c)",
-        ),
-    )
-    return c.vertex_factors[1].arguments
-end
-
-function Base.isequal(
-    a::NonLocalFourierContribution{C1}, b::NonLocalFourierContribution{C2}
-) where {C1<:Number,C2<:Number}
-    return isequal(a.coefficient, b.coefficient) &&
-           isequal(a.kinematic, b.kinematic) &&
-           isequal(a.vertex_factors, b.vertex_factors)
-end
-Base.:(==)(a::NonLocalFourierContribution, b::NonLocalFourierContribution) = isequal(a, b)
-function Base.hash(c::NonLocalFourierContribution, h::UInt)
-    return hash(
-        NonLocalFourierContribution,
-        hash(c.vertex_factors, hash(c.kinematic, hash(c.coefficient, h))),
-    )
-end
+"""Alias for scalar-weighted [`FourierContribution`](@ref) with non-local vertex factors."""
+const NonLocalFourierContribution{C<:Number} = FourierContribution{C}
 
 """Collection of exact momentum-space diagrams with non-local vertex factors."""
 struct NonLocalFourierDiagrams{C<:Number,S<:Statistics}
@@ -567,7 +468,7 @@ function _sequence_pairing_sign(
 end
 
 function _sort_fourier_source_with_slots!(
-    stripped::Vector{Edge{S}}, decorated::Vector{Edge{S}}, slots::Vector{Tuple{Int,Int}}
+    stripped::Vector{Edge{S}}, decorated::Vector{Edge{S}}, slots::Vector{NTuple{4,Int}}
 )::Nothing where {S<:Statistics}
     @inbounds for i in 2:length(stripped)
         j = i
@@ -622,21 +523,124 @@ function _vertex_factor_isless(a::VertexFactor, b::VertexFactor)::Bool
     return false
 end
 
-function _route_nonlocal_pairing(
-    contractions_vec::Vector{Contraction{S}},
-    slots_vec::Vector{Tuple{Int,Int}},
+function _evaluate_routed_nonlocal_factors(
+    routed::FourierDiagram{S,Nothing},
+    stripped_diagram::Diagram{S},
+    decorated::Vector{Edge{S}},
+    slots::Vector{NTuple{4,Int}},
     vertex_legs::Vector{Vector{Field{S}}},
     kernel::VertexKernel{F,A},
     O::Int,
     E::Int,
 ) where {S<:Statistics,F,A}
+    decorated_diagram = Diagram(copy(decorated), topology(stripped_diagram))
+    decorated_routed = FourierDiagram{S,Nothing}(
+        decorated_diagram,
+        routed.basis,
+        routed.edge_momenta,
+        routed.external_count,
+        routed.loop_count,
+        nothing,
+    )
+    lowered = lower_fourier_derivatives(decorated_routed)
+
+    leg_momenta = [Vector{LinearMomentum}(undef, length(vertex_legs[v])) for v in 1:O]
+    @inbounds for i in 1:E
+        v_out, s_out, v_in, s_in = slots[i]
+        p = routed.edge_momenta[i]
+        if v_out > 0
+            leg_momenta[v_out][s_out] = p
+        end
+        if v_in > 0
+            leg_momenta[v_in][s_in] = p
+        end
+    end
+
+    vfs = Vector{VertexFactor}(undef, O)
+    @inbounds for v in 1:O
+        vfs[v] = _build_vertex_factor(kernel, vertex_legs[v], leg_momenta[v])
+    end
+    if O > 1
+        sort!(vfs; lt=_vertex_factor_isless)
+    end
+    return kinematic_factor(lowered), vfs
+end
+
+function _push_parallel_edge_permutations!(
+    out::NonLocalFourierDiagrams{CD,S},
+    routed::FourierDiagram{S,Nothing},
+    stripped_diagram::Diagram{S},
+    base_decorated::Vector{Edge{S}},
+    base_slots::Vector{NTuple{4,Int}},
+    perm_decorated::Vector{Edge{S}},
+    perm_slots::Vector{NTuple{4,Int}},
+    groups::Vector{UnitRange{Int}},
+    group_idx::Int,
+    vertex_legs::Vector{Vector{Field{S}}},
+    kernel::VertexKernel{F,A},
+    O::Int,
+    E::Int,
+    weighted_coeff::CD,
+)::Nothing where {CD<:Number,S<:Statistics,F,A}
+    if group_idx > length(groups)
+        kinematic, vfs = _evaluate_routed_nonlocal_factors(
+            routed, stripped_diagram, perm_decorated, perm_slots, vertex_legs, kernel, O, E
+        )
+        _push_nonlocal_fourier!(out, routed, weighted_coeff, kinematic, vfs)
+        return nothing
+    end
+    g = groups[group_idx]
+    offset = first(g) - 1
+    for p in Combinatorics.permutations(1:length(g))
+        @inbounds for k in eachindex(p)
+            src = offset + p[k]
+            dst = offset + k
+            perm_decorated[dst] = base_decorated[src]
+            perm_slots[dst] = base_slots[src]
+        end
+        _push_parallel_edge_permutations!(
+            out,
+            routed,
+            stripped_diagram,
+            base_decorated,
+            base_slots,
+            perm_decorated,
+            perm_slots,
+            groups,
+            group_idx + 1,
+            vertex_legs,
+            kernel,
+            O,
+            E,
+            weighted_coeff,
+        )
+    end
+    return nothing
+end
+
+function _route_and_push_nonlocal_pairing!(
+    out::NonLocalFourierDiagrams{CD,S},
+    contractions_vec::Vector{Contraction{S}},
+    edge_local_slots::Vector{Tuple{UInt8,UInt8}},
+    vertex_legs::Vector{Vector{Field{S}}},
+    kernel::VertexKernel{F,A},
+    O::Int,
+    E::Int,
+    coeff::CD,
+)::Nothing where {CD<:Number,S<:Statistics,F,A}
     decorated = Vector{Edge{S}}(undef, E)
     stripped = Vector{Edge{S}}(undef, E)
-    slots = copy(slots_vec)
+    slots = Vector{NTuple{4,Int}}(undef, E)
     @inbounds for i in 1:E
-        edge = Edge(contractions_vec[i])
+        c = contractions_vec[i]
+        edge = Edge(c)
         decorated[i] = edge
         stripped[i] = _without_derivatives(edge)
+        p_out, p_in = positions(c)
+        v_out = is_bulk(p_out) ? Int(index(p_out)) : 0
+        v_in = is_bulk(p_in) ? Int(index(p_in)) : 0
+        su, sb = edge_local_slots[i]
+        slots[i] = (v_out, Int(su), v_in, Int(sb))
     end
 
     graph_positions = canonicalization_positions(stripped)
@@ -650,46 +654,51 @@ function _route_nonlocal_pairing(
     _sort_fourier_source_with_slots!(stripped, decorated, slots)
 
     stripped_diagram = Diagram(stripped, canonical_topology(stripped))
-    decorated_diagram = Diagram(decorated, topology(stripped_diagram))
-
     routed = _routing_only_fourier_diagram(stripped_diagram)
-    decorated_routed = FourierDiagram{S,Nothing}(
-        decorated_diagram,
-        routed.basis,
-        routed.edge_momenta,
-        routed.external_count,
-        routed.loop_count,
-        nothing,
-    )
-    lowered = lower_fourier_derivatives(decorated_routed)
 
-    nlegs = length(vertex_legs[1])
-    leg_momenta = [Vector{LinearMomentum}(undef, nlegs) for _ in 1:O]
-    @inbounds for i in 1:E
-        u_idx, b_idx = slots[i]
-        p = routed.edge_momenta[i]
-        if u_idx > 2
-            offset = u_idx - 3
-            v = offset ÷ nlegs + 1
-            s = offset % nlegs + 1
-            leg_momenta[v][s] = p
+    # Identical parallel stripped edges share the exact same propagator integrand; averaging
+    # over their permutations keeps momentum-space contributions canonical and independent of
+    # arbitrary internal port numbering.
+    groups = UnitRange{Int}[]
+    n_perms = 1
+    i = 1
+    while i <= E
+        j = i
+        while j < E && isequal(stripped[j + 1], stripped[i])
+            j += 1
         end
-        if b_idx > 2
-            offset = b_idx - 3
-            v = offset ÷ nlegs + 1
-            s = offset % nlegs + 1
-            leg_momenta[v][s] = p
+        if j > i
+            push!(groups, i:j)
+            n_perms *= factorial(j - i + 1)
         end
+        i = j + 1
     end
 
-    vfs = Vector{VertexFactor}(undef, O)
-    @inbounds for v in 1:O
-        vfs[v] = _build_vertex_factor(kernel, vertex_legs[v], leg_momenta[v])
+    if isempty(groups)
+        kinematic, vfs = _evaluate_routed_nonlocal_factors(
+            routed, stripped_diagram, decorated, slots, vertex_legs, kernel, O, E
+        )
+        _push_nonlocal_fourier!(out, routed, coeff, kinematic, vfs)
+    else
+        weighted_coeff = _simplify(coeff / convert(CD, n_perms))
+        _push_parallel_edge_permutations!(
+            out,
+            routed,
+            stripped_diagram,
+            decorated,
+            slots,
+            copy(decorated),
+            copy(slots),
+            groups,
+            1,
+            vertex_legs,
+            kernel,
+            O,
+            E,
+            weighted_coeff,
+        )
     end
-    if O > 1
-        sort!(vfs; lt=_vertex_factor_isless)
-    end
-    return routed, kinematic_factor(lowered), vfs
+    return nothing
 end
 
 function _nonlocal_should_regularise(L::NonLocalVertex)
@@ -697,64 +706,6 @@ function _nonlocal_should_regularise(L::NonLocalVertex)
         regularisation(f) === Regularisation.Zero || return true
     end
     return false
-end
-
-function _recurse_nonlocal_matching!(
-    out::NonLocalFourierDiagrams{CD,S},
-    k::Int,
-    u_indices::Vector{Int},
-    b_indices::Vector{Int},
-    candidates::Vector{Vector{Tuple{Int,Contraction{S}}}},
-    chosen_contractions::Vector{Contraction{S}},
-    chosen_slots::Vector{Tuple{Int,Int}},
-    paired_indices::Vector{Int},
-    used::Vector{Bool},
-    seq::Vector{Field{S}},
-    vertex_legs::Vector{Vector{Field{S}}},
-    kernel::VertexKernel{F,A},
-    term_prefactor::CD,
-    O::Int,
-    E::Int,
-)::Nothing where {CD<:Number,S<:Statistics,F,A}
-    if k > E
-        passes_wick_filters(chosen_contractions) || return nothing
-        sign = _sequence_pairing_sign(S, seq, paired_indices)
-        graph, kinematic, vfs = _route_nonlocal_pairing(
-            chosen_contractions, chosen_slots, vertex_legs, kernel, O, E
-        )
-        coeff = term_prefactor * sign
-        _push_nonlocal_fourier!(out, graph, coeff, kinematic, vfs)
-        return nothing
-    end
-    u_idx = u_indices[k]
-    @inbounds for (l, contraction) in candidates[k]
-        used[l] && continue
-        used[l] = true
-        b_idx = b_indices[l]
-        chosen_contractions[k] = contraction
-        chosen_slots[k] = (u_idx, b_idx)
-        paired_indices[2k - 1] = u_idx
-        paired_indices[2k] = b_idx
-        _recurse_nonlocal_matching!(
-            out,
-            k + 1,
-            u_indices,
-            b_indices,
-            candidates,
-            chosen_contractions,
-            chosen_slots,
-            paired_indices,
-            used,
-            seq,
-            vertex_legs,
-            kernel,
-            term_prefactor,
-            O,
-            E,
-        )
-        used[l] = false
-    end
-    return nothing
 end
 
 function _contract_nonlocal_component!(
@@ -773,13 +724,12 @@ function _contract_nonlocal_component!(
     nlegs = length(first(L.terms).legs)
 
     seq = Vector{Field{S}}(undef, O * nlegs + 2)
+    seq_slots = Vector{UInt8}(undef, O * nlegs + 2)
     seq[1] = ext_out
     seq[2] = ext_in
+    seq_slots[1] = UInt8(0)
+    seq_slots[2] = UInt8(0)
     vertex_legs = Vector{Vector{Field{S}}}(undef, O)
-    chosen_contractions = Vector{Contraction{S}}(undef, E)
-    chosen_slots = Vector{Tuple{Int,Int}}(undef, E)
-    paired_indices = Vector{Int}(undef, 2E)
-    used = fill(false, E)
 
     for exponents in Combinatorics.multiexponents(nterms, O)
         idxs = indices_from_counts(exponents)
@@ -793,6 +743,7 @@ function _contract_nonlocal_component!(
             base_idx = 2 + (v - 1) * nlegs
             for s in 1:nlegs
                 seq[base_idx + s] = term.legs[s](bulk_pos)
+                seq_slots[base_idx + s] = UInt8(s)
             end
         end
         iszero(term_coeff) && continue
@@ -809,49 +760,43 @@ function _contract_nonlocal_component!(
                 push!(b_indices, i)
             end
         end
+        (length(u_indices) == E && length(b_indices) == E) || continue
 
-        candidates = Vector{Vector{Tuple{Int,Contraction{S}}}}(undef, E)
-        for k in 1:E
-            u_idx = u_indices[k]
-            fu = seq[u_idx]
-            cand = Tuple{Int,Contraction{S}}[]
-            for l in 1:E
-                b_idx = b_indices[l]
-                # Skip direct external-to-external contraction.
-                (u_idx == 1 && b_idx == 2) && continue
-                fb = seq[b_idx]
-                potential = Contraction(fu, fb)
-                contraction_filter(potential) || continue
-                regularise && !regular(potential) && continue
-                if regularise && _set_reg_to_zero
-                    different_position = !allequal(position.(potential))
-                    if different_position || is_keldysh(potential)
-                        potential = map(set_reg_to_zero, potential)
-                    end
-                end
-                push!(cand, (l, potential))
-            end
-            candidates[k] = cand
-        end
+        ref_order = Vector{Int}(undef, 2E)
+        copyto!(ref_order, 1, u_indices, 1, E)
+        copyto!(ref_order, E + 1, b_indices, 1, E)
+        init_sign = _sequence_pairing_sign(S, seq, ref_order)
 
-        fill!(used, false)
-        _recurse_nonlocal_matching!(
-            out,
-            1,
-            u_indices,
-            b_indices,
-            candidates,
-            chosen_contractions,
-            chosen_slots,
-            paired_indices,
-            used,
-            seq,
-            vertex_legs,
-            L.kernel,
-            term_prefactor,
-            O,
-            E,
+        destroys = Field{S}[seq[i] for i in u_indices]
+        destroy_slots = UInt8[seq_slots[i] for i in u_indices]
+        rev_b = reverse(b_indices)
+        creates = Field{S}[seq[i] for i in rev_b]
+        create_slots = UInt8[seq_slots[i] for i in rev_b]
+
+        problem, lookup, transport = _gc_build_slot_wick_problem(
+            destroys,
+            creates,
+            destroy_slots,
+            create_slots,
+            E;
+            regularise,
+            _set_reg_to_zero,
+            causal_pruning=true,
+            skip_external_pair=true,
         )
+        completions, _ = generation_statistics(problem, AnyConnectivity, transport)
+        for completion in completions
+            iszero(completion.weight) && continue
+            contractions_vec, edge_local_slots = _gc_completion_slot_contractions(
+                completion.port_edges, lookup, E
+            )
+            passes_wick_filters(contractions_vec) || continue
+            signed_weight = init_sign == 1 ? completion.weight : -completion.weight
+            coeff = _simplify(term_prefactor * convert(CD, signed_weight))
+            _route_and_push_nonlocal_pairing!(
+                out, contractions_vec, edge_local_slots, vertex_legs, L.kernel, O, E, coeff
+            )
+        end
     end
     return out
 end

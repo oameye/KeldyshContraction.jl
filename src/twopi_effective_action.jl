@@ -1,24 +1,106 @@
+const _UNINDEXED_EDGE_SLOT = InternalIndex(:_, :none)
+const _EMPTY_EDGE_INDICES = Tuple{InternalIndex,InternalIndex}[]
+const _EMPTY_INDEX_TENSOR = IndexTensor()
+
 """Formal full-propagator vacuum diagram used inside the 2PI effective action."""
 struct TwoPIDiagram{S<:Statistics}
     contractions::Vector{Contraction{S}}
     topology::Vector{Int}
+    edge_indices::Vector{Tuple{InternalIndex,InternalIndex}}
+    vertex_tensor::IndexTensor
     cached_hash::UInt
 end
 
 function TwoPIDiagram(
     contractions::Vector{Contraction{S}}, topology::Vector{Int}
 ) where {S<:Statistics}
-    return TwoPIDiagram{S}(contractions, topology, hash(contractions))
+    return TwoPIDiagram{S}(
+        contractions, topology, _EMPTY_EDGE_INDICES, _EMPTY_INDEX_TENSOR, hash(contractions)
+    )
+end
+
+function TwoPIDiagram(
+    contractions::Vector{Contraction{S}},
+    topology::Vector{Int},
+    edge_indices::Vector{Tuple{InternalIndex,InternalIndex}},
+    vertex_tensor::IndexTensor,
+) where {S<:Statistics}
+    h = if isempty(edge_indices)
+        hash(contractions)
+    else
+        hash(vertex_tensor, hash(edge_indices, hash(contractions)))
+    end
+    return TwoPIDiagram{S}(contractions, topology, edge_indices, vertex_tensor, h)
 end
 
 function Base.isequal(a::TwoPIDiagram{S}, b::TwoPIDiagram{S}) where {S}
-    return a.cached_hash == b.cached_hash && isequal(a.contractions, b.contractions)
+    return a.cached_hash == b.cached_hash &&
+           isequal(a.contractions, b.contractions) &&
+           isequal(a.edge_indices, b.edge_indices) &&
+           isequal(a.vertex_tensor, b.vertex_tensor)
 end
 Base.:(==)(a::TwoPIDiagram{S}, b::TwoPIDiagram{S}) where {S} = isequal(a, b)
 Base.hash(d::TwoPIDiagram, h::UInt) = hash(TwoPIDiagram, hash(d.cached_hash, h))
 
 twopi_contractions(d::TwoPIDiagram) = d.contractions
 twopi_topology(d::TwoPIDiagram) = d.topology
+twopi_edge_indices(d::TwoPIDiagram) = d.edge_indices
+twopi_vertex_tensor(d::TwoPIDiagram) = d.vertex_tensor
+is_edge_indexed(d::TwoPIDiagram) = !isempty(d.edge_indices)
+
+function _twopi_contract_vacuum_tensor(
+    d::TwoPIDiagram; dimension::Symbol=:N, dimension_value::Int=0
+)::IndexTensor
+    isempty(d.edge_indices) && return IndexTensor(FlavorPolynomial(1, dimension))
+    tensor = d.vertex_tensor
+    contracted = InternalIndex[]
+    for (o_idx, i_idx) in d.edge_indices
+        o_idx.space === :none && continue
+        tensor = tensor * IndexTensor(KroneckerDelta(o_idx, i_idx), dimension)
+        push!(contracted, o_idx)
+        push!(contracted, i_idx)
+    end
+    return contract_indices(tensor, contracted; dimension, dimension_value)
+end
+
+function _twopi_cut_edge_tensor(
+    d::TwoPIDiagram,
+    cut_index::Int,
+    ext_out::InternalIndex,
+    ext_in::InternalIndex;
+    reversed::Bool=false,
+    dimension::Symbol=:N,
+    dimension_value::Int=0,
+)::IndexTensor
+    if isempty(d.edge_indices)
+        isempty(d.contractions) || throw(
+            ArgumentError(
+                "cannot differentiate unindexed TwoPIDiagram with $(length(d.contractions)) contractions",
+            ),
+        )
+        return IndexTensor(FlavorPolynomial(1, dimension))
+    end
+    tensor = d.vertex_tensor
+    contracted = InternalIndex[]
+    for (k, (o_idx, i_idx)) in enumerate(d.edge_indices)
+        o_idx.space === :none && continue
+        push!(contracted, o_idx)
+        push!(contracted, i_idx)
+        if k == cut_index
+            # In Σ_{row, col} ∝ δΓ₂ / δG_{col, row}, cut.in carries row (ext_out)
+            # and cut.out carries column (ext_in); for a reversed cut (rev_cut),
+            # endpoints swap so cut.out carries row (ext_out) and cut.in carries column (ext_in).
+            row_idx, col_idx = reversed ? (o_idx, i_idx) : (i_idx, o_idx)
+            tensor =
+                tensor *
+                IndexTensor(KroneckerDelta(row_idx, ext_out), dimension) *
+                IndexTensor(KroneckerDelta(col_idx, ext_in), dimension)
+        else
+            tensor = tensor * IndexTensor(KroneckerDelta(o_idx, i_idx), dimension)
+        end
+    end
+    return contract_indices(tensor, contracted; dimension, dimension_value)
+end
 
 """
 $(DocStringExtensions.TYPEDEF)

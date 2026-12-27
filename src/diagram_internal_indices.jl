@@ -918,12 +918,29 @@ const IndexedDressedPropagator{D,C,S} = DressedPropagator{IndexedDiagrams{D,C},S
     IndexedTwoPIEffectiveAction
 
 2PI effective action with symbolic internal index tensors attached to every vacuum diagram.
+Each diagram retains its edge-level internal indices and uncontracted vertex tensor so
+functional differentiation via `twopi_self_energy(iΓ, target)` yields exact open self-energy
+index tensors (e.g. `O(N^0)` RPA polarization and `O(N^-1)` Migdal self-energy).
 """
 struct IndexedTwoPIEffectiveAction{D,C<:Number,S<:Statistics}
     terms::IndexedDiagrams{D,C}
     order::Int
     parameter::ParameterMonomial
     families::Vector{FieldFamily{S}}
+    dimension::Symbol
+    dimension_value::Int
+    space::Symbol
+end
+
+function IndexedTwoPIEffectiveAction{D,C,S}(
+    terms::IndexedDiagrams{D,C},
+    order::Int,
+    parameter::ParameterMonomial,
+    families::Vector{FieldFamily{S}},
+) where {D,C<:Number,S<:Statistics}
+    return IndexedTwoPIEffectiveAction{D,C,S}(
+        terms, order, parameter, families, :N, 0, :flavor
+    )
 end
 
 order(Γ::IndexedTwoPIEffectiveAction) = Γ.order
@@ -941,6 +958,9 @@ function Base.isequal(
 ) where {D1,D2,C1<:Number,C2<:Number,S1<:Statistics,S2<:Statistics}
     return S1 === S2 &&
            a.order == b.order &&
+           a.dimension === b.dimension &&
+           a.dimension_value == b.dimension_value &&
+           a.space === b.space &&
            isequal(a.terms, b.terms) &&
            isequal(a.parameter, b.parameter) &&
            isequal(a.families, b.families)
@@ -948,7 +968,19 @@ end
 Base.:(==)(a::IndexedTwoPIEffectiveAction, b::IndexedTwoPIEffectiveAction) = isequal(a, b)
 function Base.hash(Γ::IndexedTwoPIEffectiveAction, h::UInt)
     return hash(
-        IndexedTwoPIEffectiveAction, hash((Γ.order, Γ.terms, Γ.parameter, Γ.families), h)
+        IndexedTwoPIEffectiveAction,
+        hash(
+            (
+                Γ.order,
+                Γ.terms,
+                Γ.parameter,
+                Γ.families,
+                Γ.dimension,
+                Γ.dimension_value,
+                Γ.space,
+            ),
+            h,
+        ),
     )
 end
 
@@ -998,20 +1030,410 @@ function contract_internal_indices(
     )
 end
 
+function _build_edge_indexed_twopi_diagram(
+    d::TwoPIDiagram{S}, model::InternalSymmetryModel
+)::TwoPIDiagram{S} where {S<:Statistics}
+    edges = twopi_contractions(d)
+    space = _model_space(model)
+    dim = _model_dimension_name(model)
+    verts = _sorted_bulk_vertices(edges)
+
+    if isempty(verts)
+        return TwoPIDiagram(
+            copy(edges),
+            copy(twopi_topology(d)),
+            fill((_UNINDEXED_EDGE_SLOT, _UNINDEXED_EDGE_SLOT), length(edges)),
+            IndexTensor(FlavorPolynomial(1, dim)),
+        )
+    end
+
+    LegTag = Tuple{Bool,Int,Int,InternalIndex}
+    out_tagged = Dict{Int,Vector{LegTag}}(v => LegTag[] for v in verts)
+    in_tagged = Dict{Int,Vector{LegTag}}(v => LegTag[] for v in verts)
+    edge_indices = Vector{Tuple{InternalIndex,InternalIndex}}(undef, length(edges))
+
+    half_id = 0
+    for (k, e) in enumerate(edges)
+        if !_is_family_flavored(model, field_family(e.out))
+            edge_indices[k] = (_UNINDEXED_EDGE_SLOT, _UNINDEXED_EDGE_SLOT)
+            continue
+        end
+        p_out, p_in = positions(e)
+        v_out = Int(index(p_out))
+        v_in = Int(index(p_in))
+        half_id += 1
+        h_out = InternalIndex(Symbol(:_ho, half_id), space)
+        h_in = InternalIndex(Symbol(:_hi, half_id), space)
+        push!(out_tagged[v_out], (false, v_in, half_id, h_out))
+        push!(in_tagged[v_in], (false, v_out, half_id, h_in))
+        edge_indices[k] = (h_out, h_in)
+    end
+
+    has_quartic = false
+    for v in verts
+        sort!(out_tagged[v]; by=t -> (t[1], t[2], t[3]))
+        sort!(in_tagged[v]; by=t -> (t[1], t[2], t[3]))
+        if length(out_tagged[v]) == 2 && length(in_tagged[v]) == 2
+            has_quartic = true
+        end
+    end
+
+    scale = _coupling_scale_polynomial(model, length(verts))
+    if has_quartic &&
+        _has_antisymmetric_quartic_vertex(model, S) &&
+        _needs_antisymmetric_sign_flip(verts, out_tagged, in_tagged, half_id)
+        scale = -scale
+    end
+
+    vertex_tensor = IndexTensor(scale)
+    for (rank, v) in enumerate(verts)
+        v_out_legs = InternalIndex[t[4] for t in out_tagged[v]]
+        v_in_legs = InternalIndex[t[4] for t in in_tagged[v]]
+        vertex_tensor =
+            vertex_tensor * _vertex_tensor(model, S, v_out_legs, v_in_legs, rank)
+    end
+
+    return TwoPIDiagram(copy(edges), copy(twopi_topology(d)), edge_indices, vertex_tensor)
+end
+
 function contract_internal_indices(
     Γ::TwoPIEffectiveAction{C,S}, model::InternalSymmetryModel
 )::IndexedTwoPIEffectiveAction{TwoPIDiagram{S},C,S} where {C<:Number,S<:Statistics}
     D = TwoPIDiagram{S}
+    dim = _model_dimension_name(model)
+    dim_val = _model_dimension_value(model)
+    space = _model_space(model)
     out = IndexedDiagramTerm{D,C}[]
     sizehint!(out, length(Γ))
     for (diagram, coeff) in Γ
-        tensor = contract_internal_indices(diagram, model)
+        indexed_diag = _build_edge_indexed_twopi_diagram(diagram, model)
+        tensor = _twopi_contract_vacuum_tensor(
+            indexed_diag; dimension=dim, dimension_value=dim_val
+        )
         iszero(tensor) && continue
-        push!(out, IndexedDiagramTerm{D,C}(diagram, coeff, tensor))
+        push!(out, IndexedDiagramTerm{D,C}(indexed_diag, coeff, tensor))
     end
     return IndexedTwoPIEffectiveAction{D,C,S}(
-        IndexedDiagrams{D,C}(out), Γ.order, Γ.parameter, copy(Γ.families)
+        IndexedDiagrams{D,C}(out),
+        Γ.order,
+        Γ.parameter,
+        copy(Γ.families),
+        dim,
+        dim_val,
+        space,
     )
+end
+
+function _factor_indexed_tensor(
+    ::Type{C}, weighted::IndexTensor
+)::Tuple{C,IndexTensor} where {C<:Number}
+    iszero(weighted) && return zero(C), weighted
+    monomials = sort!(collect(keys(weighted.terms)))
+    first_poly = weighted.terms[first(monomials)]
+    max_deg = maximum(keys(first_poly.coeffs))
+    lead_c = first_poly.coeffs[max_deg]
+    scalar = convert(C, lead_c)
+    inv_lead = inv(lead_c)
+    return scalar, inv_lead * weighted
+end
+
+function _accumulate_indexed_twopi_cut!(
+    acc::Dict{TwoPISelfEnergyDiagram{S},Tuple{C,IndexTensor}},
+    vacuum::TwoPIDiagram{S},
+    cut_index::Int,
+    cut::Contraction{S},
+    prefactor::C,
+    target::FieldFamily{S},
+    channel::Symbol,
+    physical::Bool,
+    ext_out::InternalIndex,
+    ext_in::InternalIndex,
+    dimension::Symbol,
+    dimension_value::Int;
+    reversed::Bool=false,
+) where {C<:Number,S<:Statistics}
+    open_diagram, endpoint_sign = _twopi_canonical_cut(
+        twopi_contractions(vacuum), cut_index, cut
+    )
+    if physical
+        _twopi_nambu_external_is_physical(
+            open_diagram.row, open_diagram.column, target, channel
+        ) || return nothing
+        _twopi_nambu_internal_is_physical(open_diagram.contractions) || return nothing
+    end
+    cut_tensor = _twopi_cut_edge_tensor(
+        vacuum, cut_index, ext_out, ext_in; reversed, dimension, dimension_value
+    )
+    iszero(cut_tensor) && return nothing
+    contribution = _simplify(prefactor * endpoint_sign)
+    iszero(contribution) && return nothing
+    existing = get(acc, open_diagram, nothing)
+    if existing === nothing
+        acc[open_diagram] = (contribution, cut_tensor)
+    else
+        c0, t0 = existing
+        if isequal(t0, cut_tensor)
+            combined = _simplify(c0 + contribution)
+            if iszero(combined)
+                delete!(acc, open_diagram)
+            else
+                acc[open_diagram] = (combined, t0)
+            end
+        else
+            weighted = c0 * t0 + contribution * cut_tensor
+            if iszero(weighted)
+                delete!(acc, open_diagram)
+            else
+                acc[open_diagram] = _factor_indexed_tensor(C, weighted)
+            end
+        end
+    end
+    return nothing
+end
+
+function _resolve_indexed_twopi_target(
+    iΓ::IndexedTwoPIEffectiveAction{D,C,S}, target
+)::FieldFamily{S} where {D,C<:Number,S<:Statistics}
+    if target === nothing
+        length(iΓ.families) == 1 || throw(
+            ArgumentError(
+                "multi-family IndexedTwoPIEffectiveAction requires an explicit target family",
+            ),
+        )
+        return only(iΓ.families)
+    end
+    fam = S === Mixed ? promote_family(Mixed, target) : target
+    fam in iΓ.families || throw(
+        ArgumentError("target field family is not present in IndexedTwoPIEffectiveAction"),
+    )
+    return fam
+end
+
+"""
+    twopi_self_energy(iΓ::IndexedTwoPIEffectiveAction[, target]; channel=:normal, physical=true)
+
+Differentiate an edge-indexed [`IndexedTwoPIEffectiveAction`](@ref) with respect to the
+propagator of `target`. Cutting edge `k` replaces its internal propagator delta
+`δ(out_k, in_k)` with open external endpoints `δ(in_k, a) * δ(out_k, b)` (or keeps all
+flavored lines contracted when the cut line is flavorless), yielding exact `O(N^0)` RPA
+polarizations, `O(N^-1)` Migdal self-energies, and open matrix structures directly from `Γ₂`.
+"""
+function twopi_self_energy(
+    iΓ::IndexedTwoPIEffectiveAction{TwoPIDiagram{S},C,S},
+    target=nothing;
+    channel::Symbol=:normal,
+    physical::Bool=true,
+)::IndexedDiagrams{TwoPISelfEnergyDiagram{S},C} where {C<:Number,S<:Statistics}
+    channel in (:normal, :normal_transpose, :anomalous, :anomalous_bar) || throw(
+        ArgumentError(
+            "unknown 2PI self-energy channel :$channel; expected :normal, :normal_transpose, :anomalous, or :anomalous_bar",
+        ),
+    )
+    selected = _resolve_indexed_twopi_target(iΓ, target)
+    deriv_factor = if channel === :normal
+        _twopi_derivative_factor(S, selected, C)
+    else
+        _nambu_derivative_factor(selected, C)
+    end
+    bosonic_target = is_bosonic(selected)
+    self_conj = is_self_conjugate(selected)
+    swap_sign = bosonic_target ? Int8(1) : Int8(-1)
+    ext_out = InternalIndex(:a, iΓ.space)
+    ext_in = InternalIndex(:b, iΓ.space)
+
+    acc = Dict{TwoPISelfEnergyDiagram{S},Tuple{C,IndexTensor}}()
+    for term in iΓ
+        vacuum = term.diagram
+        coefficient = term.coefficient
+        contractions = twopi_contractions(vacuum)
+        for cut_index in eachindex(contractions)
+            cut = contractions[cut_index]
+            isequal(field_family(cut.out), selected) || continue
+            kind = _twopi_contraction_kind(cut)
+            if self_conj
+                if channel === :normal
+                    base = _simplify(deriv_factor * coefficient)
+                    _accumulate_indexed_twopi_cut!(
+                        acc,
+                        vacuum,
+                        cut_index,
+                        cut,
+                        base,
+                        selected,
+                        channel,
+                        physical,
+                        ext_out,
+                        ext_in,
+                        iΓ.dimension,
+                        iΓ.dimension_value;
+                        reversed=false,
+                    )
+                    rev_cut = Contraction(cut.in, cut.out)
+                    _accumulate_indexed_twopi_cut!(
+                        acc,
+                        vacuum,
+                        cut_index,
+                        rev_cut,
+                        _simplify(base * swap_sign),
+                        selected,
+                        channel,
+                        physical,
+                        ext_out,
+                        ext_in,
+                        iΓ.dimension,
+                        iΓ.dimension_value;
+                        reversed=true,
+                    )
+                elseif channel === :normal_transpose
+                    base = _simplify(deriv_factor * coefficient * swap_sign)
+                    rev_cut = Contraction(cut.in, cut.out)
+                    _accumulate_indexed_twopi_cut!(
+                        acc,
+                        vacuum,
+                        cut_index,
+                        rev_cut,
+                        base,
+                        selected,
+                        channel,
+                        physical,
+                        ext_out,
+                        ext_in,
+                        iΓ.dimension,
+                        iΓ.dimension_value;
+                        reversed=true,
+                    )
+                    _accumulate_indexed_twopi_cut!(
+                        acc,
+                        vacuum,
+                        cut_index,
+                        cut,
+                        _simplify(base * swap_sign),
+                        selected,
+                        channel,
+                        physical,
+                        ext_out,
+                        ext_in,
+                        iΓ.dimension,
+                        iΓ.dimension_value;
+                        reversed=false,
+                    )
+                end
+            elseif channel === :normal
+                kind === :normal || continue
+                base = _simplify(deriv_factor * coefficient)
+                _accumulate_indexed_twopi_cut!(
+                    acc,
+                    vacuum,
+                    cut_index,
+                    cut,
+                    base,
+                    selected,
+                    channel,
+                    physical,
+                    ext_out,
+                    ext_in,
+                    iΓ.dimension,
+                    iΓ.dimension_value;
+                    reversed=false,
+                )
+            elseif channel === :normal_transpose
+                kind === :normal || continue
+                base = _simplify(deriv_factor * coefficient * swap_sign)
+                rev_cut = Contraction(cut.in, cut.out)
+                _accumulate_indexed_twopi_cut!(
+                    acc,
+                    vacuum,
+                    cut_index,
+                    rev_cut,
+                    base,
+                    selected,
+                    channel,
+                    physical,
+                    ext_out,
+                    ext_in,
+                    iΓ.dimension,
+                    iΓ.dimension_value;
+                    reversed=true,
+                )
+            elseif channel === :anomalous
+                kind === :anomalous_bar || continue
+                base = _simplify(deriv_factor * coefficient)
+                _accumulate_indexed_twopi_cut!(
+                    acc,
+                    vacuum,
+                    cut_index,
+                    cut,
+                    base,
+                    selected,
+                    channel,
+                    physical,
+                    ext_out,
+                    ext_in,
+                    iΓ.dimension,
+                    iΓ.dimension_value;
+                    reversed=false,
+                )
+                rev_cut = Contraction(cut.in, cut.out)
+                _accumulate_indexed_twopi_cut!(
+                    acc,
+                    vacuum,
+                    cut_index,
+                    rev_cut,
+                    _simplify(base * swap_sign),
+                    selected,
+                    channel,
+                    physical,
+                    ext_out,
+                    ext_in,
+                    iΓ.dimension,
+                    iΓ.dimension_value;
+                    reversed=true,
+                )
+            else
+                kind === :anomalous || continue
+                base = _simplify(deriv_factor * coefficient)
+                _accumulate_indexed_twopi_cut!(
+                    acc,
+                    vacuum,
+                    cut_index,
+                    cut,
+                    base,
+                    selected,
+                    channel,
+                    physical,
+                    ext_out,
+                    ext_in,
+                    iΓ.dimension,
+                    iΓ.dimension_value;
+                    reversed=false,
+                )
+                rev_cut = Contraction(cut.in, cut.out)
+                _accumulate_indexed_twopi_cut!(
+                    acc,
+                    vacuum,
+                    cut_index,
+                    rev_cut,
+                    _simplify(base * swap_sign),
+                    selected,
+                    channel,
+                    physical,
+                    ext_out,
+                    ext_in,
+                    iΓ.dimension,
+                    iΓ.dimension_value;
+                    reversed=true,
+                )
+            end
+        end
+    end
+
+    D_out = TwoPISelfEnergyDiagram{S}
+    terms_out = IndexedDiagramTerm{D_out,C}[]
+    sizehint!(terms_out, length(acc))
+    for (diag, (coeff, tensor)) in acc
+        push!(terms_out, IndexedDiagramTerm{D_out,C}(diag, coeff, tensor))
+    end
+    return IndexedDiagrams{D_out,C}(terms_out)
 end
 
 #########################
@@ -1157,7 +1579,13 @@ function filter_large_n(
     lead == typemin(Int) && return Γ
     min_power = lead - Int(max_subleading)
     return IndexedTwoPIEffectiveAction{D,C,S}(
-        _filter_indexed_diagrams(Γ.terms, min_power), Γ.order, Γ.parameter, copy(Γ.families)
+        _filter_indexed_diagrams(Γ.terms, min_power),
+        Γ.order,
+        Γ.parameter,
+        copy(Γ.families),
+        Γ.dimension,
+        Γ.dimension_value,
+        Γ.space,
     )
 end
 
@@ -1180,36 +1608,46 @@ end
 #  Indexed Non-Local Fourier Composition
 ############################################################
 
-"""
-    IndexedNonLocalFourierContribution{C<:Number}
-
-Numeric coefficient, exact derivative `MomentumPolynomial`, canonically ordered routed
-[`VertexFactor`](@ref) list, and contracted [`IndexTensor`](@ref) attached to one canonical
-non-local Fourier graph.
-
-For first-order contributions (`length(vertex_factors) == 1`), `c.vertex_factor` returns
-the sole `VertexFactor`.
-"""
-struct IndexedNonLocalFourierContribution{C<:Number}
+"""Numeric coefficient paired with a symbolic [`IndexTensor`](@ref) weight."""
+struct IndexedWeight{C<:Number}
     coefficient::C
-    kinematic::MomentumPolynomial{ComplexRationals}
-    vertex_factors::Vector{VertexFactor}
     index_tensor::IndexTensor
 end
 
-function IndexedNonLocalFourierContribution{C}(
+function Base.isequal(a::IndexedWeight, b::IndexedWeight)
+    return isequal(a.coefficient, b.coefficient) && isequal(a.index_tensor, b.index_tensor)
+end
+Base.:(==)(a::IndexedWeight, b::IndexedWeight) = isequal(a, b)
+function Base.hash(w::IndexedWeight, h::UInt)
+    return hash(IndexedWeight, hash(w.index_tensor, hash(w.coefficient, h)))
+end
+
+"""
+    IndexedNonLocalFourierContribution{C<:Number}
+
+Unified [`FourierContribution`](@ref) carrying an [`IndexedWeight`](@ref) alongside exact
+derivative kinematics and canonically ordered routed [`VertexFactor`](@ref) arguments.
+"""
+const IndexedNonLocalFourierContribution{C<:Number} = FourierContribution{IndexedWeight{C}}
+
+function _indexed_nonlocal_contribution(
+    ::Type{C},
     coefficient::C,
     kinematic::MomentumPolynomial{ComplexRationals},
-    vertex_factor::VertexFactor,
+    vertex_factors::Vector{VertexFactor},
     index_tensor::IndexTensor,
-) where {C<:Number}
-    return IndexedNonLocalFourierContribution{C}(
-        coefficient, kinematic, VertexFactor[vertex_factor], index_tensor
+)::IndexedNonLocalFourierContribution{C} where {C<:Number}
+    return FourierContribution{IndexedWeight{C}}(
+        IndexedWeight{C}(coefficient, index_tensor), kinematic, vertex_factors
     )
 end
 
-function Base.getproperty(c::IndexedNonLocalFourierContribution, s::Symbol)
-    if s === :vertex_factor
+function Base.getproperty(c::FourierContribution{IndexedWeight{C}}, s::Symbol) where {C}
+    if s === :coefficient
+        return getfield(c, :weight).coefficient
+    elseif s === :index_tensor
+        return getfield(c, :weight).index_tensor
+    elseif s === :vertex_factor
         vfs = getfield(c, :vertex_factors)
         length(vfs) == 1 || throw(
             ArgumentError(
@@ -1221,35 +1659,9 @@ function Base.getproperty(c::IndexedNonLocalFourierContribution, s::Symbol)
     return getfield(c, s)
 end
 
-kinematic_factor(c::IndexedNonLocalFourierContribution) = c.kinematic
-vertex_factors(c::IndexedNonLocalFourierContribution) = c.vertex_factors
-vertex_arguments(c::IndexedNonLocalFourierContribution) = c.vertex_factor.arguments
 large_n_factor(c::IndexedNonLocalFourierContribution)::FlavorPolynomial =
     large_n_factor(c.index_tensor)
 large_n_order(c::IndexedNonLocalFourierContribution)::Int = large_n_order(c.index_tensor)
-
-function Base.isequal(
-    a::IndexedNonLocalFourierContribution{C}, b::IndexedNonLocalFourierContribution{C}
-) where {C<:Number}
-    return isequal(a.coefficient, b.coefficient) &&
-           isequal(a.kinematic, b.kinematic) &&
-           isequal(a.vertex_factors, b.vertex_factors) &&
-           isequal(a.index_tensor, b.index_tensor)
-end
-function Base.:(==)(
-    a::IndexedNonLocalFourierContribution, b::IndexedNonLocalFourierContribution
-)
-    return isequal(a, b)
-end
-function Base.hash(c::IndexedNonLocalFourierContribution, h::UInt)
-    return hash(
-        IndexedNonLocalFourierContribution,
-        hash(
-            c.index_tensor,
-            hash(c.vertex_factors, hash(c.kinematic, hash(c.coefficient, h))),
-        ),
-    )
-end
 
 """
     IndexedNonLocalFourierDiagrams{C<:Number,S<:Statistics}
@@ -1617,8 +2029,8 @@ function _contract_nonlocal_diagrams(
             vfs = VertexFactor[vf for vf in contribution.vertex_factors]
             push!(
                 indexed,
-                IndexedNonLocalFourierContribution{C}(
-                    contribution.coefficient, contribution.kinematic, vfs, tensor
+                _indexed_nonlocal_contribution(
+                    C, contribution.coefficient, contribution.kinematic, vfs, tensor
                 ),
             )
         end
@@ -1693,8 +2105,8 @@ function _filter_indexed_nonlocal_diagrams(
             iszero(truncated) && continue
             push!(
                 kept,
-                IndexedNonLocalFourierContribution{C}(
-                    c.coefficient, c.kinematic, copy(c.vertex_factors), truncated
+                _indexed_nonlocal_contribution(
+                    C, c.coefficient, c.kinematic, copy(c.vertex_factors), truncated
                 ),
             )
         end
