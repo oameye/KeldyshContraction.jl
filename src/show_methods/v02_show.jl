@@ -775,7 +775,7 @@ function Base.show(
     return nothing
 end
 
-function Base.show(io::IO, j::WignerPhaseSpaceJet)
+function Base.show(io::IO, j::WignerJet)
     write(
         io,
         "WignerJet(val=",
@@ -789,7 +789,7 @@ function Base.show(io::IO, j::WignerPhaseSpaceJet)
     return nothing
 end
 
-function Base.show(io::IO, ::MIME"text/plain", j::WignerPhaseSpaceJet)
+function Base.show(io::IO, ::MIME"text/plain", j::WignerJet)
     write(
         io,
         "WignerJet\n  value: ",

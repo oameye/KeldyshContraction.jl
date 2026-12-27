@@ -1254,7 +1254,9 @@ function expand_skeleton(
         #   so Σ_2 = (+1) * V_1^2 * (wick_count_1 * wick_count_2)!
         #   And Σ_skel has 1 bold edge, so splicing Σ_1 onto it happens once, giving `(-1) * Σ_1 * Σ_1 = (+1) * V_1^2 * (wick_count_1 * wick_count_2)`!
         #   EXACT MATCH!!
-        dyson_factor = Coeff(-1)
+        # Under Dyson convention G = G0 + G0 Σ G0 (amp_phase = +i * i^n_int_pairs),
+        # substituting one bold line G -> G0 Σ G0 multiplies directly by +1.
+        dyson_factor = Coeff(1)
         for (k_ins, w_ins) in ins_pairs
             g_ins = k_ins.graph
             Int(g.n_vertices) + Int(g_ins.n_vertices) <= max_order || continue

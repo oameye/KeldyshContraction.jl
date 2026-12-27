@@ -110,10 +110,20 @@ function _has_causal_cycle(n_sites::Int, edges::Vector{PropagatorEdge})::Bool
         u = Int(e.src_site)
         v = Int(e.dst_site)
         if c === CausalDirection.Forward
-            u == v && return true
+            if u == v
+                # Equal-time G^R(t + ε_src, t + ε_dst) vanishes iff ε_src <= ε_dst;
+                # strictly positive Lindblad/Trotter shift (ε_src > ε_dst) is non-zero!
+                subtraction((e.src_field.reg, e.dst_field.reg)) <= 0 && return true
+                continue
+            end
             adj[u] |= (UInt128(1) << (v - 1))
         else # Backward: v -> u
-            u == v && return true
+            if u == v
+                # Equal-time G^A(t + ε_src, t + ε_dst) vanishes iff ε_src >= ε_dst;
+                # strictly negative Lindblad/Trotter shift (ε_src < ε_dst) is non-zero!
+                subtraction((e.src_field.reg, e.dst_field.reg)) >= 0 && return true
+                continue
+            end
             adj[v] |= (UInt128(1) << (u - 1))
         end
     end
@@ -1151,9 +1161,11 @@ function _accumulate_amputated!(
 
             used_rem = fill(false, n_rem)
             pairs = Vector{Tuple{Int,Int}}(undef, n_int_pairs)
-            # Amputated self-energy / vertex phase: (-i) * (i)^n_int_pairs
+            # Amputated self-energy / vertex phase for G = G0 + G0 Σ G0:
+            # G = -i ⟨φ φ̄ e^{iS}⟩ has overall (-i) and two amputated legs (i G0)^2 = -G0^2,
+            # giving (-i) * (-1) = +i times (i)^n_int_pairs for internal contractions.
             amp_phase =
-                Coeff(ComplexRationals(0, -1)) * Coeff(ComplexRationals(0, 1)^n_int_pairs)
+                Coeff(ComplexRationals(0, 1)) * Coeff(ComplexRationals(0, 1)^n_int_pairs)
 
             _foreach_wick_matching(
                 rem_legs, partners, used_rem, pairs, 1, n_int_pairs, 1
