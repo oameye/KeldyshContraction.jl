@@ -116,7 +116,12 @@ function TermInterface.maketerm(
 end
 
 function bar(q::QMul{C,S}) where {C,S}
-    return canonical_qmul(conj(q.arg_c), Field{S}[bar(f) for f in q.args_nc])
+    n = length(q.args_nc)
+    rev = Vector{Field{S}}(undef, n)
+    @inbounds for i in 1:n
+        rev[i] = bar(q.args_nc[n - i + 1])
+    end
+    return canonical_qmul(conj(q.arg_c), rev)
 end
 
 function is_bulk(q::QMul)

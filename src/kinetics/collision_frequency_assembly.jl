@@ -349,5 +349,8 @@ Project only the finite regular branch to occupation variables using `F_S = 1 + 
 `ReducedFrequencyCollision` and are deliberately absent from this regular occupation expression.
 """
 function reduce_occupations(collision::ReducedFrequencyCollision)
-    return _occupation_reduced_expression(collision, occupation_collision_polynomial)
+    target = target_family(collision)
+    return _occupation_reduced_expression(
+        collision, statistical -> occupation_collision_polynomial(statistical, target)
+    )
 end

@@ -31,7 +31,11 @@ end
 # Demote a single Mixed field back to its native Boson or Fermion Field for printing/display.
 function _as_boson_field(f::Field{Mixed})::Field{Boson}
     fam = FieldFamily{Boson}(
-        name(f), field_indices(f), FieldStatistics.Bosonic, is_self_conjugate(f)
+        name(f),
+        field_indices(f),
+        FieldStatistics.Bosonic,
+        is_self_conjugate(f),
+        field_charge(field_family(f)),
     )
     return Field{Boson}(
         fam,
@@ -45,7 +49,11 @@ end
 
 function _as_fermion_field(f::Field{Mixed})::Field{Fermion}
     fam = FieldFamily{Fermion}(
-        name(f), field_indices(f), FieldStatistics.Fermionic, is_self_conjugate(f)
+        name(f),
+        field_indices(f),
+        FieldStatistics.Fermionic,
+        is_self_conjugate(f),
+        field_charge(field_family(f)),
     )
     return Field{Fermion}(
         fam,

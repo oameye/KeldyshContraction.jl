@@ -27,7 +27,10 @@ function Base.hash(f::FieldFamily{S}, h::UInt) where {S<:Statistics}
             name(f),
             hash(
                 field_indices(f),
-                hash(Int(field_statistics(f)), hash(is_self_conjugate(f), h)),
+                hash(
+                    Int(field_statistics(f)),
+                    hash(is_self_conjugate(f), hash(field_charge(f), h)),
+                ),
             ),
         ),
     )

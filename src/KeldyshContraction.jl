@@ -132,10 +132,24 @@ const ComplexRationals = Complex{Rational{Int64}}
 
     # Unified public API layer defined after the full representation stack exists.
     include("public_api.jl")
+
+    # v0.2 Expression-first Keldysh algebra layer
+    include("algebra/sqrt2.jl")
+    include("algebra/dim_poly.jl")
+    include("algebra/spaces_tensors.jl")
+    include("algebra/atoms.jl")
+    include("algebra/qexpr.jl")
+    include("algebra/contour_rotation.jl")
+    include("algebra/lowering.jl")
 end
 
-# Everyday interactive physics workflow (25 exported symbols).
+# Everyday interactive physics workflow.
 export @qfields,
+    @params,
+    @cfields,
+    @coords,
+    @dims,
+    @indices,
     FieldFamily,
     Field,
     Boson,
@@ -147,6 +161,14 @@ export @qfields,
     Two,
     bar,
     partial,
+    substitute,
+    coherent_action,
+    lindblad_action,
+    contour_action,
+    keldysh_rotate,
+    propagator,
+    self_energy,
+    twopi_action,
     InteractionLagrangian,
     ChargedInteractionLagrangian,
     NonLocalVertex,
@@ -227,6 +249,32 @@ public Regularisation,
     ContourBranch,
     MatsubaraKeldyshBlock,
     langreth_product,
-    langreth_convolution
+    langreth_convolution,
+    # v0.2 expression-first Keldysh algebra public types & protocols
+    QExpr,
+    DimPoly,
+    AbstractIndexSpace,
+    IndexSpace,
+    SpinSpace,
+    PauliSpace,
+    AbstractTensor,
+    Delta,
+    Epsilon,
+    Pauli,
+    SUNGenerator,
+    TensorExpr,
+    contract_tensors,
+    Kernel,
+    AbstractKeldyshBasis,
+    DefaultBasis,
+    SymmetricRAK,
+    AsymmetricRAK,
+    LarkinOvchinnikov,
+    MajoranaRAK,
+    shift,
+    large_n_order,
+    WeightedFourierDiagrams,
+    SymbolicTwoPIAction,
+    SymbolicTwoPISelfEnergy
 
 end

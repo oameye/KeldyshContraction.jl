@@ -354,6 +354,36 @@ using ExplicitImports
     )
     all_concrete(KeldyshContraction.FixedFrequency{Float64})
     all_concrete(KeldyshContraction.IntegrateExternal)
+
+    # v0.2 expression-first Keldysh algebra types
+    all_concrete(KeldyshContraction.Sqrt2{KeldyshContraction.ComplexRationals})
+    all_concrete(KeldyshContraction.DimMonomial)
+    all_concrete(KeldyshContraction.DimPoly)
+    all_concrete(KeldyshContraction.IndexSpace)
+    all_concrete(KeldyshContraction.SymIndex)
+    all_concrete(KeldyshContraction.Delta)
+    all_concrete(KeldyshContraction.Epsilon)
+    all_concrete(KeldyshContraction.Pauli)
+    all_concrete(KeldyshContraction.SUNGenerator)
+    all_concrete(KeldyshContraction.TensorAtom)
+    all_concrete(KeldyshContraction.TensorExpr)
+    all_concrete(KeldyshContraction.CoordExpr)
+    all_concrete(KeldyshContraction.Kernel)
+    all_concrete(KeldyshContraction.KernelFactor)
+    all_concrete(KeldyshContraction.Param)
+    all_concrete(KeldyshContraction.CFieldFamily)
+    all_concrete(KeldyshContraction.CFieldAtom)
+    all_concrete(KeldyshContraction.FieldAtom)
+    all_concrete(KeldyshContraction.ParamFactor)
+    all_concrete(KeldyshContraction.ScalarMonomial)
+    all_concrete(KeldyshContraction.QTermExpr)
+    all_concrete(KeldyshContraction.QExpr)
+    all_concrete(KeldyshContraction.LoweredVertexTerm)
+    all_concrete(KeldyshContraction.LoweredAction)
+    all_concrete(KeldyshContraction.WeightedFourierDiagrams{KeldyshContraction.Mixed})
+    all_concrete(KeldyshContraction.SymbolicTwoPIDiagram{KeldyshContraction.Mixed})
+    all_concrete(KeldyshContraction.SymbolicTwoPIAction{KeldyshContraction.Mixed})
+    all_concrete(KeldyshContraction.SymbolicTwoPISelfEnergy{KeldyshContraction.Mixed})
 end
 
 @testset "No DispatchDoctor exemptions" begin
@@ -380,6 +410,8 @@ end
         KeldyshContraction.PairingKind,
         KeldyshContraction.TadpoleKind,
         KeldyshContraction.ContourBranch,
+        KeldyshContraction.FieldBranch,
+        KeldyshContraction.TensorKind,
     )
 
     @test check_no_implicit_imports(KeldyshContraction; allow_unanalyzable) == nothing
