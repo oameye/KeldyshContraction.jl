@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: InteractionLagrangian
 import KeldyshContraction as KC
 
 function routing_pairing_weights(pairings)

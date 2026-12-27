@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: InteractionLagrangian
 using KeldyshContraction: topologies
 using KeldyshContraction: In, Out, Diagram, Diagrams, Edge
 using KeldyshContraction: set_reg_to_zero

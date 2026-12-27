@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: InteractionLagrangian, wick_contraction
 using KeldyshContraction:
     field_family,
     derivatives,

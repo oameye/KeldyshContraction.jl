@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: InteractionLagrangian
 import KeldyshContraction as KC
 
 function test_direct_self_energy_equal(direct, reference)

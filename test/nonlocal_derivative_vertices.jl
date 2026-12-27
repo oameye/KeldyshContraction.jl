@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: InteractionLagrangian, NonLocalVertex
 using KeldyshContraction: derivatives
 import KeldyshContraction as KC
 

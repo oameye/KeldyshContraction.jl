@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: InteractionLagrangian, ChargedInteractionLagrangian
 using KeldyshContraction: topologies
 import KeldyshContraction as KC
 

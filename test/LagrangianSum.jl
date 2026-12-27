@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: InteractionLagrangian
 using SymbolicUtils: @syms, arguments
 using KeldyshContraction: In, Out, Diagram, Diagrams, Edge
 using KeldyshContraction: is_physical, is_conserved, _wick_contraction

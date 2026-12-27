@@ -23,7 +23,9 @@ struct FieldFamily{S<:Statistics}
     ) where {S<:Statistics}
         self_conjugate &&
             charge != 0 &&
-            throw(ArgumentError("real/self-conjugate fields must have charge 0, got $charge"))
+            throw(
+                ArgumentError("real/self-conjugate fields must have charge 0, got $charge")
+            )
         return new{S}(name, indices, stats, self_conjugate, charge)
     end
 end
@@ -391,7 +393,7 @@ macro qfields(qs...)
             stat_sym = spec.args[1]
             stat_sym isa Symbol || throw(
                 ArgumentError(
-                    "expected statistics type Boson or Fermion in @qfields, got $stat_sym"
+                    "expected statistics type Boson or Fermion in @qfields, got $stat_sym",
                 ),
             )
             kwargs = Expr[]

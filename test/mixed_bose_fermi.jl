@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: InteractionLagrangian, ChargedInteractionLagrangian
 using KeldyshContraction: kinetic_expression, off_shell_collision
 using SymbolicUtils: arguments
 import KeldyshContraction as KC

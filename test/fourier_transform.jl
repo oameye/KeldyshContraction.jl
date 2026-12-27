@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: InteractionLagrangian
 using KeldyshContraction: derivatives
 import KeldyshContraction as KC
 using KeldyshContraction:

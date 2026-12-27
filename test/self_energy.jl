@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: InteractionLagrangian
 
 @testset "self_energy_type" begin
     using KeldyshContraction: self_energy_type, SmallCollections
