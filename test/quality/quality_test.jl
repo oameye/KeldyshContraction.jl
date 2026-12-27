@@ -393,6 +393,27 @@ using ExplicitImports
     all_concrete(KeldyshContraction.SymbolicTwoPISelfEnergy{KeldyshContraction.Mixed})
     all_concrete(KeldyshContraction.SymbolicNambuSelfEnergy{KeldyshContraction.Mixed})
 
+    # Phase 2 Unified Diagram IR & Resummation
+    all_concrete(KeldyshContraction.FieldSpec)
+    all_concrete(KeldyshContraction.PropagatorLineSpec)
+    all_concrete(KeldyshContraction.ExternalLeg)
+    all_concrete(KeldyshContraction.PropagatorEdge)
+    all_concrete(KeldyshContraction.IndexSkeleton)
+    all_concrete(KeldyshContraction.FeynmanGraph)
+    all_concrete(KeldyshContraction.MomentumEdgeFlow)
+    all_concrete(KeldyshContraction.MomentumFlowData)
+    all_concrete(KeldyshContraction.DiagramKey{KeldyshContraction.CoordinateRep})
+    all_concrete(KeldyshContraction.DiagramKey{KeldyshContraction.MomentumRep})
+    all_concrete(KeldyshContraction.ResummedLineDef)
+    all_concrete(
+        KeldyshContraction.DiagramExpr{
+            KeldyshContraction.MomentumRep,KeldyshContraction.SelfEnergyRole
+        },
+    )
+    all_concrete(KeldyshContraction.PropagatorRule)
+    all_concrete(KeldyshContraction.PropagatorHandle)
+    all_concrete(KeldyshContraction.ResummedPropagator)
+
     # v0.2 open protocols (PR 5)
     all_concrete(KeldyshContraction.PointwiseBackground)
     all_concrete(KeldyshContraction.MomentumBackground)
@@ -441,6 +462,9 @@ end
         KeldyshContraction.IndexVariance,
         KeldyshContraction.MetricKind,
         KeldyshContraction.FieldKindTag,
+        KeldyshContraction.LineRole,
+        KeldyshContraction.CausalDirection,
+        KeldyshContraction.HandleKind,
     )
 
     @test check_no_implicit_imports(KeldyshContraction; allow_unanalyzable) == nothing

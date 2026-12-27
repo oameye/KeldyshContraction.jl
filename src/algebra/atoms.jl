@@ -195,6 +195,19 @@ macro kernels(ks...)
                     ),
                 )
             end
+        elseif k isa Expr && k.head === :call && length(k.args) >= 1 && k.args[1] isa Symbol
+            kname = k.args[1]
+            kws = Expr[]
+            for arg in k.args[2:end]
+                if arg isa Expr && arg.head === :kw
+                    push!(kws, arg)
+                elseif arg isa Expr && arg.head === :(=)
+                    push!(kws, Expr(:kw, arg.args[1], esc(arg.args[2])))
+                else
+                    throw(ArgumentError("invalid @kernels option: $arg"))
+                end
+            end
+            return :($(esc(kname)) = Kernel($(QuoteNode(kname)); $(kws...)))
         else
             throw(ArgumentError("invalid @kernels declaration: $k"))
         end

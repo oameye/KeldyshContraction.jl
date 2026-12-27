@@ -1,0 +1,985 @@
+# Layer 3: Unified Diagram IR (`FeynmanGraph`, `DiagramKey{Rep}`, `DiagramExpr{Rep, Role}`).
+#
+# Collapses all coordinate, momentum, Wigner, kinetic, propagator, self-energy, 2PI,
+# vertex, and Bethe-Salpeter containers into ONE concrete parametric type:
+#   `DiagramExpr{Rep<:AbstractDiagramRep, Role<:AbstractDiagramRole} <: AbstractWeightedSum{DiagramKey{Rep}}`
+# with zero statistics/regularisation type parameters and exact `WeightExpr` weights backed
+# by `ExactCoefficients.Coeff`.
+
+#########################
+#  LineRole & CausalDirection
+#########################
+
+function _symindex_vec_isless(a::Vector{SymIndex}, b::Vector{SymIndex})::Bool
+    return _vec_isless(a, b)
+end
+
+"""Kind of propagator/kernel line carried by a `PropagatorLineSpec`."""
+@enumx LineRole::UInt8 begin
+    Bare = 0
+    Full = 1
+    Resummed = 2
+    Kernel = 3
+    Disorder = 4
+    Custom = 5
+end
+
+"""Causal orientation of a propagator edge for site-level causal-cycle pruning."""
+@enumx CausalDirection::UInt8 begin
+    NonCausal = 0
+    Forward = 1
+    Backward = 2
+end
+
+#########################
+#  FieldSpec & PropagatorLineSpec
+#########################
+
+"""
+    FieldSpec(family, orientation, branch, reg, deriv, indexed_derivs)
+
+Contour-agnostic field endpoint specification carried by external legs and propagator edges.
+"""
+struct FieldSpec
+    family::FieldFamily{Mixed}
+    orientation::Orientation.T
+    branch::BranchId
+    reg::Regularisation.T
+    deriv::DerivativeMultiIndex
+    indexed_derivs::Vector{SymIndex}
+end
+
+function FieldSpec(
+    family::FieldFamily,
+    orientation::Orientation.T,
+    branch::BranchId,
+    reg::Regularisation.T=Regularisation.Zero,
+    deriv::DerivativeMultiIndex=DerivativeMultiIndex(),
+    indexed_derivs::Vector{SymIndex}=SymIndex[],
+)
+    return FieldSpec(
+        promote_family(Mixed, family), orientation, branch, reg, deriv, indexed_derivs
+    )
+end
+
+function field_spec(a::FieldAtom)::FieldSpec
+    fam = FieldFamily{Mixed}(
+        a.name, a.family_indices, a.stats, a.real, Int(a.charge), a.kind
+    )
+    return FieldSpec(fam, a.orientation, a.branch, a.reg, a.deriv, copy(a.indexed_derivs))
+end
+
+function field_spec(f::Field)::FieldSpec
+    fam = promote_family(Mixed, field_family(f))
+    br = branch_id(keldysh_index(f))
+    return FieldSpec(
+        fam, orientation(f), br, regularisation(f), derivative_multiindex(f), SymIndex[]
+    )
+end
+
+function Base.isequal(a::FieldSpec, b::FieldSpec)::Bool
+    return isequal(a.family, b.family) &&
+           a.orientation === b.orientation &&
+           isequal(a.branch, b.branch) &&
+           a.reg === b.reg &&
+           isequal(a.deriv, b.deriv) &&
+           isequal(a.indexed_derivs, b.indexed_derivs)
+end
+Base.:(==)(a::FieldSpec, b::FieldSpec) = isequal(a, b)
+
+function Base.hash(x::FieldSpec, h::UInt)
+    h = hash(FieldSpec, h)
+    h = hash(x.family, h)
+    h = hash(x.orientation, h)
+    h = hash(x.branch, h)
+    h = hash(x.reg, h)
+    h = hash(x.deriv, h)
+    return hash(x.indexed_derivs, h)
+end
+
+function Base.isless(a::FieldSpec, b::FieldSpec)::Bool
+    isequal(a.family, b.family) || return isless(a.family, b.family)
+    a.orientation === b.orientation || return Int(a.orientation) < Int(b.orientation)
+    isequal(a.branch, b.branch) || return isless(a.branch, b.branch)
+    a.reg === b.reg || return Int(a.reg) < Int(b.reg)
+    isequal(a.deriv, b.deriv) || return isless(a.deriv, b.deriv)
+    return _symindex_vec_isless(a.indexed_derivs, b.indexed_derivs)
+end
+
+"""
+    PropagatorLineSpec(name, role, component, causal, is_symmetric, is_index_diagonal, is_static)
+
+100% `isbits` descriptor of a propagator, kernel, or quenched-disorder line.
+"""
+struct PropagatorLineSpec
+    name::Symbol
+    role::LineRole.T
+    component::Symbol
+    causal::CausalDirection.T
+    is_symmetric::Bool
+    is_index_diagonal::Bool
+    is_static::Bool
+end
+
+function Base.isequal(a::PropagatorLineSpec, b::PropagatorLineSpec)::Bool
+    return a.name === b.name &&
+           a.role === b.role &&
+           a.component === b.component &&
+           a.causal === b.causal &&
+           a.is_symmetric == b.is_symmetric &&
+           a.is_index_diagonal == b.is_index_diagonal &&
+           a.is_static == b.is_static
+end
+Base.:(==)(a::PropagatorLineSpec, b::PropagatorLineSpec) = isequal(a, b)
+
+function Base.hash(x::PropagatorLineSpec, h::UInt)
+    h = hash(PropagatorLineSpec, h)
+    h = hash(x.name, h)
+    h = hash(x.role, h)
+    h = hash(x.component, h)
+    h = hash(x.causal, h)
+    h = hash(x.is_symmetric, h)
+    h = hash(x.is_index_diagonal, h)
+    return hash(x.is_static, h)
+end
+
+function Base.isless(a::PropagatorLineSpec, b::PropagatorLineSpec)::Bool
+    a.name === b.name || return isless(String(a.name), String(b.name))
+    a.role === b.role || return Int(a.role) < Int(b.role)
+    a.component === b.component || return isless(String(a.component), String(b.component))
+    a.causal === b.causal || return Int(a.causal) < Int(b.causal)
+    a.is_symmetric == b.is_symmetric || return a.is_symmetric < b.is_symmetric
+    a.is_index_diagonal == b.is_index_diagonal ||
+        return a.is_index_diagonal < b.is_index_diagonal
+    return a.is_static < b.is_static
+end
+
+#########################
+#  ExternalLeg, PropagatorEdge, IndexSkeleton, FeynmanGraph
+#########################
+
+"""An ordered external leg (`1..N`) attached to a site of a `FeynmanGraph`."""
+struct ExternalLeg
+    leg_id::UInt16
+    site::UInt16
+    field::FieldSpec
+    indices::Vector{SymIndex}
+end
+
+function Base.isequal(a::ExternalLeg, b::ExternalLeg)::Bool
+    return a.leg_id == b.leg_id &&
+           a.site == b.site &&
+           isequal(a.field, b.field) &&
+           isequal(a.indices, b.indices)
+end
+Base.:(==)(a::ExternalLeg, b::ExternalLeg) = isequal(a, b)
+
+function Base.hash(x::ExternalLeg, h::UInt)
+    return hash(
+        ExternalLeg, hash(x.indices, hash(x.field, hash(x.site, hash(x.leg_id, h))))
+    )
+end
+
+function Base.isless(a::ExternalLeg, b::ExternalLeg)::Bool
+    a.leg_id == b.leg_id || return a.leg_id < b.leg_id
+    a.site == b.site || return a.site < b.site
+    isequal(a.field, b.field) || return isless(a.field, b.field)
+    return _symindex_vec_isless(a.indices, b.indices)
+end
+
+"""A directed (or symmetric) propagator/kernel/disorder edge in a `FeynmanGraph`."""
+struct PropagatorEdge
+    src_site::UInt16
+    dst_site::UInt16
+    src_field::FieldSpec
+    dst_field::FieldSpec
+    spec::PropagatorLineSpec
+    edge_id::UInt16
+end
+
+function Base.isequal(a::PropagatorEdge, b::PropagatorEdge)::Bool
+    return a.src_site == b.src_site &&
+           a.dst_site == b.dst_site &&
+           isequal(a.src_field, b.src_field) &&
+           isequal(a.dst_field, b.dst_field) &&
+           isequal(a.spec, b.spec) &&
+           a.edge_id == b.edge_id
+end
+Base.:(==)(a::PropagatorEdge, b::PropagatorEdge) = isequal(a, b)
+
+function Base.hash(x::PropagatorEdge, h::UInt)
+    h = hash(PropagatorEdge, h)
+    h = hash(x.src_site, h)
+    h = hash(x.dst_site, h)
+    h = hash(x.src_field, h)
+    h = hash(x.dst_field, h)
+    h = hash(x.spec, h)
+    return hash(x.edge_id, h)
+end
+
+function Base.isless(a::PropagatorEdge, b::PropagatorEdge)::Bool
+    a.src_site == b.src_site || return a.src_site < b.src_site
+    a.dst_site == b.dst_site || return a.dst_site < b.dst_site
+    isequal(a.spec, b.spec) || return isless(a.spec, b.spec)
+    isequal(a.src_field, b.src_field) || return isless(a.src_field, b.src_field)
+    isequal(a.dst_field, b.dst_field) || return isless(a.dst_field, b.dst_field)
+    return a.edge_id < b.edge_id
+end
+
+"""Tensor skeleton carried by non-diagonal / indexed graphs (`EMPTY_INDEX_SKELETON` on scalar fast path)."""
+struct IndexSkeleton
+    vertex_tensors::Vector{TensorAtom}
+    edge_tensors::Vector{TensorAtom}
+    free_indices::Vector{SymIndex}
+end
+
+const EMPTY_INDEX_SKELETON = IndexSkeleton(TensorAtom[], TensorAtom[], SymIndex[])
+
+function Base.isequal(a::IndexSkeleton, b::IndexSkeleton)::Bool
+    return isequal(a.vertex_tensors, b.vertex_tensors) &&
+           isequal(a.edge_tensors, b.edge_tensors) &&
+           isequal(a.free_indices, b.free_indices)
+end
+Base.:(==)(a::IndexSkeleton, b::IndexSkeleton) = isequal(a, b)
+
+function Base.hash(x::IndexSkeleton, h::UInt)
+    return hash(
+        IndexSkeleton, hash(x.free_indices, hash(x.edge_tensors, hash(x.vertex_tensors, h)))
+    )
+end
+
+function Base.isless(a::IndexSkeleton, b::IndexSkeleton)::Bool
+    isequal(a.vertex_tensors, b.vertex_tensors) ||
+        return _vec_isless(a.vertex_tensors, b.vertex_tensors)
+    isequal(a.edge_tensors, b.edge_tensors) ||
+        return _vec_isless(a.edge_tensors, b.edge_tensors)
+    return _symindex_vec_isless(a.free_indices, b.free_indices)
+end
+
+"""
+    FeynmanGraph(n_vertices, n_sites, legs, edges, skeleton, topology)
+
+Canonical contour-agnostic Feynman graph supporting arbitrary `N >= 0` external legs,
+two-site bilocal kernels (`n_sites >= n_vertices`), matrix/spinor `IndexSkeleton`, and
+exact `UInt` hash caching.
+"""
+struct FeynmanGraph
+    n_vertices::UInt16
+    n_sites::UInt16
+    legs::Vector{ExternalLeg}
+    edges::Vector{PropagatorEdge}
+    skeleton::IndexSkeleton
+    topology::Vector{Int}
+    cached_hash::UInt
+end
+
+function _compute_graph_hash(
+    n_vertices::UInt16,
+    n_sites::UInt16,
+    legs::Vector{ExternalLeg},
+    edges::Vector{PropagatorEdge},
+    skeleton::IndexSkeleton,
+    topology::Vector{Int},
+)::UInt
+    h = hash(FeynmanGraph)
+    h = hash(n_vertices, h)
+    h = hash(n_sites, h)
+    h = hash(legs, h)
+    h = hash(edges, h)
+    h = hash(skeleton, h)
+    return hash(topology, h)
+end
+
+function FeynmanGraph(
+    n_vertices::Integer,
+    n_sites::Integer,
+    legs::Vector{ExternalLeg},
+    edges::Vector{PropagatorEdge},
+    skeleton::IndexSkeleton=EMPTY_INDEX_SKELETON,
+    topology::Vector{Int}=Int[],
+)
+    nv = UInt16(n_vertices)
+    ns = UInt16(n_sites)
+    h = _compute_graph_hash(nv, ns, legs, edges, skeleton, topology)
+    return FeynmanGraph(nv, ns, legs, edges, skeleton, topology, h)
+end
+
+function Base.isequal(a::FeynmanGraph, b::FeynmanGraph)::Bool
+    a.cached_hash == b.cached_hash || return false
+    return a.n_vertices == b.n_vertices &&
+           a.n_sites == b.n_sites &&
+           isequal(a.legs, b.legs) &&
+           isequal(a.edges, b.edges) &&
+           isequal(a.skeleton, b.skeleton) &&
+           isequal(a.topology, b.topology)
+end
+Base.:(==)(a::FeynmanGraph, b::FeynmanGraph) = isequal(a, b)
+Base.hash(g::FeynmanGraph, h::UInt) = hash(g.cached_hash, h)
+
+function Base.isless(a::FeynmanGraph, b::FeynmanGraph)::Bool
+    a.n_vertices == b.n_vertices || return a.n_vertices < b.n_vertices
+    a.n_sites == b.n_sites || return a.n_sites < b.n_sites
+    isequal(a.legs, b.legs) || return _vec_isless(a.legs, b.legs)
+    isequal(a.edges, b.edges) || return _vec_isless(a.edges, b.edges)
+    isequal(a.topology, b.topology) || return a.topology < b.topology
+    return isless(a.skeleton, b.skeleton)
+end
+
+#########################
+#  Representations & Roles
+#########################
+
+"""Abstract supertype of diagram representation tags (`CoordinateRep`, `MomentumRep`, `WignerRep{O}`, `KineticRep`)."""
+abstract type AbstractDiagramRep end
+
+struct CoordinateRep <: AbstractDiagramRep end
+struct MomentumRep <: AbstractDiagramRep end
+struct WignerRep{O} <: AbstractDiagramRep end
+struct KineticRep <: AbstractDiagramRep end
+
+"""
+    MomentumEdgeFlow(spatial, freq, is_static)
+
+Routed linear momentum and frequency carried by one edge. For `QuenchedDisorder` lines
+(`is_static == true`), `freq` is identically zero while `spatial` carries the transferred
+spatial momentum.
+"""
+struct MomentumEdgeFlow
+    spatial::LinearMomentum
+    freq::LinearMomentum
+    is_static::Bool
+end
+
+function MomentumEdgeFlow(mom::LinearMomentum; is_static::Bool=false)
+    freq = is_static ? zero(mom) : mom
+    return MomentumEdgeFlow(mom, freq, is_static)
+end
+
+function Base.isequal(a::MomentumEdgeFlow, b::MomentumEdgeFlow)::Bool
+    return a.is_static == b.is_static &&
+           isequal(a.spatial, b.spatial) &&
+           isequal(a.freq, b.freq)
+end
+Base.:(==)(a::MomentumEdgeFlow, b::MomentumEdgeFlow) = isequal(a, b)
+
+function Base.hash(x::MomentumEdgeFlow, h::UInt)
+    return hash(MomentumEdgeFlow, hash(x.is_static, hash(x.freq, hash(x.spatial, h))))
+end
+
+function _linmom_isless(a::LinearMomentum, b::LinearMomentum)::Bool
+    la, lb = length(a), length(b)
+    la == lb || return la < lb
+    for i in 1:la
+        a[i] == b[i] || return a[i] < b[i]
+    end
+    return false
+end
+
+function Base.isless(a::MomentumEdgeFlow, b::MomentumEdgeFlow)::Bool
+    a.is_static == b.is_static || return a.is_static < b.is_static
+    isequal(a.spatial, b.spatial) || return _linmom_isless(a.spatial, b.spatial)
+    return _linmom_isless(a.freq, b.freq)
+end
+
+"""Exact momentum-space routing payload stored inside `DiagramKey{MomentumRep}`."""
+struct MomentumFlowData
+    basis::MomentumBasis
+    basis_labels::Vector{Symbol}
+    edge_flows::Vector{MomentumEdgeFlow}
+    ext_momenta::Vector{LinearMomentum}
+    n_external::UInt16
+    n_loops::UInt16
+end
+
+function Base.isequal(a::MomentumFlowData, b::MomentumFlowData)::Bool
+    return a.n_external == b.n_external &&
+           a.n_loops == b.n_loops &&
+           isequal(a.basis, b.basis) &&
+           isequal(a.basis_labels, b.basis_labels) &&
+           isequal(a.edge_flows, b.edge_flows) &&
+           isequal(a.ext_momenta, b.ext_momenta)
+end
+Base.:(==)(a::MomentumFlowData, b::MomentumFlowData) = isequal(a, b)
+
+function Base.hash(x::MomentumFlowData, h::UInt)
+    h = hash(MomentumFlowData, h)
+    h = hash(x.n_external, h)
+    h = hash(x.n_loops, h)
+    h = hash(x.basis, h)
+    h = hash(x.basis_labels, h)
+    h = hash(x.edge_flows, h)
+    return hash(x.ext_momenta, h)
+end
+
+function Base.isless(a::MomentumFlowData, b::MomentumFlowData)::Bool
+    a.n_external == b.n_external || return a.n_external < b.n_external
+    a.n_loops == b.n_loops || return a.n_loops < b.n_loops
+    isequal(a.basis_labels, b.basis_labels) || return a.basis_labels < b.basis_labels
+    isequal(a.edge_flows, b.edge_flows) || return _vec_isless(a.edge_flows, b.edge_flows)
+    return _vec_isless_fn(a.ext_momenta, b.ext_momenta, _linmom_isless)
+end
+
+function _vec_isless_fn(a::Vector{T}, b::Vector{T}, lt) where {T}
+    na, nb = length(a), length(b)
+    for i in 1:min(na, nb)
+        isequal(a[i], b[i]) || return lt(a[i], b[i])
+    end
+    return na < nb
+end
+
+const EMPTY_MOMENTUM_FLOW = MomentumFlowData(
+    MomentumBasis(0), Symbol[], MomentumEdgeFlow[], LinearMomentum[], UInt16(0), UInt16(0)
+)
+
+"""Concrete representation-specific key pairing a `FeynmanGraph` with its routing metadata."""
+struct DiagramKey{Rep<:AbstractDiagramRep}
+    graph::FeynmanGraph
+    momentum::MomentumFlowData
+end
+
+function DiagramKey{CoordinateRep}(g::FeynmanGraph)
+    return DiagramKey{CoordinateRep}(g, EMPTY_MOMENTUM_FLOW)
+end
+
+function Base.isequal(a::DiagramKey{R}, b::DiagramKey{R}) where {R<:AbstractDiagramRep}
+    return isequal(a.graph, b.graph) && isequal(a.momentum, b.momentum)
+end
+Base.:(==)(a::DiagramKey{R}, b::DiagramKey{R}) where {R<:AbstractDiagramRep} = isequal(a, b)
+function Base.hash(x::DiagramKey{R}, h::UInt) where {R<:AbstractDiagramRep}
+    return hash(R, hash(x.momentum, hash(x.graph, h)))
+end
+
+function Base.isless(a::DiagramKey{R}, b::DiagramKey{R}) where {R<:AbstractDiagramRep}
+    isequal(a.graph, b.graph) || return isless(a.graph, b.graph)
+    return isless(a.momentum, b.momentum)
+end
+
+#########################
+#  ResummedLineDef & DiagramExpr{Rep, Role}
+#########################
+
+"""Metadata recording a resummed propagator line (`W`, `T`, `D_reg`, ...) referenced inside a `DiagramExpr`."""
+struct ResummedLineDef
+    name::Symbol
+    channel::Symbol
+    bare::PropagatorLineSpec
+    subtract_bare::Bool
+    insertion_terms::Vector{Pair{DiagramKey{MomentumRep},WeightExpr}}
+end
+
+const EMPTY_RESUMMED = ResummedLineDef[]
+
+function Base.isequal(a::ResummedLineDef, b::ResummedLineDef)::Bool
+    return a.name === b.name &&
+           a.channel === b.channel &&
+           isequal(a.bare, b.bare) &&
+           a.subtract_bare == b.subtract_bare &&
+           isequal(a.insertion_terms, b.insertion_terms)
+end
+Base.:(==)(a::ResummedLineDef, b::ResummedLineDef) = isequal(a, b)
+
+function Base.hash(x::ResummedLineDef, h::UInt)
+    return hash(
+        ResummedLineDef,
+        hash(
+            x.insertion_terms,
+            hash(x.subtract_bare, hash(x.bare, hash(x.channel, hash(x.name, h)))),
+        ),
+    )
+end
+
+"""
+    DiagramExpr{Rep<:AbstractDiagramRep, Role<:AbstractDiagramRole} <: AbstractWeightedSum{DiagramKey{Rep}}
+
+The ONE unified diagram expression container across coordinate space, momentum space,
+Wigner space, and kinetic space, and across correlators, propagators, self-energies,
+2PI effective actions, effective vertices, and Bethe-Salpeter kernels.
+"""
+struct DiagramExpr{Rep<:AbstractDiagramRep,Role<:AbstractDiagramRole} <:
+       AbstractWeightedSum{DiagramKey{Rep}}
+    terms::Dict{DiagramKey{Rep},WeightExpr}
+    is_physical::Bool
+    families::Vector{FieldFamily{Mixed}}
+    contour::ContourMeta
+    resummed::Vector{ResummedLineDef}
+end
+
+function DiagramExpr{Rep,Role}(
+    terms::Dict{DiagramKey{Rep},WeightExpr};
+    is_physical::Bool=true,
+    families::Vector{FieldFamily{Mixed}}=FieldFamily{Mixed}[],
+    contour::ContourMeta=DEFAULT_CONTOUR_META,
+    resummed::Vector{ResummedLineDef}=EMPTY_RESUMMED,
+) where {Rep<:AbstractDiagramRep,Role<:AbstractDiagramRole}
+    cleaned = Dict{DiagramKey{Rep},WeightExpr}()
+    for (k, w) in terms
+        iszero(w) && continue
+        cleaned[k] = w
+    end
+    return DiagramExpr{Rep,Role}(cleaned, is_physical, families, contour, resummed)
+end
+
+function Base.zero(::Type{DiagramExpr{Rep,Role}}) where {Rep,Role}
+    return DiagramExpr{Rep,Role}(
+        Dict{DiagramKey{Rep},WeightExpr}(),
+        true,
+        FieldFamily{Mixed}[],
+        DEFAULT_CONTOUR_META,
+        EMPTY_RESUMMED,
+    )
+end
+
+function Base.zero(d::DiagramExpr{Rep,Role}) where {Rep,Role}
+    return DiagramExpr{Rep,Role}(
+        Dict{DiagramKey{Rep},WeightExpr}(),
+        d.is_physical,
+        copy(d.families),
+        d.contour,
+        copy(d.resummed),
+    )
+end
+
+Base.iszero(d::DiagramExpr) = isempty(d.terms)
+Base.isempty(d::DiagramExpr) = isempty(d.terms)
+Base.length(d::DiagramExpr) = length(d.terms)
+
+function Base.isequal(a::DiagramExpr{Rep,Role}, b::DiagramExpr{Rep,Role}) where {Rep,Role}
+    return a.is_physical == b.is_physical &&
+           isequal(a.contour, b.contour) &&
+           isequal(a.terms, b.terms) &&
+           isequal(a.resummed, b.resummed)
+end
+function Base.:(==)(a::DiagramExpr{Rep,Role}, b::DiagramExpr{Rep,Role}) where {Rep,Role}
+    return isequal(a, b)
+end
+
+function Base.hash(d::DiagramExpr{Rep,Role}, h::UInt) where {Rep,Role}
+    h = hash(DiagramExpr, h)
+    h = hash(Rep, h)
+    h = hash(Role, h)
+    h = hash(d.is_physical, h)
+    h = hash(d.contour, h)
+    h = hash(d.resummed, h)
+    return hash(d.terms, h)
+end
+
+#########################
+#  AbstractWeightedSum Protocol on DiagramExpr
+#########################
+
+function weighted_pairs(d::DiagramExpr{Rep,Role}) where {Rep,Role}
+    ps = Pair{DiagramKey{Rep},WeightExpr}[k => w for (k, w) in d.terms]
+    sort!(ps; by=first)
+    return ps
+end
+
+function rebuild_sum(
+    d::DiagramExpr{Rep,Role}, pairs::Vector{Pair{DiagramKey{Rep},WeightExpr}}
+) where {Rep,Role}
+    out = Dict{DiagramKey{Rep},WeightExpr}()
+    for (k, w) in pairs
+        iszero(w) && continue
+        if haskey(out, k)
+            merged = out[k] + w
+            if iszero(merged)
+                delete!(out, k)
+            else
+                out[k] = merged
+            end
+        else
+            out[k] = w
+        end
+    end
+    return DiagramExpr{Rep,Role}(
+        out, d.is_physical, copy(d.families), d.contour, copy(d.resummed)
+    )
+end
+
+function _merge_families(
+    a::Vector{FieldFamily{Mixed}}, b::Vector{FieldFamily{Mixed}}
+)::Vector{FieldFamily{Mixed}}
+    out = copy(a)
+    for f in b
+        f in out || push!(out, f)
+    end
+    return out
+end
+
+function _merge_resummed(
+    a::Vector{ResummedLineDef}, b::Vector{ResummedLineDef}
+)::Vector{ResummedLineDef}
+    isempty(a) && return copy(b)
+    isempty(b) && return copy(a)
+    out = copy(a)
+    for r in b
+        r in out || push!(out, r)
+    end
+    return out
+end
+
+function Base.:-(d::DiagramExpr{Rep,Role}) where {Rep,Role}
+    out = Dict{DiagramKey{Rep},WeightExpr}()
+    for (k, w) in d.terms
+        out[k] = -w
+    end
+    return DiagramExpr{Rep,Role}(
+        out, d.is_physical, copy(d.families), d.contour, copy(d.resummed)
+    )
+end
+
+function Base.:+(a::DiagramExpr{Rep,Role}, b::DiagramExpr{Rep,Role}) where {Rep,Role}
+    isempty(a.terms) && return b
+    isempty(b.terms) && return a
+    isequal(a.contour, b.contour) ||
+        throw(ArgumentError("cannot add DiagramExpr with incompatible contours/bases"))
+    out = copy(a.terms)
+    for (k, w) in b.terms
+        if haskey(out, k)
+            merged = out[k] + w
+            if iszero(merged)
+                delete!(out, k)
+            else
+                out[k] = merged
+            end
+        else
+            out[k] = w
+        end
+    end
+    return DiagramExpr{Rep,Role}(
+        out,
+        a.is_physical && b.is_physical,
+        _merge_families(a.families, b.families),
+        a.contour,
+        _merge_resummed(a.resummed, b.resummed),
+    )
+end
+
+Base.:-(a::DiagramExpr{Rep,Role}, b::DiagramExpr{Rep,Role}) where {Rep,Role} = a + (-b)
+
+function Base.:*(
+    s::Union{Number,Coeff,WeightExpr,AbstractTensor,TensorExpr}, d::DiagramExpr{Rep,Role}
+) where {Rep,Role}
+    sw = s isa WeightExpr ? s : WeightExpr(s)
+    iszero(sw) && return zero(d)
+    out = Dict{DiagramKey{Rep},WeightExpr}()
+    for (k, w) in d.terms
+        prod = sw * w
+        iszero(prod) || (out[k] = prod)
+    end
+    return DiagramExpr{Rep,Role}(
+        out, d.is_physical, copy(d.families), d.contour, copy(d.resummed)
+    )
+end
+Base.:*(d::DiagramExpr, s::Union{Number,Coeff,WeightExpr,AbstractTensor,TensorExpr}) = s * d
+
+#########################
+#  Inspection, Indexing, Components & Diagram Predicates
+#########################
+
+"""Return the sorted vector of `DiagramKey => WeightExpr` terms in a `DiagramExpr`."""
+terms(d::DiagramExpr) = weighted_pairs(d)
+
+"""Return the `PropagatorEdge` vector of a `FeynmanGraph`, `DiagramKey`, `Pair`, or single-term `DiagramExpr`."""
+edges(g::FeynmanGraph) = g.edges
+edges(k::DiagramKey) = k.graph.edges
+edges(p::Pair{<:DiagramKey,WeightExpr}) = p.first.graph.edges
+function edges(d::DiagramExpr)
+    length(d) == 1 || throw(
+        ArgumentError(
+            "edges(::DiagramExpr) requires a single-term DiagramExpr (got $(length(d)) terms); index with d[i] first",
+        ),
+    )
+    return first(keys(d.terms)).graph.edges
+end
+
+"""Return the `WeightExpr` of a diagram `Pair` or single-term `DiagramExpr`."""
+weight(p::Pair{<:DiagramKey,WeightExpr}) = p.second
+function weight(d::DiagramExpr)
+    isempty(d) && return zero(WeightExpr)
+    length(d) == 1 || throw(
+        ArgumentError(
+            "weight(::DiagramExpr) requires a single-term DiagramExpr (got $(length(d)) terms); index with d[i] first",
+        ),
+    )
+    return first(values(d.terms))
+end
+
+"""Return unique graph topologies present in `d::DiagramExpr`."""
+function topologies(d::DiagramExpr)::Vector{Vector{Int}}
+    seen = Set{Vector{Int}}()
+    out = Vector{Int}[]
+    for (k, _) in weighted_pairs(d)
+        t = k.graph.topology
+        if !(t in seen)
+            push!(seen, t)
+            push!(out, t)
+        end
+    end
+    return out
+end
+
+field_families(d::DiagramExpr) = copy(d.families)
+contour(d::DiagramExpr) = d.contour
+
+"""Number of independent loops `L = E - V + C` of a connected diagram."""
+function loop_order(g::FeynmanGraph)::Int
+    n_edges = length(g.edges)
+    n_sites = Int(g.n_sites)
+    n_sites == 0 && return 0
+    # Count connected components over sites
+    parent = collect(1:n_sites)
+    function _find(x::Int)
+        while parent[x] != x
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        end
+        return x
+    end
+    for e in g.edges
+        ra = _find(Int(e.src_site))
+        rb = _find(Int(e.dst_site))
+        ra != rb && (parent[ra] = rb)
+    end
+    n_comp = length(unique(_find(i) for i in 1:n_sites))
+    return n_edges - n_sites + n_comp
+end
+loop_order(k::DiagramKey{CoordinateRep}) = loop_order(k.graph)
+loop_order(k::DiagramKey) = Int(k.momentum.n_loops)
+loop_order(p::Pair{<:DiagramKey,WeightExpr}) = loop_order(p.first)
+
+"""Number of interaction vertices in a diagram."""
+vertex_order(g::FeynmanGraph)::Int = Int(g.n_vertices)
+vertex_order(k::DiagramKey)::Int = Int(k.graph.n_vertices)
+vertex_order(p::Pair{<:DiagramKey,WeightExpr})::Int = Int(p.first.graph.n_vertices)
+
+"""Return `true` if `g` contains a self-loop (`src_site == dst_site`) propagator edge."""
+function is_tadpole(g::FeynmanGraph)::Bool
+    return any(e -> e.src_site == e.dst_site && e.spec.role !== LineRole.Kernel, g.edges)
+end
+is_tadpole(k::DiagramKey)::Bool = is_tadpole(k.graph)
+is_tadpole(p::Pair{<:DiagramKey,WeightExpr})::Bool = is_tadpole(p.first.graph)
+
+"""Return `true` if `g` is a 1-loop Hartree (direct tadpole / bubble-attached) self-energy diagram."""
+function is_hartree(g::FeynmanGraph)::Bool
+    loop_order(g) == 1 || return false
+    length(g.legs) == 2 || return false
+    # Local tadpole (1 site) or bilocal Hartree (2 sites where both legs attach to the same site)
+    if g.n_sites == UInt16(1)
+        return is_tadpole(g)
+    elseif g.n_sites == UInt16(2)
+        return g.legs[1].site == g.legs[2].site &&
+               any(e -> e.spec.role === LineRole.Kernel, g.edges)
+    end
+    return false
+end
+is_hartree(k::DiagramKey)::Bool = is_hartree(k.graph)
+is_hartree(p::Pair{<:DiagramKey,WeightExpr})::Bool = is_hartree(p.first.graph)
+
+"""Return `true` if `g` is a 1-loop Fock (exchange) self-energy diagram."""
+function is_fock(g::FeynmanGraph)::Bool
+    loop_order(g) == 1 || return false
+    length(g.legs) == 2 || return false
+    if g.n_sites == UInt16(2)
+        return g.legs[1].site != g.legs[2].site &&
+               any(e -> e.spec.role === LineRole.Kernel, g.edges) &&
+               any(
+                   e -> e.spec.role !== LineRole.Kernel && e.src_site != e.dst_site, g.edges
+               )
+    end
+    return false
+end
+is_fock(k::DiagramKey)::Bool = is_fock(k.graph)
+is_fock(p::Pair{<:DiagramKey,WeightExpr})::Bool = is_fock(p.first.graph)
+
+"""Return `true` if `g` is a 2PI / skeleton diagram (no non-trivial 2-edge self-energy cut)."""
+function is_skeleton(g::FeynmanGraph)::Bool
+    # A 2-point graph is skeleton iff removing any pair of distinct propagator edges
+    # does not disconnect a component with zero external legs (a self-energy insertion).
+    n_sites = Int(g.n_sites)
+    n_edges = length(g.edges)
+    n_sites <= 1 && return true
+    ext_sites = Set{Int}(Int(l.site) for l in g.legs)
+    for i in 1:n_edges
+        for j in (i + 1):n_edges
+            # Check connectivity without edges i and j
+            parent = collect(1:n_sites)
+            function _find(x::Int)
+                while parent[x] != x
+                    parent[x] = parent[parent[x]]
+                    x = parent[x]
+                end
+                return x
+            end
+            for k in 1:n_edges
+                (k == i || k == j) && continue
+                ra = _find(Int(g.edges[k].src_site))
+                rb = _find(Int(g.edges[k].dst_site))
+                ra != rb && (parent[ra] = rb)
+            end
+            # Group sites by component
+            comps = Dict{Int,Vector{Int}}()
+            for s in 1:n_sites
+                r = _find(s)
+                push!(get!(comps, r, Int[]), s)
+            end
+            length(comps) <= 1 && continue
+            for sites in values(comps)
+                if !any(s -> s in ext_sites, sites)
+                    return false
+                end
+            end
+        end
+    end
+    return true
+end
+is_skeleton(k::DiagramKey)::Bool = is_skeleton(k.graph)
+is_skeleton(p::Pair{<:DiagramKey,WeightExpr})::Bool = is_skeleton(p.first.graph)
+
+# Component classification for 2-point DiagramExpr (PropagatorRole / SelfEnergyRole / CorrelatorRole)
+function _normalize_component_symbol(comp::Symbol)::Symbol
+    if comp === :R || comp === :retarded
+        return :R
+    elseif comp === :A || comp === :advanced
+        return :A
+    elseif comp === :K || comp === :keldysh
+        return :K
+    elseif comp === :formal || comp === :qq
+        return :formal
+    else
+        return comp
+    end
+end
+
+function _two_point_component(g::FeynmanGraph, role::Type{<:AbstractDiagramRole})::Symbol
+    length(g.legs) == 2 || return :general
+    b1 = g.legs[1].field.branch
+    b2 = g.legs[2].field.branch
+    if b1.kind === BranchKind.Rotated && b2.kind === BranchKind.Rotated
+        s1, s2 = b1.slot, b2.slot
+        # For PropagatorRole / CorrelatorRole (covariant G_{ij}):
+        #   cl-q (slot 2, 1) -> :R, q-cl (slot 1, 2) -> :A, cl-cl (slot 2, 2) -> :K, q-q (slot 1, 1) -> :formal
+        # For SelfEnergyRole (contravariant Σ_{ij}, amputated legs):
+        #   q-cl (slot 1, 2) -> :R, cl-q (slot 2, 1) -> :A, q-q (slot 1, 1) -> :K, cl-cl (slot 2, 2) -> :formal
+        if role <: SelfEnergyRole
+            if s1 == Int8(1) && s2 == Int8(2)
+                return :R
+            elseif s1 == Int8(2) && s2 == Int8(1)
+                return :A
+            elseif s1 == Int8(1) && s2 == Int8(1)
+                return :K
+            else
+                return :formal
+            end
+        else
+            if s1 == Int8(2) && s2 == Int8(1)
+                return :R
+            elseif s1 == Int8(1) && s2 == Int8(2)
+                return :A
+            elseif s1 == Int8(2) && s2 == Int8(2)
+                return :K
+            else
+                return :formal
+            end
+        end
+    elseif b1.kind === BranchKind.Imaginary && b2.kind === BranchKind.Imaginary
+        return :M
+    elseif b1.kind === BranchKind.Contour && b2.kind === BranchKind.Contour
+        if b1.fold == b2.fold
+            if b1.slot == Int8(1) && b2.slot == Int8(1)
+                return :T
+            elseif b1.slot == Int8(-1) && b2.slot == Int8(-1)
+                return :Ttilde
+            elseif b1.slot == Int8(1) && b2.slot == Int8(-1)
+                return :lesser
+            else
+                return :greater
+            end
+        end
+    end
+    return :general
+end
+
+function component(d::DiagramExpr{Rep,Role}, comp::Symbol) where {Rep,Role}
+    target = _normalize_component_symbol(comp)
+    out = Dict{DiagramKey{Rep},WeightExpr}()
+    for (k, w) in d.terms
+        if _two_point_component(k.graph, Role) === target
+            out[k] = w
+        end
+    end
+    return DiagramExpr{Rep,Role}(
+        out, d.is_physical, copy(d.families), d.contour, copy(d.resummed)
+    )
+end
+
+Base.getindex(d::DiagramExpr, comp::Symbol) = component(d, comp)
+
+function Base.getindex(d::DiagramExpr{Rep,Role}, i::Int) where {Rep,Role}
+    ps = weighted_pairs(d)
+    checkbounds(ps, i)
+    k, w = ps[i]
+    return DiagramExpr{Rep,Role}(
+        Dict{DiagramKey{Rep},WeightExpr}(k => w),
+        d.is_physical,
+        copy(d.families),
+        d.contour,
+        copy(d.resummed),
+    )
+end
+
+function matrix(d::DiagramExpr{Rep,SelfEnergyRole}) where {Rep}
+    return [component(d, :formal) component(d, :A); component(d, :R) component(d, :K)]
+end
+
+function matrix(d::DiagramExpr{Rep,PropagatorRole}) where {Rep}
+    return [component(d, :K) component(d, :R); component(d, :A) component(d, :formal)]
+end
+
+function Base.show(io::IO, d::DiagramExpr{Rep,Role}) where {Rep,Role}
+    n = length(d)
+    tag = d.is_physical ? "" : " [formal]"
+    write(
+        io,
+        "DiagramExpr{",
+        string(nameof(Rep)),
+        ", ",
+        string(nameof(Role)),
+        "} with ",
+        string(n),
+        n == 1 ? " diagram" : " diagrams",
+        tag,
+    )
+    return nothing
+end
+
+function Base.show(io::IO, ::MIME"text/plain", d::DiagramExpr{Rep,Role}) where {Rep,Role}
+    show(io, d)
+    if !d.is_physical
+        write(io, "  (call physical_project(...) to project)")
+    end
+    ps = weighted_pairs(d)
+    max_show = min(length(ps), 12)
+    for idx in 1:max_show
+        k, w = ps[idx]
+        comp = _two_point_component(k.graph, Role)
+        write(io, "\n  [", string(idx), "] ")
+        if comp !== :general
+            write(io, "(", string(comp), ") ")
+        end
+        write(
+            io,
+            "V=",
+            string(Int(k.graph.n_vertices)),
+            " L=",
+            string(loop_order(k)),
+            " E=",
+            string(length(k.graph.edges)),
+            " : ",
+        )
+        show(io, w)
+    end
+    if length(ps) > max_show
+        write(io, "\n  ... (", string(length(ps) - max_show), " more)")
+    end
+    return nothing
+end
