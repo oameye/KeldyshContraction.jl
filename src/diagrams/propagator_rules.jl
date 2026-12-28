@@ -189,7 +189,7 @@ function _classify_keldysh_component(
                 else
                     return (:formal, CausalDirection.NonCausal, is_real)
                 end
-            elseif is_real || basis isa MajoranaRAK
+            elseif is_real || _is_majorana_basis(basis)
                 # Majorana RAK: (1,1)=K, (1,2)=R, (2,1)=A, (2,2)=formal.
                 # Antisymmetric Grassmann G^K(y,x) = -G^K(x,y), so is_symmetric = false!
                 if s1 == Int8(1) && s2 == Int8(2)

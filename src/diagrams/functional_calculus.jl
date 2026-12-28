@@ -597,7 +597,7 @@ function _differentiate_cfield_cb(
     src_real = A isa CFieldAtom ? A.family.real : A.real
     src_branch = if A isa CFieldAtom && !is_unbranched(A.branch)
         A.branch
-    elseif b_obj isa ContourPM
+    elseif _is_pm_basis(b_obj)
         Forward
     else
         ROTATED_FIRST
@@ -774,7 +774,7 @@ function _differentiate_cfield_cb(
                     end
                     push!(new_edges, e_left, e_right)
                     if (d.is_physical || physical) &&
-                        !(b_obj isa ContourPM) &&
+                        !_is_pm_basis(b_obj) &&
                         _has_causal_cycle(Int(g.n_sites) + 1, new_edges)
                         continue
                     end
@@ -1000,7 +1000,7 @@ end
 function _two_point_rotated_ext_pairs(
     fam::FieldFamily{Mixed}, amputated::Bool, basis::AbstractContourBasis=SymmetricRAK()
 )::Vector{Tuple{FieldAtom,FieldAtom}}
-    if basis isa ContourPM
+    if _is_pm_basis(basis)
         p_u = FieldAtom(
             fam.name,
             fam.stats,
@@ -1057,7 +1057,7 @@ function _two_point_rotated_ext_pairs(
         else
             return Tuple{FieldAtom,FieldAtom}[(s2_u, s1_b), (s1_u, s2_b), (s2_u, s2_b)]
         end
-    elseif fam.self_conjugate || basis isa MajoranaRAK
+    elseif fam.self_conjugate || _is_majorana_basis(basis)
         # Majorana RAK:
         #   amputated Σ: (2,1)=R, (1,2)=A, (2,2)=K
         #   unamputated G: (1,2)=R, (2,1)=A, (1,1)=K

@@ -1327,40 +1327,46 @@ end
 #  Public `correlator` & `bubble` Entry Points
 #########################
 
-function _with_meta_basis(f::F, c_obj::AbstractContour, cm::ContourMeta) where {F}
+function _meta_canonical_basis(cm::ContourMeta)::StoredContourBasis
     basis_tag = cm.basis_tag
     (basis_tag === :DefaultBasis || basis_tag === :SymmetricRAK) &&
-        return f(c_obj, SymmetricRAK())
-    basis_tag === :AsymmetricRAK && return f(c_obj, AsymmetricRAK())
-    basis_tag === :LarkinOvchinnikov && return f(c_obj, LarkinOvchinnikov())
-    basis_tag === :MajoranaRAK && return f(c_obj, MajoranaRAK())
-    basis_tag === :ContourPM && return f(c_obj, ContourPM())
-    return f(c_obj, stored_basis(cm))
+        return STORED_SYMMETRIC_RAK
+    basis_tag === :AsymmetricRAK && return STORED_ASYMMETRIC_RAK
+    basis_tag === :LarkinOvchinnikov && return STORED_LARKIN_OVCHINNIKOV
+    basis_tag === :MajoranaRAK && return STORED_MAJORANA_RAK
+    basis_tag === :ContourPM && return STORED_CONTOUR_PM
+    return stored_basis(cm)
+end
+
+function _with_meta_basis(f::F, c_obj::AbstractContour, cm::ContourMeta) where {F}
+    return f(c_obj, _meta_canonical_basis(cm))
 end
 
 function _with_meta_cb(f::F, cm::ContourMeta) where {F}
     if cm.contour_tag === :KonstantinovPerelContour
         c_obj = KonstantinovPerelContour(cm.contour_β > 0 ? cm.contour_β : 1.0)
-        return _with_meta_basis(f, c_obj, cm)
+        return f(c_obj, _meta_canonical_basis(cm))
     end
-    return _with_meta_basis(f, KeldyshContour(), cm)
+    return f(KeldyshContour(), _meta_canonical_basis(cm))
 end
 
 function _with_resolved_cb(f::F, S::QExpr, contour_kw, basis_kw) where {F}
     if contour_kw !== nothing
-        if basis_kw !== nothing
-            return f(contour_kw, basis_kw)
+        b = if basis_kw !== nothing
+            _as_stored_basis(contour_kw, basis_kw)
+        else
+            _meta_canonical_basis(S.contour)
         end
-        return _with_meta_basis(f, contour_kw, S.contour)
+        return f(contour_kw, b)
     end
     if basis_kw !== nothing
         if S.contour.contour_tag === :KonstantinovPerelContour
             c_obj = KonstantinovPerelContour(
                 S.contour.contour_β > 0 ? S.contour.contour_β : 1.0
             )
-            return f(c_obj, basis_kw)
+            return f(c_obj, _as_stored_basis(c_obj, basis_kw))
         end
-        return f(KeldyshContour(), basis_kw)
+        return f(KeldyshContour(), _as_stored_basis(KeldyshContour(), basis_kw))
     end
     return _with_meta_cb(f, S.contour)
 end
@@ -1368,21 +1374,12 @@ end
 function _two_point_ext_pairs_for_action(
     fam::FieldFamily, is_amputated::Bool, S::QExpr, basis_kw
 )::Vector{Tuple{FieldAtom,FieldAtom}}
-    if basis_kw !== nothing
-        return _two_point_rotated_ext_pairs(fam, is_amputated, basis_kw)
+    b = if basis_kw !== nothing
+        _as_stored_basis(KeldyshContour(), basis_kw)
+    else
+        _meta_canonical_basis(S.contour)
     end
-    tag = S.contour.basis_tag
-    (tag === :DefaultBasis || tag === :SymmetricRAK) &&
-        return _two_point_rotated_ext_pairs(fam, is_amputated, SymmetricRAK())
-    tag === :AsymmetricRAK &&
-        return _two_point_rotated_ext_pairs(fam, is_amputated, AsymmetricRAK())
-    tag === :LarkinOvchinnikov &&
-        return _two_point_rotated_ext_pairs(fam, is_amputated, LarkinOvchinnikov())
-    tag === :MajoranaRAK &&
-        return _two_point_rotated_ext_pairs(fam, is_amputated, MajoranaRAK())
-    tag === :ContourPM &&
-        return _two_point_rotated_ext_pairs(fam, is_amputated, ContourPM())
-    return _two_point_rotated_ext_pairs(fam, is_amputated, stored_basis(S.contour))
+    return _two_point_rotated_ext_pairs(fam, is_amputated, b)
 end
 
 const _DiagramRepArg = Union{
@@ -2475,7 +2472,7 @@ function bubble(
         O1 = channel === :ph ? (bar(op1) * eff_op2) : (op1 * eff_op2)
         O2 = channel === :ph ? (bar(eff_op2) * op1) : (bar(eff_op2) * bar(op1))
 
-        if basis isa ContourPM
+        if _is_pm_basis(basis)
             q1 = at_branch(O1, Forward)
             q2 = at_branch(O2, Forward)
             leg1_br = Forward
@@ -2545,7 +2542,7 @@ function bubble(
         Val(:coordinate),
         true,
     )
-    if !(basis isa ContourPM) && (op1 isa QExpr || op2 isa QExpr)
+    if !_is_pm_basis(basis) && (op1 isa QExpr || op2 isa QExpr)
         is_q1 = is_keldysh_causal(qexpr(op1); contour)
         is_q2 = is_keldysh_causal(qexpr(op2); contour)
         leg1_spec = FieldSpec(
@@ -2661,7 +2658,7 @@ end
 function _basis_idx_to_branch(
     idx::Int, fold::Int16, dst_basis::AbstractContourBasis
 )::BranchId
-    if dst_basis isa ContourPM
+    if _is_pm_basis(dst_basis)
         return BranchId(BranchKind.Contour, fold, idx == 1 ? Int8(1) : Int8(-1))
     end
     return BranchId(BranchKind.Rotated, fold, Int8(idx))
@@ -3012,7 +3009,7 @@ function _rotate_graph_to_basis!(
         edge_choices[ei] = eopts
     end
 
-    prune_rotated_physical = is_physical && !(dst_basis isa ContourPM)
+    prune_rotated_physical = is_physical && !_is_pm_basis(dst_basis)
     n_sites = Int(g.n_sites)
     use_bitmask = prune_rotated_physical && n_sites <= 128
     adj = use_bitmask ? zeros(UInt128, n_sites) : UInt128[]
@@ -3344,7 +3341,9 @@ function change_basis(
     d::DiagramExpr{Rep,Role}, dst_basis::AbstractContourBasis
 )::DiagramExpr{Rep,Role} where {Rep<:AbstractDiagramRep,Role<:AbstractDiagramRole}
     return _with_meta_cb(d.contour) do c_obj, src_basis
-        return _change_basis_diagram_cb(d, c_obj, src_basis, dst_basis)
+        return _change_basis_diagram_cb(
+            d, c_obj, src_basis, _as_stored_basis(c_obj, dst_basis)
+        )
     end
 end
 
@@ -3363,7 +3362,7 @@ function _change_basis_diagram_cb(
     is_se_role = Role <: SelfEnergyRole
 
     coord_acc = Dict{FeynmanGraph,WeightExpr}()
-    if dst_basis isa ContourPM && d.is_physical && !(src_basis isa ContourPM)
+    if _is_pm_basis(dst_basis) && d.is_physical && !_is_pm_basis(src_basis)
         groups = Dict{FeynmanGraph,Vector{Tuple{FeynmanGraph,WeightExpr}}}()
         for (k, w) in d.terms
             iszero(w) && continue

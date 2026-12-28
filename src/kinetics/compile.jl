@@ -295,14 +295,10 @@ function compile(
     )
 end
 
-function _compile_diagram_plan(
-    Σ::DiagramExpr{Rep,Role},
-    ::Val{O},
-    G,
-    component::Symbol,
-    backend::Symbol,
-    spatial_dim::Int,
-    include_measure::Bool,
+# Closure-independent IR builder for CompiledPlan so `compile(Σ; G=user_fn)` does not
+# recompile the diagram-lowering pipeline for every new propagator closure type.
+@noinline function _build_plan_ir(
+    Σ::DiagramExpr{Rep,Role}, ::Val{O}, component::Symbol, backend::Symbol, spatial_dim::Int
 ) where {Rep<:AbstractDiagramRep,Role<:AbstractDiagramRole,O}
     backend === :plan || throw(
         ArgumentError("unsupported compile backend :$backend; supported backend is :plan"),
@@ -493,6 +489,33 @@ function _compile_diagram_plan(
 
     scalar_mode = (norm_comp !== :all) || !is_two_point_role || has_non_rak_comp
     is_empty = isempty(compiled_terms)
+    return (
+        compiled_terms,
+        terms_R,
+        terms_A,
+        terms_K,
+        families,
+        ext_syms,
+        loop_syms,
+        param_syms,
+        norm_comp,
+        scalar_mode,
+        is_empty,
+    )
+end
+
+function _compile_diagram_plan(
+    Σ::DiagramExpr{Rep,Role},
+    ::Val{O},
+    G,
+    component::Symbol,
+    backend::Symbol,
+    spatial_dim::Int,
+    include_measure::Bool,
+) where {Rep<:AbstractDiagramRep,Role<:AbstractDiagramRole,O}
+    (compiled_terms, terms_R, terms_A, terms_K, families, ext_syms, loop_syms, param_syms, norm_comp, scalar_mode, is_empty) = _build_plan_ir(
+        Σ, Val(O), component, backend, spatial_dim
+    )
     ek = Tuple(ext_syms)
     lk = Tuple(loop_syms)
     pk = Tuple(param_syms)
@@ -558,7 +581,7 @@ end
     return convert(CT, _lookup_param(params, sym))
 end
 
-@inline function _eval_coeff_terms(
+@noinline function _eval_coeff_terms(
     cterms::Vector{CompiledCoeffTerm}, param_vals, ::Type{T}
 ) where {T<:Number}
     acc = zero(T)
@@ -611,7 +634,7 @@ end
     return i <= n_ext ? (@inbounds ext_vals[i]) : (@inbounds loop_vals[i - n_ext])
 end
 
-function _eval_linear_combo_split(
+@noinline function _eval_linear_combo_split(
     coeffs::Vector{Rational{Int}}, ext_vals, loop_vals, n_ext::Int, ::Type{RT}
 ) where {RT<:Real}
     acc = _scale_momentum(coeffs[1], _basis_val_at(ext_vals, loop_vals, n_ext, 1, RT))
@@ -852,12 +875,11 @@ end
     )
 end
 
-function _eval_term_kinematic(
-    term::CompiledTermOp, ext_vals, loop_vals, n_ext::Int, ::Type{CT}
+@noinline function _eval_term_kinematic_nontrivial(
+    kinematic::MomentumPolynomial, ext_vals, loop_vals, n_ext::Int, ::Type{CT}
 )::CT where {CT}
-    _is_trivial_kinematic(term.kinematic) && return one(CT)
     total = zero(CT)
-    for (monomial, coefficient) in term.kinematic
+    for (monomial, coefficient) in kinematic
         tval = convert(CT, coefficient)
         for comp in monomial
             m = comp.momentum
@@ -878,6 +900,13 @@ function _eval_term_kinematic(
         total = total + tval
     end
     return total
+end
+
+@inline function _eval_term_kinematic(
+    term::CompiledTermOp, ext_vals, loop_vals, n_ext::Int, ::Type{CT}
+)::CT where {CT}
+    _is_trivial_kinematic(term.kinematic) && return one(CT)
+    return _eval_term_kinematic_nontrivial(term.kinematic, ext_vals, loop_vals, n_ext, CT)
 end
 
 @inline function _promote_plan_scalar_type(ext_vals, loop_vals, param_vals)
@@ -1305,7 +1334,7 @@ Supports both single-species (`u::AbstractVector`) and multi-species
 - In-place SciML ODE RHS: `rhs!(du, u, p, t)`
 - Out-of-place functional evaluation: `du = rhs(u, p)` (100% `ForwardDiff`-compatible!).
 """
-struct CompiledCollision{D,T<:Real,W<:Real,S<:Statistics,FDisp,P,FN,PK}
+struct CompiledCollision{D,T<:Real,W<:Real,S<:Statistics,FDisp,P,FN,PK,LM}
     grid::MomentumGrid{D,T}
     grid_lookup::_GridLookup{D,T}
     grid_bounds::NTuple{D,Tuple{T,T}}
@@ -1352,26 +1381,11 @@ For multi-species kernels (e.g. Hubbard spin-up/down or Bose-Fermi mixtures), pa
 `dispersion` as a `NamedTuple`/`Dict` (e.g. `(cu = p -> p^2/2, cd = p -> p^2/4)`) or a
 shared function `p -> ε`, and evaluate with per-species occupations `u = (cu=u_up, cd=u_dn)`.
 """
-function compile(
-    K::CollisionKernel{C,S};
-    backend::Symbol=:plan,
-    grid::MomentumGrid{D,T},
-    dispersion,
-    params::P=NamedTuple(),
-    width::Real=0.05,
-    measure_factor::Union{Nothing,Real}=nothing,
-) where {C<:Number,S<:Statistics,D,T<:Real,P}
-    backend === :plan || throw(
-        ArgumentError("unsupported compile backend :$backend; supported backend is :plan"),
-    )
-    mf = if measure_factor === nothing
-        inv((2 * convert(T, pi))^D)
-    else
-        convert(T, measure_factor)
-    end
-    WT = float(promote_type(T, typeof(width)))
-    w_val = convert(WT, width)
-
+# Closure- and param-independent IR builder for CompiledCollision so `compile(K; ...)`
+# does not recompile the kernel-lowering pipeline for every new dispersion closure type.
+@noinline function _build_collision_ir(
+    K::CollisionKernel{C,S}, grid::MomentumGrid{D,T}
+) where {C<:Number,S<:Statistics,D,T<:Real}
     families = FieldFamily{Mixed}[]
     fam_index = Dict{FieldFamily{Mixed},Int}()
     function _reg_fam!(f::FieldFamily)::Int
@@ -1462,13 +1476,43 @@ function compile(
         )
     end
 
-    disp_wrapped = _wrap_collision_dispersion(dispersion, families)
     fnames = Symbol[f.name for f in families]
-    fn_tup = Tuple(fnames)
-    pk_tup = Tuple(param_syms)
     bounds = _compute_grid_bounds(grid)
     lookup = _build_grid_lookup(grid)
-    return CompiledCollision{D,T,WT,S,typeof(disp_wrapped),P,fn_tup,pk_tup}(
+    return (compiled, families, fnames, param_syms, bounds, lookup)
+end
+
+function compile(
+    K::CollisionKernel{C,S};
+    backend::Symbol=:plan,
+    grid::MomentumGrid{D,T},
+    dispersion,
+    params::P=NamedTuple(),
+    width::Real=0.05,
+    measure_factor::Union{Nothing,Real}=nothing,
+) where {C<:Number,S<:Statistics,D,T<:Real,P}
+    backend === :plan || throw(
+        ArgumentError("unsupported compile backend :$backend; supported backend is :plan"),
+    )
+    mf = if measure_factor === nothing
+        inv((2 * convert(T, pi))^D)
+    else
+        convert(T, measure_factor)
+    end
+    WT = float(promote_type(T, typeof(width)))
+    w_val = convert(WT, width)
+
+    compiled, families, fnames, param_syms, bounds, lookup = _build_collision_ir(K, grid)
+    disp_wrapped = _wrap_collision_dispersion(dispersion, families)
+    fn_tup = Tuple(fnames)
+    pk_tup = Tuple(param_syms)
+    loop_mask = UInt8(0)
+    for t in compiled
+        nl = t.n_basis - 1
+        bit = nl <= 3 ? (UInt8(1) << nl) : UInt8(0x10)
+        loop_mask |= bit
+    end
+    return CompiledCollision{D,T,WT,S,typeof(disp_wrapped),P,fn_tup,pk_tup,loop_mask}(
         grid,
         lookup,
         bounds,
@@ -1517,8 +1561,8 @@ end
 end
 
 @inline function _extract_collision_params(
-    ::CompiledCollision{D,T,W,S,FDisp,P,FN,PK}, params::NamedTuple, ::Type{ET}
-) where {D,T<:Real,W<:Real,S<:Statistics,FDisp,P,FN,PK,ET}
+    ::CompiledCollision{D,T,W,S,FDisp,P,FN,PK,LM}, params::NamedTuple, ::Type{ET}
+) where {D,T<:Real,W<:Real,S<:Statistics,FDisp,P,FN,PK,LM,ET}
     raw = _extract_nt_by_keys(params, Val(PK))
     return map(v -> convert(ET, v), raw)
 end
@@ -1687,7 +1731,7 @@ end
     return true
 end
 
-function _all_compiled_momenta_in_grid(
+@noinline function _all_compiled_momenta_in_grid(
     bounds::Tuple, term::_CompiledCollisionTerm, basis_moms
 )::Bool
     @inbounds for sh in term.support.shells
@@ -1718,8 +1762,38 @@ end
     return @inbounds pts[i]
 end
 
-@inline function _accum_collision_point(
-    c::CompiledCollision{D,T},
+@noinline function _eval_collision_kinematic(
+    kinematic::MomentumPolynomial{ComplexRationals}, basis_moms, ::Type{ET}
+)::ET where {ET}
+    return convert(ET, real(evaluate_kinematic_factor(kinematic, basis_moms)))
+end
+
+@noinline function _eval_occ_monomials(
+    grid::MomentumGrid{D,T},
+    lookup::_GridLookup{D,T},
+    monomials::Vector{_CompiledOccMono},
+    u_vecs::Tuple,
+    basis_moms,
+    ::Type{ET},
+)::ET where {D,T,ET}
+    acc = zero(ET)
+    @inbounds for mono in monomials
+        tval = _coeff_for_du(ET, mono.coeff)
+        for j in eachindex(mono.momenta)
+            p_a = evaluate_linear_momentum(mono.momenta[j], basis_moms)
+            tval = tval * _eval_species_occ(grid, lookup, u_vecs, mono.fam_idxs[j], p_a, ET)
+        end
+        acc = acc + tval
+    end
+    return acc
+end
+
+@inline function _accum_collision_point_parts(
+    grid::MomentumGrid{D,T},
+    lookup::_GridLookup{D,T},
+    bounds::NTuple{D,Tuple{T,T}},
+    dispersion,
+    delta_width,
     term::_CompiledCollisionTerm,
     u_vecs::Tuple,
     basis_moms,
@@ -1727,26 +1801,15 @@ end
     ::Type{ET},
     ::Type{ST},
 )::ET where {D,T,ET,ST<:Real}
-    _all_compiled_momenta_in_grid(c.grid_bounds, term, basis_moms) || return zero(ET)
-    sup = _eval_compiled_support(term.support, c.dispersion, basis_moms, c.delta_width, ST)
+    _all_compiled_momenta_in_grid(bounds, term, basis_moms) || return zero(ET)
+    sup = _eval_compiled_support(term.support, dispersion, basis_moms, delta_width, ST)
     kval = if term.has_kin
-        convert(ET, real(evaluate_kinematic_factor(term.kinematic, basis_moms)))
+        _eval_collision_kinematic(term.kinematic, basis_moms, ET)
     else
         one(ET)
     end
     base = convert(ET, w_pref * sup * kval)
-    acc = zero(ET)
-    @inbounds for mono in term.monomials
-        tval = base * _coeff_for_du(ET, mono.coeff)
-        for j in eachindex(mono.momenta)
-            p_a = evaluate_linear_momentum(mono.momenta[j], basis_moms)
-            tval =
-                tval *
-                _eval_species_occ(c.grid, c.grid_lookup, u_vecs, mono.fam_idxs[j], p_a, ET)
-        end
-        acc = acc + tval
-    end
-    return acc
+    return base * _eval_occ_monomials(grid, lookup, term.monomials, u_vecs, basis_moms, ET)
 end
 
 @inline function _build_basis_moms_1(ext_idx::Int, p_ext, p1)
@@ -1781,17 +1844,31 @@ function _eval_collision_generic_rec!(
     eidx::Int,
     w_acc,
     basis_moms::AbstractVector,
-    pts::Vector{NTuple{D,T}},
-    wts::Vector{T},
+    grid::MomentumGrid{D,T},
+    lookup::_GridLookup{D,T},
+    bounds::NTuple{D,Tuple{T,T}},
+    dispersion,
+    delta_width,
     mf::T,
-    c::CompiledCollision{D,T},
     term::_CompiledCollisionTerm,
     u_vecs::Tuple,
     ::Type{ET},
     ::Type{ST},
 )::ET where {D,T,ET,ST<:Real}
     if slot > n_basis
-        return _accum_collision_point(c, term, u_vecs, basis_moms, w_acc, ET, ST)
+        return _accum_collision_point_parts(
+            grid,
+            lookup,
+            bounds,
+            dispersion,
+            delta_width,
+            term,
+            u_vecs,
+            basis_moms,
+            w_acc,
+            ET,
+            ST,
+        )
     end
     if slot == eidx
         return _eval_collision_generic_rec!(
@@ -1800,16 +1877,20 @@ function _eval_collision_generic_rec!(
             eidx,
             w_acc,
             basis_moms,
-            pts,
-            wts,
+            grid,
+            lookup,
+            bounds,
+            dispersion,
+            delta_width,
             mf,
-            c,
             term,
             u_vecs,
             ET,
             ST,
         )
     end
+    pts = grid.points
+    wts = grid.weights
     acc = zero(ET)
     @inbounds for i in eachindex(pts)
         basis_moms[slot] = _grid_pt(pts, i)
@@ -1819,10 +1900,12 @@ function _eval_collision_generic_rec!(
             eidx,
             w_acc * (wts[i] * mf),
             basis_moms,
-            pts,
-            wts,
+            grid,
+            lookup,
+            bounds,
+            dispersion,
+            delta_width,
             mf,
-            c,
             term,
             u_vecs,
             ET,
@@ -1832,24 +1915,201 @@ function _eval_collision_generic_rec!(
     return acc
 end
 
-function _eval_collision_term_generic!(
+@noinline function _eval_collision_term_0!(
     du::AbstractVector{ET},
     u_vecs::Tuple,
-    c::CompiledCollision{D,T},
+    grid::MomentumGrid{D,T},
+    lookup::_GridLookup{D,T},
+    bounds::NTuple{D,Tuple{T,T}},
+    dispersion,
+    delta_width,
     term::_CompiledCollisionTerm,
     pval,
     ::Type{ST},
 ) where {D,T,ET,ST<:Real}
-    pts = c.grid.points
-    wts = c.grid.weights
-    mf = c.measure_factor
+    pts = grid.points
+    @inbounds for ext_i in eachindex(pts)
+        p_ext = _grid_pt(pts, ext_i)
+        du[ext_i] += _accum_collision_point_parts(
+            grid,
+            lookup,
+            bounds,
+            dispersion,
+            delta_width,
+            term,
+            u_vecs,
+            (p_ext,),
+            pval,
+            ET,
+            ST,
+        )
+    end
+    return du
+end
+
+@noinline function _eval_collision_term_1!(
+    du::AbstractVector{ET},
+    u_vecs::Tuple,
+    grid::MomentumGrid{D,T},
+    lookup::_GridLookup{D,T},
+    bounds::NTuple{D,Tuple{T,T}},
+    dispersion,
+    delta_width,
+    mf::T,
+    term::_CompiledCollisionTerm,
+    pval,
+    ::Type{ST},
+) where {D,T,ET,ST<:Real}
+    pts = grid.points
+    wts = grid.weights
+    eidx = term.ext_idx
+    @inbounds for ext_i in eachindex(pts)
+        p_ext = _grid_pt(pts, ext_i)
+        acc = zero(ET)
+        for i1 in eachindex(pts)
+            p1 = _grid_pt(pts, i1)
+            w1 = (wts[i1] * mf) * pval
+            bm = _build_basis_moms_1(eidx, p_ext, p1)
+            acc += _accum_collision_point_parts(
+                grid, lookup, bounds, dispersion, delta_width, term, u_vecs, bm, w1, ET, ST
+            )
+        end
+        du[ext_i] += acc
+    end
+    return du
+end
+
+@noinline function _eval_collision_term_2!(
+    du::AbstractVector{ET},
+    u_vecs::Tuple,
+    grid::MomentumGrid{D,T},
+    lookup::_GridLookup{D,T},
+    bounds::NTuple{D,Tuple{T,T}},
+    dispersion,
+    delta_width,
+    mf::T,
+    term::_CompiledCollisionTerm,
+    pval,
+    ::Type{ST},
+) where {D,T,ET,ST<:Real}
+    pts = grid.points
+    wts = grid.weights
+    eidx = term.ext_idx
+    @inbounds for ext_i in eachindex(pts)
+        p_ext = _grid_pt(pts, ext_i)
+        acc = zero(ET)
+        for i1 in eachindex(pts)
+            p1 = _grid_pt(pts, i1)
+            w1 = (wts[i1] * mf) * pval
+            for i2 in eachindex(pts)
+                p2 = _grid_pt(pts, i2)
+                w12 = w1 * (wts[i2] * mf)
+                bm = _build_basis_moms_2(eidx, p_ext, p1, p2)
+                acc += _accum_collision_point_parts(
+                    grid,
+                    lookup,
+                    bounds,
+                    dispersion,
+                    delta_width,
+                    term,
+                    u_vecs,
+                    bm,
+                    w12,
+                    ET,
+                    ST,
+                )
+            end
+        end
+        du[ext_i] += acc
+    end
+    return du
+end
+
+@noinline function _eval_collision_term_3!(
+    du::AbstractVector{ET},
+    u_vecs::Tuple,
+    grid::MomentumGrid{D,T},
+    lookup::_GridLookup{D,T},
+    bounds::NTuple{D,Tuple{T,T}},
+    dispersion,
+    delta_width,
+    mf::T,
+    term::_CompiledCollisionTerm,
+    pval,
+    ::Type{ST},
+) where {D,T,ET,ST<:Real}
+    pts = grid.points
+    wts = grid.weights
+    eidx = term.ext_idx
+    @inbounds for ext_i in eachindex(pts)
+        p_ext = _grid_pt(pts, ext_i)
+        acc = zero(ET)
+        for i1 in eachindex(pts)
+            p1 = _grid_pt(pts, i1)
+            w1 = (wts[i1] * mf) * pval
+            for i2 in eachindex(pts)
+                p2 = _grid_pt(pts, i2)
+                w12 = w1 * (wts[i2] * mf)
+                for i3 in eachindex(pts)
+                    p3 = _grid_pt(pts, i3)
+                    w123 = w12 * (wts[i3] * mf)
+                    bm = _build_basis_moms_3(eidx, p_ext, p1, p2, p3)
+                    acc += _accum_collision_point_parts(
+                        grid,
+                        lookup,
+                        bounds,
+                        dispersion,
+                        delta_width,
+                        term,
+                        u_vecs,
+                        bm,
+                        w123,
+                        ET,
+                        ST,
+                    )
+                end
+            end
+        end
+        du[ext_i] += acc
+    end
+    return du
+end
+
+@noinline function _eval_collision_term_generic!(
+    du::AbstractVector{ET},
+    u_vecs::Tuple,
+    grid::MomentumGrid{D,T},
+    lookup::_GridLookup{D,T},
+    bounds::NTuple{D,Tuple{T,T}},
+    dispersion,
+    delta_width,
+    mf::T,
+    term::_CompiledCollisionTerm,
+    pval,
+    ::Type{ST},
+) where {D,T,ET,ST<:Real}
+    pts = grid.points
     eidx = term.ext_idx
     BM = D == 1 ? T : NTuple{D,T}
     basis_moms = Vector{BM}(undef, term.n_basis)
     @inbounds for ext_i in eachindex(pts)
         basis_moms[eidx] = _grid_pt(pts, ext_i)
         du[ext_i] += _eval_collision_generic_rec!(
-            1, term.n_basis, eidx, pval, basis_moms, pts, wts, mf, c, term, u_vecs, ET, ST
+            1,
+            term.n_basis,
+            eidx,
+            pval,
+            basis_moms,
+            grid,
+            lookup,
+            bounds,
+            dispersion,
+            delta_width,
+            mf,
+            term,
+            u_vecs,
+            ET,
+            ST,
         )
     end
     return du
@@ -1858,73 +2118,81 @@ end
 function _eval_collision_term!(
     du::AbstractVector{ET},
     u_vecs::Tuple,
-    c::CompiledCollision{D,T},
+    c::CompiledCollision{D,T,W,S,FDisp,P,FN,PK,LM},
     term::_CompiledCollisionTerm,
     pval,
     ::Type{ST},
-) where {D,T,ET,ST<:Real}
-    npts = length(c.grid)
-    pts = c.grid.points
-    wts = c.grid.weights
-    mf = c.measure_factor
+) where {D,T,W,S,FDisp,P,FN,PK,LM,ET,ST<:Real}
     n_loops = term.n_basis - 1
-    eidx = term.ext_idx
-
-    if n_loops == 0
-        @inbounds for ext_i in 1:npts
-            p_ext = _grid_pt(pts, ext_i)
-            du[ext_i] += _accum_collision_point(c, term, u_vecs, (p_ext,), pval, ET, ST)
-        end
-    elseif n_loops == 1
-        @inbounds for ext_i in 1:npts
-            p_ext = _grid_pt(pts, ext_i)
-            acc = zero(ET)
-            for i1 in 1:npts
-                p1 = _grid_pt(pts, i1)
-                w1 = (wts[i1] * mf) * pval
-                bm = _build_basis_moms_1(eidx, p_ext, p1)
-                acc += _accum_collision_point(c, term, u_vecs, bm, w1, ET, ST)
-            end
-            du[ext_i] += acc
-        end
-    elseif n_loops == 2
-        @inbounds for ext_i in 1:npts
-            p_ext = _grid_pt(pts, ext_i)
-            acc = zero(ET)
-            for i1 in 1:npts
-                p1 = _grid_pt(pts, i1)
-                w1 = (wts[i1] * mf) * pval
-                for i2 in 1:npts
-                    p2 = _grid_pt(pts, i2)
-                    w12 = w1 * (wts[i2] * mf)
-                    bm = _build_basis_moms_2(eidx, p_ext, p1, p2)
-                    acc += _accum_collision_point(c, term, u_vecs, bm, w12, ET, ST)
-                end
-            end
-            du[ext_i] += acc
-        end
-    elseif n_loops == 3
-        @inbounds for ext_i in 1:npts
-            p_ext = _grid_pt(pts, ext_i)
-            acc = zero(ET)
-            for i1 in 1:npts
-                p1 = _grid_pt(pts, i1)
-                w1 = (wts[i1] * mf) * pval
-                for i2 in 1:npts
-                    p2 = _grid_pt(pts, i2)
-                    w12 = w1 * (wts[i2] * mf)
-                    for i3 in 1:npts
-                        p3 = _grid_pt(pts, i3)
-                        w123 = w12 * (wts[i3] * mf)
-                        bm = _build_basis_moms_3(eidx, p_ext, p1, p2, p3)
-                        acc += _accum_collision_point(c, term, u_vecs, bm, w123, ET, ST)
-                    end
-                end
-            end
-            du[ext_i] += acc
-        end
-    else
-        _eval_collision_term_generic!(du, u_vecs, c, term, pval, ST)
+    if ((LM & UInt8(0x01)) != UInt8(0)) && n_loops == 0
+        _eval_collision_term_0!(
+            du,
+            u_vecs,
+            c.grid,
+            c.grid_lookup,
+            c.grid_bounds,
+            c.dispersion,
+            c.delta_width,
+            term,
+            pval,
+            ST,
+        )
+    elseif ((LM & UInt8(0x02)) != UInt8(0)) && n_loops == 1
+        _eval_collision_term_1!(
+            du,
+            u_vecs,
+            c.grid,
+            c.grid_lookup,
+            c.grid_bounds,
+            c.dispersion,
+            c.delta_width,
+            c.measure_factor,
+            term,
+            pval,
+            ST,
+        )
+    elseif ((LM & UInt8(0x04)) != UInt8(0)) && n_loops == 2
+        _eval_collision_term_2!(
+            du,
+            u_vecs,
+            c.grid,
+            c.grid_lookup,
+            c.grid_bounds,
+            c.dispersion,
+            c.delta_width,
+            c.measure_factor,
+            term,
+            pval,
+            ST,
+        )
+    elseif ((LM & UInt8(0x08)) != UInt8(0)) && n_loops == 3
+        _eval_collision_term_3!(
+            du,
+            u_vecs,
+            c.grid,
+            c.grid_lookup,
+            c.grid_bounds,
+            c.dispersion,
+            c.delta_width,
+            c.measure_factor,
+            term,
+            pval,
+            ST,
+        )
+    elseif (LM & UInt8(0x10)) != UInt8(0)
+        _eval_collision_term_generic!(
+            du,
+            u_vecs,
+            c.grid,
+            c.grid_lookup,
+            c.grid_bounds,
+            c.dispersion,
+            c.delta_width,
+            c.measure_factor,
+            term,
+            pval,
+            ST,
+        )
     end
     return du
 end
@@ -1962,8 +2230,8 @@ end
 end
 
 @inline function _resolve_collision_state(
-    c::CompiledCollision{D,T,W,S,FDisp,P,FN,PK}, u::AbstractVector
-) where {D,T<:Real,W<:Real,S<:Statistics,FDisp,P,FN,PK}
+    c::CompiledCollision{D,T,W,S,FDisp,P,FN,PK,LM}, u::AbstractVector
+) where {D,T<:Real,W<:Real,S<:Statistics,FDisp,P,FN,PK,LM}
     if length(FN) == 1
         length(u) == length(c.grid) || throw(
             DimensionMismatch(
@@ -1981,14 +2249,14 @@ end
 end
 
 @inline function _resolve_collision_state(
-    c::CompiledCollision{D,T,W,S,FDisp,P,FN,PK}, u::NamedTuple
-) where {D,T<:Real,W<:Real,S<:Statistics,FDisp,P,FN,PK}
+    c::CompiledCollision{D,T,W,S,FDisp,P,FN,PK,LM}, u::NamedTuple
+) where {D,T<:Real,W<:Real,S<:Statistics,FDisp,P,FN,PK,LM}
     return _extract_collision_nt(u, Val(FN), length(c.grid))
 end
 
 function _resolve_collision_state(
-    c::CompiledCollision{D,T,W,S,FDisp,P,FN,PK}, u::AbstractDict
-) where {D,T<:Real,W<:Real,S<:Statistics,FDisp,P,FN,PK}
+    c::CompiledCollision{D,T,W,S,FDisp,P,FN,PK,LM}, u::AbstractDict
+) where {D,T<:Real,W<:Real,S<:Statistics,FDisp,P,FN,PK,LM}
     npts = length(c.grid)
     return ntuple(Val(length(FN))) do i
         fam = c.families[i]
@@ -2051,9 +2319,9 @@ function _eval_collision_at_ext!(
 end
 
 # SciML ODE in-place RHS: `(du, u, p, t)`
-function (c::CompiledCollision{D,T,W,S,FDisp,P,FN,PK})(
+function (c::CompiledCollision{D,T,W,S,FDisp,P,FN,PK,LM})(
     du::AbstractVector, u, p, _t
-) where {D,T<:Real,W<:Real,S<:Statistics,FDisp,P,FN,PK}
+) where {D,T<:Real,W<:Real,S<:Statistics,FDisp,P,FN,PK,LM}
     u_vecs = _resolve_collision_state(c, u)
     DT = _dispersion_scalar_type(c.dispersion, _grid_pt(c.grid.points, 1), Val(length(FN)))
     ST = promote_type(W, DT)
@@ -2061,9 +2329,9 @@ function (c::CompiledCollision{D,T,W,S,FDisp,P,FN,PK})(
 end
 
 # Out-of-place AD-safe evaluation: `(u, p)`
-function (c::CompiledCollision{D,T,W,S,FDisp,P,FN,PK})(
+function (c::CompiledCollision{D,T,W,S,FDisp,P,FN,PK,LM})(
     u, p=c.default_params
-) where {D,T<:Real,W<:Real,S<:Statistics,FDisp,P,FN,PK}
+) where {D,T<:Real,W<:Real,S<:Statistics,FDisp,P,FN,PK,LM}
     u_vecs = _resolve_collision_state(c, u)
     DT = _dispersion_scalar_type(c.dispersion, _grid_pt(c.grid.points, 1), Val(length(FN)))
     ST = promote_type(W, DT)
@@ -2294,9 +2562,11 @@ Automatically splits singular 1-time Hartree-Fock tadpole diagrams (`Σ^HF(t) δ
 from smooth 2-time correlation diagrams (e.g. 2nd-Born sunset `Σ^corr(z, z')`), returning a
 callable `Σ_fn(G; params=...) -> (; hf, corr)` ready for Kadanoff-Baym time-stepping.
 """
-function compile(
-    Σ::DiagramExpr{Rep,SelfEnergyRole}, grid::ContourGrid{C,T}; params::P=NamedTuple()
-) where {Rep<:AbstractDiagramRep,C<:AbstractContour,T<:Real,P}
+# Grid- and params-independent IR builder for CompiledContourSelfEnergy so
+# `compile(Σ, grid; params=...)` never recompiles lowering for new user NamedTuple types.
+@noinline function _build_contour_self_energy_ir(
+    Σ::DiagramExpr{Rep,SelfEnergyRole}
+) where {Rep<:AbstractDiagramRep}
     Σ_pm = change_basis(Σ, ContourPM())
 
     families = FieldFamily{Mixed}[]
@@ -2409,6 +2679,13 @@ function compile(
         push!(corr_list, _ContourTwoTimeDiagram(ck[1], ck[2], cterms))
     end
 
+    return (hf_list, corr_list, families, param_syms)
+end
+
+function compile(
+    Σ::DiagramExpr{Rep,SelfEnergyRole}, grid::ContourGrid{C,T}; params::P=NamedTuple()
+) where {Rep<:AbstractDiagramRep,C<:AbstractContour,T<:Real,P}
+    hf_list, corr_list, families, param_syms = _build_contour_self_energy_ir(Σ)
     return CompiledContourSelfEnergy{C,T,P}(
         grid, hf_list, corr_list, families, param_syms, params
     )
@@ -2545,21 +2822,31 @@ end
 @inline _slot_for_fam(slot_map::NTuple{8,Int}, fi::Int) = @inbounds slot_map[fi]
 @inline _slot_for_fam(slot_map::Vector{Int}, fi::Int) = @inbounds slot_map[fi]
 
-function _eval_contour_self_energy_storages!(
+@inline function _extract_contour_pvals_tuple(
+    param_vars::Vector{Symbol}, params, ::Type{CT}
+)::NTuple{8,CT} where {CT<:Number}
+    np = length(param_vars)
+    return ntuple(Val(8)) do i
+        return i <= np ? _lookup_param_as(CT, params, @inbounds(param_vars[i])) : zero(CT)
+    end
+end
+
+@noinline function _eval_contour_self_energy_kernel!(
     hf::AbstractVector{CT},
     out_corr::ContourBlock{C,S},
-    fn::CompiledContourSelfEnergy{C,T},
+    nt::Int,
+    nτ::Int,
+    hf_diagrams::Vector{_ContourHFDiagram},
+    corr_diagrams::Vector{_ContourTwoTimeDiagram},
     storages,
     is_ferm_flags,
     slot_map,
-    params,
-) where {C<:AbstractContour,T<:Real,S<:Statistics,CT}
-    nt = length(fn.grid.times)
-
+    pvals,
+) where {C<:AbstractContour,S<:Statistics,CT}
     # 1. Singular 1-time Hartree-Fock vector Σ^HF(t_i)
     fill!(hf, zero(CT))
-    for d in fn.hf_diagrams
-        cval = _eval_coeff_terms_params(d.coeff_terms, params, fn.param_vars, CT)
+    for d in hf_diagrams
+        cval = _eval_coeff_terms(d.coeff_terms, pvals, CT)
         @inbounds for i in 1:nt
             prod_v = cval
             for fi in d.loop_fam_idxs
@@ -2579,8 +2866,8 @@ function _eval_contour_self_energy_storages!(
     fill!(ΣG, zero(CT))
     fill!(ΣR, zero(CT))
     fill!(ΣA, zero(CT))
-    for d in fn.corr_diagrams
-        cval = _eval_coeff_terms_params(d.coeff_terms, params, fn.param_vars, CT)
+    for d in corr_diagrams
+        cval = _eval_coeff_terms(d.coeff_terms, pvals, CT)
         @inbounds for j in 1:nt, i in 1:nt
             vL = cval
             vG = cval
@@ -2611,7 +2898,6 @@ function _eval_contour_self_energy_storages!(
     end
 
     if C <: KonstantinovPerelContour
-        nτ = length(fn.grid.taus)
         ΣM = out_corr.storage.matsubara
         Σrm = out_corr.storage.right_mixing
         Σlm = out_corr.storage.left_mixing
@@ -2626,8 +2912,8 @@ function _eval_contour_self_energy_storages!(
         else
             CT[_kp_jump_val(storages[k], is_ferm_flags[k], nτ, CT) for k in eachindex(storages)]
         end
-        for d in fn.corr_diagrams
-            cval = _eval_coeff_terms_params(d.coeff_terms, params, fn.param_vars, CT)
+        for d in corr_diagrams
+            cval = _eval_coeff_terms(d.coeff_terms, pvals, CT)
             n_tot = length(d.fwd_fam_idxs) + length(d.bwd_fam_idxs)
             cval_m = cval * (im^(n_tot - 1))
             @inbounds for j in 1:nτ, i in 1:nτ
@@ -2668,6 +2954,78 @@ function _eval_contour_self_energy_storages!(
     return (; hf, corr=out_corr)
 end
 
+function _eval_contour_self_energy_storages!(
+    hf::AbstractVector{CT},
+    out_corr::ContourBlock{C,S},
+    fn::CompiledContourSelfEnergy{C,T},
+    storages,
+    is_ferm_flags,
+    slot_map,
+    params::NamedTuple{PNames},
+) where {C<:AbstractContour,T<:Real,S<:Statistics,CT,PNames}
+    nt = length(fn.grid.times)
+    nτ = length(fn.grid.taus)
+    if length(PNames) <= 8
+        if length(fn.param_vars) > 8
+            for s in fn.param_vars
+                haskey(params, s) || throw(KeyError(s))
+            end
+        end
+        pvals = _extract_contour_pvals_tuple(fn.param_vars, params, CT)
+        return _eval_contour_self_energy_kernel!(
+            hf,
+            out_corr,
+            nt,
+            nτ,
+            fn.hf_diagrams,
+            fn.corr_diagrams,
+            storages,
+            is_ferm_flags,
+            slot_map,
+            pvals,
+        )
+    end
+    pvec = CT[_lookup_param_as(CT, params, s) for s in fn.param_vars]
+    return _eval_contour_self_energy_kernel!(
+        hf,
+        out_corr,
+        nt,
+        nτ,
+        fn.hf_diagrams,
+        fn.corr_diagrams,
+        storages,
+        is_ferm_flags,
+        slot_map,
+        pvec,
+    )
+end
+
+function _eval_contour_self_energy_storages!(
+    hf::AbstractVector{CT},
+    out_corr::ContourBlock{C,S},
+    fn::CompiledContourSelfEnergy{C,T},
+    storages,
+    is_ferm_flags,
+    slot_map,
+    params,
+) where {C<:AbstractContour,T<:Real,S<:Statistics,CT}
+    nt = length(fn.grid.times)
+    nτ = length(fn.grid.taus)
+    pvec = CT[_lookup_param_as(CT, params, s) for s in fn.param_vars]
+    return _eval_contour_self_energy_kernel!(
+        hf,
+        out_corr,
+        nt,
+        nτ,
+        fn.hf_diagrams,
+        fn.corr_diagrams,
+        storages,
+        is_ferm_flags,
+        slot_map,
+        pvec,
+    )
+end
+
 function _eval_contour_self_energy_dispatch!(
     hf::AbstractVector,
     out_corr::ContourBlock{C,S},
@@ -2689,7 +3047,12 @@ function _eval_contour_self_energy_dispatch!(
 ) where {C<:AbstractContour,T<:Real,S<:Statistics,Names,Vals}
     storages = map(gb -> gb.storage, values(G))
     is_ferm_flags = map(gb -> statistics(gb) === Fermion, values(G))
-    if length(fn.families) <= 8
+    if length(Names) <= 8
+        if length(fn.families) > 8
+            for f in fn.families
+                _find_nt_slot(Val(Names), f.name)
+            end
+        end
         slot_map = _build_fam_slot_map(fn.families, Val(Names))
         return _eval_contour_self_energy_storages!(
             hf, out_corr, fn, storages, is_ferm_flags, slot_map, params

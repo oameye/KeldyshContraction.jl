@@ -42,7 +42,7 @@ function _rotate_cfield_to_basis(
     cf::CFieldAtom, contour::AbstractContour, basis::AbstractContourBasis
 )::QExpr
     is_contour_branch(cf.branch) || return qexpr(cf)
-    basis isa ContourPM && return qexpr(cf)
+    _is_pm_basis(basis) && return qexpr(cf)
     U = _cfield_rotation_matrix(contour, basis, cf.orientation)
     b1 = BranchId(BranchKind.Rotated, cf.branch.fold, Int8(1))
     b2 = BranchId(BranchKind.Rotated, cf.branch.fold, Int8(2))
@@ -59,7 +59,7 @@ function _rotate_field_to_basis(
     a::FieldAtom, contour::AbstractContour, basis::AbstractContourBasis
 )::QExpr
     is_contour_branch(a.branch) || return qexpr(a)
-    basis isa ContourPM && return qexpr(a)
+    _is_pm_basis(basis) && return qexpr(a)
     # Quenched disorder is strictly classical: V_imp^+ = V_imp^- = V_imp^c (V_imp^q ≡ 0).
     if a.kind === FieldKindTag.QuenchedDisorder
         b_cl = BranchId(BranchKind.Rotated, a.branch.fold, Int8(2))
@@ -134,18 +134,19 @@ function keldysh_rotate(
     basis::AbstractContourBasis=default_basis(contour),
 )::QExpr
     e = qexpr(expr)
+    sb = _as_stored_basis(contour, basis)
     is_f, is_r = _infer_action_fermion_flags(e)
-    cm = contour_meta(contour, basis; is_fermion=is_f, is_real=is_r)
+    cm = contour_meta(contour, sb; is_fermion=is_f, is_real=is_r)
     result = QExpr(cm)
     for (mono, w) in e.terms
         for (fk, dp) in w.terms
             base_fk = FactorKey(EMPTY_CFIELDS, fk.kernels, fk.tensors, fk.mom_monomial)
             acc = qexpr(WeightExpr(base_fk, dp))
             for cf in fk.cfields
-                acc = _mul_qexpr(acc, _rotate_cfield_to_basis(cf, contour, basis))
+                acc = _mul_qexpr(acc, _rotate_cfield_to_basis(cf, contour, sb))
             end
             for fa in mono.fields
-                acc = _mul_qexpr(acc, _rotate_field_to_basis(fa, contour, basis))
+                acc = _mul_qexpr(acc, _rotate_field_to_basis(fa, contour, sb))
             end
             result = _add_qexpr(result, QExpr(acc.terms, cm))
         end
@@ -168,7 +169,7 @@ function _transform_cfield_between_bases(
     U_to = _cfield_rotation_matrix(contour, to_basis, cf.orientation)
     # [φ_pm] = U_from [φ_from] = U_to [φ_to]  =>  [φ_from] = (U_from^{-1} * U_to) [φ_to]
     M = inv(U_from) * U_to
-    if to_basis isa ContourPM
+    if _is_pm_basis(to_basis)
         b1 = BranchId(BranchKind.Contour, cf.branch.fold, Int8(1))
         b2 = BranchId(BranchKind.Contour, cf.branch.fold, Int8(-1))
     else
@@ -198,7 +199,7 @@ function _transform_field_between_bases(
         # Quenched static disorder is identical on `+` and `-` branches (`V_imp^+ = V_imp^- = V_imp^c`,
         # no `1/√2` factor): changing between ContourPM and any rotated basis preserves unit weight,
         # and preserving an existing Contour branch avoids clobbering `V_imp[-]` into `V_imp[+]`.
-        if to_basis isa ContourPM
+        if _is_pm_basis(to_basis)
             is_contour_branch(a.branch) && return qexpr(a)
             b1 = BranchId(BranchKind.Contour, a.branch.fold, Int8(1))
             return qexpr(reconstruct_atom(a; branch=b1))
@@ -214,7 +215,7 @@ function _transform_field_between_bases(
     end
     U_to = _field_rotation_matrix(contour, to_basis, a)
     M = inv(U_from) * U_to
-    if to_basis isa ContourPM
+    if _is_pm_basis(to_basis)
         b1 = BranchId(BranchKind.Contour, a.branch.fold, Int8(1))
         b2 = BranchId(BranchKind.Contour, a.branch.fold, Int8(-1))
     else
@@ -275,22 +276,13 @@ function change_basis(
     contour::AbstractContour=KeldyshContour(),
 )::QExpr
     e = qexpr(expr)
-    if from_basis !== nothing
-        return _change_basis_concrete(e, from_basis, to_basis, contour)
+    dst = _as_stored_basis(contour, to_basis)
+    src = if from_basis !== nothing
+        _as_stored_basis(contour, from_basis)
+    else
+        stored_basis(e.contour)
     end
-    tag = e.contour.basis_tag
-    tag === :DefaultBasis &&
-        return _change_basis_concrete(e, DefaultBasis(), to_basis, contour)
-    tag === :SymmetricRAK &&
-        return _change_basis_concrete(e, SymmetricRAK(), to_basis, contour)
-    tag === :AsymmetricRAK &&
-        return _change_basis_concrete(e, AsymmetricRAK(), to_basis, contour)
-    tag === :LarkinOvchinnikov &&
-        return _change_basis_concrete(e, LarkinOvchinnikov(), to_basis, contour)
-    tag === :MajoranaRAK &&
-        return _change_basis_concrete(e, MajoranaRAK(), to_basis, contour)
-    tag === :ContourPM && return _change_basis_concrete(e, ContourPM(), to_basis, contour)
-    return _change_basis_concrete(e, stored_basis(e.contour), to_basis, contour)
+    return _change_basis_concrete(e, src, dst, contour)
 end
 
 function change_basis(

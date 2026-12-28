@@ -167,7 +167,7 @@ Base.convert(::Type{Mat2{ExactNum}}, M::AbstractMatrix) = Mat2(M)
     isequal(x.a22, y.a22)
 Base.:(==)(x::Mat2, y::Mat2) = isequal(x, y)
 
-@inline function Base.:*(x::Mat2{T}, y::Mat2{T})::Mat2{T} where {T}
+@noinline function Base.:*(x::Mat2{T}, y::Mat2{T})::Mat2{T} where {T}
     return Mat2{T}(
         x.a11 * y.a11 + x.a12 * y.a21,
         x.a11 * y.a12 + x.a12 * y.a22,
@@ -180,7 +180,7 @@ end
     return Mat2{T}(x.a11, x.a21, x.a12, x.a22)
 end
 
-function Base.inv(x::Mat2{ExactNum})::Mat2{ExactNum}
+@noinline function Base.inv(x::Mat2{ExactNum})::Mat2{ExactNum}
     det = x.a11 * x.a22 - x.a12 * x.a21
     iszero(det) && throw(SingularException(2))
     idet = inv(det)
@@ -266,6 +266,9 @@ basis_tag(::MajoranaRAK)::Symbol = :MajoranaRAK
 basis_tag(::ContourPM)::Symbol = :ContourPM
 basis_tag(b::AbstractContourBasis)::Symbol = nameof(typeof(b))
 
+@inline _is_pm_basis(b::AbstractContourBasis)::Bool = basis_tag(b) === :ContourPM
+@inline _is_majorana_basis(b::AbstractContourBasis)::Bool = basis_tag(b) === :MajoranaRAK
+
 function basis_from_tag(tag::Symbol)::AbstractContourBasis
     tag === :DefaultBasis && return DefaultBasis()
     tag === :SymmetricRAK && return SymmetricRAK()
@@ -342,18 +345,15 @@ const UNIT_BASIS_NORMALIZATION = BasisNormalization(
     one(ExactNum), one(ExactNum), one(ExactNum), one(ExactNum)
 )
 
-function basis_normalization(
-    contour, basis::AbstractContourBasis; is_fermion::Bool=false, is_real::Bool=false
+@noinline function _basis_normalization_from_matrices(
+    U::Mat2{ExactNum},
+    Ubar::Mat2{ExactNum},
+    is_fermion::Bool,
+    is_real::Bool,
+    is_majorana_basis::Bool,
 )::BasisNormalization
-    basis isa ContourPM && return UNIT_BASIS_NORMALIZATION
-    U = _as_mat2(unbarred_rotation_matrix(contour, basis, is_fermion, is_real))
-    Ubar = _as_mat2(barred_rotation_matrix(contour, basis, is_fermion, is_real))
     Uinv = inv(U)
     Ubar_inv_T = transpose(inv(Ubar))
-    # Contour propagator matrix in (+, -) basis with canonical unit physical components:
-    # G^{++} = (G^K + G^R + G^A)/2, G^{+-} = (G^K - G^R + G^A)/2,
-    # G^{-+} = (G^K + G^R - G^A)/2, G^{--} = (G^K - G^R - G^A)/2.
-    # Evaluate G_rot = U^{-1} G_C (Ū^{-1})^T separately for unit G^K, G^R, G^A!
     half = exact_scalar(1 // 2)
     mhalf = exact_scalar(-1 // 2)
     G_K_pm = Mat2{ExactNum}(half, half, half, half)
@@ -364,28 +364,32 @@ function basis_normalization(
     rot_R = Uinv * G_R_pm * Ubar_inv_T
     rot_A = Uinv * G_A_pm * Ubar_inv_T
 
-    # Pick the canonical non-zero entry for each physical component
     if !is_fermion
-        # Boson slots are (1=q, 2=c): G^K = G^{cc} = (2,2), G^R = G^{cq} = (2,1), G^A = G^{qc} = (1,2)
         gk = rot_K.a22
         gr = rot_R.a21
         ga = rot_A.a12
-    elseif is_real || basis isa MajoranaRAK
-        # Majorana slots (1, 2): G^K = (1,1), G^R = (1,2), G^A = (2,1)
+    elseif is_real || is_majorana_basis
         gk = rot_K.a11
         gr = rot_R.a12
         ga = rot_A.a21
     else
-        # Larkin-Ovchinnikov slots (1, 2): G^R = (1,1), G^K = (1,2), G^A = (2,2)
         gr = rot_R.a11
         gk = rot_K.a12
         ga = rot_A.a22
     end
-    # Self-energy transforms contravariantly: Σ_rot = U^T Σ_C Ū =>
-    # Σ^K_rot / Σ^K_phys = 1 / gk_scale while Σ^R_rot / Σ^R_phys = 1 / ga_scale,
-    # and in kinetic equations Σ^K enters relative to G^R G^A / G^K => (gr * ga) / gk!
     sigmak_to_phys = (iszero(gk) ? one(ExactNum) : (gr * ga) / gk)
     return BasisNormalization(gk, gr, ga, sigmak_to_phys)
+end
+
+function basis_normalization(
+    contour, basis::AbstractContourBasis; is_fermion::Bool=false, is_real::Bool=false
+)::BasisNormalization
+    _is_pm_basis(basis) && return UNIT_BASIS_NORMALIZATION
+    U = _as_mat2(unbarred_rotation_matrix(contour, basis, is_fermion, is_real))
+    Ubar = _as_mat2(barred_rotation_matrix(contour, basis, is_fermion, is_real))
+    return _basis_normalization_from_matrices(
+        U, Ubar, is_fermion, is_real, _is_majorana_basis(basis)
+    )
 end
 
 Base.isequal(a::BasisNormalization, b::BasisNormalization)::Bool =
@@ -583,10 +587,91 @@ struct ContourMeta
 end
 
 const _DEFAULT_BOSON_U = Mat2{ExactNum}(INV_SQRT2, INV_SQRT2, -INV_SQRT2, INV_SQRT2)
+const _ASYM_BOSON_U = Mat2{ExactNum}(
+    exact_scalar(1 // 2), one(ExactNum), exact_scalar(-1 // 2), one(ExactNum)
+)
 const _DEFAULT_FERMION_U = Mat2{ExactNum}(INV_SQRT2, INV_SQRT2, INV_SQRT2, -INV_SQRT2)
 const _DEFAULT_FERMION_UBAR = Mat2{ExactNum}(INV_SQRT2, INV_SQRT2, -INV_SQRT2, INV_SQRT2)
 const _DEFAULT_BRANCH_IDS = BranchId[Forward, Backward]
 const _DEFAULT_BRANCH_SIGNS = ExactNum[one(ExactNum), -one(ExactNum)]
+
+const STORED_DEFAULT_BASIS = StoredContourBasis(
+    :DefaultBasis,
+    _DEFAULT_BOSON_U,
+    _DEFAULT_BOSON_U,
+    _DEFAULT_FERMION_U,
+    _DEFAULT_FERMION_UBAR,
+    _DEFAULT_FERMION_U,
+    _DEFAULT_FERMION_U,
+)
+const STORED_SYMMETRIC_RAK = StoredContourBasis(
+    :SymmetricRAK,
+    _DEFAULT_BOSON_U,
+    _DEFAULT_BOSON_U,
+    _DEFAULT_FERMION_U,
+    _DEFAULT_FERMION_UBAR,
+    _DEFAULT_FERMION_U,
+    _DEFAULT_FERMION_U,
+)
+const STORED_ASYMMETRIC_RAK = StoredContourBasis(
+    :AsymmetricRAK,
+    _ASYM_BOSON_U,
+    _ASYM_BOSON_U,
+    _DEFAULT_FERMION_U,
+    _DEFAULT_FERMION_UBAR,
+    _DEFAULT_FERMION_U,
+    _DEFAULT_FERMION_U,
+)
+const STORED_LARKIN_OVCHINNIKOV = StoredContourBasis(
+    :LarkinOvchinnikov,
+    _DEFAULT_BOSON_U,
+    _DEFAULT_BOSON_U,
+    _DEFAULT_FERMION_U,
+    _DEFAULT_FERMION_UBAR,
+    _DEFAULT_FERMION_U,
+    _DEFAULT_FERMION_U,
+)
+const STORED_MAJORANA_RAK = StoredContourBasis(
+    :MajoranaRAK,
+    _DEFAULT_BOSON_U,
+    _DEFAULT_BOSON_U,
+    _DEFAULT_FERMION_U,
+    _DEFAULT_FERMION_U,
+    _DEFAULT_FERMION_U,
+    _DEFAULT_FERMION_U,
+)
+const STORED_CONTOUR_PM = StoredContourBasis(
+    :ContourPM,
+    IDENTITY_MAT2,
+    IDENTITY_MAT2,
+    IDENTITY_MAT2,
+    IDENTITY_MAT2,
+    IDENTITY_MAT2,
+    IDENTITY_MAT2,
+)
+
+@inline _as_stored_basis(_contour, b::StoredContourBasis)::StoredContourBasis = b
+@inline _as_stored_basis(_contour, ::DefaultBasis)::StoredContourBasis =
+    STORED_DEFAULT_BASIS
+@inline _as_stored_basis(_contour, ::SymmetricRAK)::StoredContourBasis =
+    STORED_SYMMETRIC_RAK
+@inline _as_stored_basis(_contour, ::AsymmetricRAK)::StoredContourBasis =
+    STORED_ASYMMETRIC_RAK
+@inline _as_stored_basis(_contour, ::LarkinOvchinnikov)::StoredContourBasis =
+    STORED_LARKIN_OVCHINNIKOV
+@inline _as_stored_basis(_contour, ::MajoranaRAK)::StoredContourBasis = STORED_MAJORANA_RAK
+@inline _as_stored_basis(_contour, ::ContourPM)::StoredContourBasis = STORED_CONTOUR_PM
+@noinline function _as_stored_basis(contour, b::AbstractContourBasis)::StoredContourBasis
+    return StoredContourBasis(
+        basis_tag(b),
+        _as_mat2(unbarred_rotation_matrix(contour, b, false, false)),
+        _as_mat2(barred_rotation_matrix(contour, b, false, false)),
+        _as_mat2(unbarred_rotation_matrix(contour, b, true, false)),
+        _as_mat2(barred_rotation_matrix(contour, b, true, false)),
+        _as_mat2(unbarred_rotation_matrix(contour, b, true, true)),
+        _as_mat2(barred_rotation_matrix(contour, b, true, true)),
+    )
+end
 
 function ContourMeta(
     contour_tag::Symbol,

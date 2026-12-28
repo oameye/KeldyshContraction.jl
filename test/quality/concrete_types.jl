@@ -26,6 +26,7 @@ using KeldyshContraction
             NamedTuple{(),Tuple{}},
             (:ψ,),
             (),
+            0x04,
         },
         :GenericContourStorage =>
             KeldyshContraction.GenericContourStorage{(:G11, :G12),Matrix{ComplexF64},2},
