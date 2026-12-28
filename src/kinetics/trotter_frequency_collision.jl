@@ -15,7 +15,7 @@ function TrotterFrequencyGroupKey(
     sector::CanonicalFrequencySector{S}, active_frequency_indices::AbstractVector{Int}
 ) where {S<:Statistics}
     active = collect(active_frequency_indices)
-    sort!(active)
+    stable_sort!(active)
     unique!(active)
     return TrotterFrequencyGroupKey{S}(sector, active)
 end

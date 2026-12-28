@@ -64,7 +64,7 @@ function _normalize_qexpr_pairs(
 )::Vector{Pair{FieldMonomial,WeightExpr}}
     nonzeros = Pair{FieldMonomial,WeightExpr}[(k => w) for (k, w) in raw if !iszero(w)]
     isempty(nonzeros) && return Pair{FieldMonomial,WeightExpr}[]
-    sort!(nonzeros; by=first)
+    stable_sort_by!(nonzeros, first)
     out = Pair{FieldMonomial,WeightExpr}[]
     sizehint!(out, length(nonzeros))
     cur_k = nonzeros[1].first
@@ -339,7 +339,7 @@ function _partial_weight(w::WeightExpr, axis)::WeightExpr
         for i in eachindex(fk.cfields)
             cfs = copy(fk.cfields)
             cfs[i] = partial(cfs[i], axis)
-            sort!(cfs)
+            stable_sort!(cfs)
             push!(raw, FactorKey(cfs, fk.kernels, fk.tensors, fk.mom_monomial) => c)
         end
     end
@@ -400,7 +400,7 @@ function partial(e::QExpr, c::CoordExpr)::QExpr
                 (is_local_coord(cf.coord) || isequal(cf.coord, c)) || continue
                 cfs = copy(fk.cfields)
                 cfs[i] = partial(cf, axis)
-                sort!(cfs)
+                stable_sort!(cfs)
                 push!(
                     dw_raw,
                     FactorKey(cfs, fk.kernels, fk.tensors, fk.mom_monomial) => cf_val,
@@ -591,7 +591,7 @@ function at_branch(e::QExpr, b::BranchId)::QExpr
             new_cfs = if isempty(fk.cfields)
                 EMPTY_CFIELDS
             else
-                sort!(
+                stable_sort!(
                     CFieldAtom[
                         is_unbranched(cf.branch) ? at_branch(cf, b) : cf for
                         cf in fk.cfields
@@ -640,7 +640,7 @@ function _apply_atom_decorators(
             new_cfs = if isempty(fk.cfields)
                 EMPTY_CFIELDS
             else
-                sort!(
+                stable_sort!(
                     CFieldAtom[
                         CFieldAtom(
                             cf.family,
@@ -1082,7 +1082,7 @@ function Base.diff(expr::QExpr, target::CFieldAtom)::QExpr
                     for r in 1:n_idx
                         push!(new_ts, to_tensor_atom(Delta(cf.indices[r], ext_idxs[r])))
                     end
-                    sort!(new_ts)
+                    stable_sort!(new_ts)
                     FactorKey(rem, fk.kernels, new_ts, fk.mom_monomial)
                 else
                     FactorKey(rem, fk.kernels, fk.tensors, fk.mom_monomial)

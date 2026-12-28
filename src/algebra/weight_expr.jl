@@ -87,14 +87,16 @@ function _mul_factor_keys(a::FactorKey, b::FactorKey)::Tuple{Int8,FactorKey}
     elseif isempty(b.cfields)
         a.cfields
     else
-        sort!(vcat(a.cfields, b.cfields))
+        stable_sort!(vcat(a.cfields, b.cfields))
     end
     kernels = if isempty(a.kernels)
         b.kernels
     elseif isempty(b.kernels)
         a.kernels
     else
-        sort!(KernelAtom[_canonicalize_kernel_atom(k) for k in vcat(a.kernels, b.kernels)])
+        stable_sort!(
+            KernelAtom[_canonicalize_kernel_atom(k) for k in vcat(a.kernels, b.kernels)]
+        )
     end
     tsign, tensors = if isempty(a.tensors) && isempty(b.tensors)
         (Int8(1), EMPTY_TENSORS)
@@ -143,8 +145,11 @@ end
 
 function _conj_factor_key(k::FactorKey)::Tuple{Int8,FactorKey}
     is_unit_factor_key(k) && return (Int8(1), ONE_FACTOR_KEY)
-    cfields =
-        isempty(k.cfields) ? EMPTY_CFIELDS : sort!(CFieldAtom[bar(c) for c in k.cfields])
+    cfields = if isempty(k.cfields)
+        EMPTY_CFIELDS
+    else
+        stable_sort!(CFieldAtom[bar(c) for c in k.cfields])
+    end
     ksign = Int8(1)
     kernels = if isempty(k.kernels)
         EMPTY_KERNELS
@@ -155,7 +160,7 @@ function _conj_factor_key(k::FactorKey)::Tuple{Int8,FactorKey}
             ksign *= si
             ks[i] = ki
         end
-        sort!(ks)
+        stable_sort!(ks)
     end
     tsign, tensors = if isempty(k.tensors)
         (Int8(1), EMPTY_TENSORS)
@@ -184,13 +189,13 @@ function _normalize_weight_terms(
         ks = if isempty(fk.kernels)
             EMPTY_KERNELS
         else
-            sort!(KernelAtom[_canonicalize_kernel_atom(k) for k in fk.kernels])
+            stable_sort!(KernelAtom[_canonicalize_kernel_atom(k) for k in fk.kernels])
         end
         cfk = FactorKey(fk.cfields, ks, ts, fk.mom_monomial)
         push!(canon, cfk => (tsign == 1 ? c : -c))
     end
     isempty(canon) && return canon
-    sort!(canon; by=first)
+    stable_sort_by!(canon, first)
     out = Pair{FactorKey,Coeff}[]
     sizehint!(out, length(canon))
     cur_k = canon[1].first
@@ -548,7 +553,7 @@ function _resolve_weight_large_n_dim(
             v in vars || push!(vars, v)
         end
     end
-    sort!(vars)
+    stable_sort!(vars)
     isempty(vars) && return :N
     length(vars) == 1 || throw(
         ArgumentError(
@@ -894,7 +899,7 @@ function _resolve_weighted_sum_dim(
             end
         end
     end
-    sort!(vars)
+    stable_sort!(vars)
     isempty(vars) && return :N
     length(vars) == 1 || throw(
         ArgumentError(

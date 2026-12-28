@@ -221,7 +221,7 @@ function LorentzianSpectralWeight(
 ) where {S<:Statistics}
     jacobian > 0 || throw(ArgumentError("spectral-frequency Jacobian must be positive"))
     canonical = collect(factors)
-    sort!(canonical; by=spectral_line)
+    stable_sort_by!(canonical, spectral_line)
     for index in 2:length(canonical)
         spectral_line(canonical[index - 1]) == spectral_line(canonical[index]) && throw(
             ArgumentError("Lorentzian spectral factors must have unique line identities"),
@@ -415,7 +415,7 @@ function lorentzian_spectral_reduction(
         counts[identity] = get(counts, identity, 0) + 1
     end
     identities = collect(keys(counts))
-    sort!(identities)
+    stable_sort!(identities)
 
     loop_indices = _loop_frequency_basis_indices(term)
     nloops = length(loop_indices)

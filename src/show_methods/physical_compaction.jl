@@ -57,7 +57,7 @@ function _collect_polynomial_atoms(
             any(existing -> isequal(existing, atom), atoms) || push!(atoms, atom)
         end
     end
-    sort!(atoms)
+    stable_sort!(atoms)
     return atoms
 end
 
@@ -70,7 +70,7 @@ function _collect_polynomial_atoms(
             any(existing -> isequal(existing, atom), atoms) || push!(atoms, atom)
         end
     end
-    sort!(atoms)
+    stable_sort!(atoms)
     return atoms
 end
 
@@ -186,13 +186,15 @@ function _physical_basis_occupation_string(
         push!(scalars, coefficient)
         push!(bodies, _term_string(one(D), factors, latex))
     end
-    sort!(rendered; by=text -> (startswith(text, "-"), text))
+    stable_sort_by!(rendered, compacted_term_sort_key)
     physical = _wrap_sum(_inline_sum_string(rendered), length(rendered), latex)
     _display_cost(physical) < _display_cost(expanded) ||
         return _expanded_polynomial_parts(polynomial, basis, external, latex, D)
     length(rendered) == 1 && return convert(D, only(scalars)), only(bodies)
     return one(D), physical
 end
+
+compacted_term_sort_key(text::String) = (startswith(text, "-"), text)
 
 function _physical_basis_statistical_string(
     polynomial::StatisticalPolynomial{C,S}, basis, external, latex::Bool
@@ -233,7 +235,7 @@ function _physical_basis_statistical_string(
         push!(scalars, coefficient)
         push!(bodies, _term_string(one(D), factors, latex))
     end
-    sort!(rendered; by=text -> (startswith(text, "-"), text))
+    stable_sort_by!(rendered, compacted_term_sort_key)
     physical = _wrap_sum(_inline_sum_string(rendered), length(rendered), latex)
     _display_cost(physical) < _display_cost(expanded) ||
         return _expanded_polynomial_parts(polynomial, basis, external, latex, D)
@@ -588,7 +590,7 @@ function _compact_kinematic_string(
     end
 
     momenta = _candidate_momenta(polynomial, distribution, support, basis)
-    axes = sort!(collect(keys(counts)))
+    axes = stable_sort!(collect(keys(counts)))
     candidates = MomentumComponent[]
     for momentum_value in momenta, axis in axes
         push!(candidates, MomentumComponent(momentum_value, axis))
@@ -684,7 +686,7 @@ function _compact_physical_collision_string_impl(
     for group in values(groups)
         push!(rendered, _compact_group_string(group, latex))
     end
-    sort!(rendered)
+    stable_sort!(rendered)
     return _sum_string(rendered, latex)
 end
 

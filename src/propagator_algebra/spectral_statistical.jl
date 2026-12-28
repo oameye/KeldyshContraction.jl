@@ -74,7 +74,7 @@ struct KineticMonomial{S<:Statistics}
 
     function KineticMonomial{S}(lines::AbstractVector{KineticLine{S}}) where {S<:Statistics}
         canonical = collect(lines)
-        sort!(canonical)
+        stable_sort!(canonical)
         return new{S}(canonical)
     end
 end

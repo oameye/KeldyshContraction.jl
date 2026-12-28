@@ -21,7 +21,7 @@ end
 function OccupationSpectralResponse{V,S}(
     terms::Vector{Pair{OccupationAtom{S},LorentzianSpectralModelVariation{V,S}}}
 ) where {V<:Real,S<:Statistics}
-    ordered = sort(copy(terms); by=first)
+    ordered = stable_sort_by(terms, first)
     for index in 2:length(ordered)
         isequal(first(ordered[index - 1]), first(ordered[index])) && throw(
             ArgumentError(

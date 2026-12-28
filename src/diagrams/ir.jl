@@ -619,7 +619,7 @@ end
 
 function weighted_pairs(d::DiagramExpr{Rep,Role}) where {Rep,Role}
     ps = Pair{DiagramKey{Rep},WeightExpr}[k => w for (k, w) in d.terms]
-    sort!(ps; by=first)
+    stable_sort_by!(ps, first)
     return ps
 end
 

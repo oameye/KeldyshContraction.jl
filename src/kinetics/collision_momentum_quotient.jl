@@ -101,7 +101,7 @@ function loop_permutation_transform(
     length(external_shifts) == nloops ||
         throw(DimensionMismatch("loop external shifts have the wrong size"))
 
-    sorted_permutation = sort!(Int[convert(Int, value) for value in permutation])
+    sorted_permutation = stable_sort!(Int[convert(Int, value) for value in permutation])
     sorted_permutation == collect(1:nloops) ||
         throw(ArgumentError("loop permutation must contain each loop slot exactly once"))
     all(sign -> sign == 1 || sign == -1, signs) ||
@@ -626,7 +626,7 @@ function _add_loop_support!(
 end
 
 function _loop_graph(builder::_LoopCanonicalGraphBuilder)
-    colors = sort!(unique(copy(builder.colors)))
+    colors = stable_sort!(unique(copy(builder.colors)))
     labels = Int[searchsortedfirst(colors, color) for color in builder.colors]
     # A repeated incidence carries no extra information for the gauge.
     edges = unique!(Pair{Int,Int}[source => target for (source, target) in builder.edges])
@@ -686,7 +686,7 @@ function _canonical_loop_transform(
         rank[original_vertex] = canonical_rank
     end
 
-    ordered_slots = sortperm(1:nloops; by=slot -> rank[pair_vertices[slot]])
+    ordered_slots = stable_sortperm_by(1:nloops, slot -> rank[pair_vertices[slot]])
     loop_permutation = zeros(Int, nloops)
     loop_signs = ones(Int, nloops)
     for (new_slot, old_slot) in enumerate(ordered_slots)
@@ -703,7 +703,7 @@ function _canonical_loop_transform(
         else
             # Otherwise make its earliest canonical occupation or support occurrence positive.
             canonical_first = first(
-                sort!(copy(incidences); by=record -> rank[first(record)])
+                stable_sort_by!(copy(incidences), record -> rank[first(record)])
             )
             loop_signs[old_slot] = last(canonical_first) > 0 ? 1 : -1
         end

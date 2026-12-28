@@ -214,7 +214,7 @@ function _order_wigner_bundles(g::FeynmanGraph)::Vector{Vector{Int}}
         end
     end
     for s in 1:n_sites
-        sort!(adj[s])
+        stable_sort!(adj[s])
     end
 
     s_start = isempty(g.legs) ? 1 : Int(g.legs[1].site)
@@ -225,9 +225,9 @@ function _order_wigner_bundles(g::FeynmanGraph)::Vector{Vector{Int}}
 
     sites = collect(1:n_sites)
     if s_start != s_end
-        sort!(
-            sites;
-            by=s -> (
+        stable_sort_by!(
+            sites,
+            s -> (
                 s == s_start ? 0 : (s == s_end ? 2 : 1),
                 d_start[s],
                 d_end[s] == typemax(Int) ? 0 : -d_end[s],
@@ -235,7 +235,7 @@ function _order_wigner_bundles(g::FeynmanGraph)::Vector{Vector{Int}}
             ),
         )
     else
-        sort!(sites; by=s -> (s == s_start ? 0 : 1, d_start[s], s))
+        stable_sort_by!(sites, s -> (s == s_start ? 0 : 1, d_start[s], s))
     end
 
     pos = Vector{Int}(undef, n_sites)
@@ -249,7 +249,7 @@ function _order_wigner_bundles(g::FeynmanGraph)::Vector{Vector{Int}}
             push!(bundles, self_edges[s])
         end
         fwd_nbrs = Int[t for t in adj[s] if pos[t] > pos[s]]
-        sort!(fwd_nbrs; by=t -> pos[t])
+        stable_sort_by!(fwd_nbrs, t -> pos[t])
         for t in fwd_nbrs
             key = s < t ? (s, t) : (t, s)
             push!(bundles, pair_edges[key])
@@ -368,7 +368,7 @@ end
             end
         end
     end
-    sort!(param_syms)
+    stable_sort!(param_syms)
     for (i, s) in enumerate(param_syms)
         param_index[s] = i
     end
@@ -1226,7 +1226,7 @@ function _build_grid_lookup(grid::MomentumGrid{D,T}) where {D,T<:Real}
     n = length(pts)
     axes = ntuple(Val(D)) do k
         vals = T[pt[k] for pt in pts]
-        sort!(vals)
+        stable_sort!(vals)
         uniq = T[vals[1]]
         tol = max(convert(T, 1e-12), convert(T, 1e-12) * abs(vals[end] - vals[1]))
         for i in 2:length(vals)
@@ -1426,7 +1426,7 @@ shared function `p -> ε`, and evaluate with per-species occupations `u = (cu=u_
             end
         end
     end
-    sort!(param_syms)
+    stable_sort!(param_syms)
     for (i, s) in enumerate(param_syms)
         param_index[s] = i
     end
@@ -2598,7 +2598,7 @@ callable `Σ_fn(G; params=...) -> (; hf, corr)` ready for Kadanoff-Baym time-ste
             end
         end
     end
-    sort!(param_syms)
+    stable_sort!(param_syms)
     for (i, s) in enumerate(param_syms)
         param_index[s] = i
     end
@@ -2617,7 +2617,7 @@ callable `Σ_fn(G; params=...) -> (; hf, corr)` ready for Kadanoff-Baym time-ste
 
         if Int(g.n_sites) == 1 && s_out == s_in
             comp === :T || continue
-            loop_fams = sort!(Int[_reg_cfam!(e.src_field.family) for e in g.edges])
+            loop_fams = stable_sort!(Int[_reg_cfam!(e.src_field.family) for e in g.edges])
             hk = (loop_fams, is_ferm)
             hf_weights[hk] = get(hf_weights, hk, zero(WeightExpr)) + w
         elseif Int(g.n_sites) == 2 && s_out != s_in
@@ -2647,8 +2647,8 @@ callable `Σ_fn(G; params=...) -> (; hf, corr)` ready for Kadanoff-Baym time-ste
                     )
                 end
             end
-            sort!(fwd_fams)
-            sort!(bwd_fams)
+            stable_sort!(fwd_fams)
+            stable_sort!(bwd_fams)
             # In ContourPM, contravariant Σ_pm = τ_3 Σ_Langreth τ_3 (τ_3 = diag(+1, -1)),
             # so the (+, -) component equals -Σ^< (whereas diagonal (+, +) is +Σ^T).
             ck = (fwd_fams, bwd_fams)
@@ -2664,7 +2664,7 @@ callable `Σ_fn(G; params=...) -> (; hf, corr)` ready for Kadanoff-Baym time-ste
     end
 
     hf_list = _ContourHFDiagram[]
-    for hk in sort!(collect(keys(hf_weights)))
+    for hk in stable_sort!(collect(keys(hf_weights)))
         w = hf_weights[hk]
         iszero(w) && continue
         cterms = _extract_compiled_coeff_terms(w, param_index, one(ExactNum))
@@ -2672,7 +2672,7 @@ callable `Σ_fn(G; params=...) -> (; hf, corr)` ready for Kadanoff-Baym time-ste
     end
 
     corr_list = _ContourTwoTimeDiagram[]
-    for ck in sort!(collect(keys(corr_weights)))
+    for ck in stable_sort!(collect(keys(corr_weights)))
         w = corr_weights[ck]
         iszero(w) && continue
         cterms = _extract_compiled_coeff_terms(w, param_index, one(ExactNum))

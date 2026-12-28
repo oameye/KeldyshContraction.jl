@@ -330,7 +330,7 @@ function _cut_edge_leg_indices(
         dim_prod = dim_prod * Coeff(space_dim(e.index_spaces[r].space))
         push!(deltas, to_tensor_atom(Delta(e1[r], e2[r])))
     end
-    sort!(deltas)
+    stable_sort!(deltas)
     fk = FactorKey(EMPTY_CFIELDS, EMPTY_KERNELS, deltas, MomentumMonomial())
     return (e1, e2, WeightExpr(fk, inv(dim_prod)))
 end

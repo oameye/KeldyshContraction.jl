@@ -84,7 +84,7 @@ function _affine_constraint_atoms(
             push!(atoms, atom)
         end
     end
-    sort!(atoms)
+    stable_sort!(atoms)
     unique!(atoms)
     return atoms
 end
@@ -219,7 +219,7 @@ function _canonical_affine_constraint_data(
     canonical = AffineFrequencyConstraint{S}[
         _canonical_affine_constraint(constraint) for constraint in input
     ]
-    sort!(canonical)
+    stable_sort!(canonical)
     matrix = _affine_constraint_matrix(canonical)
     return canonical, matrix, _dependent_active_rows(matrix)
 end

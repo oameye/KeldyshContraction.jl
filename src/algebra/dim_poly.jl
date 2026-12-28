@@ -125,7 +125,7 @@ function dim_variables(c::Coeff)::Vector{Symbol}
         s = Symbol(string(v))
         s in out || push!(out, s)
     end
-    return sort!(out)
+    return stable_sort!(out)
 end
 
 function _bare_dim_variable(d::Coeff, context::String)::Symbol

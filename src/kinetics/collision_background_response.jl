@@ -91,7 +91,7 @@ function _canonical_background_occupation_linearization(
     terms::Vector{Pair{OccupationAtom{S},C}}
 ) where {C<:Number,S<:Statistics}
     isempty(terms) && return BackgroundOccupationLinearization{C,S}(terms, Val(:raw))
-    sort!(terms; by=first)
+    stable_sort_by!(terms, first)
     out = Pair{OccupationAtom{S},C}[]
     sizehint!(out, length(terms))
     for (atom, coefficient) in terms

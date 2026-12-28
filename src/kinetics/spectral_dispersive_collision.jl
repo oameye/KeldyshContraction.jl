@@ -159,7 +159,7 @@ function _spectral_dispersive_term(
         (_normalized_collision_line(line), kind) for
         (line, kind) in zip(kinetic_lines(source), kinds)
     ]
-    sort!(pairs; lt=_spectral_dispersive_pair_isless)
+    stable_sort!(pairs, _spectral_dispersive_pair_isless)
     lines = KineticLine{S}[first(pair) for pair in pairs]
     canonical_kinds = SpectralDispersiveKind[last(pair) for pair in pairs]
     carrier = KineticTerm{S}(

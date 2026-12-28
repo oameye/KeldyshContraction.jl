@@ -22,7 +22,7 @@ function _prune_cancelled_support_contributions(
 ) where {C<:Number,S<:Statistics}
     isempty(contributions) && return contributions
     ordered = copy(contributions)
-    sort!(ordered; lt=_support_contribution_isless)
+    stable_sort!(ordered, _support_contribution_isless)
 
     out = CausalFrequencySupportContribution{C,S}[]
     sizehint!(out, length(ordered))

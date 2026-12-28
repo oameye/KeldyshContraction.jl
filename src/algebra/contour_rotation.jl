@@ -350,7 +350,7 @@ function _swap_pm_and_reg(e::QExpr)::QExpr
             new_cfs = if isempty(fk.cfields)
                 EMPTY_CFIELDS
             else
-                sort!(
+                stable_sort!(
                     CFieldAtom[
                         at_branch(cf, _swap_pm_branch(cf.branch)) for cf in fk.cfields
                     ],
@@ -453,7 +453,7 @@ function is_keldysh_causal(S::QExpr; contour::AbstractContour=KeldyshContour()):
             new_cfs = if isempty(fk.cfields)
                 EMPTY_CFIELDS
             else
-                sort!(
+                stable_sort!(
                     CFieldAtom[
                         if is_contour_branch(cf.branch)
                             at_branch(
@@ -667,10 +667,14 @@ function influence_action(
 
             # Construct O_x and O_y
             Ox = QExpr(
-                Pair{FieldMonomial,WeightExpr}[mx => WeightExpr(FactorKey(sort(cfields_x)))]
+                Pair{FieldMonomial,WeightExpr}[mx => WeightExpr(
+                    FactorKey(stable_sort(cfields_x))
+                )],
             )
             Oy = QExpr(
-                Pair{FieldMonomial,WeightExpr}[my => WeightExpr(FactorKey(sort(cfields_y)))]
+                Pair{FieldMonomial,WeightExpr}[my => WeightExpr(
+                    FactorKey(stable_sort(cfields_y))
+                )],
             )
             # Standard Keldysh double-contour matrix in (cl, q) = ((O_+ + O_-)/2, O_+ - O_-):
             # - ∫_C dx ∫_C dy O(x) V_C(x-y) O(y) =

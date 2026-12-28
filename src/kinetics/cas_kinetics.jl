@@ -360,7 +360,7 @@ function _diagram_expr_to_kinetic_sectors(
         throw(ArgumentError("cannot lower an empty SelfEnergy DiagramExpr to kinetics"))
 
     result = KineticSelfEnergy{ComplexRationals,Mixed,0,HomogeneousWignerContext}[]
-    for pm in sort!(collect(keys(grouped)); by=string)
+    for pm in stable_sort_by!(collect(keys(grouped)), string)
         k_expr, r_expr, a_expr, vord = grouped[pm]
         push!(result, KineticSelfEnergy(k_expr, r_expr, a_expr, vord, pm, target_fam, ctx))
     end
@@ -1159,6 +1159,6 @@ function collective_mode_poles(
             push!(poles, p)
         end
     end
-    sort!(poles; by=mode_frequency)
+    stable_sort_by!(poles, mode_frequency)
     return poles
 end

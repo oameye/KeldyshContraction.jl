@@ -941,7 +941,7 @@ function _canonicalize_tensor_atom(t::TensorAtom)::Tuple{Int8,TensorAtom}
             ),
         )
     elseif t.symmetry == TENSOR_SYM_SYMMETRIC && length(t.indices) >= 2
-        idxs = sort(t.indices)
+        idxs = stable_sort(t.indices)
         return (
             Int8(1),
             TensorAtom(
@@ -971,7 +971,7 @@ function _canonicalize_tensor_list(
         sign *= s
         push!(out, ca)
     end
-    sort!(out)
+    stable_sort!(out)
     return (sign, out)
 end
 
@@ -997,7 +997,7 @@ function _normalize_tensor_expr_terms(
         push!(canon, ca => (s == 1 ? coeff : -coeff))
     end
     isempty(canon) && return canon
-    sort!(canon; by=first, lt=_tensor_list_isless)
+    stable_sort_by!(canon, first, _tensor_list_isless)
     out = Pair{Vector{TensorAtom},DimPoly}[]
     sizehint!(out, length(canon))
     cur_k = canon[1].first
@@ -1825,7 +1825,7 @@ function _resolve_tensor_large_n_dim(
             v in vars || push!(vars, v)
         end
     end
-    sort!(vars)
+    stable_sort!(vars)
     isempty(vars) && return :N
     length(vars) == 1 || throw(
         ArgumentError(

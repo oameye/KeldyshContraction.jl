@@ -539,7 +539,7 @@ is_exchange_sign_free(::Type{S}) where {S<:Statistics} = isone(exchange_sign(S))
 """Sort fields in place and return the accumulated exchange sign."""
 function canonicalize_fields!(args::Vector{Field{S}}) where {S<:Statistics}
     if is_exchange_sign_free(S)
-        sort!(args)
+        stable_sort!(args)
         return exchange_sign(S)
     end
     sign = Int8(1)

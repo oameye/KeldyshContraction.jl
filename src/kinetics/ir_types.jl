@@ -86,7 +86,7 @@ function _canonical_mode_monomial(
     factors::AbstractVector{ModeAtom{S,Tag}}
 ) where {S<:Statistics,Tag}
     canonical = collect(factors)
-    sort!(canonical)
+    stable_sort!(canonical)
     return ModeMonomial{S,Tag}(canonical, Val(:raw))
 end
 
@@ -140,7 +140,7 @@ function _canonical_mode_polynomial(
     terms::Vector{Pair{ModeMonomial{S,Tag},C}}
 ) where {C<:Number,S<:Statistics,Tag}
     isempty(terms) && return ModePolynomial{C,S,Tag}()
-    sort!(terms; by=first)
+    stable_sort_by!(terms, first)
     out = Pair{ModeMonomial{S,Tag},C}[]
     sizehint!(out, length(terms))
     for (monomial, coefficient) in terms

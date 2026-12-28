@@ -702,7 +702,7 @@ function _sector_label_from_weight(w::WeightExpr)::String
             vs = ExactCoefficients.variables(mono)
             isempty(vs) && continue
             parts = String[]
-            for v in sort!(collect(vs); by=string)
+            for v in stable_sort_by!(collect(vs), string)
                 e = last(ExactCoefficients.order_bounds(mono, v))
                 s = string(v)
                 if e == 1
@@ -1228,7 +1228,7 @@ function project_display(
     d::DiagramExpr{Rep,Role}
 )::DisplayDocument where {Rep<:AbstractDiagramRep,Role<:AbstractDiagramRole}
     terms_out = DisplayTerm[]
-    sorted = sort!(collect(pairs(d.terms)); by=first)
+    sorted = stable_sort_by!(collect(pairs(d.terms)), first)
     for (idx, (key, w)) in enumerate(sorted)
         iszero(w) && continue
         g = key.graph
@@ -1385,11 +1385,13 @@ end
 #  Unified Math Rendering from `DisplayDocument`
 #########################
 
+display_leg_id(l) = l.leg_id
+
 function _term_leg_channel_label(
     fmt::AbstractMathFormat, t::DisplayTerm, include_field_names::Bool
 )::String
     isempty(t.legs) && return ""
-    legs_sorted = sort(t.legs; by=l -> l.leg_id)
+    legs_sorted = stable_sort_by(t.legs, display_leg_id)
     if !include_field_names && any(l -> !isempty(l.branch_label), legs_sorted)
         return join([_format_branch_math(fmt, l.branch_label) for l in legs_sorted], ",")
     end
@@ -1450,7 +1452,8 @@ function emit_math(io::IO, fmt::PlainMath, doc::DisplayDocument)::Nothing
     # Check if general N-point terms have varying field names/orientations
     first_pat = if !isempty(doc.terms) && !isempty(doc.terms[1].legs)
         Tuple{String,Bool}[
-            (l.label, l.is_barred) for l in sort(doc.terms[1].legs; by=l -> l.leg_id)
+            (l.label, l.is_barred) for
+            l in stable_sort_by(doc.terms[1].legs, display_leg_id)
         ]
     else
         Tuple{String,Bool}[]
@@ -1458,7 +1461,7 @@ function emit_math(io::IO, fmt::PlainMath, doc::DisplayDocument)::Nothing
     vary_fields = any(doc.terms) do t
         isempty(t.legs) && return false
         pat = Tuple{String,Bool}[
-            (l.label, l.is_barred) for l in sort(t.legs; by=l -> l.leg_id)
+            (l.label, l.is_barred) for l in stable_sort_by(t.legs, display_leg_id)
         ]
         return pat != first_pat
     end
@@ -1581,11 +1584,12 @@ function emit_math(io::IO, fmt::Union{LatexMath,TypstMath}, doc::DisplayDocument
             comp_order[1] === :general &&
             any(t -> length(t.legs) >= 3, doc.terms)
             first_pat = Tuple{String,Bool}[
-                (l.label, l.is_barred) for l in sort(doc.terms[1].legs; by=l -> l.leg_id)
+                (l.label, l.is_barred) for
+                l in stable_sort_by(doc.terms[1].legs, display_leg_id)
             ]
             vary_fields = any(doc.terms) do t
                 pat = Tuple{String,Bool}[
-                    (l.label, l.is_barred) for l in sort(t.legs; by=l -> l.leg_id)
+                    (l.label, l.is_barred) for l in stable_sort_by(t.legs, display_leg_id)
                 ]
                 return pat != first_pat
             end
@@ -2388,7 +2392,7 @@ function _latex_to_typst_math(s_in::String)::String
     s = replace(s, "\\left(" => "(")
     s = replace(s, "\\right)" => ")")
     # Convert LaTeX Greek commands in descending length order
-    greek_pairs = sort!(collect(pairs(_GREEK_LATEX)); by=p -> -ncodeunits(p.second))
+    greek_pairs = stable_sort_by!(collect(pairs(_GREEK_LATEX)), p -> -ncodeunits(p.second))
     for (g_sym, l_cmd) in greek_pairs
         t_cmd = get(_GREEK_TYPST, g_sym, string(g_sym))
         s = replace(s, l_cmd => t_cmd)

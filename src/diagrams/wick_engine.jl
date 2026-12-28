@@ -321,10 +321,12 @@ function _canonicalize_edge_direction(e::PropagatorEdge)::PropagatorEdge
     return first(_canonicalize_edge_direction_signed(e))
 end
 
+edge_tensor_sort_key(t::TensorAtom) = (t.edge_id, t.species, t.name, length(t.indices))
+
 function _canon_diag_skeleton_relabel(
     vts::Vector{TensorAtom}, ets::Vector{TensorAtom}, free_idxs::Vector{SymIndex}
 )::IndexSkeleton
-    sorted_ets = sort(ets; by=t -> (t.edge_id, t.species, t.name, length(t.indices)))
+    sorted_ets = stable_sort_by(ets, edge_tensor_sort_key)
     mapping = Dict{Tuple{Symbol,IndexSpace,UInt16},SymIndex}()
     counter = 0
     function _remap_idx(idx::SymIndex)::SymIndex
@@ -354,7 +356,7 @@ function _canon_diag_skeleton_relabel(
             symmetry=t.symmetry,
         )
     end
-    sort!(new_ets)
+    stable_sort!(new_ets)
     new_vts = Vector{TensorAtom}(undef, length(vts))
     for i in eachindex(vts)
         t = vts[i]
@@ -369,7 +371,7 @@ function _canon_diag_skeleton_relabel(
             symmetry=t.symmetry,
         )
     end
-    sort!(new_vts)
+    stable_sort!(new_vts)
     return IndexSkeleton(new_vts, new_ets, free_idxs)
 end
 
@@ -509,7 +511,7 @@ function _apply_site_perm_signed(
     new_legs = ExternalLeg[
         ExternalLeg(l.leg_id, UInt16(perm[Int(l.site)]), l.field, l.indices) for l in legs
     ]
-    sort!(new_legs)
+    stable_sort!(new_legs)
     n_e = length(edges)
     mapped_edges = Vector{PropagatorEdge}(undef, n_e)
     net_sign = Int8(1)
@@ -531,7 +533,7 @@ function _apply_site_perm_signed(
         pf = pre_flipped === nothing ? false : pre_flipped[i]
         total_flipped[i] = pf ⊻ did_flip
     end
-    order = sortperm(mapped_edges)
+    order = stable_sortperm(mapped_edges)
     new_edges = Vector{PropagatorEdge}(undef, n_e)
     old_to_new_eid = Vector{UInt16}(undef, n_e)
     for i in 1:n_e
@@ -564,7 +566,7 @@ function _site_leg_signature(legs::Vector{ExternalLeg}, s::Int)
     for l in legs
         Int(l.site) == s && push!(sig, (l.leg_id, l.field, l.indices))
     end
-    sort!(sig)
+    stable_sort!(sig)
     return sig
 end
 
@@ -628,7 +630,7 @@ function _canonicalize_graph_with_perm_signed(
     # vertex-colored directed subdivision graph (exact and fast for arbitrary n_sites!).
     site_sigs = [_site_leg_signature(legs, s) for s in 1:n_sites]
     uniq_site_sigs = unique(site_sigs)
-    sort!(uniq_site_sigs)
+    stable_sort!(uniq_site_sigs)
     n_site_colors = length(uniq_site_sigs)
 
     # Pre-canonicalize self-conjugate G^A(u,v) -> ±G^R(v,u), G^>(u,v) -> ±G^<(v,u), etc.
@@ -644,7 +646,7 @@ function _canonicalize_graph_with_perm_signed(
     end
     edge_keys = [_edge_subdivision_color_key(e) for e in canon_in_edges]
     uniq_edge_keys = unique(edge_keys)
-    sort!(uniq_edge_keys)
+    stable_sort!(uniq_edge_keys)
 
     vcolors = Vector{Int}(undef, n_sites + n_edges)
     @inbounds for s in 1:n_sites

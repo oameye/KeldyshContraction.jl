@@ -40,8 +40,8 @@ function _solve_conservation_flows(
         ep[1] == ep[2] && continue
         mult[ep] = get(mult, ep, 0) + 1
     end
-    col_order = sort!(
-        collect(1:n_edges); by=e -> (get(mult, edge_endpoints[e], typemax(Int)), e)
+    col_order = stable_sort_by!(
+        collect(1:n_edges), e -> (get(mult, edge_endpoints[e], typemax(Int)), e)
     )
 
     # Incidence matrix A (n_sites x n_edges): +1 incoming (dst), -1 outgoing (src)

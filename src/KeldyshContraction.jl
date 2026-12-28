@@ -23,6 +23,7 @@ const ComplexRationals = Complex{Rational{Int64}}
 
 # Layer 1: Core field traits, momentum algebra, exact coefficients, tensor spaces, contours/bases, and QExpr CAS
 include("utils.jl")
+include("sorting.jl")
 include("keldysh_algebra/interface.jl")
 include("algebra/field_traits.jl")
 include("keldysh_algebra/derivative_metadata.jl")

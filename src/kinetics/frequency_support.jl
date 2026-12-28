@@ -39,7 +39,7 @@ function _canonical_energy_form(
         length(momentum(atom)) == basis_size ||
             throw(DimensionMismatch("dispersion atom uses a different momentum basis size"))
     end
-    sort!(terms; by=first)
+    stable_sort_by!(terms, first)
     out = Pair{DispersionAtom{S},EnergyCoefficient}[]
     sizehint!(out, length(terms))
     for (atom, coefficient) in terms
@@ -213,8 +213,8 @@ function FrequencySupport(
     shells::AbstractVector{EnergyShell{S}},
     principal_values::AbstractVector{PrincipalValueSupport{S}},
 ) where {S<:Statistics}
-    canonical_shells = sort!(collect(shells))
-    canonical_pv = sort!(collect(principal_values))
+    canonical_shells = stable_sort!(collect(shells))
+    canonical_pv = stable_sort!(collect(principal_values))
     return FrequencySupport{S}(canonical_shells, canonical_pv, Val(:canonical))
 end
 

@@ -48,7 +48,7 @@ end
 MomentumMonomial() = MomentumMonomial(MomentumComponent[], Val(:raw))
 function MomentumMonomial(factors::AbstractVector{MomentumComponent})
     canonical = collect(factors)
-    sort!(canonical)
+    stable_sort!(canonical)
     return MomentumMonomial(canonical, Val(:raw))
 end
 
@@ -103,7 +103,7 @@ function _canonical_momentum_polynomial(
     terms::Vector{Pair{MomentumMonomial,C}}
 ) where {C<:Number}
     isempty(terms) && return MomentumPolynomial{C}()
-    sort!(terms; by=first)
+    stable_sort_by!(terms, first)
 
     out = Pair{MomentumMonomial,C}[]
     sizehint!(out, length(terms))
