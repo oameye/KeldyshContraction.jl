@@ -4,7 +4,7 @@
 # - CausalStructure: DynamicalCausal, StaticDisorderCausal, InstantaneousCausal
 # - ConjugationStructure: ComplexConjugation, RealConjugation
 
-"""Concrete 1-byte tag for built-in field species carried by `FieldFamily` and `FieldAtom`."""
+# Concrete 1-byte tag for built-in field species carried by FieldFamily and FieldAtom.
 @enumx FieldKindTag::UInt8 begin
     Boson = 0
     RealBoson = 1

@@ -54,6 +54,12 @@ function _rebuild_key_for_rep(::Type{MomentumRep}, g::FeynmanGraph)::DiagramKey{
     return DiagramKey{MomentumRep}(g, route_graph_momenta(g))
 end
 
+function _rebuild_key_for_rep(
+    ::Type{WignerRep{O}}, g::FeynmanGraph
+)::DiagramKey{WignerRep{O}} where {O}
+    return DiagramKey{WignerRep{O}}(g, route_graph_momenta(g))
+end
+
 # Canonicalize the 2-pair ordering of a 4-leg Bethe-Salpeter Hessian graph so that
 # mixed partial derivatives δ(δ(Γ, h1), h2) == δ(δ(Γ, h2), h1) commute strictly.
 function _canonicalize_bs_pairs(
@@ -109,23 +115,89 @@ function differentiate(
             _edge_matches_handle(e, handle) || continue
 
             rem_edges = PropagatorEdge[g.edges[j] for j in 1:n_edges if j != cut_idx]
-            new_legs = ExternalLeg[
-                ExternalLeg(UInt16(1), e.src_site, e.src_field, SymIndex[]),
-                ExternalLeg(UInt16(2), e.dst_site, e.dst_field, SymIndex[]),
-            ]
-            ng = canonicalize_graph(
-                Int(g.n_vertices), Int(g.n_sites), new_legs, rem_edges, g.skeleton
-            )
-            nk = _rebuild_key_for_rep(Rep, ng)
-            if haskey(out, nk)
-                merged = out[nk] + w
-                if iszero(merged)
-                    delete!(out, nk)
-                else
-                    out[nk] = merged
-                end
+            # Exact symmetry of the cut propagator matrix:
+            # - Symmetric (real boson G_{ab}(x,y)=+G_{ba}(y,x) or same-species bosonic
+            #   anomalous F_{ab}(x,y)=+F_{ba}(y,x)): emit both (dst,src) and (src,dst) with +1.
+            # - Antisymmetric (Majorana G_{ab}(x,y)=-G_{ba}(y,x) or same-species fermionic
+            #   anomalous F_{ab}(x,y)=-F_{ba}(y,x)): emit (dst,src) with +1 and (src,dst) with -1.
+            # - Directed (complex normal G or cross-species anomalous F_{12}):
+            #   Σ_{ab} = ±δΓ₂/δG_{ba} emits (leg1 = dst, leg2 = src) with +1.
+            same_species = isequal(e.src_field.family, e.dst_field.family)
+            is_self_conj =
+                e.src_field.family.self_conjugate && e.dst_field.family.self_conjugate
+            is_same_orient = e.src_field.orientation === e.dst_field.orientation
+            is_sym_prop =
+                same_species &&
+                (is_self_conj || is_same_orient) &&
+                e.src_field.family.stats === FieldStatistics.Bosonic
+            is_antisym_prop =
+                same_species &&
+                (is_self_conj || is_same_orient) &&
+                e.src_field.family.stats === FieldStatistics.Fermionic
+            leg_orientations = if is_sym_prop
+                Tuple{ExternalLeg,ExternalLeg,Int}[
+                    (
+                        ExternalLeg(UInt16(1), e.dst_site, e.dst_field, SymIndex[]),
+                        ExternalLeg(UInt16(2), e.src_site, e.src_field, SymIndex[]),
+                        1,
+                    ),
+                    (
+                        ExternalLeg(UInt16(1), e.src_site, e.src_field, SymIndex[]),
+                        ExternalLeg(UInt16(2), e.dst_site, e.dst_field, SymIndex[]),
+                        1,
+                    ),
+                ]
+            elseif is_antisym_prop
+                Tuple{ExternalLeg,ExternalLeg,Int}[
+                    (
+                        ExternalLeg(UInt16(1), e.dst_site, e.dst_field, SymIndex[]),
+                        ExternalLeg(UInt16(2), e.src_site, e.src_field, SymIndex[]),
+                        1,
+                    ),
+                    (
+                        ExternalLeg(UInt16(1), e.src_site, e.src_field, SymIndex[]),
+                        ExternalLeg(UInt16(2), e.dst_site, e.dst_field, SymIndex[]),
+                        -1,
+                    ),
+                ]
             else
-                out[nk] = w
+                # Directed complex normal G(ψ, bar(ψ)) or cross-species anomalous F(f1, f2):
+                # align leg1/leg2 with (handle.family2, handle.family1) when cross-species.
+                swap_cross =
+                    !same_species &&
+                    isequal(e.src_field.family, handle.family2) &&
+                    isequal(e.dst_field.family, handle.family1)
+                if swap_cross
+                    Tuple{ExternalLeg,ExternalLeg,Int}[(
+                        ExternalLeg(UInt16(1), e.src_site, e.src_field, SymIndex[]),
+                        ExternalLeg(UInt16(2), e.dst_site, e.dst_field, SymIndex[]),
+                        1,
+                    )]
+                else
+                    Tuple{ExternalLeg,ExternalLeg,Int}[(
+                        ExternalLeg(UInt16(1), e.dst_site, e.dst_field, SymIndex[]),
+                        ExternalLeg(UInt16(2), e.src_site, e.src_field, SymIndex[]),
+                        1,
+                    )]
+                end
+            end
+            for (l1, l2, osgn) in leg_orientations
+                new_legs = ExternalLeg[l1, l2]
+                ng = canonicalize_graph(
+                    Int(g.n_vertices), Int(g.n_sites), new_legs, rem_edges, g.skeleton
+                )
+                nk = _rebuild_key_for_rep(Rep, ng)
+                w_signed = osgn == 1 ? w : -w
+                if haskey(out, nk)
+                    merged = out[nk] + w_signed
+                    if iszero(merged)
+                        delete!(out, nk)
+                    else
+                        out[nk] = merged
+                    end
+                else
+                    out[nk] = w_signed
+                end
             end
         end
     end
@@ -270,45 +342,115 @@ function differentiate(
         end
 
         # 2. Implicit Dyson chain-rule term (δΣ/δG) ∘ (G Λ_A G)
+        # Compute exact Keldysh matrix product (G Λ_A G)^{a b} on rotated branches!
         if mode === :total
+            c_obj = _contour_from_meta(d.contour)
+            b_obj = _basis_from_meta(d.contour)
+            # Source coupling vertex Λ_A in rotated slot space (1, 2):
+            # Classical source (slot 2) couples off-diagonally for bosons (c-q, q-c) and
+            # diagonally for Larkin-Ovchinnikov fermions (1-1, 2-2);
+            # Quantum source (slot 1) couples diagonally for bosons (q-q, c-c) and
+            # off-diagonally for LO fermions (1-2, 2-1).
+            is_q_src = src_branch.kind === BranchKind.Rotated && src_branch.slot == Int8(1)
             n_edges = length(g.edges)
             for split_idx in 1:n_edges
                 e = g.edges[split_idx]
                 e.spec.role === LineRole.Kernel && continue
                 e.spec.role === LineRole.Disorder && continue
-                # Insert a new site s_new splitting edge e = (src -> dst) into:
-                #   e_left  = (src -> s_new)
-                #   e_right = (s_new -> dst)
-                # with the external source leg A attached to s_new!
                 new_site = UInt16(Int(g.n_sites) + 1)
-                e_left = PropagatorEdge(
-                    e.src_site, new_site, e.src_field, e.dst_field, e.spec, UInt16(0)
-                )
-                e_right = PropagatorEdge(
-                    new_site, e.dst_site, e.src_field, e.dst_field, e.spec, UInt16(0)
-                )
-                new_edges = PropagatorEdge[]
-                sizehint!(new_edges, n_edges + 1)
-                for j in 1:n_edges
-                    j == split_idx && continue
-                    push!(new_edges, g.edges[j])
+                is_f_e = e.src_field.family.stats === FieldStatistics.Fermionic
+                is_r_e = e.src_field.family.self_conjugate
+                # Candidate intermediate rotated slot pairs (m_left_dst, m_right_src) allowed by Λ_A
+                mid_pairs = if e.src_field.branch.kind === BranchKind.Rotated &&
+                    e.dst_field.branch.kind === BranchKind.Rotated
+                    if (!is_f_e && !is_q_src) || (is_f_e && !is_r_e && is_q_src)
+                        # Off-diagonal vertex: (1, 2) and (2, 1)
+                        ((Int8(1), Int8(2)), (Int8(2), Int8(1)))
+                    else
+                        # Diagonal vertex: (1, 1) and (2, 2)
+                        ((Int8(1), Int8(1)), (Int8(2), Int8(2)))
+                    end
+                else
+                    ((e.dst_field.branch.slot, e.src_field.branch.slot),)
                 end
-                push!(new_edges, e_left, e_right)
-                new_leg_id = UInt16(length(g.legs) + 1)
-                new_legs = vcat(
-                    g.legs,
-                    ExternalLeg[ExternalLeg(new_leg_id, new_site, src_fspec, src_indices)],
-                )
-                ng = canonicalize_graph(
-                    Int(g.n_vertices) + 1,
-                    Int(g.n_sites) + 1,
-                    new_legs,
-                    new_edges,
-                    g.skeleton,
-                )
-                nk = _rebuild_key_for_rep(Rep, ng)
-                out[nk] = get(out, nk, zero(WeightExpr)) + w
-                iszero(out[nk]) && delete!(out, nk)
+                for (m_dst, m_src) in mid_pairs
+                    b_md = BranchId(e.dst_field.branch.kind, e.dst_field.branch.fold, m_dst)
+                    b_ms = BranchId(e.src_field.branch.kind, e.src_field.branch.fold, m_src)
+                    f_md = FieldSpec(
+                        e.dst_field.family,
+                        e.dst_field.orientation,
+                        b_md,
+                        e.dst_field.reg,
+                        e.dst_field.deriv,
+                        e.dst_field.indexed_derivs,
+                    )
+                    f_ms = FieldSpec(
+                        e.src_field.family,
+                        e.src_field.orientation,
+                        b_ms,
+                        e.src_field.reg,
+                        e.src_field.deriv,
+                        e.src_field.indexed_derivs,
+                    )
+                    cL, causL, symL = _classify_keldysh_component(
+                        e.src_field, f_md, c_obj, b_obj
+                    )
+                    cR, causR, symR = _classify_keldysh_component(
+                        f_ms, e.dst_field, c_obj, b_obj
+                    )
+                    # Always drop unphysical :formal components when d.is_physical or physical
+                    if (d.is_physical || physical) && (cL === :formal || cR === :formal)
+                        continue
+                    end
+                    specL = PropagatorLineSpec(
+                        e.spec.name,
+                        e.spec.role,
+                        cL,
+                        causL,
+                        symL,
+                        e.spec.is_index_diagonal,
+                        e.spec.is_static,
+                    )
+                    specR = PropagatorLineSpec(
+                        e.spec.name,
+                        e.spec.role,
+                        cR,
+                        causR,
+                        symR,
+                        e.spec.is_index_diagonal,
+                        e.spec.is_static,
+                    )
+                    e_left = PropagatorEdge(
+                        e.src_site, new_site, e.src_field, f_md, specL, UInt16(0)
+                    )
+                    e_right = PropagatorEdge(
+                        new_site, e.dst_site, f_ms, e.dst_field, specR, UInt16(0)
+                    )
+                    new_edges = PropagatorEdge[]
+                    sizehint!(new_edges, n_edges + 1)
+                    for j in 1:n_edges
+                        j == split_idx && continue
+                        push!(new_edges, g.edges[j])
+                    end
+                    push!(new_edges, e_left, e_right)
+                    new_leg_id = UInt16(length(g.legs) + 1)
+                    new_legs = vcat(
+                        g.legs,
+                        ExternalLeg[ExternalLeg(
+                            new_leg_id, new_site, src_fspec, src_indices
+                        )],
+                    )
+                    ng = canonicalize_graph(
+                        Int(g.n_vertices) + 1,
+                        Int(g.n_sites) + 1,
+                        new_legs,
+                        new_edges,
+                        g.skeleton,
+                    )
+                    nk = _rebuild_key_for_rep(Rep, ng)
+                    out[nk] = get(out, nk, zero(WeightExpr)) + w
+                    iszero(out[nk]) && delete!(out, nk)
+                end
             end
         end
     end
@@ -324,17 +466,12 @@ end
 #########################
 
 function _twopi_self_energy_factor(handle::PropagatorHandle)::Coeff
-    if handle.kind === HandleKind.Normal || handle.kind === HandleKind.BareNormal
-        if handle.family1.stats === FieldStatistics.Fermionic
-            return Coeff(-1)
-        elseif handle.family1.self_conjugate && handle.family2.self_conjugate
-            return Coeff(2)
-        else
-            return one(Coeff)
-        end
+    if handle.family1.stats === FieldStatistics.Fermionic
+        return Coeff(-1)
     else
-        # Anomalous F / Fbar variation
-        return handle.family1.stats === FieldStatistics.Fermionic ? Coeff(-1) : Coeff(2)
+        # Both real-boson normal G and same-species bosonic anomalous F/Fbar already emit
+        # both (dst, src) and (src, dst) orientations in `differentiate`, giving exact weight 1!
+        return one(Coeff)
     end
 end
 
@@ -357,31 +494,101 @@ function self_energy(
 end
 
 """
-    nambu_self_energy(Γ::DiagramExpr{Rep, EffectiveActionRole}, target_or_pair; physical=true)
+    NambuSelfEnergy{Rep}
 
-Extract the 2×2 Nambu self-energy `(normal, anomalous, anomalous_bar, normal_transpose)`
-from a 2PI effective action `DiagramExpr`, supporting both single-family BEC `ψ` and
-spin-singlet BCS `(ψ_up, ψ_dn)`.
+Concrete 2x2 Nambu-Gor'kov self-energy block `(normal, anomalous, anomalous_bar, normal_transpose)`
+extracted from a 2PI effective action `DiagramExpr{Rep, EffectiveActionRole}`.
+Supports `component(Σ, :normal | :anomalous | :anomalous_bar | :normal_transpose)` and `matrix(Σ)`.
+"""
+struct NambuSelfEnergy{Rep<:AbstractDiagramRep}
+    normal::DiagramExpr{Rep,SelfEnergyRole}
+    anomalous::DiagramExpr{Rep,SelfEnergyRole}
+    anomalous_bar::DiagramExpr{Rep,SelfEnergyRole}
+    normal_transpose::DiagramExpr{Rep,SelfEnergyRole}
+end
+
+function Base.isequal(a::NambuSelfEnergy{Rep}, b::NambuSelfEnergy{Rep})::Bool where {Rep}
+    return isequal(a.normal, b.normal) &&
+           isequal(a.anomalous, b.anomalous) &&
+           isequal(a.anomalous_bar, b.anomalous_bar) &&
+           isequal(a.normal_transpose, b.normal_transpose)
+end
+Base.:(==)(a::NambuSelfEnergy, b::NambuSelfEnergy) = isequal(a, b)
+function Base.hash(x::NambuSelfEnergy, h::UInt)
+    return hash(
+        NambuSelfEnergy,
+        hash(x.normal_transpose, hash(x.anomalous_bar, hash(x.anomalous, hash(x.normal, h)))),
+    )
+end
+
+function component(Σ::NambuSelfEnergy, which::Symbol)
+    which === :normal && return Σ.normal
+    which === :anomalous && return Σ.anomalous
+    which === :anomalous_bar && return Σ.anomalous_bar
+    which === :normal_transpose && return Σ.normal_transpose
+    throw(
+        ArgumentError(
+            "unknown NambuSelfEnergy component :$which; expected :normal, :anomalous, :anomalous_bar, or :normal_transpose",
+        ),
+    )
+end
+
+function matrix(Σ::NambuSelfEnergy{Rep}) where {Rep}
+    return DiagramExpr{Rep,SelfEnergyRole}[
+        Σ.normal Σ.anomalous
+        Σ.anomalous_bar Σ.normal_transpose
+    ]
+end
+
+function physical_project(Σ::NambuSelfEnergy{Rep})::NambuSelfEnergy{Rep} where {Rep}
+    return NambuSelfEnergy{Rep}(
+        physical_project(Σ.normal),
+        physical_project(Σ.anomalous),
+        physical_project(Σ.anomalous_bar),
+        physical_project(Σ.normal_transpose),
+    )
+end
+
+function self_energy(
+    Γ::DiagramExpr{Rep,EffectiveActionRole}, pair::Tuple{Any,Any}; physical::Bool=true
+)::NambuSelfEnergy{Rep} where {Rep<:AbstractDiagramRep}
+    f1, f2 = pair
+    Σ_11 = self_energy(Γ, G(f1); physical)
+    Σ_22 = self_energy(Γ, G(f2); physical)
+    Δ = self_energy(Γ, F(f1, f2); physical)
+    Δbar = self_energy(Γ, Fbar(f1, f2); physical)
+    return NambuSelfEnergy{Rep}(Σ_11, Δ, Δbar, Σ_22)
+end
+
+"""
+    nambu_self_energy(Γ::DiagramExpr{Rep, EffectiveActionRole}, target_or_pair; physical=true) -> NambuSelfEnergy{Rep}
+
+Extract the 2x2 Nambu self-energy block from a 2PI effective action `DiagramExpr`,
+supporting both single-family BEC `ψ` and spin-singlet BCS `(ψ_up, ψ_dn)`.
 """
 function nambu_self_energy(
     Γ::DiagramExpr{Rep,EffectiveActionRole}, target_or_pair; physical::Bool=true
-) where {Rep<:AbstractDiagramRep}
+)::NambuSelfEnergy{Rep} where {Rep<:AbstractDiagramRep}
     if target_or_pair isa Tuple && length(target_or_pair) == 2
-        f1, f2 = target_or_pair
-        Σ_11 = self_energy(Γ, G(f1); physical)
-        Σ_22 = self_energy(Γ, G(f2); physical)
-        Δ = self_energy(Γ, F(f1, f2); physical)
-        Δbar = self_energy(Γ, Fbar(f1, f2); physical)
-        return (normal=Σ_11, anomalous=Δ, anomalous_bar=Δbar, normal_transpose=Σ_22)
-    else
-        f = target_or_pair
-        Σ_n = self_energy(Γ, G(f); physical)
-        Δ = self_energy(Γ, F(f); physical)
-        Δbar = self_energy(Γ, Fbar(f); physical)
-        return (normal=Σ_n, anomalous=Δ, anomalous_bar=Δbar, normal_transpose=Σ_n)
+        return self_energy(Γ, target_or_pair; physical)
     end
+    f = target_or_pair
+    Σ_n = self_energy(Γ, G(f); physical)
+    Δ = self_energy(Γ, F(f); physical)
+    Δbar = self_energy(Γ, Fbar(f); physical)
+    return NambuSelfEnergy{Rep}(Σ_n, Δ, Δbar, Σ_n)
 end
 
+"""
+    bethe_salpeter(Γ::DiagramExpr{Rep, EffectiveActionRole}, h1, h2=h1; physical=true)
+    bethe_salpeter(Σ::DiagramExpr{Rep, SelfEnergyRole}, h; physical=true)
+
+Compute the four-point Bethe–Salpeter irreducible scattering kernel by differentiating a 2PI
+effective action ``\\Gamma_2`` twice with respect to propagator handles `(h1, h2)` (or a 2PI
+self-energy ``\\Sigma`` once with respect to `h`).
+
+See also [`twopi_action`](@ref), [`self_energy`](@ref), [`δ`](@ref).
+"""
 function bethe_salpeter(
     Γ::DiagramExpr{Rep,EffectiveActionRole}, t1=nothing, t2=t1; physical::Bool=true
 )::DiagramExpr{Rep,BetheSalpeterRole} where {Rep<:AbstractDiagramRep}
@@ -401,34 +608,26 @@ function bethe_salpeter(
     return physical ? physical_project(d2) : d2
 end
 
+function bethe_salpeter(
+    Σ::DiagramExpr{Rep,SelfEnergyRole}, target=nothing; physical::Bool=true
+)::DiagramExpr{Rep,BetheSalpeterRole} where {Rep<:AbstractDiagramRep}
+    h = if target === nothing
+        length(Σ.families) == 1 || throw(
+            ArgumentError(
+                "multi-family SelfEnergy DiagramExpr requires explicit target in bethe_salpeter",
+            ),
+        )
+        G(only(Σ.families))
+    else
+        _to_propagator_handle(target)
+    end
+    d = differentiate(Σ, h; physical=false)
+    return physical ? physical_project(d) : d
+end
+
 #########################
 #  Unified DiagramExpr Convenience Builders on QExpr
 #########################
-
-function _action_uses_cas_diagram_ir(S::QExpr)::Bool
-    # Returns true if S uses Phase 1/2 features unsupported by legacy lowering:
-    # non-Keldysh contour, bilocal retarded kernels, QuenchedDisorder, or multiple couplings
-    S.contour.contour_tag !== :Keldysh && return true
-    S.contour.basis_tag !== :SymmetricRAK && return true
-    coupling_sets = Set{Symbol}()
-    for (mono, w) in S.terms
-        for fa in mono.fields
-            fa.kind === FieldKindTag.QuenchedDisorder && return true
-            !isempty(fa.indexed_derivs) && return true
-        end
-        for (fk, c) in w.terms
-            for ka in fk.kernels
-                ka.retarded && return true
-            end
-            for term in ExactCoefficients.poly_terms(c)
-                for v in ExactCoefficients.variables(term)
-                    push!(coupling_sets, Symbol(string(v)))
-                end
-            end
-        end
-    end
-    return false
-end
 
 function _default_target_family(S::QExpr, target)::FieldFamily{Mixed}
     if target !== nothing
@@ -450,24 +649,38 @@ function _default_target_family(S::QExpr, target)::FieldFamily{Mixed}
 end
 
 function _two_point_rotated_ext_pairs(
-    fam::FieldFamily{Mixed}, amputated::Bool
+    fam::FieldFamily{Mixed}, amputated::Bool, basis::AbstractContourBasis=SymmetricRAK()
 )::Vector{Tuple{FieldAtom,FieldAtom}}
-    cl_u = FieldAtom(
-        fam.name,
-        fam.stats,
-        fam.kind,
-        fam.self_conjugate,
-        Int16(fam.charge),
-        fam.indices,
-        Orientation.Unbarred,
-        ROTATED_SECOND,
-        SymIndex[],
-        LOCAL_COORD,
-        Regularisation.Zero,
-        DerivativeMultiIndex(),
-        SymIndex[],
-    )
-    q_u = FieldAtom(
+    if basis isa ContourPM
+        p_u = FieldAtom(
+            fam.name,
+            fam.stats,
+            fam.kind,
+            fam.self_conjugate,
+            Int16(fam.charge),
+            fam.indices,
+            Orientation.Unbarred,
+            Forward,
+            SymIndex[],
+            LOCAL_COORD,
+            Regularization.Zero,
+            DerivativeMultiIndex(),
+            SymIndex[],
+        )
+        m_u = reconstruct_atom(p_u; branch=Backward)
+        p_b = fam.self_conjugate ? p_u : bar(p_u)
+        m_b = fam.self_conjugate ? m_u : bar(m_u)
+        if amputated
+            return Tuple{FieldAtom,FieldAtom}[
+                (p_b, p_u), (m_b, m_u), (p_b, m_u), (m_b, p_u)
+            ]
+        else
+            return Tuple{FieldAtom,FieldAtom}[
+                (p_u, p_b), (m_u, m_b), (p_u, m_b), (m_u, p_b)
+            ]
+        end
+    end
+    s1_u = FieldAtom(
         fam.name,
         fam.stats,
         fam.kind,
@@ -478,30 +691,53 @@ function _two_point_rotated_ext_pairs(
         ROTATED_FIRST,
         SymIndex[],
         LOCAL_COORD,
-        Regularisation.Zero,
+        Regularization.Zero,
         DerivativeMultiIndex(),
         SymIndex[],
     )
-    cl_b = fam.self_conjugate ? cl_u : bar(cl_u)
-    q_b = fam.self_conjugate ? q_u : bar(q_u)
-    if amputated
-        # Self-energy amputated legs: (bar(q), cl) -> R, (bar(cl), q) -> A, (bar(q), q) -> K
-        return Tuple{FieldAtom,FieldAtom}[(q_b, cl_u), (cl_b, q_u), (q_b, q_u)]
+    s2_u = reconstruct_atom(s1_u; branch=ROTATED_SECOND)
+    s1_b = fam.self_conjugate ? s1_u : bar(s1_u)
+    s2_b = fam.self_conjugate ? s2_u : bar(s2_u)
+    is_fermion = fam.stats === FieldStatistics.Fermionic
+    if !is_fermion
+        # Boson RAK (slot 1 = q, slot 2 = c):
+        #   amputated Σ: (q_b, c_u)=R, (c_b, q_u)=A, (q_b, q_u)=K
+        #   unamputated G: (c_u, q_b)=R, (q_u, c_b)=A, (c_u, c_b)=K
+        if amputated
+            return Tuple{FieldAtom,FieldAtom}[(s1_b, s2_u), (s2_b, s1_u), (s1_b, s1_u)]
+        else
+            return Tuple{FieldAtom,FieldAtom}[(s2_u, s1_b), (s1_u, s2_b), (s2_u, s2_b)]
+        end
+    elseif fam.self_conjugate || basis isa MajoranaRAK
+        # Majorana RAK:
+        #   amputated Σ: (2,1)=R, (1,2)=A, (2,2)=K
+        #   unamputated G: (1,2)=R, (2,1)=A, (1,1)=K
+        if amputated
+            return Tuple{FieldAtom,FieldAtom}[(s2_b, s1_u), (s1_b, s2_u), (s2_b, s2_u)]
+        else
+            return Tuple{FieldAtom,FieldAtom}[(s1_u, s2_b), (s2_u, s1_b), (s1_u, s1_b)]
+        end
     else
-        # Propagator external legs: (cl, bar(q)) -> R, (q, bar(cl)) -> A, (cl, bar(cl)) -> K
-        return Tuple{FieldAtom,FieldAtom}[(cl_u, q_b), (q_u, cl_b), (cl_u, cl_b)]
+        # Larkin-Ovchinnikov complex fermions: upper-triangular [R K; 0 A]
+        #   amputated Σ: (1_b, 1_u)=R, (2_b, 2_u)=A, (1_b, 2_u)=K
+        #   unamputated G: (1_u, 1_b)=R, (2_u, 2_b)=A, (1_u, 2_b)=K
+        if amputated
+            return Tuple{FieldAtom,FieldAtom}[(s1_b, s1_u), (s2_b, s2_u), (s1_b, s2_u)]
+        else
+            return Tuple{FieldAtom,FieldAtom}[(s1_u, s1_b), (s2_u, s2_b), (s1_u, s2_b)]
+        end
     end
 end
 
 """
-    self_energy(S::QExpr, order::AbstractUnitRange; target=nothing, propagators=DefaultPropagatorRule(), ...)
-    self_energy_diagram(S::QExpr, order; target=nothing, propagators=DefaultPropagatorRule(), ...)
+    self_energy(S::QExpr, order; target=nothing, propagators=DefaultPropagatorRule(), ...)
+    self_energy(A::Action, order; ...)
 
 Compute the 1PI amputated self-energy as a unified [`DiagramExpr{Rep, SelfEnergyRole}`](@ref)
-across arbitrary orders (including ranges `1:2`), multi-coupling actions, bilocal kernels,
+across arbitrary orders (single `Int` or range `1:2`), multi-coupling actions, bilocal kernels,
 quenched disorder, matrix/anomalous propagators, and custom contours/bases.
 """
-function self_energy_diagram(
+function self_energy(
     S::QExpr,
     order::Union{Int,AbstractUnitRange{Int}};
     target=nothing,
@@ -514,7 +750,8 @@ function self_energy_diagram(
     check_charge::Bool=true,
 )
     fam = _default_target_family(S, target)
-    pairs = _two_point_rotated_ext_pairs(fam, true)
+    _, b_obj, _ = _resolve_contour_and_basis(S, contour, basis)
+    pairs = _two_point_rotated_ext_pairs(fam, true, b_obj)
     acc = zero(DiagramExpr{CoordinateRep,SelfEnergyRole})
     for (op1, op2) in pairs
         part = correlator(
@@ -538,42 +775,75 @@ function self_energy_diagram(
     return representation === :momentum ? fourier_transform(acc) : acc
 end
 
-function self_energy(
+"""
+    propagator(S::QExpr, order; target=nothing, propagators=DefaultPropagatorRule(), ...)
+    propagator(A::Action, order; ...)
+
+Compute the connected dressed two-point propagator as a unified
+[`DiagramExpr{Rep, PropagatorRole}`](@ref) across arbitrary orders (`Int` or `AbstractUnitRange`).
+"""
+function propagator(
     S::QExpr,
-    order::AbstractUnitRange{Int};
+    order::Union{Int,AbstractUnitRange{Int}};
     target=nothing,
     propagators::AbstractPropagatorRule=DefaultPropagatorRule(),
     contour=nothing,
     basis=nothing,
-    skeleton::Bool=false,
     physical::Bool=true,
     representation::Symbol=:momentum,
     check_charge::Bool=true,
 )
-    return self_energy_diagram(
-        S,
-        order;
-        target,
-        propagators,
-        contour,
-        basis,
-        skeleton,
-        physical,
-        representation,
-        check_charge,
-    )
+    fam = _default_target_family(S, target)
+    _, b_obj, _ = _resolve_contour_and_basis(S, contour, basis)
+    pairs = _two_point_rotated_ext_pairs(fam, false, b_obj)
+    acc = zero(DiagramExpr{CoordinateRep,PropagatorRole})
+    for (op1, op2) in pairs
+        part = correlator(
+            S,
+            (op1, op2),
+            order;
+            connected=true,
+            amputated=false,
+            onepi=false,
+            skeleton=false,
+            physical,
+            propagators,
+            contour,
+            basis,
+            representation=:coordinate,
+            check_charge,
+            role=PropagatorRole,
+        )::DiagramExpr{CoordinateRep,PropagatorRole}
+        acc = isempty(acc) ? part : (acc + part)
+    end
+    return representation === :momentum ? fourier_transform(acc) : acc
 end
 
+"""
+    twopi_action(S::QExpr, order; propagators=DefaultPropagatorRule(), anomalous=false, ...)
+    twopi_action(A::Action, order; ...)
+
+Compute the 2PI vacuum effective action `Γ₂[G]` as a unified
+[`DiagramExpr{Rep, EffectiveActionRole}`](@ref).
+"""
 function twopi_action(
     S::QExpr,
-    order::AbstractUnitRange{Int};
+    order::Union{Int,AbstractUnitRange{Int}};
     propagators::AbstractPropagatorRule=DefaultPropagatorRule(),
+    anomalous::Bool=false,
     contour=nothing,
     basis=nothing,
     physical::Bool=false,
     representation::Symbol=:momentum,
     check_charge::Bool=true,
 )
+    eff_props = if anomalous && propagators isa PropagatorRule
+        propagators | AnomalousPropagatorRule()
+    elseif anomalous
+        AnomalousPropagatorRule()
+    else
+        propagators
+    end
     return correlator(
         S,
         (),
@@ -581,7 +851,7 @@ function twopi_action(
         connected=true,
         twopi=true,
         physical,
-        propagators,
+        propagators=eff_props,
         contour,
         basis,
         representation,
@@ -613,6 +883,167 @@ function twopi_action(
         representation,
         check_charge,
         role=EffectiveActionRole,
+    )
+end
+
+"""
+    effective_vertex(S::QExpr, ops::Tuple, order; ...)
+    effective_vertex(A::Action, ops::Tuple, order; ...)
+
+Compute the 1PI amputated N-point effective vertex `Γ^(N)` as a unified
+[`DiagramExpr{Rep, VertexRole}`](@ref).
+"""
+function effective_vertex(
+    S::QExpr,
+    ops::Tuple,
+    order::Union{Int,AbstractUnitRange{Int}};
+    propagators::AbstractPropagatorRule=DefaultPropagatorRule(),
+    contour=nothing,
+    basis=nothing,
+    skeleton::Bool=false,
+    physical::Bool=true,
+    representation::Symbol=:momentum,
+    check_charge::Bool=true,
+)
+    return correlator(
+        S,
+        ops,
+        order;
+        connected=true,
+        amputated=true,
+        onepi=true,
+        skeleton,
+        physical,
+        propagators,
+        contour,
+        basis,
+        representation,
+        check_charge,
+        role=VertexRole,
+    )
+end
+
+# Action forwarding for all primary diagrammatic verbs
+function _action_propagators(A::Action, propagators)::AbstractPropagatorRule
+    return propagators === nothing ? BareCorrelator(A.S0) : propagators
+end
+
+function _action_default_target(A::Action, target)
+    target === nothing || return target
+    if iszero(A.S_int) && !iszero(A.S0)
+        return _default_target_family(A.S0, nothing)
+    end
+    return nothing
+end
+
+function bethe_salpeter(
+    S::QExpr,
+    order::Union{Int,AbstractUnitRange{Int}};
+    target=nothing,
+    target2=target,
+    propagators::AbstractPropagatorRule=DefaultPropagatorRule(),
+    anomalous::Bool=false,
+    contour=nothing,
+    basis=nothing,
+    physical::Bool=true,
+    representation::Symbol=:momentum,
+    check_charge::Bool=true,
+)
+    Γ = twopi_action(
+        S, order; propagators, anomalous, contour, basis, physical=false, representation, check_charge
+    )
+    return bethe_salpeter(Γ, target, target2; physical)
+end
+
+function bethe_salpeter(
+    A::Action,
+    order::Union{Int,AbstractUnitRange{Int}};
+    target=nothing,
+    propagators::Union{Nothing,AbstractPropagatorRule}=nothing,
+    kwargs...,
+)
+    return bethe_salpeter(
+        A.S_int,
+        order;
+        target=_action_default_target(A, target),
+        propagators=_action_propagators(A, propagators),
+        kwargs...,
+    )
+end
+
+function correlator(
+    A::Action,
+    ops,
+    order::Union{Int,AbstractUnitRange{Int}};
+    propagators::Union{Nothing,AbstractPropagatorRule}=nothing,
+    kwargs...,
+)
+    return correlator(
+        A.S_int, ops, order; propagators=_action_propagators(A, propagators), kwargs...
+    )
+end
+
+function propagator(
+    A::Action,
+    order::Union{Int,AbstractUnitRange{Int}};
+    target=nothing,
+    propagators::Union{Nothing,AbstractPropagatorRule}=nothing,
+    kwargs...,
+)
+    return propagator(
+        A.S_int,
+        order;
+        target=_action_default_target(A, target),
+        propagators=_action_propagators(A, propagators),
+        kwargs...,
+    )
+end
+
+function self_energy(
+    A::Action,
+    order::Union{Int,AbstractUnitRange{Int}};
+    target=nothing,
+    propagators::Union{Nothing,AbstractPropagatorRule}=nothing,
+    kwargs...,
+)
+    return self_energy(
+        A.S_int,
+        order;
+        target=_action_default_target(A, target),
+        propagators=_action_propagators(A, propagators),
+        kwargs...,
+    )
+end
+
+function twopi_action(
+    A::Action,
+    order::Union{Int,AbstractUnitRange{Int}};
+    propagators::Union{Nothing,AbstractPropagatorRule}=nothing,
+    kwargs...,
+)
+    return twopi_action(
+        A.S_int, order; propagators=_action_propagators(A, propagators), kwargs...
+    )
+end
+
+function twopi_action(
+    A::Action,
+    order::Union{Int,AbstractUnitRange{Int}},
+    propagators::AbstractPropagatorRule;
+    kwargs...,
+)
+    return twopi_action(A.S_int, order, propagators; kwargs...)
+end
+
+function effective_vertex(
+    A::Action,
+    ops::Tuple,
+    order::Union{Int,AbstractUnitRange{Int}};
+    propagators::Union{Nothing,AbstractPropagatorRule}=nothing,
+    kwargs...,
+)
+    return effective_vertex(
+        A.S_int, ops, order; propagators=_action_propagators(A, propagators), kwargs...
     )
 end
 
@@ -681,10 +1112,16 @@ function _bare_line_from_arg(bare)::PropagatorLineSpec
             true,
             !bare.retarded,
         )
+    elseif bare isa Coeff
+        vs = ExactCoefficients.variables(bare)
+        cname = length(vs) == 1 ? Symbol(string(only(vs))) : :V
+        return PropagatorLineSpec(
+            cname, LineRole.Kernel, :instant, CausalDirection.NonCausal, true, true, true
+        )
     else
         throw(
             ArgumentError(
-                "expected PropagatorHandle, Kernel, or PropagatorLineSpec as bare propagator, got $(typeof(bare))",
+                "expected PropagatorHandle, Kernel, Coeff, or PropagatorLineSpec as bare propagator, got $(typeof(bare))",
             ),
         )
     end
@@ -873,10 +1310,21 @@ function substitute(
     isempty(rules) && return d
     scalar_rules = Pair[]
     kernel_repl = Dict{Symbol,Any}()
+    handle_repl = Pair{PropagatorHandle,ResummedPropagator}[]
     new_resummed = copy(d.resummed)
 
     for (lhs, rhs) in rules
-        if lhs isa Kernel
+        if lhs isa PropagatorHandle && rhs isa ResummedPropagator
+            push!(handle_repl, lhs => rhs)
+            rdef = ResummedLineDef(
+                rhs.name,
+                rhs.channel,
+                rhs.bare,
+                rhs.subtract_bare,
+                weighted_pairs(rhs.insertion),
+            )
+            rdef in new_resummed || push!(new_resummed, rdef)
+        elseif lhs isa Kernel
             if rhs isa ResummedPropagator
                 if !lhs.retarded
                     throw(
@@ -920,7 +1368,7 @@ function substitute(
         nw = isempty(scalar_rules) ? w : substitute(w, scalar_rules...)
         iszero(nw) && continue
         ng = k.graph
-        if !isempty(kernel_repl)
+        if !isempty(kernel_repl) || !isempty(handle_repl)
             changed = false
             new_edges = Vector{PropagatorEdge}(undef, length(ng.edges))
             for (ei, e) in enumerate(ng.edges)
@@ -951,6 +1399,36 @@ function substitute(
                         e.src_site, e.dst_site, e.src_field, e.dst_field, nspec, e.edge_id
                     )
                     changed = true
+                elseif !isempty(handle_repl)
+                    matched_rhs = nothing
+                    for (h, r) in handle_repl
+                        if _edge_matches_handle(e, h)
+                            matched_rhs = r
+                            break
+                        end
+                    end
+                    if matched_rhs !== nothing
+                        nspec = PropagatorLineSpec(
+                            matched_rhs.name,
+                            LineRole.Resummed,
+                            e.spec.component,
+                            e.spec.causal,
+                            e.spec.is_symmetric,
+                            e.spec.is_index_diagonal,
+                            false,
+                        )
+                        new_edges[ei] = PropagatorEdge(
+                            e.src_site,
+                            e.dst_site,
+                            e.src_field,
+                            e.dst_field,
+                            nspec,
+                            e.edge_id,
+                        )
+                        changed = true
+                    else
+                        new_edges[ei] = e
+                    end
                 else
                     new_edges[ei] = e
                 end
@@ -1051,22 +1529,31 @@ function _splice_self_energy_into_edge(
 
     # Left bare propagator connects (e.src_field, l1.field)
     comp_L, causal_L, sym_L = _classify_keldysh_component(
-        e.src_field.branch, l1.field.branch, c_obj, b_obj
+        e.src_field, l1.field, c_obj, b_obj
     )
     if is_physical && comp_L === :formal
         return nothing
     end
-    # Right bare propagator connects (l2.field, e.dst_field)
+    # Right bold propagator connects (l2.field, e.dst_field) per G = G_0 + G_0 Σ[G] G,
+    # ensuring exact multi-insertions G_0 Σ G_0 Σ G_0 and nested insertions at all orders >= 3!
     comp_R, causal_R, sym_R = _classify_keldysh_component(
-        l2.field.branch, e.dst_field.branch, c_obj, b_obj
+        l2.field, e.dst_field, c_obj, b_obj
     )
     if is_physical && comp_R === :formal
         return nothing
     end
 
-    bname = e.spec.name === :G ? :G0 : e.spec.name
+    bname_L = if e.spec.name === :G
+        :G0
+    elseif e.spec.name === :F
+        :F0
+    elseif e.spec.name === :Fbar
+        :F0bar
+    else
+        e.spec.name
+    end
     spec_L = PropagatorLineSpec(
-        bname,
+        bname_L,
         LineRole.Bare,
         comp_L,
         causal_L,
@@ -1075,8 +1562,8 @@ function _splice_self_energy_into_edge(
         e.spec.is_static,
     )
     spec_R = PropagatorLineSpec(
-        bname,
-        LineRole.Bare,
+        e.spec.name,
+        LineRole.Full,
         comp_R,
         causal_R,
         sym_R,
@@ -1094,9 +1581,9 @@ function _splice_self_energy_into_edge(
         j == edge_idx && continue
         push!(new_edges, ej)
     end
-    # Add shifted internal edges of insertion (lowered to Bare)
-    ins_bare = _lower_full_edges_to_bare(ins)
-    for ei in ins_bare.edges
+    # Preserve bold LineRole.Full on internal edges of insertion `ins` so recursive
+    # expansion generates nested insertions (Σ_1 inside Σ_1) at order >= 3!
+    for ei in ins.edges
         push!(
             new_edges,
             PropagatorEdge(

@@ -87,7 +87,7 @@ end
     @testset "Open AbstractSpectralModel & Lorentzian with ω=nothing keyword" begin
         @params g
         @qfields b::Boson
-        Sg = coherent_action((g // 2) * bar(b)^2 * b^2)
+        Sg = keldysh_action(-(g // 2) * bar(b)^2 * b^2)
 
         # Direct finite-width collision kernel from QExpr (also accepts any AbstractSpectralModel subtype)
         fw = collision_kernel(Sg, 2; spectral=Lorentzian)
@@ -164,19 +164,9 @@ end
         @test !occursin("Matrix{", repr(G_kp))
         @test !occursin("Dict{", repr(MIME"text/plain"(), G_kp))
 
-        # Auto-inferred dtau = β / nτ matches explicit MatsubaraKeldyshBlock convolution
+        # Auto-inferred dtau = β / (nτ - 1) matches explicit dtau convolution
         C_kp = langreth_convolution(G_kp, G_kp; dt=dt)
-        ref_blk = KC.MatsubaraKeldyshBlock(
-            Fermion;
-            retarded=GR,
-            advanced=GA,
-            lesser=GL,
-            greater=GG,
-            matsubara=GM,
-            right_mixing=Grm,
-            left_mixing=Glm,
-        )
-        C_ref = langreth_convolution(ref_blk, ref_blk; dt=dt, dtau=β / nτ)
+        C_ref = langreth_convolution(G_kp, G_kp; dt=dt, dtau=β / (nτ - 1))
         @test isapprox(
             KC.component(C_kp, :lesser), KC.component(C_ref, :lesser); atol=1e-12
         )
@@ -215,7 +205,7 @@ end
         C_kel = langreth_convolution(G_kel, G_kel; dt=dt)
         # Difference in lesser component is purely the vertical Matsubara memory integral
         diff_mem = KC.component(C_kp, :lesser) - KC.component(C_kel, :lesser)
-        expected_mem = (-im) * (β / nτ) * (Grm * Glm)
+        expected_mem = (-im) * (β / (nτ - 1)) * (Grm * Glm)
         @test isapprox(diff_mem, expected_mem; atol=1e-12)
     end
 

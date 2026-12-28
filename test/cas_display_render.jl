@@ -1,13 +1,14 @@
 using Test
 using KeldyshContraction
 import KeldyshContraction as KC
+using KeldyshContraction: QuenchedDisorder, bubble
 
 @testset "Phase 4: Unified Display Projection Trait, Shared Math/Graph Exporters & Rendered" begin
     @testset "Unified DisplayDocument & Plain/LaTeX/Typst/SVG/TikZ/DOT/HTML on DiagramExpr" begin
         @params g γ
         @qfields b::Boson
-        Sg = coherent_action((g // 2) * bar(b)^2 * b^2)
-        Σ = KC.self_energy_diagram(Sg, 1:2)
+        Sg = keldysh_action(-(g // 2) * bar(b)^2 * b^2)
+        Σ = self_energy(Sg, 1:2)
 
         doc = KC.project_display(Σ)
         @test doc isa KC.DisplayDocument
@@ -62,8 +63,12 @@ import KeldyshContraction as KC
         @test occursin("<svg", repr(MIME"text/html"(), r_svg))
         @test occursin("<svg", repr(MIME"image/svg+xml"(), r_svg))
         @test occursin("<svg", repr(MIME"text/html"(), Σ))
+        @test occursin("<svg", repr(MIME"image/svg+xml"(), Σ))
         @test startswith(sprint(show, MIME"text/latex"(), r_tex), "\$")
         @test startswith(sprint(show, MIME"text/latex"(), Σ), "\$")
+        @test !occursin("//", String(r_tex))
+        @test !isempty(String(render(Sg, :latex)))
+        @test !isempty(String(render(Sg, :typst)))
     end
 
     @testset "Wavy bilocal kernel, dashed quenched disorder, and double-line bold/resummed rendering" begin
@@ -74,24 +79,24 @@ import KeldyshContraction as KC
 
         # Bilocal kernel line (using instantaneous spatial kernel V(x - y))
         @kernels V_inst
-        S_bilocal = coherent_action(g * V_inst(x - y) * bar(b(x)) * b(x) * bar(b(y)) * b(y))
-        Σ_bilocal = KC.self_energy_diagram(S_bilocal, 1)
+        S_bilocal = keldysh_action(-g * V_inst(x - y) * bar(b(x)) * b(x) * bar(b(y)) * b(y))
+        Σ_bilocal = self_energy(S_bilocal, 1)
         svg_bi = render(Σ_bilocal, :svg)
         tikz_bi = render(Σ_bilocal, :tikz)
         @test occursin("Q ", svg_bi) # wavy quadratic Bezier segments for LineRole.Kernel
         @test occursin("boson", tikz_bi)
 
         # Quenched disorder dashed line
-        S_dis = coherent_action(g * u * bar(b) * b)
-        Σ_dis = KC.self_energy_diagram(S_dis, 2; target=b)
+        S_dis = keldysh_action(-g * u * bar(b) * b)
+        Σ_dis = self_energy(S_dis, 2; target=b)
         svg_dis = render(Σ_dis, :svg)
         dot_dis = render(Σ_dis, :dot)
         @test occursin("stroke-dasharray", svg_dis)
         @test occursin("style=dashed", dot_dis)
 
         # Bold skeleton double-line rendering
-        Σ_skel = KC.self_energy_diagram(
-            coherent_action((g // 2) * bar(b)^2 * b^2), 1; skeleton=true
+        Σ_skel = self_energy(
+            keldysh_action(-(g // 2) * bar(b)^2 * b^2), 1; skeleton=true
         )
         svg_skel = render(Σ_skel, :svg)
         tikz_skel = render(Σ_skel, :tikz)
@@ -101,7 +106,7 @@ import KeldyshContraction as KC
         # ResummedPropagator and CompiledPlan clean show
         @qfields ψ::Fermion
         Π = bubble(ψ, ψ)
-        W = rpa_propagator(V, Π; channel=:ph)
+        W = dyson_resum(V, Π; name=:W, channel=:ph)
         @test occursin("ResummedPropagator(W)", repr(W))
     end
 end

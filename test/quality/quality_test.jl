@@ -5,56 +5,74 @@ using CheckConcreteStructs: all_concrete
 using ExplicitImports
 
 @testset "Concretely typed" begin
+    # Layer 1: Core field traits, exact coefficients, spaces, tensors, contours, QExpr
     all_concrete(KeldyshContraction.FieldFamily{KeldyshContraction.Boson})
+    all_concrete(KeldyshContraction.FieldFamily{KeldyshContraction.Fermion})
+    all_concrete(KeldyshContraction.FieldFamily{KeldyshContraction.Mixed})
     all_concrete(KeldyshContraction.Field{KeldyshContraction.Boson})
     all_concrete(KeldyshContraction.FieldIndex)
     all_concrete(KeldyshContraction.FieldIndices)
     all_concrete(KeldyshContraction.ParameterPower)
     all_concrete(KeldyshContraction.ParameterMonomial)
-    all_concrete(KeldyshContraction.QMul)
-    all_concrete(KeldyshContraction.QAdd)
-    all_concrete(KeldyshContraction.InteractionLagrangian)
-
     all_concrete(KeldyshContraction.LinearMomentum)
-    all_concrete(KeldyshContraction.Contraction{KeldyshContraction.Boson})
-    all_concrete(KeldyshContraction.Edge{KeldyshContraction.Boson})
-    all_concrete(KeldyshContraction.Diagram{KeldyshContraction.Boson})
+    all_concrete(KeldyshContraction.MomentumVariable)
+    all_concrete(KeldyshContraction.MomentumBasis)
+    all_concrete(KeldyshContraction.MomentumComponent)
+    all_concrete(KeldyshContraction.MomentumMonomial)
+    all_concrete(KeldyshContraction.MomentumPolynomial{KeldyshContraction.ComplexRationals})
+    all_concrete(KeldyshContraction.BranchId)
+    all_concrete(KeldyshContraction.Mat2{KeldyshContraction.ExactNum})
+    all_concrete(KeldyshContraction.BasisNormalization)
+    all_concrete(KeldyshContraction.ContourMeta)
+    all_concrete(KeldyshContraction.KeldyshContour)
+    all_concrete(KeldyshContraction.KonstantinovPerelContour{Float64})
+    all_concrete(KeldyshContraction.IndexSpace)
+    all_concrete(KeldyshContraction.SymIndex)
+    all_concrete(KeldyshContraction.TensorAtom)
+    all_concrete(KeldyshContraction.FieldAtom)
+    all_concrete(KeldyshContraction.CFieldAtom)
+    all_concrete(KeldyshContraction.KernelAtom)
+    all_concrete(KeldyshContraction.FactorKey)
+    all_concrete(KeldyshContraction.WeightExpr)
+    all_concrete(KeldyshContraction.FieldMonomial)
+    all_concrete(KeldyshContraction.QExpr)
+    all_concrete(KeldyshContraction.Action)
+
+    # Layer 3: Unified Diagram IR & Resummation
+    all_concrete(KeldyshContraction.FieldSpec)
+    all_concrete(KeldyshContraction.PropagatorLineSpec)
+    all_concrete(KeldyshContraction.ExternalLeg)
+    all_concrete(KeldyshContraction.PropagatorEdge)
+    all_concrete(KeldyshContraction.IndexSkeleton)
+    all_concrete(KeldyshContraction.FeynmanGraph)
+    all_concrete(KeldyshContraction.MomentumEdgeFlow)
+    all_concrete(KeldyshContraction.MomentumFlowData)
+    all_concrete(KeldyshContraction.DiagramKey{KeldyshContraction.CoordinateRep})
+    all_concrete(KeldyshContraction.DiagramKey{KeldyshContraction.MomentumRep})
     all_concrete(
-        KeldyshContraction.Diagrams{
-            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson
+        KeldyshContraction.DiagramExpr{
+            KeldyshContraction.MomentumRep,KeldyshContraction.SelfEnergyRole
         },
     )
     all_concrete(
-        KeldyshContraction.CoordinateDressedPropagator{
-            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson
+        KeldyshContraction.DiagramExpr{
+            KeldyshContraction.MomentumRep,KeldyshContraction.EffectiveActionRole
         },
     )
+    all_concrete(KeldyshContraction.NambuSelfEnergy{KeldyshContraction.MomentumRep})
+    all_concrete(KeldyshContraction.PropagatorHandle)
+    all_concrete(KeldyshContraction.ResummedPropagator)
+    all_concrete(KeldyshContraction.PropagatorRule)
+
+    # Layer 4: Kinetics, WignerJet, Contours, Finite-Width & Compilation
+    all_concrete(KeldyshContraction.HomogeneousWignerContext)
+    all_concrete(KeldyshContraction.InhomogeneousWignerContext)
     all_concrete(
-        KeldyshContraction.CoordinateSelfEnergy{
-            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson
-        },
-    )
-    all_concrete(KeldyshContraction.TwoPISelfEnergyDiagram{KeldyshContraction.Boson})
-    all_concrete(
-        KeldyshContraction.NambuTwoPISelfEnergy{
-            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson
-        },
-    )
-    all_concrete(
-        KeldyshContraction.NambuTwoPISelfEnergy{
-            KeldyshContraction.ComplexRationals,KeldyshContraction.Fermion
-        },
-    )
-    all_concrete(KeldyshContraction.VertexDiagram{KeldyshContraction.Boson})
-    all_concrete(
-        KeldyshContraction.EffectiveVertex{
-            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson
-        },
-    )
-    all_concrete(KeldyshContraction.BetheSalpeterDiagram{KeldyshContraction.Boson})
-    all_concrete(
-        KeldyshContraction.BetheSalpeterKernel{
-            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson
+        KeldyshContraction.KineticSelfEnergy{
+            KeldyshContraction.ComplexRationals,
+            KeldyshContraction.Mixed,
+            0,
+            KeldyshContraction.HomogeneousWignerContext,
         },
     )
     all_concrete(
@@ -67,410 +85,38 @@ using ExplicitImports
     )
     all_concrete(KeldyshContraction.SpectralDispersiveTerm{KeldyshContraction.Boson})
     all_concrete(
-        KeldyshContraction.SpectralDispersiveExpression{
-            ComplexF64,
-            KeldyshContraction.Boson,
+        KeldyshContraction.CollisionKernel{
+            KeldyshContraction.ComplexRationals,
+            KeldyshContraction.Mixed,
             0,
             KeldyshContraction.HomogeneousWignerContext,
         },
     )
-    all_concrete(
-        KeldyshContraction.SpectralDispersiveCollision{
-            ComplexF64,
-            KeldyshContraction.Boson,
-            0,
-            KeldyshContraction.HomogeneousWignerContext,
-        },
-    )
-    all_concrete(KeldyshContraction.SpectralLineIdentity{KeldyshContraction.Boson})
-    all_concrete(KeldyshContraction.LorentzianSpectralData{Rational{Int64}})
-    all_concrete(
-        KeldyshContraction.LorentzianSpectralModel{Rational{Int64},KeldyshContraction.Boson}
-    )
-    all_concrete(KeldyshContraction.LorentzianSpectralFactor{KeldyshContraction.Boson})
-    all_concrete(KeldyshContraction.LorentzianSpectralWeight{KeldyshContraction.Boson})
-    all_concrete(KeldyshContraction.LorentzianSpectralReduction{KeldyshContraction.Boson})
-    all_concrete(
-        KeldyshContraction.LorentzianConvolutionReduction{KeldyshContraction.Boson}
-    )
-    all_concrete(KeldyshContraction.LinewidthPower{KeldyshContraction.Boson})
-    all_concrete(KeldyshContraction.WidthAwarePowerCounting{KeldyshContraction.Boson})
-    all_concrete(
-        KeldyshContraction.OccupationLinearization{
-            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson
-        },
-    )
-    all_concrete(
-        KeldyshContraction.LinearizedCollisionKernel{
-            KeldyshContraction.ComplexRationals,
-            KeldyshContraction.Boson,
-            0,
-            KeldyshContraction.HomogeneousWignerContext,
-        },
-    )
-    all_concrete(
-        KeldyshContraction.CollisionMomentProjection{
-            KeldyshContraction.NumberMoment,
-            KeldyshContraction.CollisionKernel{
-                KeldyshContraction.ComplexRationals,
-                KeldyshContraction.Boson,
-                0,
-                KeldyshContraction.HomogeneousWignerContext,
-            },
-        },
-    )
-    all_concrete(
-        KeldyshContraction.OccupationBackground{Rational{Int64},typeof(identity),:pointwise}
-    )
-    all_concrete(KeldyshContraction.MomentumOccupationBackground{Float64,typeof(identity)})
-    all_concrete(
-        KeldyshContraction.OccupationPolynomialIntegrand{
-            KeldyshContraction.ComplexRationals,
-            KeldyshContraction.Boson,
-            Float64,
-            typeof(identity),
-        },
-    )
-    all_concrete(
-        KeldyshContraction.OccupationLinearizationIntegrand{
-            KeldyshContraction.ComplexRationals,
-            KeldyshContraction.Boson,
-            Float64,
-            typeof(identity),
-        },
-    )
-    all_concrete(
-        KeldyshContraction.BackgroundOccupationLinearization{
-            Rational{Int64},KeldyshContraction.Boson
-        },
-    )
-    all_concrete(
-        KeldyshContraction.BackgroundLinearizedCollisionKernel{
-            Rational{Int64},
-            KeldyshContraction.Boson,
-            0,
-            KeldyshContraction.HomogeneousWignerContext,
-        },
-    )
-    all_concrete(
-        KeldyshContraction.LinearizedCollisionIntegrandKernel{
-            Float64,
-            KeldyshContraction.ComplexRationals,
-            KeldyshContraction.Boson,
-            typeof(identity),
-            0,
-            KeldyshContraction.HomogeneousWignerContext,
-        },
-    )
-    all_concrete(
-        KeldyshContraction.SpectralSelfEnergyIntegrandKernel{
-            Float64,
-            KeldyshContraction.ComplexRationals,
-            KeldyshContraction.Boson,
-            typeof(identity),
-            0,
-            KeldyshContraction.HomogeneousWignerContext,
-        },
-    )
-    all_concrete(KeldyshContraction.CollisionProjectionBasis{Tuple{Symbol},Tuple{Symbol}})
-    all_concrete(
-        KeldyshContraction.CollisionPerturbationClosure{Rational{Int64},typeof(identity)}
-    )
-    all_concrete(KeldyshContraction.MomentumPerturbationClosure{Float64,typeof(identity)})
-    all_concrete(
-        KeldyshContraction.ClosedCollisionResponseIntegrand{
-            KeldyshContraction.ComplexRationals,
-            KeldyshContraction.Boson,
-            Float64,
-            typeof(identity),
-            Symbol,
-            Float64,
-            typeof(identity),
-        },
-    )
-    all_concrete(
-        KeldyshContraction.CollisionProjectionFunctional{Rational{Int64},typeof(identity)}
-    )
-    all_concrete(KeldyshContraction.MomentumProjectionFunctional{Float64,typeof(identity)})
-    all_concrete(
-        KeldyshContraction.ProjectedCollisionMatrix{
-            Rational{Int64},Tuple{Symbol},Tuple{Symbol}
-        },
-    )
-    all_concrete(KeldyshContraction.CollectiveModePole{Float64})
-    all_concrete(KeldyshContraction.InhomogeneousWignerContext)
-    all_concrete(KeldyshContraction.WignerPhaseSpaceJet{Float64,Tuple{Float64,Float64}})
-    all_concrete(
-        KeldyshContraction.FrequencyDependentProjectedOperator{
-            Tuple{Symbol},Tuple{Symbol},typeof(identity)
-        },
-    )
-    all_concrete(
-        KeldyshContraction.ExceptionalFrequencyClassification{KeldyshContraction.Boson}
-    )
-
-    all_concrete(KeldyshContraction.ResummedPairResponseValue{ComplexF64})
-    all_concrete(KeldyshContraction.PhysicalPropagatorData{ComplexF64,Float64})
-    all_concrete(
-        KeldyshContraction.PhysicalPropagatorModel{ComplexF64,Float64,typeof(identity)}
-    )
-    all_concrete(KeldyshContraction.PairPolarizationModel{ComplexF64,typeof(identity)})
-    all_concrete(KeldyshContraction.BackgroundField)
-    all_concrete(KeldyshContraction.BackgroundMonomial)
-    all_concrete(
-        KeldyshContraction.BackgroundPolynomial{KeldyshContraction.ComplexRationals}
-    )
-    all_concrete(
-        KeldyshContraction.ShiftedInteractionLagrangian{
-            KeldyshContraction.BackgroundPolynomial{KeldyshContraction.ComplexRationals},
-            KeldyshContraction.Boson,
-        },
-    )
-    all_concrete(KeldyshContraction.TadpoleTerm{KeldyshContraction.Boson})
-    all_concrete(
-        KeldyshContraction.OnePointEOM{
-            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson
-        },
-    )
-    all_concrete(
-        KeldyshContraction.TwoPIOnePointEOM{
-            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson
-        },
-    )
-    all_concrete(
-        KeldyshContraction.MatsubaraKeldyshBlock{KeldyshContraction.Boson,ComplexF64}
-    )
-    all_concrete(
-        KeldyshContraction.MatsubaraKeldyshBlock{
-            KeldyshContraction.Fermion,Matrix{ComplexF64}
-        },
-    )
-    all_concrete(KeldyshContraction._DiagramVertex)
-    all_concrete(KeldyshContraction._DiagramEdge)
-    all_concrete(KeldyshContraction._DiagramGraph)
-    all_concrete(KeldyshContraction.InternalIndex)
-    all_concrete(KeldyshContraction.FlavorPolynomial)
-    all_concrete(KeldyshContraction.KroneckerDelta)
-    all_concrete(KeldyshContraction.LeviCivita)
-    all_concrete(KeldyshContraction.PauliMatrix)
-    all_concrete(KeldyshContraction.IndexMonomial)
-    all_concrete(KeldyshContraction.IndexTensor)
-    all_concrete(KeldyshContraction.FlavorTrace)
-    all_concrete(KeldyshContraction.ONModel)
-    all_concrete(KeldyshContraction.SUNModel)
-    all_concrete(KeldyshContraction.PauliSpinModel)
-    all_concrete(
-        KeldyshContraction.IndexedDiagramTerm{
-            KeldyshContraction.Diagram{KeldyshContraction.Boson},
-            KeldyshContraction.ComplexRationals,
-        },
-    )
-    all_concrete(
-        KeldyshContraction.IndexedDiagrams{
-            KeldyshContraction.Diagram{KeldyshContraction.Boson},
-            KeldyshContraction.ComplexRationals,
-        },
-    )
-    all_concrete(
-        KeldyshContraction.IndexedSelfEnergy{
-            KeldyshContraction.Diagram{KeldyshContraction.Boson},
-            KeldyshContraction.ComplexRationals,
-            KeldyshContraction.Boson,
-        },
-    )
-    all_concrete(
-        KeldyshContraction.IndexedDressedPropagator{
-            KeldyshContraction.Diagram{KeldyshContraction.Boson},
-            KeldyshContraction.ComplexRationals,
-            KeldyshContraction.Boson,
-        },
-    )
-    all_concrete(
-        KeldyshContraction.IndexedTwoPIEffectiveAction{
-            KeldyshContraction.TwoPIDiagram{KeldyshContraction.Boson},
-            KeldyshContraction.ComplexRationals,
-            KeldyshContraction.Boson,
-        },
-    )
-    all_concrete(KeldyshContraction.VertexKernel{typeof(identity),Val{:transfer}})
-    all_concrete(KeldyshContraction.VertexKernel{typeof(identity),Val{4}})
-    all_concrete(KeldyshContraction.VertexKernel{typeof(identity),Val{:vector}})
-    all_concrete(KeldyshContraction.VertexFactor)
-    all_concrete(KeldyshContraction.NonLocalTerm{Rational{Int64},KeldyshContraction.Boson})
-    all_concrete(
-        KeldyshContraction.NonLocalVertex{
-            Rational{Int64},KeldyshContraction.Boson,typeof(identity),Val{:transfer}
-        },
-    )
-    all_concrete(
-        KeldyshContraction.NonLocalFourierContribution{KeldyshContraction.ComplexRationals}
-    )
-    all_concrete(
-        KeldyshContraction.NonLocalFourierDiagrams{
-            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson
-        },
-    )
-    all_concrete(
-        KeldyshContraction.NonLocalFourierDressedPropagator{
-            KeldyshContraction.ComplexRationals,
-            KeldyshContraction.Boson,
-            typeof(identity),
-            Val{:transfer},
-        },
-    )
-    all_concrete(
-        KeldyshContraction.NonLocalFourierSelfEnergy{
-            KeldyshContraction.ComplexRationals,
-            KeldyshContraction.Boson,
-            typeof(identity),
-            Val{:transfer},
-        },
-    )
-    all_concrete(
-        KeldyshContraction.IndexedNonLocalFourierContribution{
-            KeldyshContraction.ComplexRationals
-        },
-    )
-    all_concrete(
-        KeldyshContraction.IndexedNonLocalFourierDiagrams{
-            KeldyshContraction.ComplexRationals,KeldyshContraction.Boson
-        },
-    )
-    all_concrete(
-        KeldyshContraction.IndexedNonLocalFourierDressedPropagator{
-            KeldyshContraction.ComplexRationals,
-            KeldyshContraction.Boson,
-            typeof(identity),
-            Val{:transfer},
-        },
-    )
-    all_concrete(
-        KeldyshContraction.IndexedNonLocalFourierSelfEnergy{
-            KeldyshContraction.ComplexRationals,
-            KeldyshContraction.Boson,
-            typeof(identity),
-            Val{:transfer},
-        },
-    )
-    all_concrete(KeldyshContraction.FixedFrequency{Float64})
-    all_concrete(KeldyshContraction.IntegrateExternal)
-
-    # v0.2 / CAS expression-first Keldysh algebra types (backed by ExactCoefficients.Coeff)
-    all_concrete(KeldyshContraction.Coeff)
-    all_concrete(KeldyshContraction.IndexSpace)
-    all_concrete(KeldyshContraction.SymIndex)
-    all_concrete(KeldyshContraction.Delta)
-    all_concrete(KeldyshContraction.Metric)
-    all_concrete(KeldyshContraction.Epsilon)
-    all_concrete(KeldyshContraction.Pauli)
-    all_concrete(KeldyshContraction.SUNGenerator)
-    all_concrete(KeldyshContraction.MomVec)
-    all_concrete(KeldyshContraction.MomDot)
-    all_concrete(KeldyshContraction.TensorAtom)
-    all_concrete(KeldyshContraction.TensorExpr)
-    all_concrete(KeldyshContraction.BranchId)
-    all_concrete(KeldyshContraction.Mat2{KeldyshContraction.Coeff})
-    all_concrete(KeldyshContraction.BasisNormalization)
-    all_concrete(KeldyshContraction.ContourMeta)
-    all_concrete(KeldyshContraction.FloquetContour{Float64})
-    all_concrete(KeldyshContraction.CoordExpr)
-    all_concrete(KeldyshContraction.Kernel)
-    all_concrete(KeldyshContraction.KernelAtom)
-    all_concrete(KeldyshContraction.CFieldFamily)
-    all_concrete(KeldyshContraction.CFieldAtom)
-    all_concrete(KeldyshContraction.FieldAtom)
-    all_concrete(KeldyshContraction.FactorKey)
-    all_concrete(KeldyshContraction.WeightExpr)
-    all_concrete(KeldyshContraction.FieldMonomial)
-    all_concrete(KeldyshContraction.QExpr)
-    all_concrete(KeldyshContraction.Action)
-    all_concrete(KeldyshContraction.ContractionContext)
-    all_concrete(KeldyshContraction.LoweredVertexTerm)
-    all_concrete(KeldyshContraction.LoweredAction)
-    all_concrete(KeldyshContraction.WeightedFourierDiagrams{KeldyshContraction.Mixed})
-    all_concrete(KeldyshContraction.SymbolicTwoPIDiagram{KeldyshContraction.Mixed})
-    all_concrete(KeldyshContraction.SymbolicTwoPIAction{KeldyshContraction.Mixed})
-    all_concrete(KeldyshContraction.SymbolicTwoPISelfEnergy{KeldyshContraction.Mixed})
-    all_concrete(KeldyshContraction.SymbolicNambuSelfEnergy{KeldyshContraction.Mixed})
-
-    # Phase 2 Unified Diagram IR & Resummation
-    all_concrete(KeldyshContraction.FieldSpec)
-    all_concrete(KeldyshContraction.PropagatorLineSpec)
-    all_concrete(KeldyshContraction.ExternalLeg)
-    all_concrete(KeldyshContraction.PropagatorEdge)
-    all_concrete(KeldyshContraction.IndexSkeleton)
-    all_concrete(KeldyshContraction.FeynmanGraph)
-    all_concrete(KeldyshContraction.MomentumEdgeFlow)
-    all_concrete(KeldyshContraction.MomentumFlowData)
-    all_concrete(KeldyshContraction.DiagramKey{KeldyshContraction.CoordinateRep})
-    all_concrete(KeldyshContraction.DiagramKey{KeldyshContraction.MomentumRep})
-    all_concrete(KeldyshContraction.ResummedLineDef)
-    all_concrete(
-        KeldyshContraction.DiagramExpr{
-            KeldyshContraction.MomentumRep,KeldyshContraction.SelfEnergyRole
-        },
-    )
-    all_concrete(KeldyshContraction.PropagatorRule)
-    all_concrete(KeldyshContraction.PropagatorHandle)
-    all_concrete(KeldyshContraction.ResummedPropagator)
-
-    # v0.2 open protocols & Phase 3 kinetics/contours/compilation
-    all_concrete(KeldyshContraction.PointwiseBackground)
-    all_concrete(KeldyshContraction.MomentumBackground)
-    all_concrete(KeldyshContraction.Quasiparticle)
     all_concrete(KeldyshContraction.Lorentzian{Float64,Float64,Float64})
-    all_concrete(KeldyshContraction.MultiPole{Float64,Float64,Matrix{ComplexF64}})
-    all_concrete(KeldyshContraction.TabulatedSpectral{Float64,Float64})
+    all_concrete(KeldyshContraction.Quasiparticle)
+    all_concrete(KeldyshContraction.MomentumGrid{1,Float64})
+    all_concrete(KeldyshContraction.WignerJet{1,Float64,Float64,Nothing,Nothing})
     all_concrete(
-        KeldyshContraction.SelfConsistentSpectral{
-            KeldyshContraction.Lorentzian{Float64,Float64,Float64},typeof(identity)
+        KeldyshContraction.WignerJet{
+            2,Matrix{Float64},Tuple{Matrix{Float64},Matrix{Float64}},Matrix{Matrix{Float64}},Nothing
         },
     )
-    all_concrete(KeldyshContraction.ExactDeltaFrequency)
-    all_concrete(KeldyshContraction.AnalyticPoleFrequency)
-    all_concrete(KeldyshContraction.AnalyticCustomFrequency)
-    all_concrete(KeldyshContraction.NumericQuadratureFrequency)
-    all_concrete(KeldyshContraction.MomentumGrid{1,Float64})
-    all_concrete(KeldyshContraction.MomentumQuadrature{1,Float64})
-    all_concrete(KeldyshContraction.KeldyshContour)
-    all_concrete(KeldyshContraction.KonstantinovPerelContour{Float64})
     all_concrete(KeldyshContraction.KeldyshStorage{Matrix{ComplexF64}})
     all_concrete(KeldyshContraction.KPStorage{Matrix{ComplexF64}})
-    all_concrete(KeldyshContraction.OTOCStorage{2,Matrix{ComplexF64}})
     all_concrete(
         KeldyshContraction.ContourBlock{
             KeldyshContraction.KeldyshContour,
-            KeldyshContraction.Fermion,
+            KeldyshContraction.Boson,
             KeldyshContraction.KeldyshStorage{Matrix{ComplexF64}},
         },
     )
-    all_concrete(
-        KeldyshContraction.ContourBlock{
-            KeldyshContraction.KonstantinovPerelContour{Float64},
-            KeldyshContraction.Fermion,
-            KeldyshContraction.KPStorage{Matrix{ComplexF64}},
-        },
-    )
     all_concrete(KeldyshContraction.ContourGrid{KeldyshContraction.KeldyshContour,Float64})
-    all_concrete(
-        KeldyshContraction.ContourGrid{
-            KeldyshContraction.KonstantinovPerelContour{Float64},Float64
-        },
-    )
-    all_concrete(KeldyshContraction.CompiledEdgeOp)
-    all_concrete(KeldyshContraction.CompiledCoeffTerm)
-    all_concrete(KeldyshContraction.CompiledTermOp)
-    all_concrete(KeldyshContraction.CompiledPlan{typeof(identity)})
-    all_concrete(
-        KeldyshContraction.CompiledCollision{
-            1,Float64,KeldyshContraction.Boson,typeof(identity),NamedTuple{(),Tuple{}}
-        },
-    )
     all_concrete(
         KeldyshContraction.CompiledContourSelfEnergy{
             KeldyshContraction.KeldyshContour,Float64,NamedTuple{(),Tuple{}}
         },
     )
+
     # Layer 5: Unified Display Projection Trait & Rendered wrapper
     all_concrete(KeldyshContraction.Rendered{:svg})
     all_concrete(KeldyshContraction.DisplayWeight)
@@ -509,17 +155,11 @@ end
 
 @testset "ExplicitImports" begin
     allow_unanalyzable = (
-        KeldyshContraction.Regularisation,
-        KeldyshContraction.PropagatorType,
+        KeldyshContraction.Regularization,
         KeldyshContraction.KeldyshIndex,
         KeldyshContraction.Orientation,
         KeldyshContraction.IndexKind,
         KeldyshContraction.FieldStatistics,
-        KeldyshContraction.KeldyshBasis,
-        KeldyshContraction.PhysicalComponent,
-        KeldyshContraction.PairingKind,
-        KeldyshContraction.TadpoleKind,
-        KeldyshContraction.ContourBranch,
         KeldyshContraction.BranchKind,
         KeldyshContraction.IndexVariance,
         KeldyshContraction.MetricKind,

@@ -170,7 +170,7 @@ end
     @kernels V W ...
     @kernels V::Symmetric W::Retarded ...
 
-Declare symbolic interaction [`Kernel`](@ref) bindings.
+Declare symbolic interaction `Kernel` bindings.
 """
 macro kernels(ks...)
     defs = map(ks) do k
@@ -668,7 +668,7 @@ end
 """
 Concrete frontend quantum field atom carrying statistics, field kind tag, self-conjugacy,
 U(1) charge, orientation, unified [`BranchId`](@ref), symbolic internal/Lorentz indices,
-spacetime coordinate, Trotter regularisation, and fixed + indexed coordinate derivatives.
+spacetime coordinate, Trotter regularization, and fixed + indexed coordinate derivatives.
 """
 struct FieldAtom
     name::Symbol
@@ -681,7 +681,7 @@ struct FieldAtom
     branch::BranchId
     indices::Vector{SymIndex}
     coord::CoordExpr
-    reg::Regularisation.T
+    reg::Regularization.T
     deriv::DerivativeMultiIndex
     indexed_derivs::Vector{SymIndex}
 end
@@ -692,7 +692,7 @@ function field_atom(
     branch::BranchId=UNBRANCHED_BRANCH,
     indices::Vector{SymIndex}=SymIndex[],
     coord::CoordExpr=LOCAL_COORD,
-    reg::Regularisation.T=Regularisation.Zero,
+    reg::Regularization.T=Regularization.Zero,
     deriv::DerivativeMultiIndex=DerivativeMultiIndex(),
     indexed_derivs::Vector{SymIndex}=SymIndex[],
 )::FieldAtom
@@ -719,7 +719,7 @@ function field_atom(
     f::Field;
     indices::Vector{SymIndex}=SymIndex[],
     coord::CoordExpr=LOCAL_COORD,
-    reg::Regularisation.T=regularisation(f),
+    reg::Regularization.T=regularization(f),
 )::FieldAtom
     fam = field_family(f)
     return FieldAtom(
@@ -758,7 +758,7 @@ function reconstruct_atom(
     branch::BranchId=a.branch,
     indices::Vector{SymIndex}=copy(a.indices),
     coord::CoordExpr=a.coord,
-    reg::Regularisation.T=a.reg,
+    reg::Regularization.T=a.reg,
     deriv::DerivativeMultiIndex=a.deriv,
     indexed_derivs::Vector{SymIndex}=copy(a.indexed_derivs),
 )::FieldAtom
@@ -901,7 +901,7 @@ function Base.adjoint(f::Field{S})::Field{S} where {S<:Statistics}
             orientation(b),
             dual_k,
             position(b),
-            regularisation(b),
+            regularization(b),
             b.derivative,
         )
     end
@@ -988,13 +988,13 @@ function Base.getindex(a::FieldAtom, ::typeof(-), idxs::SymIndex...)
     return reconstruct_atom(a; branch=Backward, indices=vcat(a.indices, SymIndex[idxs...]))
 end
 
-# Calling `(...)` binds spacetime coordinates and/or Trotter regularisation.
+# Calling `(...)` binds spacetime coordinates and/or Trotter regularization.
 (f::FieldFamily)(c::CoordExpr) = field_atom(f; coord=c)
-(f::FieldFamily)(r::Regularisation.T) = field_atom(f; reg=r)
-(f::FieldFamily)(c::CoordExpr, r::Regularisation.T) = field_atom(f; coord=c, reg=r)
+(f::FieldFamily)(r::Regularization.T) = field_atom(f; reg=r)
+(f::FieldFamily)(c::CoordExpr, r::Regularization.T) = field_atom(f; coord=c, reg=r)
 (a::FieldAtom)(c::CoordExpr) = reconstruct_atom(a; coord=c)
-(a::FieldAtom)(r::Regularisation.T) = reconstruct_atom(a; reg=r)
-(a::FieldAtom)(c::CoordExpr, r::Regularisation.T) = reconstruct_atom(a; coord=c, reg=r)
+(a::FieldAtom)(r::Regularization.T) = reconstruct_atom(a; reg=r)
+(a::FieldAtom)(c::CoordExpr, r::Regularization.T) = reconstruct_atom(a; coord=c, reg=r)
 
 function Base.show(io::IO, a::FieldAtom)
     for axis in derivative_axes(a.deriv)
@@ -1035,9 +1035,9 @@ function Base.show(io::IO, a::FieldAtom)
         show(io, a.coord)
         write(io, ")")
     end
-    if a.reg === Regularisation.Plus
+    if a.reg === Regularization.Plus
         write(io, "⁺")
-    elseif a.reg === Regularisation.Minus
+    elseif a.reg === Regularization.Minus
         write(io, "⁻")
     end
     a.orientation === Orientation.Barred && write(io, ")")

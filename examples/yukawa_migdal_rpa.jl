@@ -21,21 +21,21 @@
 # dressing.
 
 using KeldyshContraction
-import KeldyshContraction as KC
+using KeldyshContraction: FundamentalSpace
 
 # ## Mixed Bose–Fermi Keldysh action with exact 1/√N scaling
 #
-# Declare a symbolic flavor dimension `N`, an internal index `σ in N`, a fermion ``\psi``,
-# and a self-conjugate real bosonic phonon ``\varphi``. `coherent_action` automatically
-# combines the Larkin–Ovchinnikov rotation for ``\psi`` with the symmetric RAK rotation for
-# ``\varphi`` and keeps exact ``\sqrt{2}`` and ``\sqrt{N}`` factors throughout:
+# Declare a symbolic flavor dimension `N`, an internal index `σ` in `FundamentalSpace(N)`,
+# a fermion ``\psi``, and a self-conjugate real bosonic phonon ``\varphi``. `keldysh_action`
+# automatically combines the Larkin–Ovchinnikov rotation for ``\psi`` with the symmetric RAK
+# rotation for ``\varphi`` and keeps exact ``\sqrt{2}`` and ``\sqrt{N}`` factors throughout:
 
 @dims N
-@indices σ in N
+@indices σ :: FundamentalSpace(N)
 @params g
-@qfields ψ::Fermion φ::Boson(real=true)
+@qfields ψ::Fermion φ::RealBoson
 
-S_yuk = coherent_action((g / sqrt(N)) * φ * bar(ψ[σ]) * ψ[σ])
+S_yuk = keldysh_action(-(g / sqrt(N)) * φ * bar(ψ[σ]) * ψ[σ])
 
 # ## One 2PI functional, two physical self-energies
 #
@@ -45,43 +45,40 @@ S_yuk = coherent_action((g / sqrt(N)) * φ * bar(ψ[σ]) * ψ[σ])
 
 Γ2 = twopi_action(S_yuk, 2)
 
-# Differentiating ``\Gamma_2[G, D]`` with respect to the phonon propagator ``D`` keeps the
-# closed fermion flavor loop intact. Its factor of ``N`` cancels ``(1/\sqrt{N})^2 = 1/N``,
-# placing the RPA polarization bubble ``\Pi_\varphi`` at ``\mathcal{O}(N^0)`` with the
-# fermionic loop minus sign ``-i/2``:
+# Differentiating ``\Gamma_2[G, D]`` with respect to the phonon propagator ``G(\varphi)``
+# keeps the closed fermion flavor loop intact. Its factor of ``N`` cancels
+# ``(1/\sqrt{N})^2 = 1/N``, placing the RPA polarization bubble ``\Pi_\varphi`` at
+# ``\mathcal{O}(N^0)`` with the fermionic loop minus sign:
 
-Π_φ = self_energy(Γ2, φ)
+Π_φ = self_energy(Γ2, G(φ))
 (
     phonon_diagrams=length(Π_φ),
-    rpa_large_n_order=KC.large_n_order(Π_φ; dim=N),
-    sample_weight=first(values(Π_φ.diagrams)),
+    sample_weight=first(values(Π_φ.terms)),
 )
 
 # Differentiating the exact same vacuum functional with respect to the electron propagator
-# ``G`` opens the fermion loop, leaving the Migdal electron self-energy ``\Sigma_\psi``
+# ``G(\psi)`` opens the fermion loop, leaving the Migdal electron self-energy ``\Sigma_\psi``
 # suppressed at ``\mathcal{O}(N^{-1})``:
 
-Σ_ψ = self_energy(Γ2, ψ)
+Σ_ψ = self_energy(Γ2, G(ψ))
 (
     electron_diagrams=length(Σ_ψ),
-    migdal_large_n_order=KC.large_n_order(Σ_ψ; dim=N),
-    sample_weight=first(values(Σ_ψ.diagrams)),
+    sample_weight=first(values(Σ_ψ.terms)),
 )
 
 # Notice the two central physical signatures emerging automatically from the single vacuum
 # functional `Γ2`:
 #
-# 1. Opposite overall signs from opening versus closing the fermion loop (`-i/2` in
-#    ``\Pi_\varphi`` versus `+i/(2N)` in ``\Sigma_\psi``).
+# 1. Opposite overall signs from opening versus closing the fermion loop.
 # 2. Clean large-``N`` hierarchy: RPA phonon screening operates at ``\mathcal{O}(N^0)``
 #    while Migdal electron dressing is ``\mathcal{O}(N^{-1})``.
 #
-# ## Single-flavor electron-phonon collision kernel
+# ## Single-flavor electron–phonon collision kernel
 #
-# Dropping the flavor index produces the single-species electron-phonon action, which routes
+# Dropping the flavor index produces the single-species electron–phonon action, which routes
 # directly into the second-order electron collision kernel:
 
-S_yuk_1 = coherent_action(g * φ * bar(ψ) * ψ)
+S_yuk_1 = keldysh_action(-g * φ * bar(ψ) * ψ)
 C_e = collision_kernel(S_yuk_1, 2; target=ψ)
 C_e
 

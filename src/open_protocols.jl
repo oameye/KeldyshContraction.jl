@@ -524,43 +524,7 @@ function linearize(
     )
 end
 
-# Extend `collision_kernel(S::QExpr, order; spectral=...)` cleanly with zero type instability
-function _collision_kernel_from_qexpr(
-    S::QExpr, O::Int, target, resolved_only::Bool, ::Nothing
-)
-    G = _lower_to_coordinate_propagator(S, O; target)
-    GF = fourier_transform(G)
-    ΣF = SelfEnergy(GF)
-    ΣW = wigner_transform(ΣF; gradient_order=Val(0))
-    KΣ = kinetic_expression(ΣW)
-    I = off_shell_collision(KΣ)
-    SD = spectral_dispersive(I)
-    R = reduce_frequencies(SD)
-    if resolved_only
-        occ = reduce_occupations(R)
-        q = quotient_momenta(occ)
-        return collision_kernel(q)
-    end
-    return collision_kernel(R)
-end
-
-function _collision_kernel_from_qexpr(
-    S::QExpr, O::Int, target, resolved_only::Bool, ::Type{<:AbstractSpectralModel}
-)
-    resolved_only && throw(
-        ArgumentError(
-            "resolved_only=true is only supported for quasiparticle collision_kernel (spectral=nothing)",
-        ),
-    )
-    G = _lower_to_coordinate_propagator(S, O; target)
-    GF = fourier_transform(G)
-    ΣF = SelfEnergy(GF)
-    ΣW = wigner_transform(ΣF; gradient_order=Val(0))
-    KΣ = kinetic_expression(ΣW)
-    I = off_shell_collision(KΣ)
-    SD = spectral_dispersive(I)
-    return finite_width_frequency_collision(SD)
-end
-
-# Note: ContourBlock (with contour-specific KeldyshStorage/KPStorage/OTOCStorage) is in
+# Note: `collision_kernel(S::QExpr, order; ...)` is defined directly on `DiagramExpr` in
+# `src/kinetics/cas_kinetics.jl`.
+# ContourBlock (with contour-specific KeldyshStorage/KPStorage) is in
 # `src/contours/contour_core.jl`, and scalar/matrix WignerJet is in `src/kinetics/wigner_jet.jl`.

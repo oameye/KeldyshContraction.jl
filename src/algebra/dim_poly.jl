@@ -39,7 +39,6 @@ function to_complex_rational(c::Coeff)::ComplexRationals
         if z isa ExactCoefficients.GaussianRational
             return ComplexRationals(Rational{Int64}(real(z)), Rational{Int64}(imag(z)))
         end
-        return _to_complex_rational(z)
     end
     return throw(
         ArgumentError("cannot convert irrational/symbolic Coeff $(c) to ComplexRationals")

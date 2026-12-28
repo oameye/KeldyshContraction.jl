@@ -199,13 +199,16 @@ end
 
 @inline _jet_neg(::Nothing) = nothing
 @inline _jet_neg(x::Number) = -x
-@inline _jet_neg(x::AbstractMatrix) = -x
+@inline _jet_neg(x::AbstractMatrix{<:Number}) = -x
+@inline _jet_neg(x::AbstractMatrix{<:AbstractMatrix}) = map(_jet_neg, x)
 @inline _jet_neg(x::Tuple) = map(_jet_neg, x)
 @inline _jet_neg(x::AbstractVector) = map(_jet_neg, x)
 
 @inline _jet_add(::Nothing, ::Nothing) = nothing
 @inline _jet_add(a::Number, b::Number) = a + b
-@inline _jet_add(a::AbstractMatrix, b::AbstractMatrix) = a + b
+@inline _jet_add(a::AbstractMatrix{<:Number}, b::AbstractMatrix{<:Number}) = a + b
+@inline _jet_add(a::AbstractMatrix{<:AbstractMatrix}, b::AbstractMatrix{<:AbstractMatrix}) =
+    map(_jet_add, a, b)
 @inline _jet_add(a::NTuple{N,Any}, b::NTuple{N,Any}) where {N} = map(_jet_add, a, b)
 @inline function _jet_add(a::Tuple, b::Tuple)
     throw(
@@ -225,7 +228,9 @@ end
 
 @inline _jet_sub(::Nothing, ::Nothing) = nothing
 @inline _jet_sub(a::Number, b::Number) = a - b
-@inline _jet_sub(a::AbstractMatrix, b::AbstractMatrix) = a - b
+@inline _jet_sub(a::AbstractMatrix{<:Number}, b::AbstractMatrix{<:Number}) = a - b
+@inline _jet_sub(a::AbstractMatrix{<:AbstractMatrix}, b::AbstractMatrix{<:AbstractMatrix}) =
+    map(_jet_sub, a, b)
 @inline _jet_sub(a::NTuple{N,Any}, b::NTuple{N,Any}) where {N} = map(_jet_sub, a, b)
 @inline function _jet_sub(a::Tuple, b::Tuple)
     throw(
@@ -245,62 +250,81 @@ end
 
 @inline _jet_lmul(_c, ::Nothing) = nothing
 @inline _jet_lmul(c, x::Number) = c * x
-@inline _jet_lmul(c, x::AbstractMatrix) = c * x
+@inline _jet_lmul(c, x::AbstractMatrix{<:Number}) = c * x
+@inline _jet_lmul(c, x::AbstractMatrix{<:AbstractMatrix}) = map(v -> _jet_lmul(c, v), x)
 @inline _jet_lmul(c, x::Tuple) = map(v -> _jet_lmul(c, v), x)
 @inline _jet_lmul(c, x::AbstractVector) = map(v -> _jet_lmul(c, v), x)
 
 @inline _jet_rmul(::Nothing, _c) = nothing
 @inline _jet_rmul(x::Number, c) = x * c
-@inline _jet_rmul(x::AbstractMatrix, c) = x * c
+@inline _jet_rmul(x::AbstractMatrix{<:Number}, c) = x * c
+@inline _jet_rmul(x::AbstractMatrix{<:AbstractMatrix}, c) = map(v -> _jet_rmul(v, c), x)
 @inline _jet_rmul(x::Tuple, c) = map(v -> _jet_rmul(v, c), x)
 @inline _jet_rmul(x::AbstractVector, c) = map(v -> _jet_rmul(v, c), x)
 
 @inline _jet_sandwich(_L, ::Nothing, _R) = nothing
 @inline _jet_sandwich(L, x::Number, R) = L * x * R
-@inline _jet_sandwich(L, x::AbstractMatrix, R) = L * x * R
+@inline _jet_sandwich(L, x::AbstractMatrix{<:Number}, R) = L * x * R
+@inline _jet_sandwich(L, x::AbstractMatrix{<:AbstractMatrix}, R) =
+    map(v -> _jet_sandwich(L, v, R), x)
 @inline _jet_sandwich(L, x::Tuple, R) = map(v -> _jet_sandwich(L, v, R), x)
 @inline _jet_sandwich(L, x::AbstractVector, R) = map(v -> _jet_sandwich(L, v, R), x)
 
 @inline _jet_div(::Nothing, _c) = nothing
 @inline _jet_div(x::Number, c::Number) = x / c
-@inline _jet_div(x::AbstractMatrix, c::Number) = x / c
+@inline _jet_div(x::AbstractMatrix{<:Number}, c::Number) = x / c
+@inline _jet_div(x::AbstractMatrix{<:AbstractMatrix}, c::Number) =
+    map(v -> _jet_div(v, c), x)
 @inline _jet_div(x::Tuple, c::Number) = map(v -> _jet_div(v, c), x)
 @inline _jet_div(x::AbstractVector, c::Number) = map(v -> _jet_div(v, c), x)
 
 @inline _jet_zero(::Nothing) = nothing
 @inline _jet_zero(x::Number) = zero(x)
-@inline _jet_zero(x::AbstractMatrix) = zero(x)
+@inline _jet_zero(x::AbstractMatrix{<:Number}) = zero(x)
+@inline _jet_zero(x::AbstractMatrix{<:AbstractMatrix}) = map(_jet_zero, x)
 @inline _jet_zero(x::Tuple) = map(_jet_zero, x)
 @inline _jet_zero(x::AbstractVector) = map(_jet_zero, x)
 
 @inline _jet_real(::Nothing) = nothing
 @inline _jet_real(x::Number) = real(x)
-@inline _jet_real(x::AbstractMatrix) = real(x)
+@inline _jet_real(x::AbstractMatrix{<:Number}) = real(x)
+@inline _jet_real(x::AbstractMatrix{<:AbstractMatrix}) = map(_jet_real, x)
 @inline _jet_real(x::Tuple) = map(_jet_real, x)
 @inline _jet_real(x::AbstractVector) = map(_jet_real, x)
 
 @inline _jet_imag(::Nothing) = nothing
 @inline _jet_imag(x::Number) = imag(x)
-@inline _jet_imag(x::AbstractMatrix) = imag(x)
+@inline _jet_imag(x::AbstractMatrix{<:Number}) = imag(x)
+@inline _jet_imag(x::AbstractMatrix{<:AbstractMatrix}) = map(_jet_imag, x)
 @inline _jet_imag(x::Tuple) = map(_jet_imag, x)
 @inline _jet_imag(x::AbstractVector) = map(_jet_imag, x)
 
 @inline _jet_conj(::Nothing) = nothing
 @inline _jet_conj(x::Number) = conj(x)
-@inline _jet_conj(x::AbstractMatrix) = conj(x)
+@inline _jet_conj(x::AbstractMatrix{<:Number}) = conj(x)
+@inline _jet_conj(x::AbstractMatrix{<:AbstractMatrix}) = map(_jet_conj, x)
 @inline _jet_conj(x::Tuple) = map(_jet_conj, x)
 @inline _jet_conj(x::AbstractVector) = map(_jet_conj, x)
 
 @inline _jet_adjoint(::Nothing) = nothing
 @inline _jet_adjoint(x::Number) = conj(x)
-@inline _jet_adjoint(x::AbstractMatrix) = Matrix(x')
+@inline _jet_adjoint(x::AbstractMatrix{<:Number}) = Matrix(x')
+@inline _jet_adjoint(x::AbstractMatrix{<:AbstractMatrix}) = map(_jet_adjoint, x)
 @inline _jet_adjoint(x::Tuple) = map(_jet_adjoint, x)
 @inline _jet_adjoint(x::AbstractVector) = map(_jet_adjoint, x)
 
 @inline _jet_isapprox(::Nothing, ::Nothing; kwargs...) = true
 @inline _jet_isapprox(a::Number, b::Number; kwargs...) = isapprox(a, b; kwargs...)
-@inline function _jet_isapprox(a::AbstractMatrix, b::AbstractMatrix; kwargs...)
+@inline function _jet_isapprox(
+    a::AbstractMatrix{<:Number}, b::AbstractMatrix{<:Number}; kwargs...
+)
     return isapprox(a, b; kwargs...)
+end
+@inline function _jet_isapprox(
+    a::AbstractMatrix{<:AbstractMatrix}, b::AbstractMatrix{<:AbstractMatrix}; kwargs...
+)
+    size(a) == size(b) || return false
+    return all(i -> _jet_isapprox(a[i], b[i]; kwargs...), eachindex(a))
 end
 @inline function _jet_isapprox(a::Tuple, b::Tuple; kwargs...)
     length(a) == length(b) || return false
@@ -458,22 +482,48 @@ function Base.:*(a::WignerJet{1}, b::WignerJet{1})
         sig,
     )
 end
+@inline _jet_outer_prod(a::Union{Number,AbstractMatrix}, b::Union{Number,AbstractMatrix}) = a * b
+function _jet_outer_prod(a::NTuple{N,Any}, b::NTuple{N,Any}) where {N}
+    return [a[i] * b[j] for i in 1:N, j in 1:N]
+end
+function _jet_outer_prod(a::AbstractVector, b::AbstractVector)
+    length(a) == length(b) || throw(DimensionMismatch("gradient lengths must match"))
+    return [a[i] * b[j] for i in eachindex(a), j in eachindex(b)]
+end
+
+# Transposed outer product: entry (μ, ν) is a[ν] * b[μ] (needed for mixed ∂_{X_μ} ∂_{p_ν} product rule).
+@inline _jet_outer_prod_T(a::Union{Number,AbstractMatrix}, b::Union{Number,AbstractMatrix}) = a * b
+function _jet_outer_prod_T(a::NTuple{N,Any}, b::NTuple{N,Any}) where {N}
+    return [a[j] * b[i] for i in 1:N, j in 1:N]
+end
+function _jet_outer_prod_T(a::AbstractVector, b::AbstractVector)
+    length(a) == length(b) || throw(DimensionMismatch("gradient lengths must match"))
+    return [a[j] * b[i] for i in eachindex(a), j in eachindex(b)]
+end
+
 function Base.:*(a::WignerJet{2}, b::WignerJet{2})
     sig = _merge_signatures(a.signature, b.signature)
     dX = _jet_add(_jet_lmul(a.value, b.dX), _jet_rmul(a.dX, b.value))
     dp = _jet_add(_jet_lmul(a.value, b.dp), _jet_rmul(a.dp, b.value))
-    # 1D or scalar/matrix 2nd-order product rule: d2(A*B) = A*B'' + 2 A'*B' + A''*B
+    # Exact 2nd-order product rule for 1D and multi-D scalar/matrix jets:
+    # ∂_μ ∂_ν (A B) = A (∂_μ ∂_ν B) + (∂_μ ∂_ν A) B + (∂_μ A)(∂_ν B) + (∂_ν A)(∂_μ B)
+    op_XX = _jet_outer_prod(a.dX, b.dX)
+    op_XX_sym = op_XX isa AbstractMatrix && !(a.dX isa AbstractMatrix) ?
+        _jet_add(op_XX, permutedims(op_XX)) : _jet_lmul(2, op_XX)
     d2XX = _jet_add(
         _jet_add(_jet_lmul(a.value, b.d2XX), _jet_rmul(a.d2XX, b.value)),
-        _jet_lmul(2, a.dX * b.dX),
+        op_XX_sym,
     )
     d2Xp = _jet_add(
         _jet_add(_jet_lmul(a.value, b.d2Xp), _jet_rmul(a.d2Xp, b.value)),
-        _jet_add(a.dX * b.dp, a.dp * b.dX),
+        _jet_add(_jet_outer_prod(a.dX, b.dp), _jet_outer_prod_T(a.dp, b.dX)),
     )
+    op_pp = _jet_outer_prod(a.dp, b.dp)
+    op_pp_sym = op_pp isa AbstractMatrix && !(a.dp isa AbstractMatrix) ?
+        _jet_add(op_pp, permutedims(op_pp)) : _jet_lmul(2, op_pp)
     d2pp = _jet_add(
         _jet_add(_jet_lmul(a.value, b.d2pp), _jet_rmul(a.d2pp, b.value)),
-        _jet_lmul(2, a.dp * b.dp),
+        op_pp_sym,
     )
     return _rebuild_jet(Val(2), a.value * b.value, dX, dp, d2XX, d2Xp, d2pp, sig)
 end
@@ -521,6 +571,29 @@ function Base.inv(a::WignerJet{1})
         a.signature,
     )
 end
+function Base.inv(a::WignerJet{2})
+    iv = inv(a.value)
+    neg_iv = -iv
+    dX_inv = _jet_sandwich(neg_iv, a.dX, iv)
+    dp_inv = _jet_sandwich(neg_iv, a.dp, iv)
+    # Exact 2nd derivative of A⁻¹ (matrix-safe):
+    # ∂_μ ∂_ν (A⁻¹) = -A⁻¹ (∂_μ ∂_ν A) A⁻¹ - (∂_μ A⁻¹)(∂_ν A) A⁻¹ - (∂_ν A⁻¹)(∂_μ A) A⁻¹
+    a_dX_iv = _jet_rmul(a.dX, iv)
+    a_dp_iv = _jet_rmul(a.dp, iv)
+    t_XX = _jet_outer_prod(dX_inv, a_dX_iv)
+    t_XX_sym = t_XX isa AbstractMatrix && !(dX_inv isa AbstractMatrix) ?
+        _jet_add(t_XX, permutedims(t_XX)) : _jet_lmul(2, t_XX)
+    d2XX = _jet_sub(_jet_sandwich(neg_iv, a.d2XX, iv), t_XX_sym)
+    d2Xp = _jet_sub(
+        _jet_sandwich(neg_iv, a.d2Xp, iv),
+        _jet_add(_jet_outer_prod(dX_inv, a_dp_iv), _jet_outer_prod_T(dp_inv, a_dX_iv)),
+    )
+    t_pp = _jet_outer_prod(dp_inv, a_dp_iv)
+    t_pp_sym = t_pp isa AbstractMatrix && !(dp_inv isa AbstractMatrix) ?
+        _jet_add(t_pp, permutedims(t_pp)) : _jet_lmul(2, t_pp)
+    d2pp = _jet_sub(_jet_sandwich(neg_iv, a.d2pp, iv), t_pp_sym)
+    return _rebuild_jet(Val(2), iv, dX_inv, dp_inv, d2XX, d2Xp, d2pp, a.signature)
+end
 
 function Base.:/(a::WignerJet{O}, c::Number) where {O}
     return _rebuild_jet(
@@ -536,7 +609,7 @@ function Base.:/(a::WignerJet{O}, c::Number) where {O}
 end
 Base.:/(c::Number, a::WignerJet) = c * inv(a)
 Base.:/(a::WignerJet, b::WignerJet) = a * inv(b)
-Base.abs2(a::WignerJet) = real(a * conj(a))
+Base.abs2(a::WignerJet) = a.value isa AbstractMatrix ? hermitian_part(a * a') : real(a * conj(a))
 function Base.:^(a::WignerJet, n::Integer)
     n == 0 && return one(a)
     n < 0 && return inv(a)^(-n)
@@ -739,9 +812,33 @@ function poisson_bracket(A::WignerJet, B::WignerJet; signature=nothing)
     return moyal_poisson_bracket(A, B; signature=signature)
 end
 
-function _moyal_second_order(A::WignerJet{2}, B::WignerJet{2})
-    # (1/2) * (i/2)^2 * (∂_X^2 A ∂_p^2 B - 2 ∂_X ∂_p A ∂_X ∂_p B + ∂_p^2 A ∂_X^2 B)
-    return (-1 // 8) * (A.d2XX * B.d2pp - 2 * A.d2Xp * B.d2Xp + A.d2pp * B.d2XX)
+function _moyal_second_order(A::WignerJet{2}, B::WignerJet{2}, sig)
+    # Exact 2nd-order Moyal term:
+    # (-1/8) * Σ_{μ,ν} η_μ η_ν [ (∂_{X^μ} ∂_{X^ν} A)(∂_{p^μ} ∂_{p^ν} B)
+    #                          - 2 (∂_{X^μ} ∂_{p^ν} A)(∂_{p^μ} ∂_{X^ν} B)
+    #                          + (∂_{p^μ} ∂_{p^ν} A)(∂_{X^μ} ∂_{X^ν} B) ]
+    # Note: for multi-D Hessians represented as D×D matrices (or nested tuples), `d2Xp[μ, ν]`
+    # is ∂_{X^μ} ∂_{p^ν}, so the cross contraction pairs `A.d2Xp[μ, ν] * B.d2Xp[ν, μ]`!
+    if A.dX isa Union{Number,AbstractMatrix}
+        # 1D scalar or matrix-valued jet: η_1^2 == 1
+        return (-1 // 8) * (A.d2XX * B.d2pp - 2 * A.d2Xp * B.d2Xp + A.d2pp * B.d2XX)
+    end
+    D = length(A.dX)
+    η(i) = sig === nothing ? 1 : Int(sig[i])
+    _hess(H::AbstractMatrix, i, j) = H[i, j]
+    _hess(H::Tuple, i, j) = H[i][j]
+    acc = zero(A.value * B.value)
+    for μ in 1:D, ν in 1:D
+        s = η(μ) * η(ν)
+        acc =
+            acc +
+            s * (
+                _hess(A.d2XX, μ, ν) * _hess(B.d2pp, μ, ν) -
+                2 * _hess(A.d2Xp, μ, ν) * _hess(B.d2Xp, ν, μ) +
+                _hess(A.d2pp, μ, ν) * _hess(B.d2XX, μ, ν)
+            )
+    end
+    return (-1 // 8) * acc
 end
 
 function _moyal_star_product(A::WignerJet, B::WignerJet, ::Val{0}, _sig)
@@ -751,9 +848,10 @@ function _moyal_star_product(A::WignerJet, B::WignerJet, ::Val{1}, sig)
     return A.value * B.value + (im // 2) * moyal_poisson_bracket(A, B; signature=sig)
 end
 function _moyal_star_product(A::WignerJet{2}, B::WignerJet{2}, ::Val{2}, sig)
+    eff_sig = _resolve_effective_signature(A, B, sig)
     return A.value * B.value +
-           (im // 2) * moyal_poisson_bracket(A, B; signature=sig) +
-           _moyal_second_order(A, B)
+           (im // 2) * moyal_poisson_bracket(A, B; signature=eff_sig) +
+           _moyal_second_order(A, B, eff_sig)
 end
 function _moyal_star_product(
     ::WignerJet, ::WignerJet, gradient_order::Val{G}, _sig
@@ -778,6 +876,15 @@ function moyal_star_product(
     return _moyal_star_product(A, B, gradient_order, signature)
 end
 
+"""
+    moyal_star(A::WignerJet, B::WignerJet; order=Val(1), signature=nothing)
+
+Evaluate the non-commutative Moyal star product ``(A \\star B)(X, p)`` of two
+[`WignerJet`](@ref) phase-space jets up to gradient order `Val(1)` or `Val(2)`. Pass
+`signature` (for example `(1, -1, -1, -1)`) for Minkowski metric contractions.
+
+See also [`WignerJet`](@ref), [`kadanoff_baym_lhs`](@ref).
+"""
 function moyal_star(A::WignerJet, B::WignerJet; order::Val=Val(1), signature=nothing)
     return _moyal_star_product(A, B, order, signature)
 end
@@ -826,7 +933,7 @@ Evaluate the Kadanoff-Baym Wigner left-hand side for scalar OR matrix [`WignerJe
 -i \\bigl( [G_0^{-1} - \\mathrm{herm}(Σ^R), G^K]_\\star - [Σ^K, \\mathrm{herm}(G^R)]_\\star \\bigr),
 ```
 
-using [`hermitian_part`](@ref) (`(X + X') / 2`) so non-commuting matrix structures such as
+using `hermitian_part` (`(X + X') / 2`) so non-commuting matrix structures such as
 Rashba spin-orbit coupling (`σ_y`) are preserved exactly.
 
 For scalars at `order=Val(1)`, this reduces identically to the Botermans-Malfliet form

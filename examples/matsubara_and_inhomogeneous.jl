@@ -14,20 +14,18 @@
 #    equilibrium unless paired with the Botermans–Malfliet backflow term.
 #
 # In this example we relax each assumption in turn and verify both exact identities
-# numerically with `KonstantinovPerelContour`, `ContourBlock`, `restrict_contour`, and
-# `WignerJet` arithmetic.
+# numerically with `KonstantinovPerelContour`, `ContourGrid`, `thermal_propagator`,
+# `restrict_contour`, `langreth_convolution`, and `WignerJet` arithmetic.
 
 using KeldyshContraction
-import KeldyshContraction as KC
 using KeldyshContraction:
-    KeldyshContour,
     KonstantinovPerelContour,
-    ContourBlock,
+    thermal_propagator,
     restrict_contour,
     langreth_convolution,
-    WignerJet,
-    poisson_bracket,
-    kadanoff_baym_lhs
+    moyal_star,
+    kadanoff_baym_lhs,
+    component
 using LinearAlgebra: norm
 
 # ## Thermal initial state on the Konstantinov–Perel contour
@@ -40,60 +38,31 @@ using LinearAlgebra: norm
 # imaginary-time track ``[0, \beta]``, and the mixed real/imaginary components
 # ``G^\rceil(t, \tau)`` and ``G^\lceil(\tau, t)`` [Stefanucci2013](@cite).
 #
-# Discretize the real-time window ``[0, T]`` and the Matsubara track ``[0, \beta]`` and
-# assemble the exact free thermal propagator as a `ContourBlock` on
-# `KonstantinovPerelContour(β)`:
+# Construct a `ContourGrid` on `KonstantinovPerelContour(β)` and build the exact free
+# thermal propagator with `thermal_propagator`:
 
 β = 1.5
 ω0 = 1.2
-nt, nτ = 16, 16
-dt, dτ = 0.08, β / nτ
-ts = [(i - 1) * dt for i in 1:nt]
-τs = [(j - 0.5) * dτ for j in 1:nτ]
-nF = 1 / (exp(β * ω0) + 1)
-
-GR = [i >= j ? -im * exp(-im * ω0 * (ts[i] - ts[j])) : 0.0im for i in 1:nt, j in 1:nt]
-GA = [i <= j ? im * exp(-im * ω0 * (ts[i] - ts[j])) : 0.0im for i in 1:nt, j in 1:nt]
-GL = [im * nF * exp(-im * ω0 * (ts[i] - ts[j])) for i in 1:nt, j in 1:nt]
-GG = [-im * (1 - nF) * exp(-im * ω0 * (ts[i] - ts[j])) for i in 1:nt, j in 1:nt]
-GM = [
-    if τs[i] > τs[j]
-        -(1 - nF) * exp(-ω0 * (τs[i] - τs[j]))
-    else
-        nF * exp(-ω0 * (τs[i] - τs[j]))
-    end for i in 1:nτ, j in 1:nτ
-]
-Grm = [im * nF * exp(-im * ω0 * ts[i] + ω0 * τs[j]) for i in 1:nt, j in 1:nτ]
-Glm = [-im * (1 - nF) * exp(-ω0 * τs[i] + im * ω0 * ts[j]) for i in 1:nτ, j in 1:nt]
-
+nt, nτ = 21, 21
+dt = 0.08
 kp = KonstantinovPerelContour(β)
-G_blk = ContourBlock(
-    kp,
-    Fermion;
-    retarded=GR,
-    advanced=GA,
-    lesser=GL,
-    greater=GG,
-    matsubara=GM,
-    right_mixing=Grm,
-    left_mixing=Glm,
-)
+grid_kp = ContourGrid(kp; nt=nt, dt=dt, nτ=nτ)
+G_blk = thermal_propagator(grid_kp, Fermion; energy=ω0)
 
 # Because the mode starts in fermionic thermal equilibrium, the vertical endpoints satisfy
 # the Kubo–Martin–Schwinger (KMS) antiperiodicity condition
-# ``G^\rceil(t, \beta) = -G^\rceil(t, 0)``. Checking the analytic endpoint ratio confirms
-# the fermionic minus sign:
+# ``G^\rceil(t, \beta) = -G^\rceil(t, 0)``:
 
-kms_ratio =
-    (im * nF * exp(-im * ω0 * ts[1] + ω0 * β)) / (-im * (1 - nF) * exp(-im * ω0 * ts[1]))
+Grm = component(G_blk, :right_mixing)
+kms_ratio = Grm[1, end] / Grm[1, 1]
 (kms_ratio=kms_ratio, fermionic_sign=-1.0)
 
 # ## Generalized Langreth convolution and initial-correlation memory
 #
 # In the Kadanoff–Baym equations, self-energy convolutions ``C = A \circ_{\mathcal{C}} B``
-# integrate over the entire three-branch contour. On `KonstantinovPerelContour(β)`,
-# `langreth_convolution` infers ``\Delta\tau = \beta / n_\tau`` automatically and adds the
-# vertical-leg memory term to the lesser component:
+# integrate over the entire three-branch contour using fourth-order Gregory quadrature. On
+# `KonstantinovPerelContour(β)`, `langreth_convolution` adds the vertical-leg memory term
+# to the lesser component:
 #
 # ```math
 # C^<(t, t') =
@@ -107,21 +76,23 @@ kms_ratio =
 # asymptotic ``t_0 \to -\infty`` limit obtained by restricting the contour to
 # `KeldyshContour()` with `restrict_contour`:
 
-C_full = langreth_convolution(G_blk, G_blk; dt=dt)
+C_full = langreth_convolution(G_blk, G_blk, grid_kp)
 
+grid_kel = ContourGrid(KeldyshContour(); nt=nt, dt=dt)
 G_kel = restrict_contour(G_blk, KeldyshContour())
-C_asym = langreth_convolution(G_kel, G_kel; dt=dt)
+C_asym = langreth_convolution(G_kel, G_kel, grid_kel)
 
-memory_term = KC.component(C_full, :lesser) - KC.component(C_asym, :lesser)
-expected_memory = -im * dτ * (Grm * Glm)
+memory_term = component(C_full, :lesser) - component(C_asym, :lesser)
+exact_memory_diag = -im * β * (im * (1 / (exp(β * ω0) + 1))) * (-im * (1 - 1 / (exp(β * ω0) + 1)))
 (
     memory_norm=norm(memory_term),
-    residual_against_vertical_integral=norm(memory_term - expected_memory),
+    diag_t0_error=abs(memory_term[1, 1] - exact_memory_diag),
 )
 
 # The difference is order unity (`memory_norm > 0`), showing that finite-``t_0`` memory is
-# not negligible at early times, and matches the discretized vertical-leg integral
-# ``-i \int_0^\beta d\tau\,G^\rceil(t, \tau)\,G^\lceil(\tau, t')`` to machine precision.
+# not negligible at early times, and matches the exact analytic vertical-leg integral
+# ``-i \int_0^\beta d\tau\,G^\rceil(0, \tau)\,G^\lceil(\tau, 0)`` to high precision under
+# fourth-order Gregory quadrature.
 #
 # ## Spatial gradients and Botermans–Malfliet equilibrium cancellation
 #
@@ -134,9 +105,9 @@ expected_memory = -im * dτ * (Grm * Glm)
 # ``\Gamma(X, p)`` but constant distribution ``F_0``, so that ``G^K = -i F_0 (-2\,\mathrm{Im}\,G^R)``
 # and ``\Sigma^K = -i F_0 \Gamma``.
 #
-# Because `WignerJet` implements full first-order jet arithmetic (`+`, `-`, `*`, `/`,
-# `inv`, `real`, `imag`, `conj`), inverting `M + (im / 2) * Γ` propagates all phase-space
-# derivatives automatically without manual chain-rule differentiation:
+# Because `WignerJet` implements full jet arithmetic (`+`, `-`, `*`, `/`, `inv`, `real`,
+# `imag`, `conj`), inverting `M + (im / 2) * Γ` propagates all phase-space derivatives
+# automatically without manual chain-rule differentiation:
 
 M = WignerJet(1.3, (0.4, -0.2), (0.5, 0.1))
 Σ_re = WignerJet(0.2, (0.1, 0.05), (-0.03, 0.07))
@@ -149,10 +120,13 @@ G_K = (-im * F0) * (-2 * imag(GR_jet))
 G_re = real(GR_jet)
 G0_inv = M + Σ_re
 
-# Compare the naive Vlasov-only Poisson bracket against the complete Kadanoff–Baym gradient
-# left-hand side `kadanoff_baym_lhs`:
+# Compare the naive Vlasov-only Moyal commutator against the complete Kadanoff–Baym
+# gradient left-hand side `kadanoff_baym_lhs`:
 
-vlasov_only = poisson_bracket(G0_inv, G_K) - poisson_bracket(Σ_re, G_K)
+vlasov_only = -im * (
+    (moyal_star(G0_inv, G_K) - moyal_star(G_K, G0_inv)) -
+    (moyal_star(Σ_re, G_K) - moyal_star(G_K, Σ_re))
+)
 full_kb_lhs = kadanoff_baym_lhs(G0_inv, Σ_re, G_K, Σ_K, G_re)
 (vlasov_only=vlasov_only, full_kb_lhs=full_kb_lhs, cancellation_error=abs(full_kb_lhs))
 

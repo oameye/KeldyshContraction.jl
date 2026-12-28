@@ -8,23 +8,22 @@
 # linear-response matrices and finite-width Lorentzian spectral functions.
 
 using KeldyshContraction
-import KeldyshContraction as KC
-using KeldyshContraction: Lorentzian
+using KeldyshContraction: component
 
 # ## Microscopic Keldysh action
 #
 # Declare a complex bosonic field ``\phi`` and couplings ``(g, \gamma)``. Coherent s-wave
-# contact scattering ``H_g = \frac{g}{2}\bar\phi^2\phi^2`` rotates automatically into the
-# symmetric RAK Keldysh basis via `coherent_action`, while Markovian two-body loss with jump
+# contact scattering ``L_g = -\frac{g}{2}\bar\phi^2\phi^2`` rotates automatically into the
+# symmetric RAK Keldysh basis via `keldysh_action`, while Markovian two-body loss with jump
 # operator ``L = \phi^2`` builds the Trotter-regulated Keldysh action via `lindblad_action`
 # [Thompson2023](@cite):
 
 @qfields ϕ::Boson
 @params g γ
 
-Sg = coherent_action((g // 2) * bar(ϕ)^2 * ϕ^2)
-Sγ = lindblad_action(ϕ^2, γ)
-S_full = contour_action((g // 2) * bar(ϕ)^2 * ϕ^2; jump_ops=[ϕ^2 => γ])
+Sg = keldysh_action(-(g // 2) * bar(ϕ)^2 * ϕ^2)
+Sγ = lindblad_action(ϕ^2 => γ)
+S_full = keldysh_action(-(g // 2) * bar(ϕ)^2 * ϕ^2; jump_ops=[ϕ^2 => γ])
 S_full == Sg + Sγ
 
 # ## First-order two-body loss kernel
@@ -75,7 +74,7 @@ Cg2
 
 lin_bg = linearize(Cg2, 1.0)
 K_mat = project(lin_bg, (:n => Returns(1.0),))
-KC.matrix(K_mat)
+matrix(K_mat)
 
 # Notice that the matrix entry vanishes identically: elastic ``2 \leftrightarrow 2``
 # scattering conserves particle number, so a uniform shift of the distribution lies in the
@@ -83,7 +82,7 @@ KC.matrix(K_mat)
 # two-body loss kernel `Cγ` around `n_0 = 1.0` yields the nonzero density relaxation rate
 # ``-8\gamma``:
 
-KC.matrix(project(linearize(Cγ, 1.0), (:n => Returns(1.0),)))
+matrix(project(linearize(Cγ, 1.0), (:n => Returns(1.0),)))
 
 # Finally, strong interactions or dissipation broaden quasiparticle spectral functions from
 # sharp Dirac deltas into finite-width Lorentzians of width ``\Gamma``. Pass
@@ -97,8 +96,8 @@ lor = Lorentzian(1.0, 0.25)
 ev_ext = evaluate(fw, lor)
 lin_fw = linearize(fw, lor, 1.0; response=(_atom, _line) -> (0.0, 0.1, 0.0))
 (
-    occupation_sectors=length(KC.component(lin_fw, :occupation)),
-    spectral_sectors=length(KC.component(lin_fw, :spectral)),
+    occupation_sectors=length(component(lin_fw, :occupation)),
+    spectral_sectors=length(component(lin_fw, :spectral)),
 )
 
 # Both the explicit occupation response and the induced spectral-width response remain

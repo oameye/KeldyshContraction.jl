@@ -6,14 +6,14 @@
 #  AbstractIndexSpace
 #########################
 
-"""Index variance tag (`SelfDual`, `Lower`, `Upper`)."""
+# Index variance tag (SelfDual, Lower, Upper).
 @enumx IndexVariance::UInt8 begin
     SelfDual = 0
     Lower = 1
     Upper = 2
 end
 
-"""Metric signature / structure carried by an [`IndexSpace`](@ref)."""
+# Metric signature / structure carried by an IndexSpace.
 @enumx MetricKind::UInt8 begin
     None = 0
     Euclidean = 1
@@ -1208,8 +1208,8 @@ function apply_tensor_rule!(
         a = atoms[i]
         a.species === :Metric || continue
         i1, i2 = a.indices[1], a.indices[2]
-        # η^μ_μ = d
-        if same_index_label(i1, i2)
+        # η^μ_μ = d (only when index variances can contract!)
+        if same_index_label(i1, i2) && can_contract(i1, i2)
             rem = TensorAtom[atoms[j] for j in eachindex(atoms) if j != i]
             if _is_contracted_label(i1, contracted) &&
                 !_sym_index_occurs_elsewhere(i1, atoms, i)

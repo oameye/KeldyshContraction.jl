@@ -239,39 +239,6 @@ function _derivative_factor(momentum::LinearMomentum, axis::Symbol, outgoing::Bo
     return MomentumPolynomial(monomial, _fourier_derivative_phase(axis, outgoing))
 end
 
-"""
-Lower coordinate derivatives on a routed diagram to an exact momentum polynomial.
-
-The convention is the homogeneous inverse of
-`A(X,k) = ∫ ds exp[-i(k⋅s - εt)] A(X+s/2,X-s/2)`. Therefore spatial
-derivatives on an edge's out endpoint contribute `+i p_α`, spatial derivatives on
-the in endpoint contribute `-i p_α`, and time derivatives carry the opposite sign.
-The exact routed `LinearMomentum` is retained as one factor rather than expanded into
-an external/loop symbolic AST.
-"""
-function lower_fourier_derivatives(diagram::FourierDiagram{S,Nothing}) where {S<:Statistics}
-    polynomial = _kinematic_identity()
-    for (edge, routed_momentum) in
-        zip(contractions(diagram.coordinate), diagram.edge_momenta)
-        out_field, in_field = fields(edge)
-        for axis in derivative_multiindex(out_field)
-            polynomial *= _derivative_factor(routed_momentum, axis, true)
-        end
-        for axis in derivative_multiindex(in_field)
-            polynomial *= _derivative_factor(routed_momentum, axis, false)
-        end
-    end
-
-    return FourierDiagram{S,MomentumPolynomial{ComplexRationals}}(
-        diagram.coordinate,
-        diagram.basis,
-        diagram.edge_momenta,
-        diagram.external_count,
-        diagram.loop_count,
-        polynomial,
-    )
-end
-
 @inline function _momentum_axis_value(p::NamedTuple, axis::Symbol)
     return getfield(p, axis)
 end
@@ -301,6 +268,7 @@ end
 @inline function _momentum_scalar_eltype(::Type{T}) where {T<:Number}
     return T
 end
+@inline _momentum_scalar_eltype(::Type{Union{}}) = Int
 
 function _evaluate_momentum_component(component::MomentumComponent, basis_momenta)
     m = component.momentum

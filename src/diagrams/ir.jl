@@ -3,7 +3,7 @@
 # Collapses all coordinate, momentum, Wigner, kinetic, propagator, self-energy, 2PI,
 # vertex, and Bethe-Salpeter containers into ONE concrete parametric type:
 #   `DiagramExpr{Rep<:AbstractDiagramRep, Role<:AbstractDiagramRole} <: AbstractWeightedSum{DiagramKey{Rep}}`
-# with zero statistics/regularisation type parameters and exact `WeightExpr` weights backed
+# with zero statistics/regularization type parameters and exact `WeightExpr` weights backed
 # by `ExactCoefficients.Coeff`.
 
 #########################
@@ -14,7 +14,7 @@ function _symindex_vec_isless(a::Vector{SymIndex}, b::Vector{SymIndex})::Bool
     return _vec_isless(a, b)
 end
 
-"""Kind of propagator/kernel line carried by a `PropagatorLineSpec`."""
+# Kind of propagator/kernel line carried by a PropagatorLineSpec.
 @enumx LineRole::UInt8 begin
     Bare = 0
     Full = 1
@@ -24,7 +24,7 @@ end
     Custom = 5
 end
 
-"""Causal orientation of a propagator edge for site-level causal-cycle pruning."""
+# Causal orientation of a propagator edge for site-level causal-cycle pruning.
 @enumx CausalDirection::UInt8 begin
     NonCausal = 0
     Forward = 1
@@ -44,7 +44,7 @@ struct FieldSpec
     family::FieldFamily{Mixed}
     orientation::Orientation.T
     branch::BranchId
-    reg::Regularisation.T
+    reg::Regularization.T
     deriv::DerivativeMultiIndex
     indexed_derivs::Vector{SymIndex}
 end
@@ -53,7 +53,7 @@ function FieldSpec(
     family::FieldFamily,
     orientation::Orientation.T,
     branch::BranchId,
-    reg::Regularisation.T=Regularisation.Zero,
+    reg::Regularization.T=Regularization.Zero,
     deriv::DerivativeMultiIndex=DerivativeMultiIndex(),
     indexed_derivs::Vector{SymIndex}=SymIndex[],
 )
@@ -73,7 +73,7 @@ function field_spec(f::Field)::FieldSpec
     fam = promote_family(Mixed, field_family(f))
     br = branch_id(keldysh_index(f))
     return FieldSpec(
-        fam, orientation(f), br, regularisation(f), derivative_multiindex(f), SymIndex[]
+        fam, orientation(f), br, regularization(f), derivative_multiindex(f), SymIndex[]
     )
 end
 
@@ -336,6 +336,16 @@ struct CoordinateRep <: AbstractDiagramRep end
 struct MomentumRep <: AbstractDiagramRep end
 struct WignerRep{O} <: AbstractDiagramRep end
 struct KineticRep <: AbstractDiagramRep end
+
+"""Abstract supertype of diagram role tags (`CorrelatorRole`, `PropagatorRole`, `SelfEnergyRole`, `EffectiveActionRole`, `VertexRole`, `BetheSalpeterRole`)."""
+abstract type AbstractDiagramRole end
+
+struct CorrelatorRole <: AbstractDiagramRole end
+struct PropagatorRole <: AbstractDiagramRole end
+struct SelfEnergyRole <: AbstractDiagramRole end
+struct EffectiveActionRole <: AbstractDiagramRole end
+struct VertexRole <: AbstractDiagramRole end
+struct BetheSalpeterRole <: AbstractDiagramRole end
 
 """
     MomentumEdgeFlow(spatial, freq, is_static)
@@ -800,7 +810,9 @@ function is_skeleton(g::FeynmanGraph)::Bool
     n_sites <= 1 && return true
     ext_sites = Set{Int}(Int(l.site) for l in g.legs)
     for i in 1:n_edges
+        g.edges[i].spec.role === LineRole.Kernel && continue
         for j in (i + 1):n_edges
+            g.edges[j].spec.role === LineRole.Kernel && continue
             # Check connectivity without edges i and j
             parent = collect(1:n_sites)
             function _find(x::Int)
@@ -852,37 +864,129 @@ end
 
 function _two_point_component(g::FeynmanGraph, role::Type{<:AbstractDiagramRole})::Symbol
     length(g.legs) == 2 || return :general
-    b1 = g.legs[1].field.branch
-    b2 = g.legs[2].field.branch
+    f1 = g.legs[1].field
+    f2 = g.legs[2].field
+    b1 = f1.branch
+    b2 = f2.branch
+    is_fermion = f1.family.stats === FieldStatistics.Fermionic
+    is_real = f1.family.self_conjugate && f2.family.self_conjugate
     if b1.kind === BranchKind.Rotated && b2.kind === BranchKind.Rotated
         s1, s2 = b1.slot, b2.slot
-        # For PropagatorRole / CorrelatorRole (covariant G_{ij}):
-        #   cl-q (slot 2, 1) -> :R, q-cl (slot 1, 2) -> :A, cl-cl (slot 2, 2) -> :K, q-q (slot 1, 1) -> :formal
-        # For SelfEnergyRole (contravariant Σ_{ij}, amputated legs):
-        #   q-cl (slot 1, 2) -> :R, cl-q (slot 2, 1) -> :A, q-q (slot 1, 1) -> :K, cl-cl (slot 2, 2) -> :formal
-        if role <: SelfEnergyRole
-            if s1 == Int8(1) && s2 == Int8(2)
-                return :R
-            elseif s1 == Int8(2) && s2 == Int8(1)
-                return :A
-            elseif s1 == Int8(1) && s2 == Int8(1)
-                return :K
+        if !is_fermion
+            # Bosonic RAK (1=q, 2=c):
+            #   PropagatorRole/CorrelatorRole: (2,1)=R, (1,2)=A, (2,2)=K, (1,1)=formal
+            #   SelfEnergyRole:                (1,2)=R, (2,1)=A, (1,1)=K, (2,2)=formal
+            if role <: SelfEnergyRole
+                if s1 == Int8(1) && s2 == Int8(2)
+                    return :R
+                elseif s1 == Int8(2) && s2 == Int8(1)
+                    return :A
+                elseif s1 == Int8(1) && s2 == Int8(1)
+                    return :K
+                else
+                    return :formal
+                end
             else
-                return :formal
+                if s1 == Int8(2) && s2 == Int8(1)
+                    return :R
+                elseif s1 == Int8(1) && s2 == Int8(2)
+                    return :A
+                elseif s1 == Int8(2) && s2 == Int8(2)
+                    return :K
+                else
+                    return :formal
+                end
+            end
+        elseif is_real
+            # Majorana RAK:
+            #   PropagatorRole: (1,2)=R, (2,1)=A, (1,1)=K, (2,2)=formal
+            #   SelfEnergyRole: (2,1)=R, (1,2)=A, (2,2)=K, (1,1)=formal
+            if role <: SelfEnergyRole
+                if s1 == Int8(2) && s2 == Int8(1)
+                    return :R
+                elseif s1 == Int8(1) && s2 == Int8(2)
+                    return :A
+                elseif s1 == Int8(2) && s2 == Int8(2)
+                    return :K
+                else
+                    return :formal
+                end
+            else
+                if s1 == Int8(1) && s2 == Int8(2)
+                    return :R
+                elseif s1 == Int8(2) && s2 == Int8(1)
+                    return :A
+                elseif s1 == Int8(1) && s2 == Int8(1)
+                    return :K
+                else
+                    return :formal
+                end
             end
         else
-            if s1 == Int8(2) && s2 == Int8(1)
-                return :R
-            elseif s1 == Int8(1) && s2 == Int8(2)
-                return :A
-            elseif s1 == Int8(2) && s2 == Int8(2)
-                return :K
+            # Larkin-Ovchinnikov complex fermions:
+            # Normal 2-pt (opposite orientations): upper-triangular [R K; 0 A] for BOTH G and Σ!
+            if f1.orientation !== f2.orientation
+                if s1 == Int8(1) && s2 == Int8(1)
+                    return :R
+                elseif s1 == Int8(1) && s2 == Int8(2)
+                    return :K
+                elseif s1 == Int8(2) && s2 == Int8(2)
+                    return :A
+                else
+                    return :formal
+                end
+            elseif f1.orientation === Orientation.Unbarred
+                # Anomalous F / Δbar (Unbarred, Unbarred)
+                if role <: SelfEnergyRole
+                    if s1 == Int8(2) && s2 == Int8(1)
+                        return :R
+                    elseif s1 == Int8(1) && s2 == Int8(2)
+                        return :A
+                    elseif s1 == Int8(2) && s2 == Int8(2)
+                        return :K
+                    else
+                        return :formal
+                    end
+                else
+                    if s1 == Int8(1) && s2 == Int8(2)
+                        return :R
+                    elseif s1 == Int8(2) && s2 == Int8(1)
+                        return :A
+                    elseif s1 == Int8(1) && s2 == Int8(1)
+                        return :K
+                    else
+                        return :formal
+                    end
+                end
             else
-                return :formal
+                # Anomalous Fbar / Δ (Barred, Barred)
+                if role <: SelfEnergyRole
+                    if s1 == Int8(1) && s2 == Int8(2)
+                        return :R
+                    elseif s1 == Int8(2) && s2 == Int8(1)
+                        return :A
+                    elseif s1 == Int8(1) && s2 == Int8(1)
+                        return :K
+                    else
+                        return :formal
+                    end
+                else
+                    if s1 == Int8(2) && s2 == Int8(1)
+                        return :R
+                    elseif s1 == Int8(1) && s2 == Int8(2)
+                        return :A
+                    elseif s1 == Int8(2) && s2 == Int8(2)
+                        return :K
+                    else
+                        return :formal
+                    end
+                end
             end
         end
     elseif b1.kind === BranchKind.Imaginary && b2.kind === BranchKind.Imaginary
         return :M
+    elseif b1.kind === BranchKind.Imaginary || b2.kind === BranchKind.Imaginary
+        return b1.kind === BranchKind.Imaginary ? :lm : :rm
     elseif b1.kind === BranchKind.Contour && b2.kind === BranchKind.Contour
         if b1.fold == b2.fold
             if b1.slot == Int8(1) && b2.slot == Int8(1)
@@ -927,11 +1031,26 @@ function Base.getindex(d::DiagramExpr{Rep,Role}, i::Int) where {Rep,Role}
     )
 end
 
+function _diagram_is_lo_fermion(d::DiagramExpr)::Bool
+    for (k, _) in d.terms
+        length(k.graph.legs) == 2 || continue
+        f1 = k.graph.legs[1].field
+        return f1.family.stats === FieldStatistics.Fermionic && !f1.family.self_conjugate
+    end
+    return d.contour.basis_tag === :LarkinOvchinnikov
+end
+
 function matrix(d::DiagramExpr{Rep,SelfEnergyRole}) where {Rep}
+    if _diagram_is_lo_fermion(d)
+        return [component(d, :R) component(d, :K); component(d, :formal) component(d, :A)]
+    end
     return [component(d, :formal) component(d, :A); component(d, :R) component(d, :K)]
 end
 
 function matrix(d::DiagramExpr{Rep,PropagatorRole}) where {Rep}
+    if _diagram_is_lo_fermion(d)
+        return [component(d, :R) component(d, :K); component(d, :formal) component(d, :A)]
+    end
     return [component(d, :K) component(d, :R); component(d, :A) component(d, :formal)]
 end
 # Note: `Base.show` methods for `DiagramExpr` are provided by `src/display/display_trait.jl`.

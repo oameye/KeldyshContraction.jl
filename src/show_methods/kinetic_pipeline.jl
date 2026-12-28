@@ -18,6 +18,50 @@ function _latex_display(writer, io::IO)
     return nothing
 end
 
+function write_latex_number(io::IO, x::Real)
+    if x isa Rational
+        if isone(denominator(x))
+            write(io, string(numerator(x)))
+        elseif x < 0
+            write(io, "-\\frac{", string(-numerator(x)), "}{", string(denominator(x)), "}")
+        else
+            write(io, "\\frac{", string(numerator(x)), "}{", string(denominator(x)), "}")
+        end
+    else
+        write(io, string(x))
+    end
+    return nothing
+end
+
+function write_latex_number(io::IO, x::Complex)
+    re, imv = real(x), imag(x)
+    if iszero(imv)
+        write_latex_number(io, re)
+    elseif iszero(re)
+        if imv == 1
+            write(io, "i")
+        elseif imv == -1
+            write(io, "-i")
+        else
+            write_latex_number(io, imv)
+            write(io, " i")
+        end
+    else
+        write(io, "(")
+        write_latex_number(io, re)
+        write(io, imv >= 0 ? " + " : " - ")
+        av = abs(imv)
+        av == 1 || write_latex_number(io, av)
+        write(io, " i)")
+    end
+    return nothing
+end
+
+function write_latex_symbol(io::IO, symbol::Symbol)
+    write(io, get(_GREEK_LATEX, symbol, string(symbol)))
+    return nothing
+end
+
 function _display_number(x::Number, latex::Bool)
     x isa Complex && iszero(imag(x)) && return _display_number(real(x), latex)
     io = IOBuffer()
@@ -373,7 +417,7 @@ function _sd_line_string(
     latex::Bool,
 )
     prefix = kind === CollisionSpectral ? "A" : "D"
-    shift = Int(regularisation_shift(line))
+    shift = Int(regularization_shift(line))
     family = _regulated_family_string(line.family, shift, latex)
     momentum_text = _linear_momentum_string(momentum(line), basis, external, latex)
     if latex

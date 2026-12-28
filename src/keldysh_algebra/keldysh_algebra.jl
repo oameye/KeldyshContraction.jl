@@ -156,7 +156,7 @@ end
 """
     real_field(name::Symbol, ::Type{S}=Boson; indices=FieldIndices())
 
-Construct a self-conjugate [`FieldFamily`](@ref) with `bar(φ) == φ` (real scalar or phonon
+Construct a self-conjugate `FieldFamily` with `bar(φ) == φ` (real scalar or phonon
 for [`Boson`](@ref), Majorana fermion for [`Fermion`](@ref)).
 
 # Examples
@@ -168,7 +168,7 @@ julia> bar(φ[Classical]) == φ[Classical]
 true
 ```
 
-See also [`is_self_conjugate`](@ref), [`bar`](@ref), [`FieldFamily`](@ref).
+See also [`bar`](@ref).
 """
 function real_field(
     name::Symbol, ::Type{S}=Boson; indices::FieldIndices=FieldIndices()
@@ -222,7 +222,7 @@ struct Field{S<:Statistics} <: QSym
     orientation::Orientation.T
     keldysh::KeldyshIndex.T
     position::Position
-    regularisation::Regularisation.T
+    regularization::Regularization.T
     derivative::DerivativeMultiIndex
 end
 
@@ -231,7 +231,7 @@ function Field(
     family::FieldFamily{S},
     keldysh::KeldyshIndex.T,
     orientation::Orientation.T=Orientation.Unbarred,
-    reg::Regularisation.T=Regularisation.Zero,
+    reg::Regularization.T=Regularization.Zero,
     pos::Position=Bulk(),
     derivative::DerivativeMultiIndex=DerivativeMultiIndex(),
 ) where {S<:Statistics}
@@ -250,7 +250,7 @@ function promote_field(::Type{Mixed}, f::Field{S}) where {S<:Statistics}
         orientation(f),
         keldysh_index(f),
         position(f),
-        regularisation(f),
+        regularization(f),
         derivative_multiindex(f),
     )
 end
@@ -270,10 +270,10 @@ function reconstruct(
     orientation::Orientation.T=orientation(f),
     keldysh::KeldyshIndex.T=keldysh_index(f),
     position::Position=position(f),
-    regularisation::Regularisation.T=regularisation(f),
+    regularization::Regularization.T=regularization(f),
     derivative::DerivativeMultiIndex=derivative_multiindex(f),
 ) where {S<:Statistics}
-    return Field(family, keldysh, orientation, regularisation, position, derivative)
+    return Field(family, keldysh, orientation, regularization, position, derivative)
 end
 
 statistics(::Field{S}) where {S<:Statistics} = S
@@ -283,7 +283,7 @@ is_fermionic(f::Field) = is_fermionic(field_family(f))
 is_self_conjugate(f::Field) = is_self_conjugate(field_family(f))
 orientation(f::Field) = f.orientation
 keldysh_index(f::Field) = f.keldysh
-regularisation(f::Field) = f.regularisation
+regularization(f::Field) = f.regularization
 position(f::Field) = f.position
 derivative_multiindex(f::Field) = f.derivative
 index(f::Field) = index(position(f))
@@ -306,15 +306,15 @@ while preserving Grassmann ordering.
 # Examples
 
 ```jldoctest
-julia> @qfields ψ::Fermion;
+julia> @qfields ϕ::Boson;
 
-julia> KeldyshContraction.derivatives(partial(partial(ψ[One], :x), :y))
+julia> KeldyshContraction.derivatives(partial(partial(ϕ[Classical], :x), :y))
 2-element Vector{Symbol}:
  :x
  :y
 ```
 
-See also [`derivatives`](@ref), [`fourier_transform`](@ref).
+See also [`fourier_transform`](@ref).
 """
 function partial(f::Field, axis::Symbol)
     derivative = append_derivative(derivative_multiindex(f), axis)
@@ -343,9 +343,9 @@ is_in(f::Field) = is_in(position(f))
 is_out(f::Field) = is_out(position(f))
 
 (f::Field)(pos::Position) = reconstruct(f; position=pos)
-(f::Field)(reg::Regularisation.T) = reconstruct(f; regularisation=reg)
+(f::Field)(reg::Regularization.T) = reconstruct(f; regularization=reg)
 
-set_reg_to_zero(f::Field) = reconstruct(f; regularisation=Regularisation.Zero)
+set_reg_to_zero(f::Field) = reconstruct(f; regularization=Regularization.Zero)
 function set_reg_to_zero!(v::Vector{Field{S}}) where {S}
     for i in eachindex(v)
         v[i] = set_reg_to_zero(v[i])
@@ -371,7 +371,7 @@ julia> bar(bar(ϕ[Classical])) == ϕ[Classical]
 true
 ```
 
-See also [`is_self_conjugate`](@ref).
+See also [`RealBoson`](@ref).
 """
 function bar(f::Field)
     is_self_conjugate(f) && return f
@@ -384,7 +384,7 @@ function Base.isequal(a::Field{S}, b::Field{S}) where {S}
            isequal(orientation(a), orientation(b)) &&
            isequal(keldysh_index(a), keldysh_index(b)) &&
            isequal(position(a), position(b)) &&
-           isequal(regularisation(a), regularisation(b)) &&
+           isequal(regularization(a), regularization(b)) &&
            isequal(derivative_multiindex(a), derivative_multiindex(b))
 end
 Base.:(==)(a::Field{S}, b::Field{S}) where {S} = isequal(a, b)
@@ -397,7 +397,7 @@ function Base.isless(a::Field{S}, b::Field{S}) where {S}
     ka, kb = Int(keldysh_index(a)), Int(keldysh_index(b))
     ka == kb || return ka < kb
     name(a) == name(b) || return isless(name(a), name(b))
-    ra, rb = Int(regularisation(a)), Int(regularisation(b))
+    ra, rb = Int(regularization(a)), Int(regularization(b))
     ra == rb || return ra < rb
     ia, ib = field_indices(a), field_indices(b)
     isequal(ia, ib) || return isless(ia, ib)
@@ -437,16 +437,16 @@ function canonicalize_fields!(args::Vector{Field{S}}) where {S<:Statistics}
     return sign
 end
 
-Base.one(f::Field{S}) where {S<:Statistics} = QMul{Int,S}(1, Field{S}[])
-Base.zero(f::Field{S}) where {S<:Statistics} = QMul{Int,S}(0, Field{S}[])
-Base.one(::Type{Field{S}}) where {S<:Statistics} = QMul{Int,S}(1, Field{S}[])
-Base.zero(::Type{Field{S}}) where {S<:Statistics} = QMul{Int,S}(0, Field{S}[])
+Base.one(::Field) = one(QExpr)
+Base.zero(::Field) = zero(QExpr)
+Base.one(::Type{Field{S}}) where {S<:Statistics} = one(QExpr)
+Base.zero(::Type{Field{S}}) where {S<:Statistics} = zero(QExpr)
 
 """
     @qfields name::Statistics ...
     @qfields name::Boson(real=true) name2::Boson(charge=2) ...
 
-Declare physical [`FieldFamily`](@ref) bindings for bosonic or fermionic fields, with
+Declare physical `FieldFamily` bindings for bosonic or fermionic fields, with
 optional `real=true` (self-conjugate) and `charge=k` attributes.
 """
 macro qfields(qs...)

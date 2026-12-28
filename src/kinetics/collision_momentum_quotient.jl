@@ -976,28 +976,28 @@ function quotient_momenta(
 end
 
 """
-    collision_kernel(G::DressedPropagator; gradient_order=Val(0))
-    collision_kernel(x)
+    collision_kernel(S::QExpr, order; target=nothing, spectral=Quasiparticle(), pinch=:error)
+    collision_kernel(A::Action, order; target=nothing, spectral=Quasiparticle(), pinch=:error)
+    collision_kernel(Σ::DiagramExpr; spectral=Quasiparticle(), pinch=:error)
 
-Compile a coordinate [`DressedPropagator`](@ref) (or an intermediate reduced-frequency,
-occupation-reduced, or loop-quotiented collision expression) to a canonical strict-quasiparticle
-[`CollisionKernel`](@ref).
+Compile a perturbative action, [`DiagramExpr`](@ref) self-energy, or intermediate kinetic
+expression to a canonical strict-quasiparticle [`CollisionKernel`](@ref).
 
 Throws an error if genuine causal-frequency pinches or unresolved finite-Trotter states remain;
-pass [`resolved_only`](@ref) to discard unresolved branches explicitly.
+pass `pinch=:regular` (or `resolved_only=true`) to discard unresolved branches explicitly.
 
 # Examples
 
 ```jldoctest
 julia> @qfields ϕ::Boson; @params g;
 
-julia> S = coherent_action((g // 2) * bar(ϕ)^2 * ϕ^2);
+julia> S = keldysh_action((g // 2) * bar(ϕ)^2 * ϕ^2);
 
 julia> length(collision_kernel(S, 2))
 1
 ```
 
-See also [`CollisionKernel`](@ref), [`resolved_only`](@ref), [Quantum kinetic theory](@ref kinetics-theory).
+See also [`CollisionKernel`](@ref), [Quantum kinetic theory](@ref kinetics-theory).
 """
 function collision_kernel(
     expression::LoopQuotientedExpression{C,S,G,Ctx}
@@ -1047,35 +1047,4 @@ function collision_kernel(result::ReducedFrequencyCollision)
         )
     end
     return collision_kernel(reduce_occupations(result))
-end
-
-"""
-    collision_kernel(G::DressedPropagator; gradient_order=Val(0))
-
-Compile one perturbative dressed-propagator sector directly to its physical strict-QP collision
-kernel.
-
-This is the ordinary user entry point for the kinetic compiler. Internally it performs the
-certified sequence
-
-`Fourier -> 1PI self-energy -> Wigner -> kinetic R/A/K -> Kadanoff--Baym collision ->`
-` spectral/dispersive decomposition -> causal frequency reduction -> F-to-n reduction ->`
-` dummy-loop quotient -> CollisionKernel`.
-
-The individual transformations remain public so the derivation can be inspected stage by stage.
-The high-level route is intentionally equivalent to that explicit pipeline. It also inherits the
-strict blocker policy of `collision_kernel(::ReducedFrequencyCollision)`: genuine pinches or
-unresolved finite-Trotter states are reported rather than silently dropped.
-
-Only gradient order zero is currently implemented by the Wigner/kinetic stack.
-"""
-function collision_kernel(G::CoordinateDressedPropagator; gradient_order::Val=Val(0))
-    GF = fourier_transform(G)
-    ΣF = SelfEnergy(GF)
-    ΣW = wigner_transform(ΣF; gradient_order=gradient_order)
-    KΣ = kinetic_expression(ΣW)
-    I = off_shell_collision(KΣ)
-    SD = spectral_dispersive(I)
-    R = reduce_frequencies(SD)
-    return collision_kernel(R)
 end

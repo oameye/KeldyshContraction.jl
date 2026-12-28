@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: FieldFamily, Mixed
 import KeldyshContraction as KC
 
 @qfields finite_width_variation_ϕ::Boson

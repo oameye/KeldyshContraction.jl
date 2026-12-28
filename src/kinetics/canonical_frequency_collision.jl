@@ -207,7 +207,7 @@ function _causal_frequency_expression(
 end
 
 function _has_trotter_shift(term::SpectralDispersiveTerm)
-    return any(line -> !iszero(regularisation_shift(line)), kinetic_lines(term.carrier))
+    return any(line -> !iszero(regularization_shift(line)), kinetic_lines(term.carrier))
 end
 
 function _merge_causal_frequency_expression!(

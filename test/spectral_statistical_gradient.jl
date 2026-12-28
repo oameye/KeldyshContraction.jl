@@ -1,11 +1,10 @@
 using KeldyshContraction, Test
 using KeldyshContraction: kinetic_expression
-import KeldyshContraction as KC
 
 @testset "spectral/statistical lowering rejects nonzero Wigner gradient order" begin
-    context = HomogeneousWignerContext()
-    diagrams = KC.WignerDiagrams{KC.ComplexRationals,Boson,1,typeof(context)}(context)
-
-    @test gradient_order(diagrams) == Val(1)
-    @test_throws ArgumentError kinetic_expression(diagrams)
+    @qfields ϕ::Boson
+    @params g
+    Σ = self_energy(keldysh_action(-(g // 2) * bar(ϕ)^2 * ϕ^2), 1)
+    Σ_w1 = wigner_transform(Σ; gradient_order=Val(1))
+    @test_throws MethodError kinetic_expression(Σ_w1)
 end

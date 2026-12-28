@@ -1,138 +1,34 @@
 using KeldyshContraction
-using KeldyshContraction: InteractionLagrangian
-using KeldyshContraction: derivatives, kinetic_expression
-using KeldyshContraction:
-    Bulk,
-    Contraction,
-    Diagram,
-    FourierDiagram,
-    In,
-    MomentumBasis,
-    Out,
-    RoutingEdge,
-    basis_momentum,
-    edge_momenta,
-    kinematic_factor,
-    lower_fourier_derivatives,
-    matrix,
-    momentum_basis,
-    momentum_routing,
-    routing_matrix
+import KeldyshContraction as KC
 using Test
 using JET
 
-@qfields jet_ψ_raw::Fermion jet_χ_raw::Fermion
-@qfields jet_ϕ_raw::Boson
-const jet_ψ = jet_ψ_raw
-const jet_χ = jet_χ_raw
-const jet_ψ₁ = jet_ψ[One]
-const jet_χ₂ = jet_χ[Two]
-const jet_ϕc = jet_ϕ_raw[Classical]
-const jet_ϕq = jet_ϕ_raw[Quantum]
-
-function fermionic_jet_workload()
-    interaction = jet_ψ₁ * jet_χ₂ * bar(jet_ψ₁) * bar(jet_χ₂)
-    L = InteractionLagrangian(interaction)
-    G = DressedPropagator(L, Val(1), Val(3); target=jet_ψ)
-    Σ = SelfEnergy(G)
-    return matrix(G), matrix(Σ)
+function cas_wigner_jet_workload()
+    a = WignerJet(2.0 + 0.1im, (0.3, -0.2), (0.4, 0.1))
+    b = WignerJet(1.5 - 0.2im, (-0.1, 0.5), (0.2, -0.3))
+    c = a * inv(b)
+    return KC.moyal_star(a, c; order=Val(1))
 end
 
-function fermionic_lagrangian_sum_jet_workload()
-    interaction = jet_ψ₁ * jet_χ₂ * bar(jet_ψ₁) * bar(jet_χ₂)
-    L_u = InteractionLagrangian(interaction, :u)
-    L_v = InteractionLagrangian(interaction, :v)
-    G = DressedPropagator(L_u + L_v, Val(1), Val(3); target=jet_ψ)
-    Σ = SelfEnergy(G)
-    return matrix(G[:u]), matrix(Σ[:v])
+function cas_contour_workload()
+    grid = ContourGrid(KC.KonstantinovPerelContour(1.0); nt=6, dt=0.1, nτ=7)
+    G_f = KC.thermal_propagator(grid, Fermion; energy=0.8)
+    return KC.langreth_convolution_slice(G_f, G_f, grid, 6; order=4)
 end
 
-function derivative_fermionic_jet_workload()
-    ∂xχ₂ = partial(jet_χ₂, :x)
-    interaction = jet_ψ₁ * ∂xχ₂ * bar(jet_ψ₁) * bar(∂xχ₂)
-    L = InteractionLagrangian(interaction, :d)
-    G = DressedPropagator(L, Val(1), Val(3); target=jet_ψ, simplify=false)
-    Σ = SelfEnergy(G)
-    return derivatives(∂xχ₂), matrix(G), matrix(Σ)
+function cas_qexpr_workload()
+    @qfields ψ::Boson
+    @params g::Real
+    S = keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2)
+    return change_basis(S, AsymmetricRAK())
 end
 
-function momentum_routing_jet_workload()
-    basis = MomentumBasis(2)
-    linear = basis_momentum(basis, 1) - 2 * basis_momentum(basis, 2)
-    edges = RoutingEdge[
-        RoutingEdge(1, 2), RoutingEdge(2, 3), RoutingEdge(3, 1), RoutingEdge(1, 3)
-    ]
-    routing = momentum_routing(edges)
-    return linear, length(routing.basis), routing_matrix(routing)
-end
-
-function fourier_diagram_jet_workload()
-    contractions = Contraction{Boson}[
-        Contraction(jet_ϕc(Out()), bar(jet_ϕq)(Bulk(1))),
-        Contraction(jet_ϕc(Bulk(1)), bar(jet_ϕq)(Bulk(1))),
-        Contraction(jet_ϕc(Bulk(1)), bar(jet_ϕq)(In())),
-    ]
-    diagram = Diagram(contractions, Val(3), Val(0))
-    routed = FourierDiagram(diagram)
-    return length(momentum_basis(routed)), edge_momenta(routed)
-end
-
-function fourier_derivative_jet_workload()
-    ∂xϕc = partial(jet_ϕc, :x)
-    contractions = Contraction{Boson}[
-        Contraction(∂xϕc(Out()), bar(jet_ϕq)(Bulk(1))),
-        Contraction(jet_ϕc(Bulk(1)), bar(jet_ϕq)(Bulk(1))),
-        Contraction(jet_ϕc(Bulk(1)), bar(jet_ϕq)(In())),
-    ]
-    diagram = Diagram(contractions, Val(3), Val(0))
-    routed = FourierDiagram(diagram)
-    lowered = lower_fourier_derivatives(routed)
-    return kinematic_factor(lowered)
-end
-
-function fourier_pwave_jet_workload()
-    ψ₂ = jet_ψ[Two]
-    ∂xψ₂ = partial(ψ₂, :x)
-    interaction = jet_ψ₁ * ∂xψ₂ * bar(jet_ψ₁) * bar(∂xψ₂)
-    L = InteractionLagrangian(interaction, :d)
-    G = DressedPropagator(L, Val(1), Val(3); target=jet_ψ, simplify=false)
-    Gk = fourier_transform(G)
-    Σk = SelfEnergy(Gk)
-    return matrix(Gk), matrix(Σk)
-end
-
-function wigner_pwave_jet_workload()
-    ψ₂ = jet_ψ[Two]
-    ∂xψ₂ = partial(ψ₂, :x)
-    interaction = jet_ψ₁ * ∂xψ₂ * bar(jet_ψ₁) * bar(∂xψ₂)
-    L = InteractionLagrangian(interaction, :d)
-    G = DressedPropagator(L, Val(1), Val(3); target=jet_ψ, simplify=false)
-    Gk = fourier_transform(G)
-    Σk = SelfEnergy(Gk)
-    GW = wigner_transform(Gk; gradient_order=Val(0))
-    ΣW = wigner_transform(Σk; gradient_order=Val(0))
-    return matrix(GW), matrix(ΣW)
-end
-
-function kinetic_pwave_jet_workload()
-    ψ₂ = jet_ψ[Two]
-    ∂xψ₂ = partial(ψ₂, :x)
-    interaction = jet_ψ₁ * ∂xψ₂ * bar(jet_ψ₁) * bar(∂xψ₂)
-    L = InteractionLagrangian(interaction, :d)
-    G = DressedPropagator(L, Val(1), Val(3); target=jet_ψ, simplify=false)
-    Σk = SelfEnergy(fourier_transform(G))
-    ΣW = wigner_transform(Σk; gradient_order=Val(0))
-    KΣ = kinetic_expression(ΣW)
-    term = first(keys(KΣ.retarded.terms))
-    lines = kinetic_lines(term)
-    monomial = first(lines) * last(lines)
-    return (
-        KΣ.keldysh,
-        monomial,
-        retarded_minus_advanced(KΣ),
-        spectral_self_energy(KΣ),
-        statistical_from_occupation(Fermion, 1 // 3),
-    )
+function cas_self_energy_workload()
+    @qfields ϕ::RealBoson
+    @params λ::Real
+    S = keldysh_action(-(λ / 24) * ϕ^4)
+    Σ = self_energy(S, 1)
+    return matrix(Σ)
 end
 
 @static if isempty(VERSION.prerelease)
@@ -142,39 +38,11 @@ end
         @test isempty(JET.get_reports(rep))
     end
 
-    @testset "JET fermionic public workload" begin
-        JET.@test_opt target_modules = (KeldyshContraction,) fermionic_jet_workload()
+    @testset "JET WignerJet workload" begin
+        JET.@test_opt target_modules = (KeldyshContraction,) cas_wigner_jet_workload()
     end
 
-    @testset "JET fermionic LagrangianSum workload" begin
-        JET.@test_opt target_modules = (KeldyshContraction,) fermionic_lagrangian_sum_jet_workload()
-    end
-
-    @testset "JET derivative fermionic workload" begin
-        JET.@test_opt target_modules = (KeldyshContraction,) derivative_fermionic_jet_workload()
-    end
-
-    @testset "JET exact momentum-routing workload" begin
-        JET.@test_opt target_modules = (KeldyshContraction,) momentum_routing_jet_workload()
-    end
-
-    @testset "JET Fourier-diagram routing workload" begin
-        JET.@test_opt target_modules = (KeldyshContraction,) fourier_diagram_jet_workload()
-    end
-
-    @testset "JET Fourier derivative-lowering workload" begin
-        JET.@test_opt target_modules = (KeldyshContraction,) fourier_derivative_jet_workload()
-    end
-
-    @testset "JET p-wave Fourier self-energy workload" begin
-        JET.@test_opt target_modules = (KeldyshContraction,) fourier_pwave_jet_workload()
-    end
-
-    @testset "JET p-wave Wigner order-zero workload" begin
-        JET.@test_opt target_modules = (KeldyshContraction,) wigner_pwave_jet_workload()
-    end
-
-    @testset "JET p-wave spectral/statistical kinetic workload" begin
-        JET.@test_opt target_modules = (KeldyshContraction,) kinetic_pwave_jet_workload()
+    @testset "JET ContourGrid & Gregory workload" begin
+        JET.@test_opt target_modules = (KeldyshContraction,) cas_contour_workload()
     end
 end

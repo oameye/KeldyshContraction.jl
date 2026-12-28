@@ -397,7 +397,7 @@ or perturbative order.
 The resolved analytic case has one independent spectral-line identity per loop frequency and a
 full-rank exact frequency-routing matrix. Terms containing dispersive factors, finite Trotter
 shifts, convolutions with more spectral identities than loop frequencies, or rank-deficient
-routing return a concrete `LorentzianUnsupported` result. No numerical regularisation is
+routing return a concrete `LorentzianUnsupported` result. No numerical regularization is
 attempted and the original kinetic term is not modified.
 """
 function lorentzian_spectral_reduction(
@@ -407,7 +407,7 @@ function lorentzian_spectral_reduction(
     lines = kinetic_lines(term.carrier)
     kinds = spectral_dispersive_kinds(term)
     all(kind -> kind === CollisionSpectral, kinds) || return unsupported
-    any(line -> !iszero(regularisation_shift(line)), lines) && return unsupported
+    any(line -> !iszero(regularization_shift(line)), lines) && return unsupported
 
     counts = Dict{SpectralLineIdentity{S},Int}()
     for line in lines
@@ -581,7 +581,7 @@ function lorentzian_convolution_reduction(
     lines = kinetic_lines(term.carrier)
     kinds = spectral_dispersive_kinds(term)
     all(kind -> kind === CollisionSpectral, kinds) || return unsupported
-    any(line -> !iszero(regularisation_shift(line)), lines) && return unsupported
+    any(line -> !iszero(regularization_shift(line)), lines) && return unsupported
 
     identities = SpectralLineIdentity{S}[_spectral_line_identity(line) for line in lines]
     length(unique(identities)) == length(identities) || return unsupported

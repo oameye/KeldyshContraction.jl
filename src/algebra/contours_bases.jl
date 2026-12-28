@@ -5,7 +5,7 @@
 #  BranchKind & BranchId
 #########################
 
-"""Kind of contour branch tag carried by a 4-byte `isbits` [`BranchId`](@ref)."""
+# Kind of contour branch tag carried by a 4-byte isbits BranchId.
 @enumx BranchKind::UInt8 begin
     Unbranched = 0
     Contour = 1
@@ -172,8 +172,6 @@ in `(slot=1, slot=2)`:
 `[φ_+; φ_-] = U * [φ_1; φ_2]`.
 """
 abstract type AbstractContourBasis end
-
-const AbstractKeldyshBasis = AbstractContourBasis
 
 """
     DefaultBasis()
@@ -382,8 +380,7 @@ algebra. External contours opt into the full CAS by implementing 6 methods:
 5. `default_basis(c)::AbstractContourBasis`
 6. `block_components(c)::Tuple{Vararg{Symbol}}`
 
-Built-in contours: [`KeldyshContour`](@ref), [`KonstantinovPerelContour`](@ref),
-and [`FloquetContour`](@ref).
+Built-in contours: [`KeldyshContour`](@ref) and [`KonstantinovPerelContour`](@ref).
 """
 abstract type AbstractContour end
 
@@ -406,37 +403,20 @@ struct KonstantinovPerelContour{T<:Real} <: AbstractContour
 end
 KonstantinovPerelContour(β::T) where {T<:Real} = KonstantinovPerelContour{T}(β)
 
-"""
-    FloquetContour(Ω)
-
-Periodically driven Schwinger-Keldysh contour with drive frequency `Ω > 0` (or symbolic
-`Param` / `DimPoly`), supporting Floquet harmonic shifts `e^{-i n Ω t}`.
-"""
-struct FloquetContour{T} <: AbstractContour
-    Ω::T
-end
-
 Base.isequal(a::KonstantinovPerelContour, b::KonstantinovPerelContour) = isequal(a.β, b.β)
 Base.:(==)(a::KonstantinovPerelContour, b::KonstantinovPerelContour) = isequal(a, b)
 function Base.hash(c::KonstantinovPerelContour, h::UInt)
     return hash(KonstantinovPerelContour, hash(c.β, h))
 end
-Base.isequal(a::FloquetContour, b::FloquetContour) = isequal(a.Ω, b.Ω)
-Base.:(==)(a::FloquetContour, b::FloquetContour) = isequal(a, b)
-Base.hash(c::FloquetContour, h::UInt) = hash(FloquetContour, hash(c.Ω, h))
 
 Base.show(io::IO, ::KeldyshContour) = write(io, "KeldyshContour()")
 function Base.show(io::IO, c::KonstantinovPerelContour)
     return write(io, "KonstantinovPerelContour(β=", string(c.β), ")")
 end
-function Base.show(io::IO, c::FloquetContour)
-    return write(io, "FloquetContour(Ω=", string(c.Ω), ")")
-end
 
 # 1. branches(c)
 branches(::KeldyshContour) = (Forward, Backward)
 branches(::KonstantinovPerelContour) = (Forward, Backward, Matsubara)
-branches(::FloquetContour) = (Forward, Backward)
 
 # 2. branch_sign(c, b)
 function branch_sign(::AbstractContour, b::BranchId)::ExactNum
@@ -467,7 +447,6 @@ is_imaginary(::AbstractContour, b::BranchId)::Bool = is_imaginary_branch(b)
 default_basis(::AbstractContour) = DefaultBasis()
 default_basis(::KeldyshContour) = DefaultBasis()
 default_basis(::KonstantinovPerelContour) = DefaultBasis()
-default_basis(::FloquetContour) = DefaultBasis()
 
 # 6. block_components(c)
 block_components(::KeldyshContour) = (:retarded, :advanced, :lesser, :greater)
@@ -476,7 +455,6 @@ function block_components(::KonstantinovPerelContour)
         :retarded, :advanced, :lesser, :greater, :matsubara, :right_mixing, :left_mixing
     )
 end
-block_components(::FloquetContour) = (:retarded, :advanced, :lesser, :greater)
 
 #########################
 #  Concrete ContourMeta

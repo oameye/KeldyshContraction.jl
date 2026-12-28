@@ -8,46 +8,42 @@ Coordinate-space diagrams are converted to momentum space with exact momentum co
 derivative lowering before entering the Wigner and kinetic stages. For the Wigner–Moyal
 definitions, see [Quantum kinetic theory](@ref kinetics-theory).
 
-## Fourier and Wigner transformation
+## Fourier, Wigner, and Ward transforms
 
-[`propagator`](@ref) and [`self_energy`](@ref) on a [`QExpr`](@ref) already return momentum-space
-diagrams directly (so [`fourier_transform`](@ref) is an identity on them). When working with
-coordinate-space propagators, apply [`fourier_transform`](@ref) to a [`DressedPropagator`](@ref)
-before extracting [`SelfEnergy`](@ref) so endpoint derivatives are lowered to momentum
-polynomials before amputation.
-
-Pass `gradient_order=Val(0)` to [`wigner_transform`](@ref) for homogeneous kinetics (used by
-[`collision_kernel`](@ref)) or `gradient_order=Val(1)` for first-order gradient tracking.
-Inspect routed line momenta with [`momentum`](@ref).
+[`propagator`](@ref) and [`self_energy`](@ref) return momentum-space [`DiagramExpr`](@ref)
+diagrams by default (`representation=:momentum`); pass `representation=:coordinate` when
+working in position space and apply [`fourier_transform`](@ref) to route momenta and lower
+endpoint derivatives. Pass `gradient_order=Val(0)` to [`wigner_transform`](@ref) for
+homogeneous kinetics or `Val(1)` / `Val(2)` for gradient expansions. Check gauge-invariance
+identities algebraically with [`ward_reduce`](@ref).
 
 ```@example transforms
 using KeldyshContraction
 
 @qfields ϕ::Boson
 @params g
-S = coherent_action((g // 2) * bar(ϕ)^2 * ϕ^2)
+S = keldysh_action(-(g // 2) * bar(ϕ)^2 * ϕ^2)
 Σ1 = self_energy(S, 1)
-fourier_transform(Σ1) === Σ1
+Σ1_w0 = wigner_transform(Σ1; gradient_order=Val(0))
+length(Σ1_w0)
 ```
 
 ```@docs
 fourier_transform
 wigner_transform
-momentum
-shift_momentum
 ward_reduce
 ```
 
-## First-gradient Moyal and Kadanoff–Baym jet calculus
+## Moyal and Kadanoff–Baym jet calculus
 
-For spatially or temporally inhomogeneous systems, encode the local value and phase-space
-gradients of any two-point function in a [`WignerJet`](@ref). Jets support full first-order
-arithmetic (`+`, `-`, `*`, `/`, `inv`, `real`, `imag`, `conj`), so an off-shell Dyson
-propagator `GR = inv(M + (im / 2) * Γ)` computes exact gradients automatically. Combine jets
-with [`poisson_bracket`](@ref), [`moyal_star`](@ref), and [`kadanoff_baym_lhs`](@ref).
+For spatially or temporally inhomogeneous systems, encode the local value, phase-space
+gradients, and optional second-order Hessians of any scalar or matrix two-point function in a
+[`WignerJet`](@ref). Jets support exact arithmetic (`+`, `-`, `*`, `/`, `inv`, `real`, `imag`,
+`conj`), non-commutative [`moyal_star`](@ref) products (including Minkowski metric signatures),
+and [`kadanoff_baym_lhs`](@ref) gradient cancellation checks.
 
 ```@example transforms
-using KeldyshContraction: WignerJet, kadanoff_baym_lhs
+using KeldyshContraction: moyal_star, kadanoff_baym_lhs
 
 M = WignerJet(1.3, [0.4, -0.2], [0.7, 0.3])
 Σ_re = WignerJet(0.5, [-0.15, 0.25], [0.1, -0.35])
@@ -61,9 +57,6 @@ abs(lhs) < 1e-14
 
 ```@docs
 WignerJet
-poisson_bracket
 moyal_star
-hermitian_part
-keldysh_ansatz
 kadanoff_baym_lhs
 ```

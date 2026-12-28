@@ -15,12 +15,11 @@
 # extract the regular on-shell branch at second order in two-body loss.
 
 using KeldyshContraction
-import KeldyshContraction as KC
 
 # ## Microscopic p-wave Keldysh action
 #
 # Declare a fermionic field ``\psi``, spatial coordinate ``x``, and p-wave couplings
-# ``(g_p, \gamma_p)``. Calling `coherent_action` and `lindblad_action` directly on the
+# ``(g_p, \gamma_p)``. Calling `keldysh_action` and `lindblad_action` directly on the
 # pair operator ``P_x = \psi(x)\,\partial_x \psi(x)`` automatically performs the
 # Larkin–Ovchinnikov rotation, enforces exact Grassmann parity, and attaches Trotter
 # time-step shifts (`Plus` / `Minus`) to the dissipative jump insertions:
@@ -30,8 +29,8 @@ import KeldyshContraction as KC
 @coords x
 
 P = ψ(x) * partial(ψ(x), x)
-Sg = coherent_action((gp // 2) * adjoint(P) * P)
-Sγ = lindblad_action(P, γp)
+Sg = keldysh_action(-(gp // 2) * adjoint(P) * P)
+Sγ = lindblad_action(P => γp)
 (coherent_terms=length(Sg.terms), dissipative_terms=length(Sγ.terms))
 
 # ## First-order p-wave loss kernel
@@ -53,13 +52,14 @@ Cγp
 #
 # ## Seeing derivatives lower into momentum polynomials
 #
-# Computing the unsimplified momentum-space self-energy directly via
-# `self_energy(propagator(Sγ, 1; simplify=false))` preserves both ``G^K(q)`` and ``G^A(q)``
-# equal-time loop graphs with polynomial ``-\frac{1}{4}(k_x - q_x)^2`` each. Summing them
-# numerically at ``(k_x = 3, q_x = 1)`` gives ``-\frac{1}{2}(3 - 1)^2 = -2``:
+# Computing the momentum-space one-loop self-energy `self_energy(Sγ, 1)` lowers every
+# coordinate derivative into exact momentum polynomials. Evaluating the retarded self-energy
+# at ``(k_x = 3, q_x = 1)`` with unit propagators checks the ``(k_x - q_x)^2`` kinematic
+# weight directly:
 
-Σγp = self_energy(propagator(Sγ, 1; simplify=false))
-evaluate(Σγp, ((x=3.0,), (x=1.0,)); component=:retarded)
+Σγp = self_energy(Sγ, 1)
+unit_G = (R=Returns(1.0), A=Returns(1.0), K=Returns(1.0))
+evaluate(Σγp[:R], ([0.0, 3.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0]); G=unit_G, params=(γp=1.0,))
 
 # ## Second-order coherent p-wave scattering
 #
@@ -77,10 +77,10 @@ Cgp2
 #
 # Expanding the dissipative vertex `Sγ` to second order introduces diagrams with repeated
 # equal-time Lindblad insertions whose frequency integrals contain causal pinch
-# singularities. Passing `resolved_only=true` extracts the finite regular on-shell branch
+# singularities. Passing `pinch=:regular` extracts the finite regular on-shell branch
 # explicitly:
 
-C_loss2_reg = collision_kernel(Sγ, 2; resolved_only=true)
+C_loss2_reg = collision_kernel(Sγ, 2; pinch=:regular)
 C_loss2_reg
 
 # Just as in the bosonic lossy fluid, this regular ``\gamma_p^2`` branch carries the

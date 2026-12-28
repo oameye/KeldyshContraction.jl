@@ -119,19 +119,26 @@ const _GREEK_LATEX = Dict{Symbol,String}(
     :β => "\\beta",
     :γ => "\\gamma",
     :δ => "\\delta",
+    :ϵ => "\\epsilon",
     :ε => "\\varepsilon",
     :ζ => "\\zeta",
     :η => "\\eta",
     :θ => "\\theta",
+    :ϑ => "\\vartheta",
+    :ι => "\\iota",
     :κ => "\\kappa",
     :λ => "\\lambda",
     :μ => "\\mu",
     :ν => "\\nu",
     :ξ => "\\xi",
     :π => "\\pi",
+    :ϖ => "\\varpi",
     :ρ => "\\rho",
+    :ϱ => "\\varrho",
     :σ => "\\sigma",
+    :ς => "\\varsigma",
     :τ => "\\tau",
+    :υ => "\\upsilon",
     :ϕ => "\\phi",
     :φ => "\\varphi",
     :χ => "\\chi",
@@ -139,9 +146,14 @@ const _GREEK_LATEX = Dict{Symbol,String}(
     :ω => "\\omega",
     :Γ => "\\Gamma",
     :Δ => "\\Delta",
+    :Θ => "\\Theta",
     :Λ => "\\Lambda",
+    :Ξ => "\\Xi",
     :Π => "\\Pi",
     :Σ => "\\Sigma",
+    :Υ => "\\Upsilon",
+    :Φ => "\\Phi",
+    :Ψ => "\\Psi",
     :Ω => "\\Omega",
 )
 
@@ -150,19 +162,26 @@ const _GREEK_TYPST = Dict{Symbol,String}(
     :β => "beta",
     :γ => "gamma",
     :δ => "delta",
+    :ϵ => "epsilon.alt",
     :ε => "epsilon",
     :ζ => "zeta",
     :η => "eta",
     :θ => "theta",
+    :ϑ => "theta.alt",
+    :ι => "iota",
     :κ => "kappa",
     :λ => "lambda",
     :μ => "mu",
     :ν => "nu",
     :ξ => "xi",
     :π => "pi",
+    :ϖ => "pi.alt",
     :ρ => "rho",
+    :ϱ => "rho.alt",
     :σ => "sigma",
+    :ς => "sigma.alt",
     :τ => "tau",
+    :υ => "upsilon",
     :ϕ => "phi",
     :φ => "phi.alt",
     :χ => "chi",
@@ -170,9 +189,14 @@ const _GREEK_TYPST = Dict{Symbol,String}(
     :ω => "omega",
     :Γ => "Gamma",
     :Δ => "Delta",
+    :Θ => "Theta",
     :Λ => "Lambda",
+    :Ξ => "Xi",
     :Π => "Pi",
     :Σ => "Sigma",
+    :Υ => "Upsilon",
+    :Φ => "Phi",
+    :Ψ => "Psi",
     :Ω => "Omega",
 )
 
@@ -312,20 +336,104 @@ function _emit_edge(fmt::AbstractMathFormat, e::DisplayEdge)::String
     end
 end
 
+function _emit_rational(fmt::AbstractMathFormat, r::Rational{Int})::String
+    isone(denominator(r)) && return string(numerator(r))
+    if fmt isa LatexMath
+        return r < 0 ? "-\\frac{$(-numerator(r))}{$(denominator(r))}" :
+               "\\frac{$(numerator(r))}{$(denominator(r))}"
+    else
+        return "$(numerator(r))/$(denominator(r))"
+    end
+end
+
+function _replace_greek_identifiers(s::String, fmt::AbstractMathFormat)::String
+    table = fmt isa LatexMath ? _GREEK_LATEX : _GREEK_TYPST
+    # Match a single Greek Unicode char followed by optional ASCII identifier suffix
+    # (e.g. `γp` -> `\gamma_{p}` in LaTeX, `gamma_(p)` in Typst, NOT `\gammap`!).
+    out = IOBuffer()
+    i = firstindex(s)
+    n = lastindex(s)
+    while i <= n
+        c = s[i]
+        sym = Symbol(c)
+        if haskey(table, sym)
+            rep = table[sym]
+            j = nextind(s, i)
+            # Check for trailing alphanumeric/underscore suffix forming one identifier
+            suffix_start = j
+            while j <= n && (isletter(s[j]) || isdigit(s[j]) || s[j] == '_') && isascii(s[j])
+                j = nextind(s, j)
+            end
+            if j > suffix_start
+                suf = s[suffix_start:prevind(s, j)]
+                if fmt isa LatexMath
+                    write(out, rep, "_{", suf, "}")
+                else
+                    write(out, rep, "_(", suf, ")")
+                end
+            else
+                write(out, rep)
+            end
+            i = j
+        else
+            write(out, c)
+            i = nextind(s, i)
+        end
+    end
+    return String(take!(out))
+end
+
+function _emit_coeff(fmt::AbstractMathFormat, c::Coeff)::String
+    fmt isa PlainMath && return string(c)
+    s = string(c)
+    # Replace Julia rational a//b, im (including digit-prefixed 2im), sqrt(...), and Greek identifiers
+    if fmt isa LatexMath
+        s = replace(s, r"(\d+)//(\d+)" => s"\\frac{\1}{\2}")
+        s = replace(s, "√2" => "\\sqrt{2}")
+        s = replace(s, r"\bsqrt\(([^()]+)\)" => s"\\sqrt{\1}")
+        s = replace(s, r"(\d)im\b" => s"\1 i")
+        s = replace(s, r"(?<![A-Za-z_])im\b" => "i")
+        s = replace(s, " * " => " \\, ")
+        s = replace(s, "*" => " ")
+        s = _replace_greek_identifiers(s, fmt)
+    else
+        s = replace(s, r"\((\d+)//(\d+)\)" => s"(\1/\2)")
+        s = replace(s, r"(\d+)//(\d+)" => s"(\1/\2)")
+        s = replace(s, "√2" => "sqrt(2)")
+        s = replace(s, r"(\d)im\b" => s"\1 i")
+        s = replace(s, r"(?<![A-Za-z_])im\b" => "i")
+        s = replace(s, " * " => " ")
+        s = replace(s, "*" => " ")
+        s = _replace_greek_identifiers(s, fmt)
+    end
+    return s
+end
+
 function _emit_weight(fmt::AbstractMathFormat, w::DisplayWeight)::String
-    c_str = string(w.coeff)
+    c_str = _emit_coeff(fmt, w.coeff)
     parts = String[c_str]
     for k in w.kernels
-        push!(parts, string(_emit_symbol(fmt, k.name), "(", k.coord, ")"))
+        arg_str = join(string.(k.args), ", ")
+        push!(parts, string(_emit_symbol(fmt, k.name), "(", arg_str, ")"))
     end
     for cf in w.cfields
         base = _emit_symbol(fmt, cf.family.name)
-        push!(parts, cf.orientation === Orientation.Barred ? "bar($base)" : base)
+        if cf.orientation === Orientation.Barred
+            if fmt isa LatexMath
+                push!(parts, "\\bar{$base}")
+            elseif fmt isa TypstMath
+                push!(parts, "macron($base)")
+            else
+                push!(parts, "bar($base)")
+            end
+        else
+            push!(parts, base)
+        end
     end
     for t in w.tensors
         push!(parts, _emit_tensor_atom(fmt, t))
     end
-    return join(parts, fmt isa LatexMath ? " \\, " : " * ")
+    return join(parts, fmt isa LatexMath ? " \\, " : fmt isa TypstMath ? " " : " * ")
 end
 
 #########################
@@ -447,6 +555,67 @@ function project_display(W::ResummedPropagator)::DisplayDocument
         "ResummedPropagator",
         false,
         "channel=:$(W.channel), bare=$(W.bare.name), subtract_bare=$(W.subtract_bare)",
+        DisplayTerm[],
+    )
+end
+
+function project_display(Σ::NambuSelfEnergy)::DisplayDocument
+    n_tot = length(Σ.normal) + length(Σ.anomalous) + length(Σ.anomalous_bar) + length(Σ.normal_transpose)
+    return DisplayDocument(
+        "NambuSelfEnergy",
+        "NambuSelfEnergy",
+        !(Σ.normal.is_physical && Σ.anomalous.is_physical),
+        "normal=$(length(Σ.normal)), anomalous=$(length(Σ.anomalous)), anomalous_bar=$(length(Σ.anomalous_bar)), normal_transpose=$(length(Σ.normal_transpose)) ($n_tot total)",
+        DisplayTerm[],
+    )
+end
+
+function project_display(e::QExpr)::DisplayDocument
+    return DisplayDocument(
+        "QExpr",
+        "QExpr",
+        false,
+        "$(length(e.terms)) term$(length(e.terms) == 1 ? "" : "s")",
+        DisplayTerm[],
+    )
+end
+
+function project_display(A::Action)::DisplayDocument
+    return DisplayDocument(
+        "Action",
+        "Action",
+        false,
+        "S0=$(length(A.S0.terms)) terms, S_int=$(length(A.S_int.terms)) terms",
+        DisplayTerm[],
+    )
+end
+
+function project_display(C::CollisionKernel)::DisplayDocument
+    return DisplayDocument(
+        "CollisionKernel",
+        "CollisionKernel",
+        false,
+        "order=$(C.order), target=$(name(C.target)), $(length(C.terms)) sector$(length(C.terms) == 1 ? "" : "s")",
+        DisplayTerm[],
+    )
+end
+
+function project_display(j::WignerJet{O})::DisplayDocument where {O}
+    return DisplayDocument(
+        "WignerJet{O=$O}",
+        "WignerJet",
+        false,
+        "value=$(j.value)",
+        DisplayTerm[],
+    )
+end
+
+function project_display(G::ContourBlock{C,S})::DisplayDocument where {C,S}
+    return DisplayDocument(
+        "ContourBlock{$(nameof(S))}",
+        "ContourBlock",
+        false,
+        "contour=$(G.contour)",
         DisplayTerm[],
     )
 end
@@ -837,18 +1006,267 @@ function Base.show(io::IO, ::MIME"text/html", d::DiagramExpr)
     return nothing
 end
 
+function Base.show(io::IO, ::MIME"image/svg+xml", d::DiagramExpr)
+    write(io, export_svg(project_display(d)))
+    return nothing
+end
+
+function Base.show(io::IO, Σ::NambuSelfEnergy)
+    doc = project_display(Σ)
+    write(io, doc.title, "(", doc.summary, ")")
+    return nothing
+end
+
+function Base.show(io::IO, ::MIME"text/plain", Σ::NambuSelfEnergy)
+    doc = project_display(Σ)
+    write(io, doc.title, " (", doc.summary, ")")
+    return nothing
+end
+
+function _emit_qexpr_math(fmt::AbstractMathFormat, e::QExpr)::String
+    fmt isa PlainMath && return sprint(show, MIME"text/plain"(), e)
+    isempty(e.terms) && return "0"
+    parts = String[]
+    for (mono, w) in e.terms
+        iszero(w) && continue
+        w_parts = String[]
+        for (fk, c) in w.terms
+            iszero(c) && continue
+            push!(w_parts, _emit_weight(fmt, DisplayWeight(c, fk.kernels, fk.cfields, fk.tensors)))
+        end
+        isempty(w_parts) && continue
+        w_str = length(w_parts) == 1 ? w_parts[1] : "(" * join(w_parts, " + ") * ")"
+        f_parts = String[]
+        for fa in mono.fields
+            base = _emit_symbol(fmt, fa.name)
+            if fa.orientation === Orientation.Barred
+                base = fmt isa LatexMath ? "\\bar{$base}" : "macron($base)"
+            end
+            bl = _emit_branch_label(fa.branch, is_fermionic(fa))
+            if !isempty(bl)
+                base = fmt isa LatexMath ? "$(base)_{$bl}" : "$(base)_($bl)"
+            end
+            push!(f_parts, base)
+        end
+        mul = fmt isa LatexMath ? " \\, " : " "
+        push!(parts, isempty(f_parts) ? w_str : string(w_str, mul, join(f_parts, mul)))
+    end
+    return isempty(parts) ? "0" : join(parts, " + ")
+end
+
 function latex_string(d::DiagramExpr)::String
     return emit_math_string(LatexMath(), project_display(d))
 end
 function typst_string(d::DiagramExpr)::String
     return emit_math_string(TypstMath(), project_display(d))
 end
-function write_latex(io::IO, d::DiagramExpr)::Nothing
-    emit_math(io, LatexMath(), project_display(d))
+latex_string(e::QExpr)::String = _emit_qexpr_math(LatexMath(), e)
+typst_string(e::QExpr)::String = _emit_qexpr_math(TypstMath(), e)
+function latex_string(A::Action)::String
+    return string(latex_string(A.S0), " + ", latex_string(A.S_int))
+end
+function typst_string(A::Action)::String
+    return string(typst_string(A.S0), " + ", typst_string(A.S_int))
+end
+function latex_string(W::ResummedPropagator)::String
+    return string("\\text{", W.name, "} = ", W.bare.name, " + ", W.bare.name, " \\, \\Pi \\, \\text{", W.name, "}")
+end
+function typst_string(W::ResummedPropagator)::String
+    return string("\"", W.name, "\" = ", W.bare.name, " + ", W.bare.name, " Pi \"", W.name, "\"")
+end
+function latex_string(Σ::NambuSelfEnergy)::String
+    return string(
+        "\\begin{pmatrix} ",
+        latex_string(Σ.normal),
+        " & ",
+        latex_string(Σ.anomalous),
+        " \\\\ ",
+        latex_string(Σ.anomalous_bar),
+        " & ",
+        latex_string(Σ.normal_transpose),
+        " \\end{pmatrix}",
+    )
+end
+function typst_string(Σ::NambuSelfEnergy)::String
+    return string(
+        "mat(",
+        typst_string(Σ.normal),
+        ", ",
+        typst_string(Σ.anomalous),
+        "; ",
+        typst_string(Σ.anomalous_bar),
+        ", ",
+        typst_string(Σ.normal_transpose),
+        ")",
+    )
+end
+function latex_string(C::CollisionKernel)::String
+    s = strip(sprint(show, MIME"text/latex"(), C))
+    s = replace(s, r"^\$\$+" => "")
+    s = replace(s, r"\$\$+$" => "")
+    return strip(s)
+end
+function typst_string(C::CollisionKernel)::String
+    s = latex_string(C)
+    s = replace(s, "\\int_" => "integral_")
+    s = replace(s, "\\delta" => "delta")
+    s = replace(s, "\\varepsilon" => "epsilon")
+    s = replace(s, "\\mathrm{PV}" => "\"PV\"")
+    s = replace(s, "\\frac{" => "(")
+    s = replace(s, "}{" => ")/(")
+    s = replace(s, "\\," => " ")
+    s = replace(s, "\\left[" => "[")
+    s = replace(s, "\\right]" => "]")
+    s = replace(s, "\\left(" => "(")
+    s = replace(s, "\\right)" => ")")
+    s = _replace_greek_identifiers(s, TypstMath())
+    return s
+end
+function _contour_math_label(fmt::AbstractMathFormat, c::AbstractContour)::String
+    if c isa KeldyshContour
+        return fmt isa LatexMath ? "\\mathcal{C}_K" : "C_K"
+    elseif c isa KonstantinovPerelContour
+        return fmt isa LatexMath ? "\\mathcal{C}_{\\mathrm{KP}}(\\beta=$(c.beta))" :
+               "C_\"KP\"(beta=$(c.beta))"
+    end
+    return fmt isa LatexMath ? "\\mathcal{C}" : "C"
+end
+function Base.show(io::IO, j::WignerJet{O}) where {O}
+    print(io, "WignerJet{", O, "}(value=", j.value, ")")
     return nothing
 end
-function write_typst(io::IO, d::DiagramExpr)::Nothing
-    emit_math(io, TypstMath(), project_display(d))
+function latex_string(j::WignerJet)::String
+    return string("W(", j.value, ")")
+end
+function typst_string(j::WignerJet)::String
+    return string("W(", j.value, ")")
+end
+function latex_string(G::ContourBlock)::String
+    return string("G_{", _contour_math_label(LatexMath(), G.contour), "}")
+end
+function typst_string(G::ContourBlock)::String
+    return string("G_(", _contour_math_label(TypstMath(), G.contour), ")")
+end
+
+function write_latex(
+    io::IO,
+    d::Union{
+        DiagramExpr,QExpr,Action,ResummedPropagator,NambuSelfEnergy,CollisionKernel,WignerJet,ContourBlock
+    },
+)::Nothing
+    write(io, latex_string(d))
+    return nothing
+end
+function write_typst(
+    io::IO,
+    d::Union{
+        DiagramExpr,QExpr,Action,ResummedPropagator,NambuSelfEnergy,CollisionKernel,WignerJet,ContourBlock
+    },
+)::Nothing
+    write(io, typst_string(d))
+    return nothing
+end
+
+"""
+    render(x, format::Symbol=:plain; kwargs...) -> Rendered{format}
+    render(io::IO, x, format::Symbol=:plain; kwargs...) -> Nothing
+
+Render any Keldysh CAS object to a supported format (`:plain`, `:latex`, `:typst`, `:svg`,
+`:tikz`, `:dot`), returning a `Rendered` `AbstractString` wrapper with native rich
+`MIME` display in notebooks.
+"""
+function render(
+    x,
+    format::Symbol=:plain;
+    standalone::Bool=false,
+    component::Symbol=:all,
+    caption::String="",
+    boson_style::String="boson",
+    graph_name::String="FeynmanDiagram",
+    width::Int=360,
+    height::Int=220,
+    columns::Int=2,
+)
+    if format === :plain
+        return Rendered{:plain}(sprint(show, MIME"text/plain"(), x))
+    elseif format === :latex
+        return Rendered{:latex}(latex_string(x))
+    elseif format === :typst
+        return Rendered{:typst}(typst_string(x))
+    elseif format === :tikz
+        return Rendered{:tikz}(to_tikz(x; standalone, component, caption, boson_style))
+    elseif format === :dot
+        return Rendered{:dot}(to_dot(x; graph_name, component, caption))
+    elseif format === :svg
+        return Rendered{:svg}(to_svg(x; width, height, columns, component, caption))
+    end
+    return throw(
+        ArgumentError(
+            "unknown render format :$format; expected :plain, :latex, :typst, :tikz, :dot, or :svg"
+        ),
+    )
+end
+
+function render(
+    io::IO,
+    x::Symbol;
+    standalone::Bool=false,
+    component::Symbol=:all,
+    caption::String="",
+    boson_style::String="boson",
+    graph_name::String="FeynmanDiagram",
+    width::Int=360,
+    height::Int=220,
+    columns::Int=2,
+)::Nothing
+    write(
+        io,
+        String(
+            render(
+                x,
+                :plain;
+                standalone,
+                component,
+                caption,
+                boson_style,
+                graph_name,
+                width,
+                height,
+                columns,
+            ),
+        ),
+    )
+    return nothing
+end
+
+function render(
+    io::IO,
+    x,
+    format::Symbol=:plain;
+    standalone::Bool=false,
+    component::Symbol=:all,
+    caption::String="",
+    boson_style::String="boson",
+    graph_name::String="FeynmanDiagram",
+    width::Int=360,
+    height::Int=220,
+    columns::Int=2,
+)::Nothing
+    write(
+        io,
+        render(
+            x,
+            format;
+            standalone,
+            component,
+            caption,
+            boson_style,
+            graph_name,
+            width,
+            height,
+            columns,
+        ),
+    )
     return nothing
 end
 

@@ -131,7 +131,7 @@ function trotter_frequency_witness(state::TrotterFrequencyState)
 
     for line_index in state.active_line_indices
         line = lines[line_index]
-        iszero(regularisation_shift(line)) && continue
+        iszero(regularization_shift(line)) && continue
         routed = momentum(line)
         isolated_frequency = 0
         isolated_basis = 0
@@ -193,7 +193,7 @@ function trotter_equal_time_factor(
         ),
     )
 
-    shift = regularisation_shift(line)
+    shift = regularization_shift(line)
     iszero(shift) && throw(ArgumentError("Trotter witness selected an unshifted line"))
     jacobian = inv(abs(witness.loop_coefficient))
     kind = spectral_dispersive_kinds(state.source)[witness.line_index]
@@ -266,7 +266,7 @@ end
 function has_unresolved_trotter_frequency(state::TrotterFrequencyState)
     lines = kinetic_lines(state.source.carrier)
     return any(
-        line_index -> !iszero(regularisation_shift(lines[line_index])),
+        line_index -> !iszero(regularization_shift(lines[line_index])),
         state.active_line_indices,
     )
 end

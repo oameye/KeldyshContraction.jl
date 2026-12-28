@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: FieldFamily, Mixed
 import KeldyshContraction as KC
 
 function exceptional_recursively_concrete(@nospecialize(T::Type), seen=Set{Type}())
@@ -149,7 +150,7 @@ end
     shifted_line, second = exceptional_frequency_witness_lines(classification)
     @test shifted_line > 0
     @test second == 0
-    @test !iszero(regularisation_shift(kinetic_lines(term.carrier)[shifted_line]))
+    @test !iszero(regularization_shift(kinetic_lines(term.carrier)[shifted_line]))
     @test exceptional_frequency_loop_basis_index(classification) == 0
 end
 

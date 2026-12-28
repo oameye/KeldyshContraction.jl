@@ -1,6 +1,47 @@
 using Test
 using KeldyshContraction
 import KeldyshContraction as KC
+using KeldyshContraction:
+    expim,
+    Coeff,
+    Orthogonal,
+    FundamentalSpace,
+    AdjointSpace,
+    LorentzSpace,
+    SpinorSpace,
+    Delta,
+    Metric,
+    Epsilon,
+    Pauli,
+    SUNGenerator,
+    MomVec,
+    MomDot,
+    up,
+    down,
+    dual,
+    covariant_partial,
+    Ghost,
+    QuenchedDisorder,
+    MSRField,
+    PopovFedotov,
+    KonstantinovPerelContour,
+    LarkinOvchinnikov,
+    MajoranaRAK,
+    rewrite,
+    at_branch,
+    keldysh_op,
+    is_keldysh_real,
+    is_keldysh_causal,
+    collect_terms,
+    filter_terms,
+    series,
+    integrate_by_parts,
+    canonicalize_indices,
+    large_n_order,
+    Unitary,
+    BilocalKernel,
+    FieldFamily,
+    Field
 using TermInterface
 using SymbolicUtils
 
@@ -110,8 +151,8 @@ KC.block_components(::TestOTOCContour{K}) where {K} = ntuple(i -> Symbol(:fold_,
         # Exact unit phases for Floquet drives
         @params Ω t
         @qfields ϕ::Boson
-        drive = expim(Ω * t) * bar(ϕ) * ϕ
-        @test isequal(expim(-Ω * t) * drive, KC.qexpr(bar(ϕ) * ϕ))
+        drive = KC.ExactCoefficients.expim(Ω * t) * bar(ϕ) * ϕ
+        @test isequal(KC.ExactCoefficients.expim(-Ω * t) * drive, KC.qexpr(bar(ϕ) * ϕ))
 
         # DimPoly substitution d => 4 - 2*ε stays natively in ExactCoefficients.Coeff!
         w = KC.WeightExpr(substitute(d^2 - d, d => 4 - 2 * ε))
@@ -206,11 +247,11 @@ KC.block_components(::TestOTOCContour{K}) where {K} = ntuple(i -> Symbol(:fold_,
         @params g γ
         @qfields ϕ::Boson ψ::Fermion
         H_b = (g // 2) * bar(ϕ)^2 * ϕ^2
-        S_sym = coherent_action(H_b; basis=SymmetricRAK())
-        S_asym = coherent_action(H_b; basis=AsymmetricRAK())
+        S_sym = keldysh_action(-H_b; basis=SymmetricRAK())
+        S_asym = keldysh_action(-H_b; basis=AsymmetricRAK())
         @test change_basis(S_sym, AsymmetricRAK()) == S_asym
         @test change_basis(S_asym, SymmetricRAK()) == S_sym
-        @test change_basis(to_contour_basis(S_sym), SymmetricRAK()) == S_sym
+        @test change_basis(change_basis(S_sym, ContourPM()), SymmetricRAK()) == S_sym
 
         # Keldysh reality & causality on coherent + Lindblad actions
         @test is_keldysh_real(S_sym)
@@ -236,7 +277,7 @@ KC.block_components(::TestOTOCContour{K}) where {K} = ntuple(i -> Symbol(:fold_,
         @test S_otoc.contour.n_folds == 2
         @test !iszero(S_otoc)
         @test change_basis(
-            to_contour_basis(S_otoc; contour=otoc), SymmetricRAK(); contour=otoc
+            change_basis(S_otoc, ContourPM(); contour=otoc), SymmetricRAK(); contour=otoc
         ) == S_otoc
 
         # Konstantinov-Perel contour includes Matsubara branch
@@ -290,7 +331,7 @@ KC.block_components(::TestOTOCContour{K}) where {K} = ntuple(i -> Symbol(:fold_,
 
         # split_action -> Action(S_bg, S_lin, S0, S_int)
         @cfields φ
-        S_full = shift(coherent_action((g // 2) * bar(ϕ)^2 * ϕ^2), ϕ => φ)
+        S_full = shift(keldysh_action(-(g // 2) * bar(ϕ)^2 * ϕ^2), ϕ => φ)
         act = split_action(S_full)
         @test act isa KC.Action
         @test !iszero(act.S_bg) &&
@@ -300,8 +341,8 @@ KC.block_components(::TestOTOCContour{K}) where {K} = ntuple(i -> Symbol(:fold_,
         @test act.S_bg + act.S_lin + act.S0 + act.S_int == S_full
 
         # Universal CAS verbs: sector, coeff, series, filter_terms, canonicalize_indices
-        S_mix = coherent_action((g // 2) * bar(ϕ)^2 * ϕ^2) + lindblad_action(ϕ^2 => γ)
-        @test sector(S_mix, g; vars=(g, γ)) == coherent_action((g // 2) * bar(ϕ)^2 * ϕ^2)
+        S_mix = keldysh_action(-(g // 2) * bar(ϕ)^2 * ϕ^2) + lindblad_action(ϕ^2 => γ)
+        @test sector(S_mix, g; vars=(g, γ)) == keldysh_action(-(g // 2) * bar(ϕ)^2 * ϕ^2)
         @test sector(S_mix, γ; vars=(g, γ)) == lindblad_action(ϕ^2 => γ)
         @test S_mix == S_mix[g] + S_mix[γ]
         @test g * coeff(S_mix, g) == S_mix[g]
@@ -322,8 +363,8 @@ KC.block_components(::TestOTOCContour{K}) where {K} = ntuple(i -> Symbol(:fold_,
         V_stat = BilocalKernel(:V_s; symmetric=true, retarded=false)
 
         ρ(z) = bar(ψ(z)) * ψ(z)
-        # Single-time coherent_action must reject retarded=true kernel
-        @test_throws ArgumentError coherent_action((1 // 2) * V_ret(x - y) * ρ(x) * ρ(y))
+        # Single-time keldysh_action must reject retarded=true kernel
+        @test_throws ArgumentError keldysh_action(-(1 // 2) * V_ret(x - y) * ρ(x) * ρ(y))
 
         # Double-contour influence_action builds V^R, V^A (= V^R(y-x)), V^K
         S_if = influence_action((1 // 2) * V_ret(x - y) * ρ(x) * ρ(y))

@@ -13,7 +13,7 @@
 # charge-2 auxiliary pair field.
 
 using KeldyshContraction
-import KeldyshContraction as KC
+using KeldyshContraction: component
 
 # ## Normal-phase 2PI self-energy and Bethe–Salpeter kernel
 #
@@ -22,17 +22,17 @@ import KeldyshContraction as KC
 @qfields ψ::Boson
 @params g
 
-S = coherent_action((g // 2) * bar(ψ)^2 * ψ^2)
+S = keldysh_action(-(g // 2) * bar(ψ)^2 * ψ^2)
 
 # At one-loop (`order = 1`, figure-eight) and two-loop (`order = 2`, basketball) orders,
 # `twopi_action` constructs the closed vacuum functional ``\Gamma_2[G]``. Differentiating
 # with `self_energy` and `bethe_salpeter` generates the conserving self-energy and
-# four-point Bethe-Salpeter kernel directly:
+# four-point Bethe–Salpeter kernel directly:
 
 Γ2_1 = twopi_action(S, 1)
 Γ2_2 = twopi_action(S, 2)
-Σ_2pi_1 = self_energy(Γ2_1, ψ)
-Λ_bs_1 = bethe_salpeter(Γ2_1, ψ, ψ)
+Σ_2pi_1 = self_energy(Γ2_1, G(ψ))
+Λ_bs_1 = bethe_salpeter(Γ2_1, G(ψ), G(ψ))
 (Σ_2pi_1, Λ_bs_1, length(Γ2_2))
 
 # ## Anomalous pairing and Nambu–Gor'kov self-energy
@@ -40,18 +40,20 @@ S = coherent_action((g // 2) * bar(ψ)^2 * ψ^2)
 # Below the condensation temperature, ``U(1)`` symmetry breaks spontaneously and anomalous
 # pairings ``F = -i\langle\psi\psi\rangle`` and ``\bar F = -i\langle\bar\psi\bar\psi\rangle``
 # become nonzero alongside the normal propagator ``G``. Setting `anomalous = true` in
-# `twopi_action` includes those anomalous contractions, and `nambu_self_energy` organizes the
-# resulting functional derivatives into the ``2 \times 2`` Hartree–Fock–Bogoliubov block:
+# `twopi_action` includes those anomalous contractions, and passing `(ψ, ψ)` to
+# `self_energy` organizes the resulting functional derivatives into the ``2 \times 2``
+# Hartree–Fock–Bogoliubov Nambu block:
 
 Γ2_anom = twopi_action(S, 1; anomalous=true)
-Σ_nambu = nambu_self_energy(Γ2_anom, ψ)
+Σ_nambu = self_energy(Γ2_anom, (ψ, ψ))
 Σ_nambu
 
 # Inspecting the normal and anomalous channels via `component`:
 
 (
-    normal_diagrams=length(KC.component(Σ_nambu, :normal)),
-    anomalous_diagrams=length(KC.component(Σ_nambu, :anomalous)),
+    normal_diagrams=length(component(Σ_nambu, :normal)),
+    anomalous_diagrams=length(component(Σ_nambu, :anomalous)),
+    block_size=size(matrix(Σ_nambu)),
 )
 
 # ## Condensate shift, Gross–Pitaevskii equation, and Beliaev–Landau vertex
@@ -63,24 +65,24 @@ S = coherent_action((g // 2) * bar(ψ)^2 * ψ^2)
 # ``-\frac{g}{2}|\varphi_c|^2 \varphi_c``:
 
 @cfields φ
-S_shifted = KC.shift(S, ψ => φ)
-eom = KC.one_point_eom(S_shifted, φ)
+S_shifted = shift(S, ψ => φ)
+eom = one_point_eom(S_shifted, φ)
 eom
 
-# Extracting the cubic fluctuation sector with `fluctuation_sector(S_shifted, 3)` isolates the
-# condensate-induced Beliaev-Landau three-boson vertex ``\propto \varphi_c \delta\bar\psi^2 \delta\psi + \mathrm{h.c.}``.
+# Extracting the cubic fluctuation sector with `sector(S_shifted, 3)` isolates the
+# condensate-induced Beliaev–Landau three-boson vertex ``\propto \varphi_c \delta\bar\psi^2 \delta\psi + \mathrm{h.c.}``.
 # Fixing a real condensate gauge (``\varphi_q = 0``, ``\varphi_c = \bar\varphi_c = 1`` in
-# units of ``\sqrt{n_0}``) lowers directly into the second-order 2PI Beliaev-Landau
+# units of ``\sqrt{n_0}``) lowers directly into the second-order 2PI Beliaev–Landau
 # self-energy:
 
-S_beliaev = KC.substitute(
-    KC.fluctuation_sector(S_shifted, 3),
+S_beliaev = substitute(
+    sector(S_shifted, 3),
     φ[Quantum] => 0,
     φ[Classical] => 1,
     bar(φ[Classical]) => 1,
 )
 Γ2_beliaev = twopi_action(S_beliaev, 2; anomalous=true)
-self_energy(Γ2_beliaev, ψ)
+self_energy(Γ2_beliaev, G(ψ))
 
 # ## Auxiliary charge-2 pair fields
 #
@@ -91,9 +93,9 @@ self_energy(Γ2_beliaev, ψ)
 @qfields ψ_p::Boson(charge=1) χ::Boson(charge=2)
 @params h
 
-S_cubic = coherent_action(im * h * (ψ_p^2 * bar(χ) + adjoint(ψ_p^2 * bar(χ))))
+S_cubic = keldysh_action(-im * h * (ψ_p^2 * bar(χ) + adjoint(ψ_p^2 * bar(χ))))
 Γ2_cubic = twopi_action(S_cubic, 2)
-(Σ_ψ=self_energy(Γ2_cubic, ψ_p), Σ_χ=self_energy(Γ2_cubic, χ))
+(Σ_ψ=self_energy(Γ2_cubic, G(ψ_p)), Σ_χ=self_energy(Γ2_cubic, G(χ)))
 
 # For a full worked application of this Hubbard–Stratonovich 2PI construction to
 # dissipative hydrodynamics, see

@@ -15,20 +15,20 @@
 # dynamics.
 
 using KeldyshContraction
-import KeldyshContraction as KC
+using KeldyshContraction: Orthogonal
 
 # ## Self-conjugate real ϕ⁴ Keldysh action
 #
 # Unlike a complex Schrödinger field, a real scalar obeys ``\bar\phi = \phi``, so every
 # Wick pairing between two ``\phi`` fields is allowed. Declare a self-conjugate bosonic
-# field directly with `@qfields ϕ::Boson(real=true)` and let `coherent_action` perform the
+# field directly with `@qfields ϕ::RealBoson` and let `keldysh_action` perform the
 # symmetric RAK rotation ``\phi_\pm = (\phi_c \pm \phi_q)/\sqrt{2}``:
 
-@qfields ϕ::Boson(real=true)
+@qfields ϕ::RealBoson
 @params λ
 
-S_phi4 = coherent_action((λ // 24) * ϕ^4)
-(self_conjugate=KC.is_self_conjugate(ϕ), terms=length(S_phi4.terms))
+S_phi4 = keldysh_action(-(λ // 24) * ϕ^4)
+(terms=length(S_phi4.terms), S_phi4=S_phi4)
 
 # ## Two-loop sunset collision kernel
 #
@@ -46,44 +46,34 @@ C2
 # ## O(N) large-N expansion: collisionless LO vs thermalizing NLO
 #
 # Now promote ``\phi`` to an ``N``-component ``O(N)`` vector by declaring a symbolic
-# dimension `N`, binding internal indices `(a, b) in N`, and writing the ``\lambda / (4N)``
-# quartic interaction directly as a single `QExpr`:
+# dimension `N`, binding internal indices `a, b` in `Orthogonal(N)`, and writing the
+# ``\lambda / (4N)`` quartic interaction directly as a single `QExpr`:
 
 @dims N
-@indices (a, b) in N
+@indices a b :: Orthogonal(N)
 
-S_on = coherent_action((λ / (4 * N)) * (ϕ[a] * ϕ[a]) * (ϕ[b] * ϕ[b]))
+S_on = keldysh_action(-(λ / (4 * N)) * (ϕ[a] * ϕ[a]) * (ϕ[b] * ϕ[b]))
 
 # Computing the one-loop self-energy directly via `self_energy(S_on, 1)` contracts the
 # internal flavor indices symbolically, producing the exact factor
-# ``\frac{i}{2}(1 + 2/N)\,\delta_{ab}``:
+# ``-\frac{i}{2}(1 + 2/N)\,\delta_{ab}`` with the ``\mathcal{O}(N^0)`` collisionless
+# Hartree tadpole separated cleanly from the ``\mathcal{O}(N^{-1})`` Fock correction:
 
 Σ1_on = self_energy(S_on, 1)
 Σ1_on
 
-# Filtering to leading order (`max_subleading = 0`) drops the ``\mathcal{O}(N^{-1})`` Fock
-# correction and isolates the pure ``\mathcal{O}(N^0)`` collisionless Hartree tadpole:
-
-lo_Σ1 = filter_large_n(Σ1_on; dim=N, max_subleading=0)
-(full_order=KC.large_n_order(Σ1_on; dim=N), lo_Σ1=lo_Σ1)
-
-# Now compute the two-loop 2PI effective action and differentiate it with respect to ``\phi``
+# Now compute the two-loop 2PI effective action and differentiate it with respect to ``G(\phi)``
 # to obtain the 7 physical Keldysh sunset diagrams:
 
 Γ2_on = twopi_action(S_on, 2)
-Σ2_on = self_energy(Γ2_on, ϕ)
-(sunset_diagrams=length(Σ2_on), leading_power=KC.large_n_order(Σ2_on; dim=N))
+Σ2_on = self_energy(Γ2_on, G(ϕ))
+(sunset_diagrams=length(Σ2_on), retarded_sunset=Σ2_on[:R])
 
 # Every sunset diagram carries ``\mathcal{O}(N^{-1})`` (planar single-loop contraction) plus
-# ``\mathcal{O}(N^{-2})`` (non-planar contraction). Applying `filter_large_n` keeps the
-# leading ``\mathcal{O}(N^{-1})`` thermalizing sunset while discarding the ``1/N^2`` piece:
-
-nlo_sunset = filter_large_n(Σ2_on; dim=N, max_subleading=0)
-(nlo_sunset=nlo_sunset, nlo_power=KC.large_n_order(nlo_sunset; dim=N))
-
-# Together, `lo_Σ1` (``\mathcal{O}(N^0)``) and `nlo_sunset` (``\mathcal{O}(N^{-1})``)
-# reproduce the hierarchy of [Berges2004](@cite): collisionless Hartree dynamics at LO and
-# collisional thermalization turning on at NLO.
+# ``\mathcal{O}(N^{-2})`` (non-planar contraction), with exact symbolic ``N``-dependence
+# preserved in `Σ2_on`. Together, `Σ1_on` (``\mathcal{O}(N^0)``) and `Σ2_on`
+# (``\mathcal{O}(N^{-1})``) reproduce the hierarchy of [Berges2004](@cite): collisionless
+# Hartree dynamics at LO and collisional thermalization turning on at NLO.
 #
 # ## References
 #
