@@ -10,7 +10,6 @@ struct MomentumComponent
 end
 
 momentum(component::MomentumComponent) = component.momentum
-momentum_axis(component::MomentumComponent) = component.axis
 
 function Base.isequal(a::MomentumComponent, b::MomentumComponent)
     return a.axis === b.axis && isequal(a.momentum, b.momentum)

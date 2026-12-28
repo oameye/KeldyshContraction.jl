@@ -84,18 +84,6 @@ end
 function active_trotter_frequencies(blocked::TrotterFrequencyBlockedContribution)
     return active_trotter_frequencies(blocked.key)
 end
-function trotter_frequency_blocker_kind(blocked::TrotterFrequencyBlockedContribution)
-    return blocked.kind
-end
-function trotter_frequency_blocked_index(blocked::TrotterFrequencyBlockedContribution)
-    return blocked.blocked_frequency
-end
-function trotter_frequency_blocked_expression(blocked::TrotterFrequencyBlockedContribution)
-    return blocked.expression
-end
-function trotter_frequency_blocked_supports(blocked::TrotterFrequencyBlockedContribution)
-    return blocked.supports
-end
 
 function Base.isequal(
     a::TrotterFrequencyBlockedContribution{C1,S},

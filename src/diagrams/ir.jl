@@ -361,7 +361,7 @@ end
 #  Representations & Roles
 #########################
 
-"""Abstract supertype of diagram representation tags (`CoordinateRep`, `MomentumRep`, `WignerRep{O}`, `KineticRep`)."""
+"""Abstract supertype of diagram representation tags (`CoordinateRep`, `MomentumRep`, `WignerRep{O}`)."""
 abstract type AbstractDiagramRep end
 
 struct CoordinateRep <: AbstractDiagramRep end
@@ -373,7 +373,6 @@ Representation tag for Wigner-space [`DiagramExpr`](@ref) objects truncated at g
 order `O` (`0`, `1`, or `2`).
 """
 struct WignerRep{O} <: AbstractDiagramRep end
-struct KineticRep <: AbstractDiagramRep end
 
 """Abstract supertype of diagram role tags (`CorrelatorRole`, `PropagatorRole`, `SelfEnergyRole`, `EffectiveActionRole`, `VertexRole`, `BetheSalpeterRole`)."""
 abstract type AbstractDiagramRole end

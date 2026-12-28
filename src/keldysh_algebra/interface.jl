@@ -8,14 +8,9 @@ abstract type QField end
 const CSym = SymbolicUtils.BasicSymbolic{
     isdefined(SymbolicUtils, :SymReal) ? SymbolicUtils.SymReal : Number
 }
-const SNuN = Union{CSym,Number}
-const QSymbol = Union{QField,SNuN}
 
 """Abstract type representing a fundamental Keldysh field."""
 abstract type QSym <: QField end
-
-"""Abstract type representing a noncommutative field expression."""
-abstract type QTerm <: QField end
 
 """Statistics carried by a Keldysh field."""
 abstract type Statistics end
@@ -175,24 +170,7 @@ Base.isless(a::FieldIndices, b::FieldIndices) = slots(a) < slots(b)
 
 TermInterface.head(::QField) = :call
 SymbolicUtils.iscall(::QSym) = false
-SymbolicUtils.iscall(::QTerm) = true
-SymbolicUtils.iscall(::Type{T}) where {T<:QTerm} = true
 TermInterface.metadata(::QSym) = nothing
-
-for f in SymbolicUtils.basic_diadic
-    @eval SymbolicUtils.promote_symtype(::$(typeof(f)), Ts::Type{<:QField}...) =
-        promote_type(Ts...)
-    @eval SymbolicUtils.promote_symtype(::$(typeof(f)), T::Type{<:QField}, Ts...) = T
-    @eval SymbolicUtils.promote_symtype(
-        ::$(typeof(f)), T::Type{<:QField}, S::Type{<:Number}
-    ) = T
-    @eval SymbolicUtils.promote_symtype(
-        ::$(typeof(f)), T::Type{<:Number}, S::Type{<:QField}
-    ) = S
-    @eval SymbolicUtils.promote_symtype(
-        ::$(typeof(f)), T::Type{<:QField}, S::Type{<:QField}
-    ) = promote_type(T, S)
-end
 
 SymbolicUtils.symtype(x::T) where {T<:QField} = T
 
@@ -233,27 +211,7 @@ function Bulk(i::Integer=1)
     return Position(convert(Int8, i))
 end
 
-"""Incoming external position."""
-In() = Position(typemax(Int8))
-
-"""Outgoing external position."""
-Out() = Position(typemin(Int8))
-
 Base.isless(x::Position, y::Position) = x.index < y.index
-
-is_bulk(x::Position) = typemin(Int8) < index(x) < typemax(Int8)
-is_in(x::Position) = isequal(index(x), typemax(Int8))
-is_out(x::Position) = isequal(index(x), typemin(Int8))
-
-"""Exchange `In()` and `Out()` while leaving bulk positions unchanged."""
-function swap_in_out(x::Position)
-    is_in(x) && return Out()
-    is_out(x) && return In()
-    return x
-end
 
 index(p::Position) = p.index
 Base.Int(p::Position) = index(p)
-
-has_in(ps)::Bool = In() ∈ ps
-has_out(ps)::Bool = Out() ∈ ps

@@ -1,6 +1,6 @@
 # Symbolic atoms of the expression-first Keldysh algebra:
 # - Discrete spacetime site coordinates & non-local / bilocal kernels (`CoordExpr`, `@coords`, `Kernel`, `BilocalKernel`, `@kernels`, `KernelAtom`)
-# - Coupling parameters (`Param`, `@params`, `ParamFactor`)
+# - Coupling parameters (`@params`, `ParamFactor`)
 # - Background / probe c-number fields (`CFieldFamily`, `CFieldAtom`, `@cfields`)
 # - Quantum field atoms (`FieldAtom`) carrying unified `BranchId`, `FieldKindTag`,
 #   symbolic internal/Lorentz indices, fixed + indexed derivatives (`partial(ψ, μ)`),
@@ -236,7 +236,6 @@ struct KernelAtom
     mom_args::Vector{LinearMomentum}
 end
 
-const KernelFactor = KernelAtom
 const EMPTY_MOM_ARGS = LinearMomentum[]
 
 function KernelAtom(name::Symbol, args::Vector{CoordExpr}, symmetric::Bool)
@@ -424,8 +423,6 @@ struct CFieldAtom
     indexed_derivs::Vector{SymIndex}
     momentum::LinearMomentum
 end
-
-const CFieldFactor = CFieldAtom
 
 function CFieldAtom(
     family::CFieldFamily,

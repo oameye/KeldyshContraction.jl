@@ -1255,20 +1255,6 @@ end
     end
 end
 
-"""
-    _gregory_weights(n::Int, order::Int=3) -> Vector{Float64}
-
-Compute Gregory quadrature weights on `n` uniform nodes (`1..n`) with unit spacing `h = 1`.
-Exact for polynomials up to degree 3 (`O(h^4)`) when `order >= 3` and `n >= 4`.
-"""
-function _gregory_weights(n::Int, order::Int=3)::Vector{Float64}
-    w = Vector{Float64}(undef, n)
-    @inbounds for i in 1:n
-        w[i] = _gregory_weight_at(i, n, order)
-    end
-    return w
-end
-
 # One-sided causal limits at equal time t_i = t_i± so θ(0) = 1/2 diagonal storage does not
 # degrade O(h^4) Gregory quadrature to O(h):
 @inline function _retarded_limit(s, i::Int)

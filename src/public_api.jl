@@ -343,9 +343,15 @@ macro params(arg::Expr)
     else
         Any[arg]
     end
-    pairs = map(_expand_params_decl, raw)
-    defs = map(first, pairs)
-    names = map(last, pairs)
+    defs = Expr[]
+    names = Expr[]
+    sizehint!(defs, length(raw))
+    sizehint!(names, length(raw))
+    for p in raw
+        def, name = _expand_params_decl(p)
+        push!(defs, def)
+        push!(names, name)
+    end
     return Expr(:block, defs..., :(tuple($(names...))))
 end
 

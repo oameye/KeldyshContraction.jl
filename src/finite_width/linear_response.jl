@@ -49,9 +49,6 @@ function Base.eltype(::Type{OccupationSpectralResponse{V,S}}) where {V,S}
 end
 Base.IteratorSize(::Type{<:OccupationSpectralResponse}) = Base.HasLength()
 
-"""Return the explicit occupation-channel to spectral-model-variation mapping."""
-spectral_occupation_response_terms(response::OccupationSpectralResponse) = response.terms
-
 function _finite_width_weight(
     term::FiniteWidthFrequencyTerm{S},
     model::LorentzianSpectralModel{M,S},
@@ -194,18 +191,6 @@ function gradient_order(::FiniteWidthLinearization{C,S,G}) where {C,S,G}
 end
 wigner_context(response::FiniteWidthLinearization) = response.context
 
-"""Return the complete resolved finite-width collision linear-response terms."""
-finite_width_linearized_terms(response::FiniteWidthCollisionLinearization) = response.terms
-
-"""Return the fixed-spectral occupation-response contribution terms."""
-function finite_width_occupation_response_terms(response::FiniteWidthCollisionLinearization)
-    return response.occupation
-end
-
-"""Return the spectral-data response contribution terms."""
-function finite_width_spectral_response_terms(response::FiniteWidthCollisionLinearization)
-    return response.spectral
-end
 function finite_width_unsupported_offset_terms(response::FiniteWidthLinearization)
     return response.unsupported_offset
 end
@@ -555,27 +540,6 @@ function evaluate_external_finite_width_collision(
         parameters(collision),
         wigner_context(collision),
     )
-end
-
-"""Return the complete response after microscopic external spectral projection."""
-function external_spectral_linearized_terms(
-    response::ExternalSpectralCollisionLinearization
-)
-    return response.terms
-end
-
-"""Return the fixed-spectral occupation part after external spectral projection."""
-function external_spectral_occupation_response_terms(
-    response::ExternalSpectralCollisionLinearization
-)
-    return response.occupation
-end
-
-"""Return the full spectral-model response, including the external line."""
-function external_spectral_model_response_terms(
-    response::ExternalSpectralCollisionLinearization
-)
-    return response.spectral
 end
 
 """

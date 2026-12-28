@@ -96,9 +96,6 @@ end
 function causal_frequency_support_kind(result::CausalFrequencySupportReductionResult)
     return result.kind
 end
-function causal_frequency_support_steps(result::CausalFrequencySupportReductionResult)
-    return result.completed_steps
-end
 function causal_frequency_support_blocked_frequency(
     result::CausalFrequencySupportReductionResult
 )

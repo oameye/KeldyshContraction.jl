@@ -223,16 +223,16 @@ Represents a canonical sorted sum of `FactorKey => ExactCoefficients.Coeff` pair
 struct WeightExpr
     terms::Vector{Pair{FactorKey,Coeff}}
 
+    WeightExpr() = new(Pair{FactorKey,Coeff}[])
+    function WeightExpr(c::Coeff)
+        iszero(c) && return new(Pair{FactorKey,Coeff}[])
+        return new(Pair{FactorKey,Coeff}[ONE_FACTOR_KEY => c])
+    end
     function WeightExpr(terms::Vector{Pair{FactorKey,Coeff}})
         return new(_normalize_weight_terms(terms))
     end
 end
 
-WeightExpr() = WeightExpr(Pair{FactorKey,Coeff}[])
-function WeightExpr(c::Coeff)
-    iszero(c) && return WeightExpr()
-    return WeightExpr(Pair{FactorKey,Coeff}[ONE_FACTOR_KEY => c])
-end
 WeightExpr(c::Number) = WeightExpr(to_cnum(c))
 WeightExpr(c::SymbolicUtils.BasicSymbolic) = WeightExpr(to_cnum(c))
 function WeightExpr(fk::FactorKey, c::Coeff=one(Coeff))
@@ -384,21 +384,6 @@ function _to_coeff_pattern(m)::Coeff
         return acc
     end
     return throw(ArgumentError("unsupported parameter monomial selector: $(typeof(m))"))
-end
-
-function _all_coeff_vars_in(w::WeightExpr)::Vector{Coeff}
-    seen = Symbol[]
-    out = Coeff[]
-    for (_, c) in w.terms
-        for v in ExactCoefficients.variables(c)
-            s = Symbol(string(v))
-            if !(s in seen)
-                push!(seen, s)
-                push!(out, Coeff(v))
-            end
-        end
-    end
-    return out
 end
 
 """
@@ -574,24 +559,6 @@ function large_n_order(
         o > best && (best = o)
     end
     return best
-end
-
-function filter_large_n(
-    w::WeightExpr;
-    dim::Union{Nothing,Symbol,Coeff}=nothing,
-    max_subleading::Union{Integer,Rational}=0,
-)::WeightExpr
-    max_subleading >= 0 || throw(ArgumentError("max_subleading must be non-negative"))
-    isempty(w.terms) && return w
-    sym = _resolve_weight_large_n_dim(w, dim)
-    lead = large_n_order(w; dim=sym)
-    min_pow = lead - Rational{Int}(max_subleading)
-    kept = Pair{FactorKey,Coeff}[]
-    for (fk, p) in w.terms
-        tp = truncate_large_n(p, min_pow; dim=sym)
-        iszero(tp) || push!(kept, fk => tp)
-    end
-    return WeightExpr(kept)
 end
 
 function _to_weight_rhs(v)::WeightExpr
@@ -783,15 +750,13 @@ end
 Universal linear-combination protocol shared by [`QExpr`](@ref) (`K = FieldMonomial`) and
 `DiagramExpr{Rep, Role}` (`K = DiagramKey{Rep}`).
 
-Subtypes implement 4 internal methods:
+Subtypes implement 2 internal methods:
 - `weighted_pairs(x)` -> iterable of `K => WeightExpr` pairs
-- `get_weight(x, k::K)::WeightExpr`
 - `rebuild_sum(template, pairs::Vector{Pair{K, WeightExpr}})`
-- `empty_sum(template)`
 
 Every universal CAS verb (`sector`, `coeff`, `x[m]`, `collect_terms`, `filter_terms`,
-`series`, `simplify`, `contract_tensors`, `canonicalize_indices`, `large_n_order`,
-`filter_large_n`) is defined once on `AbstractWeightedSum{K}`.
+`series`, `simplify`, `contract_tensors`, `canonicalize_indices`, `large_n_order`) is
+defined once on `AbstractWeightedSum{K}`.
 """
 abstract type AbstractWeightedSum{K} end
 
@@ -925,27 +890,4 @@ function large_n_order(
         o > best && (best = o)
     end
     return best
-end
-
-function filter_large_n(
-    x::AbstractWeightedSum{K};
-    dim::Union{Nothing,Symbol,Coeff}=nothing,
-    max_subleading::Union{Integer,Rational}=0,
-) where {K}
-    max_subleading >= 0 || throw(ArgumentError("max_subleading must be non-negative"))
-    lead = large_n_order(x; dim)
-    lead == Rational{Int}(typemin(Int32)) && return x
-    sym = _resolve_weighted_sum_dim(x, dim)
-    min_pow = lead - Rational{Int}(max_subleading)
-    out = Pair{K,WeightExpr}[]
-    for (k, w) in weighted_pairs(x)
-        kept_terms = Pair{FactorKey,Coeff}[]
-        for (fk, p) in w.terms
-            tp = truncate_large_n(p, min_pow; dim=sym)
-            iszero(tp) || push!(kept_terms, fk => tp)
-        end
-        nw = WeightExpr(kept_terms)
-        iszero(nw) || push!(out, k => nw)
-    end
-    return rebuild_sum(x, out)
 end

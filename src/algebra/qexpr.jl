@@ -108,18 +108,11 @@ function QExpr(contour::ContourMeta=DEFAULT_CONTOUR_META)::QExpr
     return QExpr(Pair{FieldMonomial,WeightExpr}[], contour)
 end
 
-# 4-method AbstractWeightedSum{FieldMonomial} protocol
+# AbstractWeightedSum{FieldMonomial} protocol
 weighted_pairs(e::QExpr) = e.terms
-function get_weight(e::QExpr, k::FieldMonomial)::WeightExpr
-    for (mk, w) in e.terms
-        isequal(mk, k) && return w
-    end
-    return zero(WeightExpr)
-end
 function rebuild_sum(e::QExpr, pairs::Vector{Pair{FieldMonomial,WeightExpr}})::QExpr
     return QExpr(pairs, e.contour)
 end
-empty_sum(e::QExpr)::QExpr = QExpr(e.contour)
 
 function _make_qexpr_term(
     w::WeightExpr, fields::Vector{FieldAtom}, contour::ContourMeta=DEFAULT_CONTOUR_META

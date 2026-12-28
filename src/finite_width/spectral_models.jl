@@ -5,7 +5,6 @@ function SpectralLineIdentity(
 ) where {S<:Statistics}
     return SpectralLineIdentity{S}(family, p)
 end
-spectral_line_family(line::SpectralLineIdentity) = line.family
 spectral_line_momentum(line::SpectralLineIdentity) = line.momentum
 
 @inline function _spectral_line_identity(line::KineticLine{S}) where {S<:Statistics}
@@ -962,34 +961,6 @@ function _external_spectral_projection_geometry(
         residue *= spectral_residue(data)
     end
     return mismatch, width, residue
-end
-
-"""
-    external_spectral_projection_mismatch(reduction, model)
-
-Return the residual energy mismatch after analytically projecting the remaining microscopic
-external frequency against the stored external line [`convolution_external_line`](@ref).
-"""
-function external_spectral_projection_mismatch(
-    reduction::LorentzianConvolutionReduction, model::LorentzianSpectralModel
-)
-    mismatch, _, _ = _external_spectral_projection_geometry(reduction, model)
-    return mismatch
-end
-
-"""
-    external_spectral_projection_linewidth(reduction, model)
-
-Return the full Cauchy linewidth after the external spectral projection. If the internal residual
-frequency is `βω_ext + Δ₀`, the result is
-
-    Γ_full = Γ_int + |β| Γ_ext.
-"""
-function external_spectral_projection_linewidth(
-    reduction::LorentzianConvolutionReduction, model::LorentzianSpectralModel
-)
-    _, width, _ = _external_spectral_projection_geometry(reduction, model)
-    return width
 end
 
 """

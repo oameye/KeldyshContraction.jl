@@ -25,9 +25,6 @@ causal_frequency_integration_kind(result::CausalFrequencyIntegrationResult) = re
 function causal_frequency_integration_expression(result::CausalFrequencyIntegrationResult)
     return result.expression
 end
-function causal_frequency_integration_index(result::CausalFrequencyIntegrationResult)
-    return result.frequency_index
-end
 
 """
 A statically sized order in which loop frequencies are reduced.
@@ -72,7 +69,6 @@ end
 function causal_frequency_reduction_expression(result::CausalFrequencyReductionResult)
     return result.expression
 end
-causal_frequency_reduction_plan(result::CausalFrequencyReductionResult) = result.plan
 function causal_frequency_reduction_steps(result::CausalFrequencyReductionResult)
     return result.completed_steps
 end

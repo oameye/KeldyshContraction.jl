@@ -79,7 +79,6 @@ end
 function MatrixPropagatorRule(families...)
     return PropagatorRule(; matrix=isempty(families), matrix_families=collect(families))
 end
-MixingPropagatorRule() = PropagatorRule(; mixing=true)
 BareCorrelator(S0::QExpr) = PropagatorRule(; bare_action=S0)
 
 function Base.isequal(a::PropagatorRule, b::PropagatorRule)::Bool

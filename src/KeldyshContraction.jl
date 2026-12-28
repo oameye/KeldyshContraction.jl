@@ -10,7 +10,6 @@ using Symbolics: Symbolics, Num
 using TermInterface: TermInterface
 using Combinatorics: Combinatorics
 using GraphCombinations:
-    GraphCombinations,
     CanonicalizationWorkspace,
     ColoredDiGraph,
     GraphBuilder,

@@ -25,7 +25,8 @@ Base.codeunit(r::Rendered, i::Integer) = codeunit(r.content, i)
 Base.isvalid(r::Rendered, i::Integer) = isvalid(r.content, i)
 Base.iterate(r::Rendered) = iterate(r.content)
 Base.iterate(r::Rendered, i::Integer) = iterate(r.content, i)
-Base.print(io::IO, r::Rendered) = print(io, r.content)
+Base.write(io::IO, r::Rendered) = write(io, r.content)
+Base.write(io::Base.AnnotatedIOBuffer, r::Rendered) = write(io, r.content)
 
 function Base.show(io::IO, ::MIME"text/plain", r::Rendered)
     write(io, r.content)
@@ -189,6 +190,9 @@ const _GREEK_LATEX = Dict{Symbol,String}(
     :Ω => "\\Omega",
 )
 
+greek_pair_neg_len(p::Pair{Symbol,String}) = -ncodeunits(p.second)
+const GREEK_LATEX_SORTED = stable_sort_by!(collect(pairs(_GREEK_LATEX)), greek_pair_neg_len)
+
 const _GREEK_TYPST = Dict{Symbol,String}(
     :α => "alpha",
     :β => "beta",
@@ -339,14 +343,6 @@ function _escape_latex_text(s::AbstractString)::String
     out = replace(out, "%" => "\\%")
     out = replace(out, "&" => "\\&")
     return out
-end
-
-function _is_ascii_alnum_word(s::AbstractString)::Bool
-    isempty(s) && return false
-    for c in s
-        (isascii(c) && (isletter(c) || isdigit(c))) || return false
-    end
-    return true
 end
 
 function _is_single_letter_digits(s::AbstractString)::Bool
@@ -686,18 +682,76 @@ function _emit_momentum_label(flow::MomentumFlowData, edge_idx::Int)::String
     return isempty(parts) ? "0" : join(parts)
 end
 
-function _sector_label_from_weight(w::WeightExpr)::String
-    vars_set = Set{Symbol}()
-    for (_fk, c) in w.terms
-        for mono in ExactCoefficients.poly_terms(c)
-            for v in ExactCoefficients.variables(mono)
-                push!(vars_set, Symbol(string(v)))
-            end
+@inline function is_pi_poly_atom(v)::Bool
+    return SymbolicUtils.isconst(v) && v.val isa Irrational{:π}
+end
+
+function format_sector_var_exps(var_exps::Vector{Tuple{String,Rational{Int}}})::String
+    stable_sort_by!(var_exps, first)
+    io = IOBuffer()
+    for (i, (s, e)) in enumerate(var_exps)
+        i > 1 && write(io, '*')
+        if e == 1
+            write(io, s)
+        elseif isone(denominator(e))
+            print(io, s, '^', numerator(e))
+        else
+            print(io, s, "^(", e, ')')
         end
     end
-    isempty(vars_set) && return "1"
-    # Build canonical monomial label from first term
+    return String(take!(io))
+end
+
+@static if hasfield(ExactCoefficients.Poly, :scalars)
+    function poly_sector_label(p::ExactCoefficients.Poly)::String
+        isempty(p.scalars) && return ""
+        var_exps = Tuple{String,Rational{Int}}[]
+        for ti in 1:length(p.scalars)
+            empty!(var_exps)
+            lo = Int(p.offsets[ti])
+            hi = Int(p.offsets[ti + 1]) - 1
+            for k in lo:hi
+                v = p.vars[p.var_ids[k]]
+                (ExactCoefficients.is_radical_atom(v) || is_pi_poly_atom(v)) && continue
+                s = SymbolicUtils.issym(v) ? string(nameof(v)) : string(v)
+                push!(var_exps, (s, p.exps[k]))
+            end
+            isempty(var_exps) && continue
+            return format_sector_var_exps(var_exps)
+        end
+        return ""
+    end
+else
+    function poly_sector_label_terms(
+        terms::Vector{ExactCoefficients.Monomial{T}}
+    )::String where {T}
+        isempty(terms) && return ""
+        var_exps = Tuple{String,Rational{Int}}[]
+        for m in terms
+            empty!(var_exps)
+            for k in eachindex(m.syms)
+                v = m.syms[k]
+                (ExactCoefficients.is_radical_atom(v) || is_pi_poly_atom(v)) && continue
+                s = SymbolicUtils.issym(v) ? string(nameof(v)) : string(v)
+                push!(var_exps, (s, m.exps[k]))
+            end
+            isempty(var_exps) && continue
+            return format_sector_var_exps(var_exps)
+        end
+        return ""
+    end
+
+    poly_sector_label(p::ExactCoefficients.Poly)::String = poly_sector_label_terms(p.terms)
+end
+
+function _sector_label_from_weight(w::WeightExpr)::String
     for (_fk, c) in w.terms
+        ExactCoefficients.is_native(c) && continue
+        if ExactCoefficients.is_poly(c)
+            lbl = poly_sector_label(c.tail::ExactCoefficients.Poly)
+            isempty(lbl) || return lbl
+            continue
+        end
         for mono in ExactCoefficients.poly_terms(c)
             vs = ExactCoefficients.variables(mono)
             isempty(vs) && continue
@@ -959,7 +1013,465 @@ function _strip_outer_parens(s::String)::String
     return String(str)
 end
 
-function _emit_coeff(fmt::AbstractMathFormat, c::Coeff)::String
+function write_positive_rational(
+    io::IO, fmt::AbstractMathFormat, num::Integer, den::Integer; paren_plain::Bool=false
+)::Nothing
+    if isone(den)
+        print(io, num)
+    elseif fmt isa LatexMath
+        print(io, "\\frac{", num, "}{", den, "}")
+    elseif fmt isa TypstMath
+        print(io, num, '/', den)
+    elseif paren_plain
+        print(io, '(', num, "//", den, ')')
+    else
+        print(io, num, "//", den)
+    end
+    return nothing
+end
+
+function write_positive_imag(
+    io::IO, fmt::AbstractMathFormat, num::Integer, den::Integer
+)::Nothing
+    if isone(num) && isone(den)
+        write(io, fmt isa PlainMath ? "im" : "i")
+    elseif isone(den)
+        if fmt isa PlainMath
+            print(io, num, "im")
+        else
+            print(io, num, " i")
+        end
+    else
+        if fmt isa PlainMath
+            print(io, '(', num, "//", den, ")im")
+        elseif fmt isa LatexMath
+            print(io, "\\frac{", num, "}{", den, "} i")
+        else
+            print(io, num, '/', den, " i")
+        end
+    end
+    return nothing
+end
+
+function write_scalar_standalone(
+    io::IO, fmt::AbstractMathFormat, z::ExactCoefficients.GaussianRational, need_plus::Bool
+)::Nothing
+    if iszero(z.re) && iszero(z.im)
+        need_plus && write(io, " + ")
+        write(io, '0')
+        return nothing
+    end
+    if iszero(z.im)
+        neg = z.re < 0
+        if need_plus
+            write(io, neg ? " - " : " + ")
+        elseif neg
+            write(io, '-')
+        end
+        r = neg ? -z.re : z.re
+        g = gcd(r, z.den)
+        write_positive_rational(io, fmt, div(r, g), div(z.den, g))
+    elseif iszero(z.re)
+        neg = z.im < 0
+        if need_plus
+            write(io, neg ? " - " : " + ")
+        elseif neg
+            write(io, '-')
+        end
+        r = neg ? -z.im : z.im
+        g = gcd(r, z.den)
+        write_positive_imag(io, fmt, div(r, g), div(z.den, g))
+    else
+        neg_re = z.re < 0
+        if need_plus
+            write(io, neg_re ? " - " : " + ")
+        elseif neg_re
+            write(io, '-')
+        end
+        rr = neg_re ? -z.re : z.re
+        gr = gcd(rr, z.den)
+        write_positive_rational(io, fmt, div(rr, gr), div(z.den, gr))
+        neg_im = z.im < 0
+        write(io, neg_im ? " - " : " + ")
+        ri = neg_im ? -z.im : z.im
+        gi = gcd(ri, z.den)
+        write_positive_imag(io, fmt, div(ri, gi), div(z.den, gi))
+    end
+    return nothing
+end
+
+function write_scalar_standalone(
+    io::IO, fmt::AbstractMathFormat, z::ComplexF64, need_plus::Bool
+)::Nothing
+    r, imv = real(z), imag(z)
+    im_unit = fmt isa PlainMath ? "im" : " i"
+    if iszero(imv)
+        neg = r < 0
+        if need_plus
+            write(io, neg ? " - " : " + ")
+            print(io, neg ? -r : r)
+        else
+            print(io, r)
+        end
+    elseif iszero(r)
+        neg = imv < 0
+        if need_plus
+            write(io, neg ? " - " : " + ")
+            print(io, neg ? -imv : imv, im_unit)
+        else
+            print(io, imv, im_unit)
+        end
+    else
+        neg_r = r < 0
+        if need_plus
+            write(io, neg_r ? " - " : " + ")
+            print(io, neg_r ? -r : r)
+        else
+            print(io, r)
+        end
+        write(io, imv < 0 ? " - " : " + ")
+        print(io, abs(imv), im_unit)
+    end
+    return nothing
+end
+
+function write_scalar_prefix(
+    io::IO,
+    fmt::AbstractMathFormat,
+    z::ExactCoefficients.GaussianRational,
+    need_plus::Bool,
+    has_num::Bool,
+)::Bool
+    mul_sep = fmt isa PlainMath ? "*" : " "
+    if iszero(z.im)
+        neg = z.re < 0
+        if need_plus
+            write(io, neg ? " - " : " + ")
+        elseif neg
+            write(io, '-')
+        end
+        r = neg ? -z.re : z.re
+        g = gcd(r, z.den)
+        rn, rd = div(r, g), div(z.den, g)
+        if isone(rn) && isone(rd)
+            return false
+        end
+        write_positive_rational(io, fmt, rn, rd; paren_plain=true)
+        has_num && write(io, mul_sep)
+        return true
+    elseif iszero(z.re)
+        neg = z.im < 0
+        if need_plus
+            write(io, neg ? " - " : " + ")
+        elseif neg
+            write(io, '-')
+        end
+        r = neg ? -z.im : z.im
+        g = gcd(r, z.den)
+        write_positive_imag(io, fmt, div(r, g), div(z.den, g))
+        has_num && write(io, mul_sep)
+        return true
+    else
+        need_plus && write(io, " + ")
+        write(io, '(')
+        write_scalar_standalone(io, fmt, z, false)
+        write(io, ')')
+        has_num && write(io, mul_sep)
+        return true
+    end
+end
+
+function write_scalar_prefix(
+    io::IO, fmt::AbstractMathFormat, z::ComplexF64, need_plus::Bool, has_num::Bool
+)::Bool
+    mul_sep = fmt isa PlainMath ? "*" : " "
+    r, imv = real(z), imag(z)
+    if iszero(imv)
+        neg = r < 0
+        if need_plus
+            write(io, neg ? " - " : " + ")
+        elseif neg
+            write(io, '-')
+        end
+        ar = neg ? -r : r
+        if ar == 1.0
+            return false
+        end
+        print(io, ar)
+        has_num && write(io, mul_sep)
+        return true
+    elseif iszero(r)
+        neg = imv < 0
+        if need_plus
+            write(io, neg ? " - " : " + ")
+        elseif neg
+            write(io, '-')
+        end
+        print(io, neg ? -imv : imv, fmt isa PlainMath ? "im" : " i")
+        has_num && write(io, mul_sep)
+        return true
+    else
+        need_plus && write(io, " + ")
+        write(io, '(')
+        write_scalar_standalone(io, fmt, z, false)
+        write(io, ')')
+        has_num && write(io, mul_sep)
+        return true
+    end
+end
+
+function emit_poly_atom(fmt::AbstractMathFormat, v)::String
+    if is_pi_poly_atom(v)
+        return fmt isa PlainMath ? "π" : (fmt isa LatexMath ? "\\pi" : "pi")
+    end
+    return _emit_symbol(fmt, nameof(v))
+end
+
+function write_atom_power(
+    io::IO,
+    fmt::AbstractMathFormat,
+    base::String,
+    e::Rational{Int};
+    wrap_plain_pow::Bool=false,
+)::Nothing
+    if e == 1
+        write(io, base)
+    elseif e == 1 // 2
+        if fmt isa LatexMath
+            write(io, "\\sqrt{", base, "}")
+        else
+            write(io, "sqrt(", base, ")")
+        end
+    elseif isone(denominator(e))
+        k = numerator(e)
+        if fmt isa PlainMath
+            wrap_plain_pow && write(io, '(')
+            print(io, base, '^', k)
+            wrap_plain_pow && write(io, ')')
+        elseif fmt isa LatexMath
+            if 0 <= k <= 9
+                print(io, base, '^', k)
+            else
+                print(io, base, "^{", k, '}')
+            end
+        else
+            if 0 <= k <= 9
+                print(io, base, '^', k)
+            else
+                print(io, base, "^(", k, ')')
+            end
+        end
+    else
+        a, b = numerator(e), denominator(e)
+        if fmt isa PlainMath
+            wrap_plain_pow && write(io, '(')
+            print(io, base, "^(", a, "//", b, ')')
+            wrap_plain_pow && write(io, ')')
+        elseif fmt isa LatexMath
+            print(io, base, "^{", a, '/', b, '}')
+        else
+            print(io, base, "^(", a, '/', b, ')')
+        end
+    end
+    return nothing
+end
+
+@inline function is_direct_poly_atom(v)::Bool
+    return SymbolicUtils.issym(v) ||
+           ExactCoefficients.is_radical_atom(v) ||
+           is_pi_poly_atom(v)
+end
+
+@inline poly_atom_at(vars::Vector, var_ids::Vector{UInt32}, k::Int) = vars[var_ids[k]]
+@inline poly_atom_at(syms::Vector, ::Tuple{}, k::Int) = syms[k]
+
+function write_monomial_slice(
+    io::IO,
+    fmt::AbstractMathFormat,
+    s,
+    atoms::Vector,
+    var_ids,
+    exps::Vector{Rational{Int}},
+    lo::Int,
+    hi::Int,
+    need_plus::Bool,
+)::Nothing
+    if lo > hi
+        write_scalar_standalone(io, fmt, s, need_plus)
+        return nothing
+    end
+    mul_sep = fmt isa PlainMath ? "*" : " "
+    has_num = false
+    n_den = 0
+    sqrt_rad_small = 1
+    sqrt_rad_big = zero(BigInt)
+    use_big_rad = false
+    has_sqrt_rad = false
+    for k in lo:hi
+        v = poly_atom_at(atoms, var_ids, k)
+        e = exps[k]
+        if ExactCoefficients.is_radical_atom(v)
+            if e == 1 // 2
+                has_sqrt_rad = true
+                has_num = true
+                pv = v.val
+                if !use_big_rad && pv isa Int
+                    prod_val, ov = Base.mul_with_overflow(sqrt_rad_small, pv)
+                    if ov
+                        use_big_rad = true
+                        sqrt_rad_big = BigInt(sqrt_rad_small) * BigInt(pv)
+                    else
+                        sqrt_rad_small = prod_val
+                    end
+                else
+                    if !use_big_rad
+                        use_big_rad = true
+                        sqrt_rad_big = BigInt(sqrt_rad_small)
+                    end
+                    sqrt_rad_big *= pv
+                end
+            elseif e > 0
+                has_num = true
+            else
+                n_den += 1
+            end
+        elseif e > 0
+            has_num = true
+        else
+            n_den += 1
+        end
+    end
+
+    wrote_scalar = write_scalar_prefix(io, fmt, s, need_plus, has_num)
+    if !has_num && !wrote_scalar
+        write(io, '1')
+    end
+
+    if has_num
+        first_num = true
+        for k in lo:hi
+            v = poly_atom_at(atoms, var_ids, k)
+            e = exps[k]
+            (ExactCoefficients.is_radical_atom(v) || e <= 0) && continue
+            first_num || write(io, mul_sep)
+            first_num = false
+            write_atom_power(io, fmt, emit_poly_atom(fmt, v), e)
+        end
+        if has_sqrt_rad
+            first_num || write(io, mul_sep)
+            first_num = false
+            if fmt isa LatexMath
+                print(io, "\\sqrt{", use_big_rad ? sqrt_rad_big : sqrt_rad_small, '}')
+            else
+                print(io, "sqrt(", use_big_rad ? sqrt_rad_big : sqrt_rad_small, ')')
+            end
+        end
+        for k in lo:hi
+            v = poly_atom_at(atoms, var_ids, k)
+            e = exps[k]
+            (ExactCoefficients.is_radical_atom(v) && e != 1 // 2 && e > 0) || continue
+            first_num || write(io, mul_sep)
+            first_num = false
+            write_atom_power(io, fmt, string(v.val), e)
+        end
+    end
+
+    if n_den > 0
+        write(io, " / ")
+        n_den > 1 && write(io, '(')
+        first_den = true
+        for k in lo:hi
+            v = poly_atom_at(atoms, var_ids, k)
+            e = exps[k]
+            e >= 0 && continue
+            first_den || write(io, mul_sep)
+            first_den = false
+            base = if ExactCoefficients.is_radical_atom(v)
+                string(v.val)
+            else
+                emit_poly_atom(fmt, v)
+            end
+            write_atom_power(io, fmt, base, -e; wrap_plain_pow=(n_den == 1))
+        end
+        n_den > 1 && write(io, ')')
+    end
+    return nothing
+end
+
+@static if hasfield(ExactCoefficients.Poly, :scalars)
+    function poly_is_direct_formattable(p::ExactCoefficients.Poly)::Bool
+        for v in p.vars
+            is_direct_poly_atom(v) || return false
+        end
+        return true
+    end
+
+    function write_poly_csr_terms(
+        io::IO,
+        fmt::AbstractMathFormat,
+        p::ExactCoefficients.Poly,
+        scalars::Vector{ExactCoefficients.GaussianRational{T}},
+    )::Nothing where {T}
+        nterms = length(scalars)
+        if nterms == 0
+            write(io, '0')
+            return nothing
+        end
+        for ti in 1:nterms
+            s = ExactCoefficients.unpack_scalar(scalars[ti])
+            lo = Int(p.offsets[ti])
+            hi = Int(p.offsets[ti + 1]) - 1
+            write_monomial_slice(io, fmt, s, p.vars, p.var_ids, p.exps, lo, hi, ti > 1)
+        end
+        return nothing
+    end
+
+    function write_poly_direct(
+        io::IO, fmt::AbstractMathFormat, p::ExactCoefficients.Poly
+    )::Nothing
+        write_poly_csr_terms(io, fmt, p, p.scalars)
+        return nothing
+    end
+else
+    function poly_terms_direct_formattable(
+        terms::Vector{ExactCoefficients.Monomial{T}}
+    )::Bool where {T}
+        for m in terms
+            for v in m.syms
+                is_direct_poly_atom(v) || return false
+            end
+        end
+        return true
+    end
+
+    poly_is_direct_formattable(p::ExactCoefficients.Poly)::Bool =
+        poly_terms_direct_formattable(p.terms)
+
+    function write_poly_monomial_terms(
+        io::IO, fmt::AbstractMathFormat, terms::Vector{ExactCoefficients.Monomial{T}}
+    )::Nothing where {T}
+        nterms = length(terms)
+        if nterms == 0
+            write(io, '0')
+            return nothing
+        end
+        for ti in 1:nterms
+            m = terms[ti]
+            s = ExactCoefficients.unpack_scalar(m.slot)
+            write_monomial_slice(io, fmt, s, m.syms, (), m.exps, 1, length(m.syms), ti > 1)
+        end
+        return nothing
+    end
+
+    function write_poly_direct(
+        io::IO, fmt::AbstractMathFormat, p::ExactCoefficients.Poly
+    )::Nothing
+        write_poly_monomial_terms(io, fmt, p.terms)
+        return nothing
+    end
+end
+
+function emit_coeff_fallback(fmt::AbstractMathFormat, c::Coeff)::String
     fmt isa PlainMath && return string(c)
     s = string(c)
     # Replace Julia rational a//b, im (including digit-prefixed 2im), sqrt(...), and Greek identifiers
@@ -993,6 +1505,22 @@ function _emit_coeff(fmt::AbstractMathFormat, c::Coeff)::String
         s = replace(s, r"^-\(([A-Za-z\"][A-Za-z0-9_.\"]*\^[0-9]+)\)$" => s"-\1")
     end
     return _strip_outer_parens(s)
+end
+
+function _emit_coeff(fmt::AbstractMathFormat, c::Coeff)::String
+    if ExactCoefficients.is_native(c)
+        io = IOBuffer()
+        write_scalar_standalone(io, fmt, ExactCoefficients.native_scalar(c), false)
+        return String(take!(io))
+    elseif ExactCoefficients.is_poly(c)
+        p = c.tail::ExactCoefficients.Poly
+        if poly_is_direct_formattable(p)
+            io = IOBuffer()
+            write_poly_direct(io, fmt, p)
+            return String(take!(io))
+        end
+    end
+    return emit_coeff_fallback(fmt, c)
 end
 
 function _emit_sym_index_math(fmt::AbstractMathFormat, idx::SymIndex)::String
@@ -1218,9 +1746,6 @@ function _rep_display_name(::Type{MomentumRep})::String
 end
 function _rep_display_name(::Type{WignerRep{O}}) where {O}
     return "Wigner(O=$O)"
-end
-function _rep_display_name(::Type{KineticRep})::String
-    return "Kinetic"
 end
 _rep_display_name(::Type{R}) where {R<:AbstractDiagramRep} = string(nameof(R))
 
@@ -1659,15 +2184,19 @@ function _svg_edge_path(
 )::String
     mx = (x1 + x2) / 2
     my = (y1 + y2) / 2 + curve
+    pbuf = IOBuffer()
     if role === LineRole.Kernel
         # Wavy sine-like SVG path for bilocal interaction kernel V(q)
         dx = x2 - x1
         dy = y2 - y1
         len = hypot(dx, dy)
-        len < 1e-6 && return "M $x1 $y1 L $x2 $y2"
+        if len < 1e-6
+            print(pbuf, "M ", x1, ' ', y1, " L ", x2, ' ', y2)
+            return String(take!(pbuf))
+        end
         nx, ny = -dy / len, dx / len
         nseg = 8
-        parts = String["M $(round(x1; digits=1)) $(round(y1; digits=1))"]
+        print(pbuf, "M ", round(x1; digits=1), ' ', round(y1; digits=1))
         for k in 1:nseg
             t1 = (k - 0.5) / nseg
             t2 = k / nseg
@@ -1676,21 +2205,55 @@ function _svg_edge_path(
             cy = y1 + t1 * dy + amp * ny + curve * 4 * t1 * (1 - t1)
             ex = x1 + t2 * dx
             ey = y1 + t2 * dy + curve * 4 * t2 * (1 - t2)
-            push!(
-                parts,
-                "Q $(round(cx; digits=1)) $(round(cy; digits=1)) $(round(ex; digits=1)) $(round(ey; digits=1))",
+            print(
+                pbuf,
+                " Q ",
+                round(cx; digits=1),
+                ' ',
+                round(cy; digits=1),
+                ' ',
+                round(ex; digits=1),
+                ' ',
+                round(ey; digits=1),
             )
         end
-        return join(parts, " ")
+        return String(take!(pbuf))
     end
-    return "M $(round(x1; digits=1)) $(round(y1; digits=1)) Q $(round(mx; digits=1)) $(round(my; digits=1)) $(round(x2; digits=1)) $(round(y2; digits=1))"
+    print(
+        pbuf,
+        "M ",
+        round(x1; digits=1),
+        ' ',
+        round(y1; digits=1),
+        " Q ",
+        round(mx; digits=1),
+        ' ',
+        round(my; digits=1),
+        ' ',
+        round(x2; digits=1),
+        ' ',
+        round(y2; digits=1),
+    )
+    return String(take!(pbuf))
 end
 
-function _xml_escape(s::String)::String
-    s = replace(s, "&" => "&amp;")
-    s = replace(s, "<" => "&lt;")
-    s = replace(s, ">" => "&gt;")
-    return s
+function write_xml_escaped(io::IO, s::AbstractString)::Nothing
+    if !occursin('&', s) && !occursin('<', s) && !occursin('>', s)
+        write(io, s)
+        return nothing
+    end
+    for c in s
+        if c == '&'
+            write(io, "&amp;")
+        elseif c == '<'
+            write(io, "&lt;")
+        elseif c == '>'
+            write(io, "&gt;")
+        else
+            write(io, c)
+        end
+    end
+    return nothing
 end
 
 function export_svg(
@@ -1712,20 +2275,32 @@ function export_svg(
     total_h = nrows * height + (isempty(caption) ? 0 : 28) + foot_h
 
     io = IOBuffer()
-    println(
+    print(
         io,
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"$total_w\" height=\"$total_h\" viewBox=\"0 0 $total_w $total_h\">",
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"",
+        total_w,
+        "\" height=\"",
+        total_h,
+        "\" viewBox=\"0 0 ",
+        total_w,
+        ' ',
+        total_h,
+        "\">\n",
     )
-    println(
+    write(
         io,
-        "  <defs><marker id=\"kc-arrow\" viewBox=\"0 0 10 10\" refX=\"8\" refY=\"5\" markerWidth=\"6\" markerHeight=\"6\" orient=\"auto-start-reverse\"><path d=\"M 0 1 L 10 5 L 0 9 z\" fill=\"context-stroke\"/></marker></defs>",
+        "  <defs><marker id=\"kc-arrow\" viewBox=\"0 0 10 10\" refX=\"8\" refY=\"5\" markerWidth=\"6\" markerHeight=\"6\" orient=\"auto-start-reverse\"><path d=\"M 0 1 L 10 5 L 0 9 z\" fill=\"context-stroke\"/></marker></defs>\n",
     )
-    println(io, "  <rect width=\"100%\" height=\"100%\" fill=\"#ffffff\"/>")
+    write(io, "  <rect width=\"100%\" height=\"100%\" fill=\"#ffffff\"/>\n")
     if !isempty(caption)
-        println(
+        print(
             io,
-            "  <text x=\"$(total_w ÷ 2)\" y=\"20\" text-anchor=\"middle\" font-family=\"monospace\" font-size=\"13\" fill=\"#222\">$(_xml_escape(caption))</text>",
+            "  <text x=\"",
+            total_w ÷ 2,
+            "\" y=\"20\" text-anchor=\"middle\" font-family=\"monospace\" font-size=\"13\" fill=\"#222\">",
         )
+        write_xml_escaped(io, caption)
+        write(io, "</text>\n")
     end
     y_off = isempty(caption) ? 0 : 28
 
@@ -1734,24 +2309,35 @@ function export_svg(
         row = (ti - 1) ÷ ncols
         ox = col * width
         oy = y_off + row * height
-        println(io, "  <g transform=\"translate($ox,$oy)\">")
-        println(
+        print(io, "  <g transform=\"translate(", ox, ',', oy, ")\">\n")
+        print(
             io,
-            "    <rect x=\"6\" y=\"6\" width=\"$(width - 12)\" height=\"$(height - 12)\" rx=\"6\" fill=\"#fafafa\" stroke=\"#ddd\"/>",
+            "    <rect x=\"6\" y=\"6\" width=\"",
+            width - 12,
+            "\" height=\"",
+            height - 12,
+            "\" rx=\"6\" fill=\"#fafafa\" stroke=\"#ddd\"/>\n",
         )
-        hdr = "[$(t.index)] $(t.component)  sector $(t.sector_label)"
-        println(
+        print(
             io,
-            "    <text x=\"16\" y=\"24\" font-family=\"monospace\" font-size=\"11\" fill=\"#333\">$(_xml_escape(hdr))</text>",
+            "    <text x=\"16\" y=\"24\" font-family=\"monospace\" font-size=\"11\" fill=\"#333\">[",
+            t.index,
+            "] ",
         )
+        write_xml_escaped(io, string(t.component))
+        write(io, "  sector ")
+        write_xml_escaped(io, t.sector_label)
+        write(io, "</text>\n")
         # Render exact diagram weight/sign directly on the panel!
         wstr = join([_emit_weight(PlainMath(), w) for w in t.weights], " + ")
         if !isempty(wstr)
-            wshort = length(wstr) > 46 ? first(wstr, 43) * "..." : wstr
-            println(
+            wshort = length(wstr) > 46 ? string(first(wstr, 43), "...") : wstr
+            write(
                 io,
-                "    <text x=\"16\" y=\"40\" font-family=\"monospace\" font-size=\"10\" fill=\"#0f766e\">w = $(_xml_escape(wshort))</text>",
+                "    <text x=\"16\" y=\"40\" font-family=\"monospace\" font-size=\"10\" fill=\"#0f766e\">w = ",
             )
+            write_xml_escaped(io, wshort)
+            write(io, "</text>\n")
         end
 
         # Lay out vertex sites horizontally across the panel
@@ -1769,16 +2355,38 @@ function export_svg(
             ang = pi + (li - 1) * pi / max(1, length(t.legs) - 1)
             ex = vx + 42.0 * cos(ang)
             ey = vy + 28.0 * sin(ang)
-            println(
+            print(
                 io,
-                "    <line x1=\"$(round(vx; digits=1))\" y1=\"$(round(vy; digits=1))\" x2=\"$(round(ex; digits=1))\" y2=\"$(round(ey; digits=1))\" stroke=\"#444\" stroke-width=\"1.5\"/>",
+                "    <line x1=\"",
+                round(vx; digits=1),
+                "\" y1=\"",
+                round(vy; digits=1),
+                "\" x2=\"",
+                round(ex; digits=1),
+                "\" y2=\"",
+                round(ey; digits=1),
+                "\" stroke=\"#444\" stroke-width=\"1.5\"/>\n",
             )
-            base_lbl = leg.is_barred ? "bar($(leg.label))" : leg.label
-            lbl = isempty(leg.branch_label) ? base_lbl : "$(base_lbl)_$(leg.branch_label)"
-            println(
+            print(
                 io,
-                "    <text x=\"$(round(ex; digits=1))\" y=\"$(round(ey - 4; digits=1))\" text-anchor=\"middle\" font-family=\"monospace\" font-size=\"10\" fill=\"#222\">$(_xml_escape(lbl))</text>",
+                "    <text x=\"",
+                round(ex; digits=1),
+                "\" y=\"",
+                round(ey - 4; digits=1),
+                "\" text-anchor=\"middle\" font-family=\"monospace\" font-size=\"10\" fill=\"#222\">",
             )
+            if leg.is_barred
+                write(io, "bar(")
+                write_xml_escaped(io, leg.label)
+                write(io, ')')
+            else
+                write_xml_escaped(io, leg.label)
+            end
+            if !isempty(leg.branch_label)
+                write(io, '_')
+                write_xml_escaped(io, leg.branch_label)
+            end
+            write(io, "</text>\n")
         end
 
         # Propagator / kernel / disorder edges
@@ -1815,15 +2423,35 @@ function export_svg(
                 # Tadpole loop above vertex
                 r = 22.0 + 8.0 * cnt
                 cy = y1 - r
-                println(
+                print(
                     io,
-                    "    <circle cx=\"$(round(x1; digits=1))\" cy=\"$(round(cy; digits=1))\" r=\"$r\" fill=\"none\" stroke=\"$stroke\" stroke-width=\"$sw\"$dash/>",
+                    "    <circle cx=\"",
+                    round(x1; digits=1),
+                    "\" cy=\"",
+                    round(cy; digits=1),
+                    "\" r=\"",
+                    r,
+                    "\" fill=\"none\" stroke=\"",
+                    stroke,
+                    "\" stroke-width=\"",
+                    sw,
+                    '"',
+                    dash,
+                    "/>\n",
                 )
                 elbl = _emit_edge(PlainMath(), e)
-                println(
+                print(
                     io,
-                    "    <text x=\"$(round(x1; digits=1))\" y=\"$(round(cy - r - 4; digits=1))\" text-anchor=\"middle\" font-family=\"monospace\" font-size=\"10\" fill=\"$stroke\">$(_xml_escape(elbl))</text>",
+                    "    <text x=\"",
+                    round(x1; digits=1),
+                    "\" y=\"",
+                    round(cy - r - 4; digits=1),
+                    "\" text-anchor=\"middle\" font-family=\"monospace\" font-size=\"10\" fill=\"",
+                    stroke,
+                    "\">",
                 )
+                write_xml_escaped(io, elbl)
+                write(io, "</text>\n")
             else
                 curve = if cnt == 0
                     0.0
@@ -1831,51 +2459,87 @@ function export_svg(
                     (isodd(cnt) ? 28.0 * ((cnt + 1) ÷ 2) : -28.0 * (cnt ÷ 2))
                 end
                 dpath = _svg_edge_path(x1, y1, x2, y2, curve, e.role)
-                println(
+                write(
                     io,
-                    "    <path d=\"$dpath\" fill=\"none\" stroke=\"$stroke\" stroke-width=\"$sw\"$dash$marker/>",
+                    "    <path d=\"",
+                    dpath,
+                    "\" fill=\"none\" stroke=\"",
+                    stroke,
+                    "\" stroke-width=\"",
+                    sw,
+                    "\"",
+                    dash,
+                    marker,
+                    "/>\n",
                 )
                 if e.role === LineRole.Full || e.role === LineRole.Resummed
-                    println(
+                    write(
                         io,
-                        "    <path d=\"$dpath\" fill=\"none\" stroke=\"#fafafa\" stroke-width=\"1.0\"/>",
+                        "    <path d=\"",
+                        dpath,
+                        "\" fill=\"none\" stroke=\"#fafafa\" stroke-width=\"1.0\"/>\n",
                     )
                 end
                 lx = (x1 + x2) / 2
                 ly = (y1 + y2) / 2 + curve * 0.65 - 4.0
                 elbl = _emit_edge(PlainMath(), e)
-                println(
+                print(
                     io,
-                    "    <text x=\"$(round(lx; digits=1))\" y=\"$(round(ly; digits=1))\" text-anchor=\"middle\" font-family=\"monospace\" font-size=\"10\" fill=\"$stroke\">$(_xml_escape(elbl))</text>",
+                    "    <text x=\"",
+                    round(lx; digits=1),
+                    "\" y=\"",
+                    round(ly; digits=1),
+                    "\" text-anchor=\"middle\" font-family=\"monospace\" font-size=\"10\" fill=\"",
+                    stroke,
+                    "\">",
                 )
+                write_xml_escaped(io, elbl)
+                write(io, "</text>\n")
             end
         end
 
         # Vertices & tensor labels
         for v in t.vertices
             vx, vy = coords[clamp(v.site, 1, ns)]
-            println(
+            print(
                 io,
-                "    <circle cx=\"$(round(vx; digits=1))\" cy=\"$(round(vy; digits=1))\" r=\"4.5\" fill=\"#111827\"/>",
+                "    <circle cx=\"",
+                round(vx; digits=1),
+                "\" cy=\"",
+                round(vy; digits=1),
+                "\" r=\"4.5\" fill=\"#111827\"/>\n",
             )
             if !isempty(v.tensors)
                 tlbl = join([_emit_tensor_atom(PlainMath(), a) for a in v.tensors], " ")
-                println(
+                print(
                     io,
-                    "    <text x=\"$(round(vx; digits=1))\" y=\"$(round(vy + 18; digits=1))\" text-anchor=\"middle\" font-family=\"monospace\" font-size=\"10\" fill=\"#0f766e\">$(_xml_escape(tlbl))</text>",
+                    "    <text x=\"",
+                    round(vx; digits=1),
+                    "\" y=\"",
+                    round(vy + 18; digits=1),
+                    "\" text-anchor=\"middle\" font-family=\"monospace\" font-size=\"10\" fill=\"#0f766e\">",
                 )
+                write_xml_escaped(io, tlbl)
+                write(io, "</text>\n")
             end
         end
-        println(io, "  </g>")
+        write(io, "  </g>\n")
     end
     if truncated
-        note = "Showing $max_panels of $(length(all_selected)) diagrams (use render(d, :svg) for all)"
-        println(
+        print(
             io,
-            "  <text x=\"$(total_w ÷ 2)\" y=\"$(total_h - 7)\" text-anchor=\"middle\" font-family=\"monospace\" font-size=\"11\" fill=\"#666\">$(_xml_escape(note))</text>",
+            "  <text x=\"",
+            total_w ÷ 2,
+            "\" y=\"",
+            total_h - 7,
+            "\" text-anchor=\"middle\" font-family=\"monospace\" font-size=\"11\" fill=\"#666\">Showing ",
+            max_panels,
+            " of ",
+            length(all_selected),
+            " diagrams (use render(d, :svg) for all)</text>\n",
         )
     end
-    println(io, "</svg>")
+    write(io, "</svg>\n")
     return String(take!(io))
 end
 
@@ -2392,8 +3056,7 @@ function _latex_to_typst_math(s_in::String)::String
     s = replace(s, "\\left(" => "(")
     s = replace(s, "\\right)" => ")")
     # Convert LaTeX Greek commands in descending length order
-    greek_pairs = stable_sort_by!(collect(pairs(_GREEK_LATEX)), p -> -ncodeunits(p.second))
-    for (g_sym, l_cmd) in greek_pairs
+    for (g_sym, l_cmd) in GREEK_LATEX_SORTED
         t_cmd = get(_GREEK_TYPST, g_sym, string(g_sym))
         s = replace(s, l_cmd => t_cmd)
     end
@@ -2579,39 +3242,6 @@ function typst_string(x)::String
     return throw(
         ArgumentError("render format :typst is not supported for $(typeof(x)); use :plain")
     )
-end
-
-function write_latex(
-    io::IO,
-    d::Union{
-        DiagramExpr,
-        QExpr,
-        Action,
-        ResummedPropagator,
-        NambuSelfEnergy,
-        CollisionKernel,
-        WignerJet,
-        ContourBlock,
-    },
-)::Nothing
-    write(io, latex_string(d))
-    return nothing
-end
-function write_typst(
-    io::IO,
-    d::Union{
-        DiagramExpr,
-        QExpr,
-        Action,
-        ResummedPropagator,
-        NambuSelfEnergy,
-        CollisionKernel,
-        WignerJet,
-        ContourBlock,
-    },
-)::Nothing
-    write(io, typst_string(d))
-    return nothing
 end
 
 """

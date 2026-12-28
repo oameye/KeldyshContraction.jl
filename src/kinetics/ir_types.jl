@@ -23,19 +23,6 @@ function Base.hash(context::HomogeneousWignerContext, h::UInt)
     return hash(HomogeneousWignerContext, hash(context.center_coordinate, h))
 end
 
-"""Center-coordinate context for inhomogeneous Wigner representations."""
-struct InhomogeneousWignerContext <: AbstractWignerContext
-    center_coordinate::Symbol
-end
-InhomogeneousWignerContext() = InhomogeneousWignerContext(:X)
-function Base.isequal(a::InhomogeneousWignerContext, b::InhomogeneousWignerContext)
-    return isequal(a.center_coordinate, b.center_coordinate)
-end
-Base.:(==)(a::InhomogeneousWignerContext, b::InhomogeneousWignerContext) = isequal(a, b)
-function Base.hash(context::InhomogeneousWignerContext, h::UInt)
-    return hash(InhomogeneousWignerContext, hash(context.center_coordinate, h))
-end
-
 """
 One field-family and routed-momentum atom tagged by kinetic stage (`:dispersion`,
 `:statistical`, `:occupation`, or `:spectral_line`).

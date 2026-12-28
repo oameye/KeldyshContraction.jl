@@ -27,11 +27,6 @@ const INV_SQRT2 = inv(SQRT2)
            ExactCoefficients.native_scalar(c) isa ExactCoefficients.GaussianRational
 end
 
-function constant_dim_value(c::Coeff)::Coeff
-    is_constant_dim(c) || throw(ArgumentError("Coeff $(c) is not a scalar constant"))
-    return c
-end
-
 function to_complex_rational(c::Coeff)::ComplexRationals
     is_constant_dim(c) ||
         throw(ArgumentError("cannot convert symbolic Coeff $(c) to ComplexRationals"))
@@ -53,10 +48,6 @@ end
     return ExactCoefficients.evaluate(T, c, env)
 end
 
-@inline function to_complex_float(c::Coeff)::ComplexF64
-    return scalar_value(ComplexF64, c)
-end
-
 """Create a real symbolic dimension variable as an `ExactCoefficients.Coeff`."""
 function dim_var(name::Symbol)::Coeff
     return Coeff(Symbolics.variable(name; T=Real))
@@ -66,9 +57,6 @@ end
 function param_var(name::Symbol; complex::Bool=false)::Coeff
     return Coeff(Symbolics.variable(name; T=(complex ? Complex{Real} : Real)))
 end
-
-"""Convenience constructor creating a symbolic parameter as an `ExactCoefficients.Coeff`."""
-Param(name::Symbol; complex::Bool=false)::Coeff = param_var(name; complex)
 
 """
     @dims N Nc ...
@@ -134,13 +122,6 @@ function _bare_dim_variable(d::Coeff, context::String)::Symbol
     return throw(ArgumentError("$context must be a single bare dimension variable, got $d"))
 end
 
-function _dim_sub_key(k::Symbol)::Symbol
-    return k
-end
-function _dim_sub_key(k::Coeff)::Symbol
-    return _bare_dim_variable(k, "substitution key")
-end
-
 function _resolve_large_n_dim(c::Coeff, dim::Union{Nothing,Symbol,Coeff})::Symbol
     if dim isa Symbol
         return dim
@@ -169,11 +150,6 @@ function truncate_large_n(
     iszero(c) && return c
     sym = _resolve_large_n_dim(c, dim)
     return ExactCoefficients.truncate_order(c, dim_var(sym); min=min_power)
-end
-
-function evaluate_dim(c::Coeff, subs::AbstractDict{Symbol,T}) where {T<:Real}
-    CT = Complex{float(T)}
-    return scalar_value(CT, c, subs)
 end
 
 function _coeff_sub_pairs(subs::Tuple{Vararg{Pair}})::Vector{Pair{Any,Any}}

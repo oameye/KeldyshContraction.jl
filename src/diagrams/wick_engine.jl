@@ -328,14 +328,15 @@ function _canon_diag_skeleton_relabel(
 )::IndexSkeleton
     sorted_ets = stable_sort_by(ets, edge_tensor_sort_key)
     mapping = Dict{Tuple{Symbol,IndexSpace,UInt16},SymIndex}()
-    counter = 0
+    counter = Ref(0)
     function _remap_idx(idx::SymIndex)::SymIndex
         idx.copy_id == EXTERNAL_COPY_ID && return idx
         key = (idx.name, idx.space, idx.copy_id)
         mapped = get(mapping, key, nothing)
         if mapped === nothing
-            counter += 1
-            mapped = SymIndex(Symbol(:_k, counter), idx.space, idx.variance, UInt16(0))
+            c = counter[] + 1
+            counter[] = c
+            mapped = SymIndex(Symbol(:_k, c), idx.space, idx.variance, UInt16(0))
             mapping[key] = mapped
         else
             mapped = SymIndex(mapped.name, idx.space, idx.variance, UInt16(0))
@@ -612,6 +613,20 @@ function canonical_order(colors::Vector{Int}, edges::Vector{Pair{Int,Int}})
     return collect(canonical_permutation(result)), group_order(Int, result)
 end
 
+function dedup_sorted!(v::Vector{T})::Vector{T} where {T}
+    n = length(v)
+    n <= 1 && return v
+    write_idx = 1
+    @inbounds for i in 2:n
+        if !isequal(v[i], v[write_idx])
+            write_idx += 1
+            v[write_idx] = v[i]
+        end
+    end
+    resize!(v, write_idx)
+    return v
+end
+
 function _canonicalize_graph_with_perm_signed(
     n_vertices::Int,
     n_sites::Int,
@@ -626,11 +641,30 @@ function _canonicalize_graph_with_perm_signed(
         )
         return (FeynmanGraph(n_vertices, n_sites, nl, ne, nskel, topo), site_perm, sgn)
     end
+    if n_sites == 2
+        p1 = Int[1, 2]
+        nl1, ne1, topo1, sgn1, nskel1 = _apply_site_perm_signed(
+            n_vertices, n_sites, legs, edges, p1, skeleton
+        )
+        g1 = FeynmanGraph(n_vertices, n_sites, nl1, ne1, nskel1, topo1)
+
+        p2 = Int[2, 1]
+        nl2, ne2, topo2, sgn2, nskel2 = _apply_site_perm_signed(
+            n_vertices, n_sites, legs, edges, p2, skeleton
+        )
+        g2 = FeynmanGraph(n_vertices, n_sites, nl2, ne2, nskel2, topo2)
+
+        if isless(g2, g1)
+            return (g2, p2, sgn2)
+        end
+        return (g1, p1, sgn1)
+    end
     # Exact McKay-style canonical labeling via GraphCombinations.canonicalize! on the
     # vertex-colored directed subdivision graph (exact and fast for arbitrary n_sites!).
     site_sigs = [_site_leg_signature(legs, s) for s in 1:n_sites]
-    uniq_site_sigs = unique(site_sigs)
+    uniq_site_sigs = copy(site_sigs)
     stable_sort!(uniq_site_sigs)
+    dedup_sorted!(uniq_site_sigs)
     n_site_colors = length(uniq_site_sigs)
 
     # Pre-canonicalize self-conjugate G^A(u,v) -> ±G^R(v,u), G^>(u,v) -> ±G^<(v,u), etc.
@@ -645,8 +679,9 @@ function _canonicalize_graph_with_perm_signed(
         s1 = Int8(s1 * sgn)
     end
     edge_keys = [_edge_subdivision_color_key(e) for e in canon_in_edges]
-    uniq_edge_keys = unique(edge_keys)
+    uniq_edge_keys = copy(edge_keys)
     stable_sort!(uniq_edge_keys)
+    dedup_sorted!(uniq_edge_keys)
 
     vcolors = Vector{Int}(undef, n_sites + n_edges)
     @inbounds for s in 1:n_sites
@@ -687,19 +722,6 @@ function _canonicalize_graph_with_perm_signed(
         site_perm,
         Int8(s1 * s2),
     )
-end
-
-function _canonicalize_graph_with_perm(
-    n_vertices::Int,
-    n_sites::Int,
-    legs::Vector{ExternalLeg},
-    edges::Vector{PropagatorEdge},
-    skeleton::IndexSkeleton=EMPTY_INDEX_SKELETON,
-)::Tuple{FeynmanGraph,Vector{Int}}
-    g, perm, _ = _canonicalize_graph_with_perm_signed(
-        n_vertices, n_sites, legs, edges, skeleton
-    )
-    return (g, perm)
 end
 
 function canonicalize_graph_signed(
@@ -1031,9 +1053,39 @@ end
 function _build_bosonic_slot_groups(legs::Vector{_WickLeg})::Vector{Int}
     n = length(legs)
     groups = Vector{Int}(undef, n)
-    key_map = Dict{Tuple{UInt16,FieldSpec,Vector{SymIndex},Bool,UInt16},Int}()
     next_id = 0
-    for i in 1:n
+    if n <= 16
+        @inbounds for i in 1:n
+            li = legs[i]
+            if li.field.family.stats === FieldStatistics.Fermionic
+                # Never collapse fermionic slots (exact Grassmann position required)
+                next_id += 1
+                groups[i] = next_id
+            else
+                gid = 0
+                for j in 1:(i - 1)
+                    lj = legs[j]
+                    if lj.field.family.stats !== FieldStatistics.Fermionic &&
+                        li.site == lj.site &&
+                        li.is_external == lj.is_external &&
+                        li.ext_leg_id == lj.ext_leg_id &&
+                        isequal(li.field, lj.field) &&
+                        isequal(li.indices, lj.indices)
+                        gid = groups[j]
+                        break
+                    end
+                end
+                if gid == 0
+                    next_id += 1
+                    gid = next_id
+                end
+                groups[i] = gid
+            end
+        end
+        return groups
+    end
+    key_map = Dict{Tuple{UInt16,FieldSpec,Vector{SymIndex},Bool,UInt16},Int}()
+    @inbounds for i in 1:n
         l = legs[i]
         if l.field.family.stats === FieldStatistics.Fermionic
             # Never collapse fermionic slots (exact Grassmann position required)
@@ -1340,16 +1392,8 @@ function _meta_canonical_basis(cm::ContourMeta)::StoredContourBasis
     return stored_basis(cm)
 end
 
-function _with_meta_basis(f::F, c_obj::AbstractContour, cm::ContourMeta) where {F}
-    return f(c_obj, _meta_canonical_basis(cm))
-end
-
 function _with_meta_cb(f::F, cm::ContourMeta) where {F}
-    if cm.contour_tag === :KonstantinovPerelContour
-        c_obj = KonstantinovPerelContour(cm.contour_β > 0 ? cm.contour_β : 1.0)
-        return f(c_obj, _meta_canonical_basis(cm))
-    end
-    return f(KeldyshContour(), _meta_canonical_basis(cm))
+    return f(stored_contour(cm), _meta_canonical_basis(cm))
 end
 
 function _with_resolved_cb(f::F, S::QExpr, contour_kw, basis_kw) where {F}
@@ -1359,25 +1403,20 @@ function _with_resolved_cb(f::F, S::QExpr, contour_kw, basis_kw) where {F}
         else
             _meta_canonical_basis(S.contour)
         end
-        return f(contour_kw, b)
+        return f(as_stored_contour(contour_kw), b)
     end
+    c_obj = stored_contour(S.contour)
     if basis_kw !== nothing
-        if S.contour.contour_tag === :KonstantinovPerelContour
-            c_obj = KonstantinovPerelContour(
-                S.contour.contour_β > 0 ? S.contour.contour_β : 1.0
-            )
-            return f(c_obj, _as_stored_basis(c_obj, basis_kw))
-        end
-        return f(KeldyshContour(), _as_stored_basis(KeldyshContour(), basis_kw))
+        return f(c_obj, _as_stored_basis(c_obj, basis_kw))
     end
-    return _with_meta_cb(f, S.contour)
+    return f(c_obj, _meta_canonical_basis(S.contour))
 end
 
 function _two_point_ext_pairs_for_action(
     fam::FieldFamily, is_amputated::Bool, S::QExpr, basis_kw
 )::Vector{Tuple{FieldAtom,FieldAtom}}
     b = if basis_kw !== nothing
-        _as_stored_basis(KeldyshContour(), basis_kw)
+        _as_stored_basis(STORED_KELDYSH_CONTOUR, basis_kw)
     else
         _meta_canonical_basis(S.contour)
     end
@@ -1483,6 +1522,7 @@ function _correlator_impl(
     check_charge::Bool,
 ) where {RoleT<:AbstractDiagramRole}
     _validate_rep_arg(representation)
+    orders = order isa Int ? (order:order) : UnitRange{Int}(first(order), last(order))
     coord_expr = _with_resolved_cb(S, contour, basis) do c_obj, b_obj
         is_f, is_r = _infer_action_fermion_flags(S)
         cmeta = contour_meta(c_obj, b_obj; is_fermion=is_f, is_real=is_r)
@@ -1490,7 +1530,7 @@ function _correlator_impl(
             RoleT,
             S,
             ops,
-            order,
+            orders,
             connected,
             amputated,
             onepi,
@@ -1560,6 +1600,17 @@ function correlator(
         representation,
         check_charge,
     )
+end
+
+function multinomial_coeff(exponents::Vector{Int})::Int
+    s = 0
+    res = 1
+    @inbounds for k in exponents
+        k == 0 && continue
+        s += k
+        res *= binomial(s, k)
+    end
+    return res
 end
 
 function _correlator_with_cb(
@@ -1650,7 +1701,7 @@ function _correlator_with_cb(
         nterms = length(templates)
         base_pref = Coeff(ComplexRationals(0, 1)^O // factorial(O))
         for exponents in Combinatorics.multiexponents(nterms, O)
-            mult = Combinatorics.multinomial(exponents...)
+            mult = multinomial_coeff(exponents)
             idxs = Int[]
             sizehint!(idxs, O)
             for (ti, cnt) in enumerate(exponents)
@@ -2565,30 +2616,6 @@ end
 #  Role-Aware Covariant / Contravariant `change_basis` on DiagramExpr
 #########################
 
-function _basis_from_meta(cm::ContourMeta)::AbstractContourBasis
-    if cm.basis_tag === :DefaultBasis || cm.basis_tag === :SymmetricRAK
-        return SymmetricRAK()
-    elseif cm.basis_tag === :AsymmetricRAK
-        return AsymmetricRAK()
-    elseif cm.basis_tag === :LarkinOvchinnikov
-        return LarkinOvchinnikov()
-    elseif cm.basis_tag === :MajoranaRAK
-        return MajoranaRAK()
-    elseif cm.basis_tag === :ContourPM
-        return ContourPM()
-    else
-        return stored_basis(cm)
-    end
-end
-
-function _contour_from_meta(cm::ContourMeta)::AbstractContour
-    if cm.contour_tag === :KonstantinovPerelContour
-        return KonstantinovPerelContour(cm.contour_β > 0 ? cm.contour_β : 1.0)
-    else
-        return KeldyshContour()
-    end
-end
-
 function _infer_families_fermion_flags(fams::Vector{FieldFamily{Mixed}})::Tuple{Bool,Bool}
     has_boson = false
     has_fermion = false
@@ -3191,7 +3218,7 @@ function _solve_site_consistent_pm!(
                     e.dst_field.indexed_derivs,
                 )
                 comp, causal, is_sym = _classify_keldysh_component(
-                    nsf, ndf, c_obj, ContourPM()
+                    nsf, ndf, c_obj, STORED_CONTOUR_PM
                 )
                 nspec = PropagatorLineSpec(
                     e.spec.name,
@@ -3230,7 +3257,7 @@ function _solve_site_consistent_pm!(
             basis_pm[j],
             one(WeightExpr),
             c_obj,
-            ContourPM(),
+            STORED_CONTOUR_PM,
             src_basis,
             contravariant,
             true,

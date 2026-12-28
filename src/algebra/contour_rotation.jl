@@ -5,10 +5,8 @@
 # - `is_keldysh_real(S)` & `is_keldysh_causal(S)`
 # - `keldysh_op(op, :cl | :q; basis=DefaultBasis())`
 # - `keldysh_action(L; contour=KeldyshContour(), basis=default_basis(contour))`
-# - `coherent_action(H; contour=KeldyshContour(), basis=default_basis(contour))`
 # - `influence_action(expr; contour=KeldyshContour(), basis=default_basis(contour))`
 # - `lindblad_action(L => γ; basis=DefaultBasis(), regularize=true)`
-# - `contour_action(H; jump_ops=[L => γ, ...], contour=KeldyshContour(), basis=..., regularize=true)`
 
 #########################
 #  Matrix-Driven Basis Rotation & Basis Change
@@ -135,18 +133,19 @@ function keldysh_rotate(
 )::QExpr
     e = qexpr(expr)
     sb = _as_stored_basis(contour, basis)
+    sc = as_stored_contour(contour)
     is_f, is_r = _infer_action_fermion_flags(e)
-    cm = contour_meta(contour, sb; is_fermion=is_f, is_real=is_r)
+    cm = contour_meta(sc, sb; is_fermion=is_f, is_real=is_r)
     result = QExpr(cm)
     for (mono, w) in e.terms
         for (fk, dp) in w.terms
             base_fk = FactorKey(EMPTY_CFIELDS, fk.kernels, fk.tensors, fk.mom_monomial)
             acc = qexpr(WeightExpr(base_fk, dp))
             for cf in fk.cfields
-                acc = _mul_qexpr(acc, _rotate_cfield_to_basis(cf, contour, sb))
+                acc = _mul_qexpr(acc, _rotate_cfield_to_basis(cf, sc, sb))
             end
             for fa in mono.fields
-                acc = _mul_qexpr(acc, _rotate_field_to_basis(fa, contour, sb))
+                acc = _mul_qexpr(acc, _rotate_field_to_basis(fa, sc, sb))
             end
             result = _add_qexpr(result, QExpr(acc.terms, cm))
         end
@@ -282,7 +281,8 @@ function change_basis(
     else
         stored_basis(e.contour)
     end
-    return _change_basis_concrete(e, src, dst, contour)
+    sc = as_stored_contour(contour)
+    return _change_basis_concrete(e, src, dst, sc)
 end
 
 function change_basis(
@@ -559,29 +559,6 @@ function keldysh_action(
 end
 
 """
-    coherent_action(H_int; contour=KeldyshContour(), basis=default_basis(contour))
-
-Build the rotated contour interaction action `S_int = -∑_{b ∈ branches(contour)} s_b H_int|_b`
-from a microscopic interaction Hamiltonian `H_int`. Rejects `retarded=true` bilocal kernels
-with an informative error pointing to [`influence_action`](@ref).
-"""
-function coherent_action(
-    H_int;
-    contour::AbstractContour=KeldyshContour(),
-    basis::AbstractContourBasis=default_basis(contour),
-)::QExpr
-    h = qexpr(H_int)
-    if _contains_retarded_kernel(h)
-        throw(
-            ArgumentError(
-                "single-time `coherent_action` received a retarded double-contour kernel (`retarded=true`); use `influence_action` instead",
-            ),
-        )
-    end
-    return keldysh_action(-h; contour, basis)
-end
-
-"""
     influence_action(expr; contour=KeldyshContour(), basis=default_basis(contour))
 
 Build a double-contour Feynman-Vernon influence action from a retarded bilocal kernel
@@ -821,20 +798,4 @@ function lindblad_action(
             parity * (J_plus_p - J_minus_p) * J_minus_dag
         )
     return keldysh_rotate(contour_L; contour, basis)
-end
-
-"""
-    contour_action(H_int; jump_ops=(), contour=KeldyshContour(), basis=default_basis(contour), regularize=true)
-
-Build a combined coherent + dissipative contour action from Hamiltonian `H_int` and an
-iterable of `L => γ` jump-channel pairs (operator first).
-"""
-function contour_action(
-    H_int;
-    jump_ops=(),
-    contour::AbstractContour=KeldyshContour(),
-    basis::AbstractContourBasis=default_basis(contour),
-    regularize::Bool=true,
-)::QExpr
-    return keldysh_action(-qexpr(H_int); contour, basis, jump_ops, regularize)
 end

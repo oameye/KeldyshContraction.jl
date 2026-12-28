@@ -197,7 +197,11 @@ function _diagram_expr_to_kinetic_sectors(
     if Σ.contour.basis_tag === :ContourPM
         is_f = !isempty(Σ.families) && Σ.families[1].stats === FieldStatistics.Fermionic
         is_r = !isempty(Σ.families) && Σ.families[1].self_conjugate
-        dst = is_f ? (is_r ? MajoranaRAK() : LarkinOvchinnikov()) : SymmetricRAK()
+        dst = if is_f
+            (is_r ? STORED_MAJORANA_RAK : STORED_LARKIN_OVCHINNIKOV)
+        else
+            STORED_SYMMETRIC_RAK
+        end
         Σ = wigner_transform(
             change_basis(
                 DiagramExpr{MomentumRep,SelfEnergyRole}(

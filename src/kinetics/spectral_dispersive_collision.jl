@@ -81,7 +81,6 @@ momentum_basis(term::SpectralDispersiveTerm) = momentum_basis(term.carrier)
 function external_wigner_momentum(term::SpectralDispersiveTerm)
     return external_wigner_momentum(term.carrier)
 end
-topology(term::SpectralDispersiveTerm) = term.carrier.topology
 
 function Base.isequal(
     a::SpectralDispersiveTerm{S1}, b::SpectralDispersiveTerm{S2}
