@@ -38,10 +38,17 @@ contract_tensors(Pauli(μ, α, β) * Pauli(μ, γ, δ))
 @dims
 @indices
 AbstractIndexSpace
+IndexSpace
+MetricKind
+IndexVariance
 space_name
 space_dim
+metric_kind
+index_variance
 SymIndex
+AbstractTensor
 TensorAtom
+TensorExpr
 Orthogonal
 FundamentalSpace
 AdjointSpace
@@ -55,6 +62,10 @@ Epsilon
 Pauli
 SUNGenerator
 AbstractTensorRule
+apply_tensor_rule!
+ContractionContext
+fresh_index!
+DEFAULT_TENSOR_RULES
 contract_tensors
 ```
 

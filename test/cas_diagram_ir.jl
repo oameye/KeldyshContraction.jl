@@ -309,4 +309,160 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
         # Roundtrip back to SymmetricRAK recovers exact original self-energy!
         @test change_basis(Σ_asym_rot, SymmetricRAK()) == Σ_sym_1
     end
+
+    @testset "Majorana 4-Fermion Self-Energy, Basis Roundtrip, FDT & Detailed Balance" begin
+        @qfields η1::Majorana η2::Majorana η3::Majorana η4::Majorana
+        @params g_m::Real
+        S_maj_rak = keldysh_action(-g_m * η1 * η2 * η3 * η4; basis=KC.MajoranaRAK())
+        S_maj_pm = keldysh_action(-g_m * η1 * η2 * η3 * η4; basis=ContourPM())
+
+        Σ_rak = self_energy(S_maj_rak, 2; target=η1, skeleton=true)
+        Σ_pm = self_energy(S_maj_pm, 2; target=η1, skeleton=true)
+
+        # comp=:R is strictly causal (zero closed causal cycles)
+        @test !isempty(Σ_rak[:R])
+        @test all(
+            k -> !KC._has_causal_cycle(Int(k.graph.n_sites), k.graph.edges),
+            keys(Σ_rak[:R].terms),
+        )
+        # Exact invertible MajoranaRAK <-> ContourPM basis rotation
+        @test change_basis(Σ_pm, KC.MajoranaRAK()) == Σ_rak
+        @test change_basis(Σ_rak, ContourPM()) == Σ_pm
+
+        # Exact real-time thermal FDT on Majorana 2-loop sunset:
+        # Σ^K(ω) = tanh(β ω / 2) * (Σ^R(ω) - Σ^A(ω)) for a 1/ω^3-decaying causal Majorana
+        # propagator obeying G^R(-ω) = -G^A(ω) and G^K(-ω) = -G^K(ω).
+        β = 1.2
+        G_maj_th =
+            (comp, _fam, p) -> begin
+                ω = p[1]
+                gr = 1.0 / (ω + 0.6im) - 2.0 / (ω + 1.2im) + 1.0 / (ω + 1.8im)
+                ga = 1.0 / (ω - 0.6im) - 2.0 / (ω - 1.2im) + 1.0 / (ω - 1.8im)
+                if comp === :R
+                    return gr
+                elseif comp === :A
+                    return ga
+                else
+                    return tanh(0.5 * β * ω) * (gr - ga)
+                end
+            end
+        pR = compile(Σ_rak; G=G_maj_th, component=:R)
+        pA = compile(Σ_rak; G=G_maj_th, component=:A)
+        pK = compile(Σ_rak; G=G_maj_th, component=:K)
+        ws = collect(range(-18.0, 18.0; length=100))
+        dw = ws[2] - ws[1]
+        ω_ext = 1.3
+        sR = 0.0 + 0.0im
+        sA = 0.0 + 0.0im
+        sK = 0.0 + 0.0im
+        pv = [ω_ext, 1.0]
+        uv = Vector{Float64}(undef, 2)
+        for w1 in ws, w2 in ws
+            uv[1] = w1
+            uv[2] = w2
+            sR += pR(uv, pv)
+            sA += pA(uv, pv)
+            sK += pK(uv, pv)
+        end
+        sR *= dw^2
+        sA *= dw^2
+        sK *= dw^2
+        @test abs(sR - sA) > 1e-4
+        @test isapprox(sK, tanh(0.5 * β * ω_ext) * (sR - sA); rtol=5e-4)
+
+        # Majorana collision kernel obeys exact detailed balance:
+        # every sector vanishes identically at particle-hole symmetric equilibrium n = 1/2,
+        # and the compiled 4-species kernel vanishes to machine precision at n = 1/2 while
+        # producing non-zero relaxation out of equilibrium!
+        C_maj = collision_kernel(S_maj_rak, 2; target=η1)
+        @test !isempty(C_maj)
+        @test all(p -> iszero(KC.evaluate(last(p), 0.5)), C_maj.terms)
+        kgrid_m = KC.MomentumGrid(collect(range(-1.5, 1.5; length=5)))
+        cc_maj = compile(
+            C_maj;
+            grid=kgrid_m,
+            dispersion=k -> 0.5 * k^2 + 0.3,
+            width=0.1,
+            params=(g_m=0.5,),
+        )
+        n_half = fill(0.5, length(kgrid_m.points))
+        du_half = cc_maj((η1=n_half, η2=n_half, η3=n_half, η4=n_half), (g_m=0.5,))
+        @test maximum(abs, du_half) < 1e-15
+        n_neq = [0.2 + 0.5 * exp(-k[1]^2) for k in kgrid_m.points]
+        du_neq = cc_maj((η1=n_neq, η2=n_neq, η3=n_neq, η4=n_neq), (g_m=0.5,))
+        @test maximum(abs, du_neq) > 1e-6
+    end
+
+    @testset "Bubble 5 Channels 100% :R, O(N) Bethe-Salpeter Cross-Channel Tensor & Keldysh QED Ward" begin
+        # 1. All 5 bubble channels return 100% :R components
+        @qfields cu::Fermion cd::Fermion ψ_b::Boson
+        for (f1, f2, ch) in
+            ((cu, cu, :ph), (cu, cu, :pp), (cu, cd, :pp), (ψ_b, ψ_b, :ph), (ψ_b, ψ_b, :pp))
+            Π_ch = bubble(f1, f2; channel=ch)
+            @test !isempty(Π_ch)
+            @test Π_ch == Π_ch[:R]
+            @test isempty(Π_ch[:A])
+            @test isempty(Π_ch[:K])
+        end
+
+        # 2. O(N) bethe_salpeter(twopi_action(S_ON, 1), G(ϕ), G(ϕ)):
+        #    exact cross-channel tensor (1//6)*im*g*(δ(e1,e2)δ(e3,e4) + δ(e1,e3)δ(e2,e4) + δ(e1,e4)δ(e2,e3))
+        #    with ZERO spurious 1/N factors!
+        @qfields ϕ_on::RealBoson
+        @params g_on::Real
+        @dims N_on
+        V_on = KC.Orthogonal(N_on)
+        a_on = KC.SymIndex(:a, V_on)
+        b_on = KC.SymIndex(:b, V_on)
+        S_ON = keldysh_action(-(g_on / 24) * ϕ_on[a_on]^2 * ϕ_on[b_on]^2)
+        BS_ON = bethe_salpeter(twopi_action(S_ON, 1), G(ϕ_on), G(ϕ_on))
+        @test !isempty(BS_ON)
+        # Inspect the symmetric 4-index tensor weight (e1, e2, e3, e4)
+        e1 = KC.SymIndex(:e1, V_on, KC.EXTERNAL_COPY_ID)
+        e2 = KC.SymIndex(:e2, V_on, KC.EXTERNAL_COPY_ID)
+        e3 = KC.SymIndex(:e3, V_on, KC.EXTERNAL_COPY_ID)
+        e4 = KC.SymIndex(:e4, V_on, KC.EXTERNAL_COPY_ID)
+        expected_tensor = KC.WeightExpr(
+            KC.Coeff(Complex{Rational{Int}}(0, 1 // 6)) *
+            g_on *
+            (
+                KC.Delta(e1, e2) * KC.Delta(e3, e4) +
+                KC.Delta(e1, e3) * KC.Delta(e2, e4) +
+                KC.Delta(e1, e4) * KC.Delta(e2, e3)
+            ),
+        )
+        # No term should carry any N_on or 1/N_on dependence
+        for (_, w) in BS_ON.terms
+            for (_, c) in w.terms
+                @test !any(
+                    v -> Symbol(string(v)) === :N_on, KC.ExactCoefficients.variables(c)
+                )
+            end
+        end
+        @test all(w -> iszero(w - expected_tensor), values(BS_ON.terms))
+
+        # 3. Physical Keldysh (Larkin-Ovchinnikov) QED bubble obeys exact Ward identity q_μ Π^{μν} == 0
+        @dims d_w
+        @indices μ_w ν_w::LorentzSpace(d_w)
+        @indices α_w β_w γ_w δ_w::SpinorSpace(4)
+        @params e_w
+        @qfields ψ_w::Fermion
+        γ_mu_w = _QEDDiracGamma(up(μ_w), α_w, β_w)
+        γ_nu_w = _QEDDiracGamma(up(ν_w), γ_w, δ_w)
+        j_mu_cl = KC.keldysh_op(
+            e_w * bar(ψ_w[α_w]) * γ_mu_w * ψ_w[β_w], :cl; basis=KC.LarkinOvchinnikov()
+        )
+        j_nu_q = KC.keldysh_op(
+            e_w * bar(ψ_w[γ_w]) * γ_nu_w * ψ_w[δ_w], :q; basis=KC.LarkinOvchinnikov()
+        )
+        Π_kel_qed = bubble(
+            j_mu_cl,
+            j_nu_q;
+            propagators=KC.MatrixPropagatorRule(ψ_w),
+            basis=KC.LarkinOvchinnikov(),
+        )
+        @test !iszero(Π_kel_qed)
+        q_w = KC.basis_momentum(KC.MomentumBasis(1), 1)
+        @test iszero(ward_reduce(q_w[down(μ_w)] * Π_kel_qed, :q))
+    end
 end

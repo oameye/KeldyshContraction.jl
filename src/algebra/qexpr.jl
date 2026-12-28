@@ -86,9 +86,11 @@ end
 """
     QExpr <: AbstractWeightedSum{FieldMonomial}
 
-Unified 0-parameter expression-first Keldysh algebra value. Holds a canonical merged-key
-sum of `FieldMonomial => WeightExpr` pairs alongside concrete `ContourMeta`
-provenance (contour geometry, active basis, and auto-derived normalization).
+Unified expression-first Keldysh algebra value holding a canonical sum of field monomials
+with exact weights and contour provenance.
+
+Carries `FieldMonomial => WeightExpr` pairs alongside `ContourMeta` (contour geometry,
+active basis, and auto-derived normalization).
 """
 struct QExpr <: AbstractWeightedSum{FieldMonomial}
     terms::Vector{Pair{FieldMonomial,WeightExpr}}
@@ -875,9 +877,10 @@ end
 """
     shift(expr, ψ => φ)
 
-Shift quantum field family `ψ` by background c-number field `φ` (`ψ -> φ + ψ`), propagating
-the shift simultaneously across contour branches, orientation (`bar`), internal indices,
-spacetime coordinates, regularization, and derivatives.
+Shift quantum field family `ψ` by background c-number field `φ` (`ψ -> φ + ψ`).
+
+Propagates the shift simultaneously across contour branches, orientation (`bar`), internal
+indices, spacetime coordinates, regularization, and derivatives.
 """
 function shift(
     expr::Union{QExpr,Field,FieldAtom,FieldFamily,CFieldAtom,CFieldFamily},
@@ -909,7 +912,9 @@ end
 """
     Action(contour, S_bg, S_lin, S0, S_int)
 
-Structured Keldysh action split by quantum-field degree:
+Structured Keldysh action split by quantum-field degree.
+
+Fields:
 - `S_bg`: degree 0 (classical background action)
 - `S_lin`: degree 1 (tadpoles / 1-point EOM sources)
 - `S0`: degree 2 (quadratic bare inverse propagator `G_0^{-1}`)
@@ -926,9 +931,11 @@ end
 """
     split_action(S::QExpr) -> Action
 
-Decompose a [`QExpr`](@ref) action by quantum-field degree into a structured [`Action`](@ref)
-holding background (`S_bg`, degree 0), linear (`S_lin`, degree 1), quadratic (`S0`, degree 2),
-and interaction (`S_int`, degree >= 3) parts.
+Decompose a [`QExpr`](@ref) action by quantum-field degree into a structured
+[`Action`](@ref).
+
+Separates background (`S_bg`, degree 0), linear (`S_lin`, degree 1), quadratic (`S0`,
+degree 2), and interaction (`S_int`, degree >= 3) sectors.
 """
 function split_action(S::QExpr)::Action
     bg = Pair{FieldMonomial,WeightExpr}[]
@@ -982,7 +989,7 @@ function contract_tensors(a::Action; kwargs...)::Action
     )
 end
 
-coeff(a::Action, key) = coeff(a.S_bg + a.S_lin + a.S0 + a.S_int, key)
+coeff(a::Action, key; vars=nothing) = coeff(a.S_bg + a.S_lin + a.S0 + a.S_int, key; vars)
 Base.diff(a::Action, target) = diff(a.S_bg + a.S_lin + a.S0 + a.S_int, target)
 differentiate(a::Action, target) = diff(a, target)
 function rewrite(a::Action, rule)::Action
@@ -992,6 +999,9 @@ end
 sector(expr::QExpr, degree::Int)::QExpr = fluctuation_sector(expr, degree)
 function sector(a::Action, degree::Int)::QExpr
     return fluctuation_sector(a.S_bg + a.S_lin + a.S0 + a.S_int, degree)
+end
+function sector(a::Action, m; vars=nothing)::QExpr
+    return sector(a.S_bg + a.S_lin + a.S0 + a.S_int, m; vars)
 end
 
 function Base.isequal(a::Action, b::Action)
@@ -1037,25 +1047,29 @@ end
 
 function Base.diff(expr::QExpr, target::CFieldAtom)::QExpr
     raw = Pair{FieldMonomial,WeightExpr}[]
+    ibp_acc = QExpr(expr.contour)
     unindexed_target = isempty(target.indices)
+    allow_ibp = isempty(target.deriv) && isempty(target.indexed_derivs)
     for (mono, w) in expr.terms
         w_raw = Pair{FactorKey,Coeff}[]
         for (fk, c) in w.terms
             for (ci, cf) in enumerate(fk.cfields)
-                exact_match = isequal(cf, target)
-                indexed_match =
-                    !exact_match &&
-                    unindexed_target &&
-                    !isempty(cf.indices) &&
+                same_base =
                     isequal(cf.family, target.family) &&
                     cf.orientation === target.orientation &&
                     isequal(cf.branch, target.branch) &&
-                    isequal(cf.coord, target.coord) &&
+                    isequal(cf.coord, target.coord)
+                same_base || continue
+                idx_exact = isequal(cf.indices, target.indices)
+                idx_unindexed = !idx_exact && unindexed_target && !isempty(cf.indices)
+                (idx_exact || idx_unindexed) || continue
+                same_deriv =
                     isequal(cf.deriv, target.deriv) &&
                     isequal(cf.indexed_derivs, target.indexed_derivs)
-                (exact_match || indexed_match) || continue
+                (same_deriv || allow_ibp) || continue
+
                 rem = CFieldAtom[fk.cfields[j] for j in eachindex(fk.cfields) if j != ci]
-                if indexed_match
+                nfk = if idx_unindexed
                     n_idx = length(cf.indices)
                     ext_idxs = SymIndex[
                         SymIndex(
@@ -1069,18 +1083,38 @@ function Base.diff(expr::QExpr, target::CFieldAtom)::QExpr
                         push!(new_ts, to_tensor_atom(Delta(cf.indices[r], ext_idxs[r])))
                     end
                     sort!(new_ts)
-                    nfk = FactorKey(rem, fk.kernels, new_ts, fk.mom_monomial)
+                    FactorKey(rem, fk.kernels, new_ts, fk.mom_monomial)
+                else
+                    FactorKey(rem, fk.kernels, fk.tensors, fk.mom_monomial)
+                end
+
+                if same_deriv
                     push!(w_raw, nfk => c)
                 else
-                    nfk = FactorKey(rem, fk.kernels, fk.tensors, fk.mom_monomial)
-                    push!(w_raw, nfk => c)
+                    # Euler-Lagrange variational integration by parts:
+                    # δ/δφ (∂_μ^k φ ⋅ F) = (-1)^k ∂_μ^k F (product rule over all remaining factors).
+                    term_expr = QExpr(
+                        Pair{FieldMonomial,WeightExpr}[mono => WeightExpr(nfk, c)],
+                        expr.contour,
+                    )
+                    for axis in derivative_axes(cf.deriv)
+                        term_expr = -partial(term_expr, axis)
+                        iszero(term_expr) && break
+                    end
+                    if !iszero(term_expr)
+                        for μ in cf.indexed_derivs
+                            term_expr = -partial(term_expr, μ)
+                            iszero(term_expr) && break
+                        end
+                    end
+                    iszero(term_expr) || (ibp_acc = _add_qexpr(ibp_acc, term_expr))
                 end
             end
         end
         nw = WeightExpr(w_raw)
         iszero(nw) || push!(raw, mono => nw)
     end
-    res = QExpr(raw, expr.contour)
+    res = _add_qexpr(QExpr(raw, expr.contour), ibp_acc)
     return unindexed_target ? contract_tensors(res) : res
 end
 
@@ -1259,13 +1293,15 @@ function TermInterface.maketerm(::Type{QExpr}, f, args, metadata=nothing)
     return res
 end
 
-function _postwalk_rewrite(x, rule)
+function _postwalk_rewrite_into!(out::Vector{Any}, x, rule)::Nothing
     if TermInterface.iscall(x)
         args = TermInterface.arguments(x)
         changed = false
         new_args = Vector{Any}(undef, length(args))
+        child_out = Vector{Any}(undef, 1)
         for i in eachindex(args)
-            new_arg = _postwalk_rewrite(args[i], rule)
+            _postwalk_rewrite_into!(child_out, args[i], rule)
+            new_arg = child_out[1]
             new_args[i] = new_arg
             if new_arg !== args[i] && !isequal(new_arg, args[i])
                 changed = true
@@ -1279,7 +1315,8 @@ function _postwalk_rewrite(x, rule)
         end
     end
     y = rule(x)
-    return y === nothing ? x : y
+    out[1] = y === nothing ? x : y
+    return nothing
 end
 
 """
@@ -1289,14 +1326,18 @@ Apply a `SymbolicUtils.@rule` (or any callable returning a replacement or `nothi
 bottom-up postorder across a `QExpr`, `WeightExpr`, or legacy `QField` via `TermInterface` v2.
 """
 function rewrite(expr::QExpr, rule)::QExpr
-    res = _postwalk_rewrite(expr, rule)
+    buf = Vector{Any}(undef, 1)
+    _postwalk_rewrite_into!(buf, expr, rule)
+    res = buf[1]
     return res isa QExpr ? res : qexpr(res)
 end
 function rewrite(expr::WeightExpr, rule)::WeightExpr
-    res = _postwalk_rewrite(expr, rule)
+    buf = Vector{Any}(undef, 1)
+    _postwalk_rewrite_into!(buf, expr, rule)
+    res = buf[1]
     return res isa WeightExpr ? res : WeightExpr(res)
 end
-rewrite(expr::QField, rule) = rewrite(qexpr(expr), rule)
+rewrite(expr::QField, rule)::QExpr = rewrite(qexpr(expr), rule)
 
 # Virtual `partial` TermInterface v2 on legacy Field so `partial(ϕ[Classical], :x)` works
 TermInterface.iscall(f::Field)::Bool = !isempty(derivative_multiindex(f))

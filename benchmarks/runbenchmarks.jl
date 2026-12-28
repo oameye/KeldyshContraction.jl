@@ -73,7 +73,7 @@ let
     SUITE["hubbard"]["collision_kernel_O2"] = @benchmarkable collision_kernel($Σ2_h)
 end
 
-# 4. Two-time Konstantinov-Perel contour Langreth convolution & compiled 2nd-Born self-energy
+# 4. Two-time Konstantinov-Perel contour Langreth convolution & compiled second-Born self-energy
 let
     @qfields ψ::Boson
     @params g::Real
@@ -89,7 +89,7 @@ let
     SUITE["contour"]["langreth_slice_KP16"] = @benchmarkable langreth_convolution(
         $G_b, $G_b, $grid_kp; slice=16
     )
-    SUITE["contour"]["compile_2ndBorn_KP16_inplace"] = @benchmarkable $fn_kp(
+    SUITE["contour"]["compile_second_born_KP16_inplace"] = @benchmarkable $fn_kp(
         $hf_buf, $corr_buf, $G_b
     )
 end

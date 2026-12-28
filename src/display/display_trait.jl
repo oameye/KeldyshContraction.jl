@@ -40,7 +40,16 @@ function Base.show(io::IO, ::MIME"text/html", r::Rendered{:svg})
     return nothing
 end
 function Base.show(io::IO, ::MIME"text/latex", r::Rendered{:latex})
-    write(io, "\$", r.content, "\$")
+    s = r.content
+    if occursin("\\begin{aligned}", s)
+        write(io, "\$\$\n", s, "\n\$\$")
+    elseif occursin("\\begin{", s)
+        write(io, "\$\$", s, "\$\$")
+    elseif occursin("\\\\", s) || occursin('\n', s)
+        write(io, "\$\$\\begin{aligned}\n", s, "\n\\end{aligned}\$\$")
+    else
+        write(io, "\$", s, "\$")
+    end
     return nothing
 end
 
@@ -223,40 +232,368 @@ const _GREEK_TYPST = Dict{Symbol,String}(
     :Ω => "Omega",
 )
 
+const _TYPST_MATH_SYMBOLS = Set{String}([
+    values(_GREEK_TYPST)...,
+    "partial",
+    "integral",
+    "sqrt",
+    "macron",
+    "tilde",
+    "hat",
+    "bar",
+    "dot",
+    "vec",
+    "mat",
+    "op",
+    "upright",
+    "bold",
+    "italic",
+    "cal",
+    "bb",
+    "sans",
+    "frak",
+    "mono",
+    "oo",
+    "infinity",
+    "nabla",
+    "hbar",
+    "ell",
+    "det",
+    "sin",
+    "cos",
+    "tan",
+    "exp",
+    "log",
+    "ln",
+    "lim",
+    "sum",
+    "prod",
+    "min",
+    "max",
+    "sup",
+    "inf",
+    "arg",
+    "deg",
+    "dim",
+    "gcd",
+    "hom",
+    "ker",
+    "Pr",
+    "sec",
+    "csc",
+    "cot",
+    "sinh",
+    "cosh",
+    "tanh",
+    "arcsin",
+    "arccos",
+    "arctan",
+    "diff",
+    "times",
+    "pm",
+    "mp",
+    "star",
+    "circ",
+    "bullet",
+    "cdot",
+    "equiv",
+    "approx",
+    "sim",
+    "simeq",
+    "propto",
+    "neq",
+    "leq",
+    "geq",
+    "ll",
+    "gg",
+    "in",
+    "notin",
+    "subset",
+    "supset",
+    "cap",
+    "cup",
+    "emptyset",
+    "forall",
+    "exists",
+    "not",
+    "and",
+    "or",
+    "to",
+    "mapsto",
+    "leftarrow",
+    "rightarrow",
+    "leftrightarrow",
+    "Leftarrow",
+    "Rightarrow",
+    "Leftrightarrow",
+    "uparrow",
+    "downarrow",
+    "quad",
+    "wide",
+])
+
+function _escape_latex_text(s::AbstractString)::String
+    out = replace(String(s), "\\" => "\\textbackslash{}")
+    out = replace(out, "_" => "\\_")
+    out = replace(out, "#" => "\\#")
+    out = replace(out, "%" => "\\%")
+    out = replace(out, "&" => "\\&")
+    return out
+end
+
+function _is_ascii_alnum_word(s::AbstractString)::Bool
+    isempty(s) && return false
+    for c in s
+        (isascii(c) && (isletter(c) || isdigit(c))) || return false
+    end
+    return true
+end
+
+function _is_single_letter_digits(s::AbstractString)::Bool
+    ncodeunits(s) >= 2 || return false
+    c1 = s[firstindex(s)]
+    (isascii(c1) && isletter(c1)) || return false
+    i = nextind(s, firstindex(s))
+    last_i = lastindex(s)
+    while i <= last_i
+        isdigit(s[i]) || return false
+        i = nextind(s, i)
+    end
+    return true
+end
+
+function _format_latex_atom(tok::AbstractString; in_sub::Bool=false)::String
+    isempty(tok) && return ""
+    str = String(tok)
+    str == "Ttilde" && return "\\tilde{T}"
+    str == "G0" && return "G_0"
+    str == "F0" && return "F_0"
+    str == "F0bar" && return "\\bar{F}_0"
+    str == "Fbar" && return "\\bar{F}"
+    sym = Symbol(str)
+    haskey(_GREEK_LATEX, sym) && return _GREEK_LATEX[sym]
+    all(isdigit, str) && return str
+    if length(str) == 1 && isascii(str[firstindex(str)])
+        return str
+    end
+    if _is_single_letter_digits(str)
+        c1 = str[firstindex(str)]
+        rest = str[nextind(str, firstindex(str)):lastindex(str)]
+        return length(rest) == 1 ? string(c1, "_", rest) : string(c1, "_{", rest, "}")
+    end
+    if !all(isascii, str)
+        return _replace_greek_identifiers(str, LatexMath())
+    end
+    if in_sub
+        return string("\\text{", _escape_latex_text(str), "}")
+    end
+    return str
+end
+
+function _format_latex_sub(sub::AbstractString)::String
+    isempty(sub) && return ""
+    str = String(sub)
+    if occursin('_', str)
+        if all(isascii, str)
+            return string("\\text{", _escape_latex_text(str), "}")
+        end
+        parts = split(str, '_')
+        return join([_format_latex_atom(p; in_sub=true) for p in parts], "\\_")
+    end
+    return _format_latex_atom(str; in_sub=true)
+end
+
+function _format_typst_atom(tok::AbstractString)::String
+    isempty(tok) && return ""
+    str = String(tok)
+    str == "Ttilde" && return "tilde(T)"
+    str == "G0" && return "G_0"
+    str == "F0" && return "F_0"
+    str == "F0bar" && return "macron(F)_0"
+    str == "Fbar" && return "macron(F)"
+    sym = Symbol(str)
+    haskey(_GREEK_TYPST, sym) && return _GREEK_TYPST[sym]
+    all(isdigit, str) && return str
+    if length(str) == 1 && isascii(str[firstindex(str)])
+        return str
+    end
+    str in _TYPST_MATH_SYMBOLS && return str
+    if _is_single_letter_digits(str)
+        c1 = str[firstindex(str)]
+        rest = str[nextind(str, firstindex(str)):lastindex(str)]
+        return length(rest) == 1 ? string(c1, "_", rest) : string(c1, "_(", rest, ")")
+    end
+    if !all(isascii, str)
+        return _replace_greek_identifiers(str, TypstMath())
+    end
+    return string("\"", replace(str, "\"" => "\\\""), "\"")
+end
+
+function _format_typst_sub(sub::AbstractString)::String
+    isempty(sub) && return ""
+    str = String(sub)
+    if occursin('_', str)
+        if all(isascii, str)
+            return string("\"", replace(str, "\"" => "\\\""), "\"")
+        end
+        parts = split(str, '_')
+        return join([_format_typst_atom(p) for p in parts], ",")
+    end
+    return _format_typst_atom(str)
+end
+
 _emit_symbol(::PlainMath, s::Symbol)::String = string(s)
 function _emit_symbol(::LatexMath, s::Symbol)::String
     haskey(_GREEK_LATEX, s) && return _GREEK_LATEX[s]
+    s === :Ttilde && return "\\tilde{T}"
     str = string(s)
-    if occursin("_", str)
+    if occursin('_', str)
         parts = split(str, "_"; limit=2)
-        head = _emit_symbol(LatexMath(), Symbol(parts[1]))
-        tail = _replace_greek_identifiers(String(parts[2]), LatexMath())
+        head = _format_latex_atom(parts[1]; in_sub=false)
+        tail = _format_latex_sub(parts[2])
         return string(head, "_{", tail, "}")
     end
-    return _replace_greek_identifiers(str, LatexMath())
+    return _format_latex_atom(str; in_sub=false)
 end
 function _emit_symbol(::TypstMath, s::Symbol)::String
     haskey(_GREEK_TYPST, s) && return _GREEK_TYPST[s]
+    s === :Ttilde && return "tilde(T)"
     str = string(s)
-    if occursin("_", str)
+    if occursin('_', str)
         parts = split(str, "_"; limit=2)
-        head = _emit_symbol(TypstMath(), Symbol(parts[1]))
-        tail = _replace_greek_identifiers(String(parts[2]), TypstMath())
+        head = _format_typst_atom(parts[1])
+        tail = _format_typst_sub(parts[2])
         return string(head, "_(", tail, ")")
     end
-    return _replace_greek_identifiers(str, TypstMath())
+    return _format_typst_atom(str)
+end
+
+function _find_matching_paren(s::String, open_idx::Int)::Int
+    depth = 0
+    i = open_idx
+    last_i = lastindex(s)
+    while i <= last_i
+        ch = s[i]
+        if ch == '('
+            depth += 1
+        elseif ch == ')'
+            depth -= 1
+            depth == 0 && return i
+        end
+        i = nextind(s, i)
+    end
+    return 0
+end
+
+function _trailing_latex_subscript_start(base::String)::Int
+    endswith(base, "}") || return 0
+    depth = 0
+    last_sub = 0
+    i = firstindex(base)
+    last_i = lastindex(base)
+    while i <= last_i
+        ch = base[i]
+        if ch == '{'
+            depth += 1
+        elseif ch == '}'
+            depth -= 1
+        elseif depth == 0 && ch == '_'
+            nxt = nextind(base, i)
+            if nxt <= last_i && base[nxt] == '{'
+                close_i = _find_matching_brace(base, nxt)
+                if close_i == last_i
+                    last_sub = i
+                end
+            end
+        end
+        i = nextind(base, i)
+    end
+    return last_sub
+end
+
+function _trailing_typst_subscript_start(base::String)::Int
+    endswith(base, ")") || return 0
+    depth = 0
+    last_sub = 0
+    i = firstindex(base)
+    last_i = lastindex(base)
+    while i <= last_i
+        ch = base[i]
+        if ch == '('
+            depth += 1
+        elseif ch == ')'
+            depth -= 1
+        elseif depth == 0 && ch == '_'
+            nxt = nextind(base, i)
+            if nxt <= last_i && base[nxt] == '('
+                close_i = _find_matching_paren(base, nxt)
+                if close_i == last_i
+                    last_sub = i
+                end
+            end
+        end
+        i = nextind(base, i)
+    end
+    return last_sub
+end
+
+function _bar_math_symbol(fmt::AbstractMathFormat, base::String)::String
+    if fmt isa PlainMath
+        return string("bar(", base, ")")
+    elseif fmt isa LatexMath
+        sub_i = _trailing_latex_subscript_start(base)
+        if sub_i > firstindex(base)
+            head = base[firstindex(base):prevind(base, sub_i)]
+            sub = base[sub_i:lastindex(base)]
+            return string("\\bar{", head, "}", sub)
+        end
+        return string("\\bar{", base, "}")
+    else
+        sub_i = _trailing_typst_subscript_start(base)
+        if sub_i > firstindex(base)
+            head = base[firstindex(base):prevind(base, sub_i)]
+            sub = base[sub_i:lastindex(base)]
+            return string("macron(", head, ")", sub)
+        end
+        return string("macron(", base, ")")
+    end
 end
 
 function _append_math_subscript(fmt::AbstractMathFormat, base::String, sub::String)::String
     isempty(sub) && return base
     if fmt isa LatexMath
-        if endswith(base, "}") && occursin("_{", base)
-            return string(base[1:(end - 1)], ",", sub, "}")
+        # Lift `\bar{head_{inner}}` -> `\bar{head}_{inner,sub}` instead of `\bar{head_{inner},sub}`
+        if startswith(base, "\\bar{") && _find_matching_brace(base, 5) == lastindex(base)
+            inner = base[6:prevind(base, lastindex(base))]
+            inner_sub_i = _trailing_latex_subscript_start(inner)
+            if inner_sub_i > firstindex(inner)
+                head = inner[firstindex(inner):prevind(inner, inner_sub_i)]
+                inner_sub = inner[(inner_sub_i + 2):prevind(inner, lastindex(inner))]
+                return string("\\bar{", head, "}_{", inner_sub, ",", sub, "}")
+            end
+        end
+        sub_i = _trailing_latex_subscript_start(base)
+        if sub_i > 0
+            return string(
+                base[firstindex(base):prevind(base, lastindex(base))], ",", sub, "}"
+            )
         end
         return string(base, "_{", sub, "}")
     elseif fmt isa TypstMath
-        if endswith(base, ")") && occursin("_(", base)
-            return string(base[1:(end - 1)], ",", sub, ")")
+        if startswith(base, "macron(") && _find_matching_paren(base, 7) == lastindex(base)
+            inner = base[8:prevind(base, lastindex(base))]
+            inner_sub_i = _trailing_typst_subscript_start(inner)
+            if inner_sub_i > firstindex(inner)
+                head = inner[firstindex(inner):prevind(inner, inner_sub_i)]
+                inner_sub = inner[(inner_sub_i + 2):prevind(inner, lastindex(inner))]
+                return string("macron(", head, ")_(", inner_sub, ",", sub, ")")
+            end
+        end
+        sub_i = _trailing_typst_subscript_start(base)
+        if sub_i > 0
+            return string(
+                base[firstindex(base):prevind(base, lastindex(base))], ",", sub, ")"
+            )
         end
         return string(base, "_(", sub, ")")
     end
@@ -268,6 +605,8 @@ function _emit_component(::PlainMath, c::Symbol)::String
     c === :A && return "ᴬ"
     c === :K && return "ᴷ"
     c === :M && return "ᴹ"
+    c === :T && return "ᵀ"
+    c === :Ttilde && return "T̃"
     c === :lesser && return "<"
     c === :greater && return ">"
     c === :formal && return "qq"
@@ -278,13 +617,30 @@ function _emit_component(::LatexMath, c::Symbol)::String
     c === :A && return "A"
     c === :K && return "K"
     c === :M && return "M"
+    c === :T && return "T"
+    c === :Ttilde && return "\\tilde{T}"
     c === :lesser && return "<"
     c === :greater && return ">"
-    c === :formal && return "qq"
-    return string(c)
+    c === :formal && return "\\text{qq}"
+    return _format_latex_sub(string(c))
 end
 function _emit_component(::TypstMath, c::Symbol)::String
-    return _emit_component(LatexMath(), c)
+    c === :R && return "R"
+    c === :A && return "A"
+    c === :K && return "K"
+    c === :M && return "M"
+    c === :T && return "T"
+    c === :Ttilde && return "tilde(T)"
+    c === :lesser && return "<"
+    c === :greater && return ">"
+    c === :formal && return "\"qq\""
+    return _format_typst_atom(string(c))
+end
+
+function _format_branch_math(fmt::AbstractMathFormat, bl::String)::String
+    isempty(bl) && return ""
+    fmt isa PlainMath && return bl
+    return replace(bl, r"\[f(\d+)\]" => s"[f_\1]")
 end
 
 function _emit_branch_label(b::BranchId, is_fermion::Bool)::String
@@ -427,7 +783,11 @@ function _emit_edge(fmt::AbstractMathFormat, e::DisplayEdge)::String
     else
         "($(_format_momentum_math(fmt, e.momentum_label)))"
     end
-    fold_tag = e.fold > 1 ? "[f$(e.fold)]" : ""
+    fold_tag = if e.fold > 1
+        fmt isa PlainMath ? "[f$(e.fold)]" : "[f_$(e.fold)]"
+    else
+        ""
+    end
     if fmt isa PlainMath
         return string(nm, cp, arg, fold_tag)
     elseif fmt isa LatexMath
@@ -445,7 +805,7 @@ function _emit_edge(fmt::AbstractMathFormat, e::DisplayEdge)::String
     end
 end
 
-function _emit_rational(fmt::AbstractMathFormat, r::Rational{Int})::String
+function _emit_rational(fmt::AbstractMathFormat, r::Rational{<:Integer})::String
     isone(denominator(r)) && return string(numerator(r))
     if fmt isa LatexMath
         return if r < 0
@@ -480,10 +840,15 @@ function _replace_greek_identifiers(s::String, fmt::AbstractMathFormat)::String
             end
             if j > suffix_start
                 suf = s[suffix_start:prevind(s, j)]
-                if fmt isa LatexMath
-                    write(out, rep, "_{", suf, "}")
+                if startswith(suf, "_")
+                    suf = suf[2:end]
+                end
+                if isempty(suf)
+                    write(out, rep)
+                elseif fmt isa LatexMath
+                    write(out, rep, "_{", _format_latex_sub(suf), "}")
                 else
-                    write(out, rep, "_(", suf, ")")
+                    write(out, rep, "_(", _format_typst_sub(suf), ")")
                 end
             else
                 write(out, rep)
@@ -495,6 +860,103 @@ function _replace_greek_identifiers(s::String, fmt::AbstractMathFormat)::String
         end
     end
     return String(take!(out))
+end
+
+function _sanitize_typst_math_identifiers(s::String)::String
+    out = IOBuffer()
+    i = firstindex(s)
+    n = lastindex(s)
+    while i <= n
+        ch = s[i]
+        if ch == '"'
+            # Preserve quoted string literals verbatim
+            write(out, ch)
+            i = nextind(s, i)
+            while i <= n
+                c2 = s[i]
+                write(out, c2)
+                if c2 == '\\' && nextind(s, i) <= n
+                    i = nextind(s, i)
+                    write(out, s[i])
+                elseif c2 == '"'
+                    i = nextind(s, i)
+                    break
+                end
+                i = nextind(s, i)
+            end
+        elseif isascii(ch) && isletter(ch)
+            j = nextind(s, i)
+            while j <= n
+                cj = s[j]
+                if isascii(cj) && (isletter(cj) || isdigit(cj))
+                    j = nextind(s, j)
+                elseif cj == '.'
+                    # Keep `.alt` suffixes on Typst math symbols like `epsilon.alt`, `phi.alt`
+                    nxt = nextind(s, j)
+                    if nxt <= n && isascii(s[nxt]) && isletter(s[nxt])
+                        j = nxt
+                        while j <= n && isascii(s[j]) && isletter(s[j])
+                            j = nextind(s, j)
+                        end
+                    else
+                        break
+                    end
+                elseif cj == '_'
+                    # Only include `_` as part of token if NOT followed by `(`
+                    nxt = nextind(s, j)
+                    if nxt <= n && isascii(s[nxt]) && (isletter(s[nxt]) || isdigit(s[nxt]))
+                        j = nextind(s, j)
+                    else
+                        break
+                    end
+                else
+                    break
+                end
+            end
+            tok = s[i:prevind(s, j)]
+            if occursin('_', tok)
+                parts = split(tok, '_'; limit=2)
+                h = _format_typst_atom(parts[1])
+                tail = parts[2]
+                if length(tail) == 1 &&
+                    isascii(tail[firstindex(tail)]) &&
+                    (isletter(tail[firstindex(tail)]) || isdigit(tail[firstindex(tail)]))
+                    write(out, h, "_", tail)
+                else
+                    write(out, h, "_(", _format_typst_sub(tail), ")")
+                end
+            else
+                write(out, _format_typst_atom(tok))
+            end
+            i = j
+        else
+            write(out, ch)
+            i = nextind(s, i)
+        end
+    end
+    return String(take!(out))
+end
+
+function _sanitize_latex_coeff_underscores(s::String)::String
+    return replace(
+        s,
+        r"\b([A-Za-z][A-Za-z0-9]*)_([A-Za-z][A-Za-z0-9_]*)\b" => function (m)
+            parts = split(m, "_"; limit=2)
+            return string(parts[1], "_{", _format_latex_sub(parts[2]), "}")
+        end,
+    )
+end
+
+function _strip_outer_parens(s::String)::String
+    str = strip(s)
+    while length(str) >= 2 && first(str) == '(' && last(str) == ')'
+        if _find_matching_paren(String(str), firstindex(str)) == lastindex(str)
+            str = strip(str[nextind(str, firstindex(str)):prevind(str, lastindex(str))])
+        else
+            break
+        end
+    end
+    return String(str)
 end
 
 function _emit_coeff(fmt::AbstractMathFormat, c::Coeff)::String
@@ -510,53 +972,218 @@ function _emit_coeff(fmt::AbstractMathFormat, c::Coeff)::String
         s = replace(s, " * " => " \\, ")
         s = replace(s, "*" => " ")
         s = _replace_greek_identifiers(s, fmt)
+        s = _sanitize_latex_coeff_underscores(s)
+        # Remove redundant parentheses around single fractions and simple powers like (-\frac{1}{2}) (g^2)
+        s = replace(s, r"\((-?\\frac\{\d+\}\{\d+\})\)" => s"\1")
+        s = replace(s, r"\(([A-Za-z\\][A-Za-z0-9_{}\\]*\^[0-9]+)\)" => s"\1")
+        s = replace(s, r"^-\(([A-Za-z\\][A-Za-z0-9_{}\\]*\^[0-9]+)\)$" => s"-\1")
     else
-        s = replace(s, r"\((\d+)//(\d+)\)" => s"(\1/\2)")
-        s = replace(s, r"(\d+)//(\d+)" => s"(\1/\2)")
+        s = replace(s, r"\((-?\d+)//(\d+)\)" => s"\1/\2")
+        s = replace(s, r"(\d+)//(\d+)" => s"\1/\2")
         s = replace(s, "√2" => "sqrt(2)")
+        s = replace(s, r"\bsqrt\(([^()]+)\)" => s"sqrt(\1)")
         s = replace(s, r"(\d)im\b" => s"\1 i")
         s = replace(s, r"(?<![A-Za-z_])im\b" => "i")
         s = replace(s, " * " => " ")
         s = replace(s, "*" => " ")
         s = _replace_greek_identifiers(s, fmt)
+        s = _sanitize_typst_math_identifiers(s)
+        s = replace(s, r"\((-?\d+/\d+)\)" => s"\1")
+        s = replace(s, r"\(([A-Za-z\"][A-Za-z0-9_.\"]*\^[0-9]+)\)" => s"\1")
+        s = replace(s, r"^-\(([A-Za-z\"][A-Za-z0-9_.\"]*\^[0-9]+)\)$" => s"-\1")
     end
-    return s
+    return _strip_outer_parens(s)
+end
+
+function _emit_sym_index_math(fmt::AbstractMathFormat, idx::SymIndex)::String
+    base = _emit_symbol(fmt, idx.name)
+    if idx.copy_id != UInt16(0) && idx.copy_id != EXTERNAL_COPY_ID
+        base = _append_math_subscript(fmt, base, string(Int(idx.copy_id)))
+    end
+    return base
+end
+
+function _emit_coord_expr_math(fmt::AbstractMathFormat, c::CoordExpr)::String
+    isempty(c.terms) && return "0"
+    io = IOBuffer()
+    for (i, (s, v)) in enumerate(c.terms)
+        sym = _emit_symbol(fmt, s)
+        mul = fmt isa PlainMath ? "*" : " "
+        if i == 1
+            if v == -1
+                write(io, "-", sym)
+            elseif v == 1
+                write(io, sym)
+            else
+                write(io, string(Int(v)), mul, sym)
+            end
+        else
+            if v == 1
+                write(io, " + ", sym)
+            elseif v == -1
+                write(io, " - ", sym)
+            elseif v > 0
+                write(io, " + ", string(Int(v)), mul, sym)
+            else
+                write(io, " - ", string(Int(-v)), mul, sym)
+            end
+        end
+    end
+    return String(take!(io))
+end
+
+function _emit_deriv_prefix_math(
+    fmt::Union{LatexMath,TypstMath},
+    deriv::DerivativeMultiIndex,
+    indexed_derivs::Vector{SymIndex},
+)::String
+    parts = String[]
+    for axis in derivative_axes(deriv)
+        if fmt isa LatexMath
+            push!(parts, string("\\partial_{", _format_latex_sub(string(axis)), "}"))
+        else
+            a = _format_typst_sub(string(axis))
+            if length(a) == 1 && isascii(a[firstindex(a)]) && isletter(a[firstindex(a)])
+                push!(parts, string("partial_", a))
+            else
+                push!(parts, string("partial_(", a, ")"))
+            end
+        end
+    end
+    for idx in indexed_derivs
+        isym = _emit_sym_index_math(fmt, idx)
+        if idx.variance === IndexVariance.Upper
+            if fmt isa LatexMath
+                push!(parts, string("\\partial^{", isym, "}"))
+            else
+                push!(parts, string("partial^(", isym, ")"))
+            end
+        else
+            if fmt isa LatexMath
+                push!(parts, string("\\partial_{", isym, "}"))
+            else
+                push!(parts, string("partial_(", isym, ")"))
+            end
+        end
+    end
+    return join(parts, " ")
+end
+
+function _emit_cfield_atom_math(fmt::Union{LatexMath,TypstMath}, cf::CFieldAtom)::String
+    base = _emit_symbol(fmt, cf.family.name)
+    if cf.orientation === Orientation.Barred
+        base = _bar_math_symbol(fmt, base)
+    end
+    bl = _format_branch_math(fmt, _emit_branch_label(cf.branch, false))
+    isempty(bl) || (base = _append_math_subscript(fmt, base, bl))
+    sups = String[]
+    for idx in cf.indices
+        isym = _emit_sym_index_math(fmt, idx)
+        if idx.variance === IndexVariance.Upper
+            push!(sups, isym)
+        else
+            base = _append_math_subscript(fmt, base, isym)
+        end
+    end
+    if !isempty(sups)
+        sup_str = join(sups, ",")
+        base = if fmt isa LatexMath
+            string(base, "^{", sup_str, "}")
+        else
+            string(base, "^(", sup_str, ")")
+        end
+    end
+    if !is_local_coord(cf.coord)
+        base = string(base, "(", _emit_coord_expr_math(fmt, cf.coord), ")")
+    end
+    dp = _emit_deriv_prefix_math(fmt, cf.deriv, cf.indexed_derivs)
+    return isempty(dp) ? base : string(dp, " ", base)
+end
+
+function _emit_field_atom_math(fmt::Union{LatexMath,TypstMath}, fa::FieldAtom)::String
+    base = _emit_symbol(fmt, fa.name)
+    if fa.orientation === Orientation.Barred
+        base = _bar_math_symbol(fmt, base)
+    end
+    bl = _format_branch_math(fmt, _emit_branch_label(fa.branch, is_fermionic(fa)))
+    isempty(bl) || (base = _append_math_subscript(fmt, base, bl))
+    sups = String[]
+    for idx in fa.indices
+        isym = _emit_sym_index_math(fmt, idx)
+        if idx.variance === IndexVariance.Upper
+            push!(sups, isym)
+        else
+            base = _append_math_subscript(fmt, base, isym)
+        end
+    end
+    if fa.reg === Regularization.Plus
+        push!(sups, "+")
+    elseif fa.reg === Regularization.Minus
+        push!(sups, "-")
+    end
+    if !isempty(sups)
+        sup_str = join(sups, ",")
+        base = if fmt isa LatexMath
+            string(base, "^{", sup_str, "}")
+        else
+            string(base, "^(", sup_str, ")")
+        end
+    end
+    if !is_local_coord(fa.coord)
+        base = string(base, "(", _emit_coord_expr_math(fmt, fa.coord), ")")
+    end
+    dp = _emit_deriv_prefix_math(fmt, fa.deriv, fa.indexed_derivs)
+    return isempty(dp) ? base : string(dp, " ", base)
 end
 
 function _emit_weight(fmt::AbstractMathFormat, w::DisplayWeight)::String
     c_str = _emit_coeff(fmt, w.coeff)
-    parts = String[c_str]
+    parts = String[]
+    has_other = !isempty(w.kernels) || !isempty(w.cfields) || !isempty(w.tensors)
+    if has_other && c_str == "1"
+        # Omit unit scalar factor before kernels/cfields/tensors
+    elseif has_other && c_str == "-1"
+        # Prefix minus onto the first factor below
+    else
+        push!(parts, c_str)
+    end
     for k in w.kernels
-        arg_str = join(string.(k.args), ", ")
-        push!(parts, string(_emit_symbol(fmt, k.name), "(", arg_str, ")"))
+        arg_str = join([_emit_coord_expr_math(fmt, a) for a in k.args], ", ")
+        k_sym = _emit_symbol(fmt, k.name)
+        if k.component !== :static
+            cp = _emit_component(fmt, k.component)
+            if fmt isa PlainMath
+                k_sym = string(k_sym, cp)
+            elseif fmt isa LatexMath
+                k_sym = string(k_sym, "^{", cp, "}")
+            else
+                k_sym = string(k_sym, "^(", cp, ")")
+            end
+        end
+        push!(parts, string(k_sym, "(", arg_str, ")"))
     end
     for cf in w.cfields
-        base = _emit_symbol(fmt, cf.family.name)
-        if cf.orientation === Orientation.Barred
-            if fmt isa LatexMath
-                push!(parts, "\\bar{$base}")
-            elseif fmt isa TypstMath
-                push!(parts, "macron($base)")
-            else
-                push!(parts, "bar($base)")
-            end
+        if fmt isa PlainMath
+            push!(parts, string(cf))
         else
-            push!(parts, base)
+            push!(parts, _emit_cfield_atom_math(fmt, cf))
         end
     end
     for t in w.tensors
         push!(parts, _emit_tensor_atom(fmt, t))
     end
-    return join(
-        parts,
-        if fmt isa LatexMath
-            " \\, "
-        elseif fmt isa TypstMath
-            " "
-        else
-            " * "
-        end,
-    )
+    sep = if fmt isa LatexMath
+        " \\, "
+    elseif fmt isa TypstMath
+        " "
+    else
+        " * "
+    end
+    body = join(parts, sep)
+    if has_other && c_str == "-1"
+        return string("-", body)
+    end
+    return isempty(body) ? c_str : body
 end
 
 #########################
@@ -758,12 +1385,83 @@ end
 #  Unified Math Rendering from `DisplayDocument`
 #########################
 
+function _term_leg_channel_label(
+    fmt::AbstractMathFormat, t::DisplayTerm, include_field_names::Bool
+)::String
+    isempty(t.legs) && return ""
+    legs_sorted = sort(t.legs; by=l -> l.leg_id)
+    if !include_field_names && any(l -> !isempty(l.branch_label), legs_sorted)
+        return join([_format_branch_math(fmt, l.branch_label) for l in legs_sorted], ",")
+    end
+    parts = String[]
+    for l in legs_sorted
+        base = _emit_symbol(fmt, Symbol(l.label))
+        l.is_barred && (base = _bar_math_symbol(fmt, base))
+        bl = _format_branch_math(fmt, l.branch_label)
+        isempty(bl) || (base = _append_math_subscript(fmt, base, bl))
+        push!(parts, base)
+    end
+    return join(parts, ",")
+end
+
+function _has_top_level_addsub(s::String)::Bool
+    paren_depth = 0
+    brace_depth = 0
+    bracket_depth = 0
+    i = firstindex(s)
+    n = lastindex(s)
+    while i <= n
+        ch = s[i]
+        if ch == '('
+            paren_depth += 1
+        elseif ch == ')'
+            paren_depth -= 1
+        elseif ch == '{'
+            brace_depth += 1
+        elseif ch == '}'
+            brace_depth -= 1
+        elseif ch == '['
+            bracket_depth += 1
+        elseif ch == ']'
+            bracket_depth -= 1
+        elseif paren_depth == 0 &&
+            brace_depth == 0 &&
+            bracket_depth == 0 &&
+            (ch == '+' || ch == '-') &&
+            i > firstindex(s)
+            prev_c = s[prevind(s, i)]
+            nxt_i = nextind(s, i)
+            if prev_c == ' ' && nxt_i <= n && s[nxt_i] == ' '
+                return true
+            end
+        end
+        i = nextind(s, i)
+    end
+    return false
+end
+
 function emit_math(io::IO, fmt::PlainMath, doc::DisplayDocument)::Nothing
     write(io, doc.title, " (", doc.summary, ")")
     if doc.is_formal
         write(io, " [formal; call physical_project(...)]")
     end
     isempty(doc.terms) && return nothing
+
+    # Check if general N-point terms have varying field names/orientations
+    first_pat = if !isempty(doc.terms) && !isempty(doc.terms[1].legs)
+        Tuple{String,Bool}[
+            (l.label, l.is_barred) for l in sort(doc.terms[1].legs; by=l -> l.leg_id)
+        ]
+    else
+        Tuple{String,Bool}[]
+    end
+    vary_fields = any(doc.terms) do t
+        isempty(t.legs) && return false
+        pat = Tuple{String,Bool}[
+            (l.label, l.is_barred) for l in sort(t.legs; by=l -> l.leg_id)
+        ]
+        return pat != first_pat
+    end
 
     # Group terms by coupling sector
     sectors = Dict{String,Vector{DisplayTerm}}()
@@ -778,7 +1476,13 @@ function emit_math(io::IO, fmt::PlainMath, doc::DisplayDocument)::Nothing
     for s in sec_order
         write(io, "\n  Sector ", s, ":")
         for t in sectors[s]
-            write(io, "\n    [", string(t.index), "] (", string(t.component), ") ")
+            comp_tag = if t.component === :general && length(t.legs) >= 3
+                ch_lbl = _term_leg_channel_label(fmt, t, vary_fields)
+                isempty(ch_lbl) ? string(t.component) : ch_lbl
+            else
+                string(t.component)
+            end
+            write(io, "\n    [", string(t.index), "] (", comp_tag, ") ")
             wstr = join([_emit_weight(fmt, w) for w in t.weights], " + ")
             estr = join([_emit_edge(fmt, e) for e in t.edges], " * ")
             write(io, wstr)
@@ -797,21 +1501,63 @@ function _emit_doc_terms_math(
 )::Nothing
     mul = fmt isa LatexMath ? " \\, " : " "
     for (i, t) in enumerate(terms)
-        i > 1 && write(io, " + ")
         wstr = join([_emit_weight(fmt, w) for w in t.weights], " + ")
         estr = join([_emit_edge(fmt, e) for e in t.edges], mul)
-        write(io, "(", wstr, ")")
-        isempty(estr) || write(io, mul, estr)
+        needs_parens = length(t.weights) > 1 || _has_top_level_addsub(wstr)
+        if i == 1
+            if needs_parens
+                write(io, "(", wstr, ")")
+            elseif wstr == "1" && !isempty(estr)
+                # Omit unit prefactor before edges
+            elseif wstr == "-1" && !isempty(estr)
+                write(io, "-")
+            else
+                write(io, wstr)
+            end
+        else
+            if needs_parens
+                write(io, " + (", wstr, ")")
+            elseif wstr == "1" && !isempty(estr)
+                write(io, " + ")
+            elseif wstr == "-1" && !isempty(estr)
+                write(io, " - ")
+            elseif startswith(wstr, "-")
+                write(io, " - ", wstr[nextind(wstr, firstindex(wstr)):lastindex(wstr)])
+            else
+                write(io, " + ", wstr)
+            end
+        end
+        if !isempty(estr)
+            if !needs_parens && (wstr == "1" || wstr == "-1")
+                write(io, estr)
+            else
+                write(io, mul, estr)
+            end
+        end
         for ch in t.trace_chains
             tstr = join([_emit_tensor_atom(fmt, a) for a in ch.atoms], mul)
             if fmt isa LatexMath
                 write(io, " \\operatorname{", ch.label, "}\\left[", tstr, "\\right]")
             else
-                write(io, " ", ch.label, "[", tstr, "]")
+                write(io, " op(\"", ch.label, "\")[", tstr, "]")
             end
         end
     end
     return nothing
+end
+
+function _doc_lhs_symbol(fmt::Union{LatexMath,TypstMath}, role_label::String)::String
+    if role_label == "SelfEnergy"
+        return fmt isa LatexMath ? "\\Sigma" : "Sigma"
+    elseif role_label == "Propagator" || role_label == "Correlator"
+        return "G"
+    elseif role_label == "BetheSalpeterKernel"
+        return "K"
+    elseif role_label == "EffectiveVertex"
+        return fmt isa LatexMath ? "\\Gamma" : "Gamma"
+    else
+        return fmt isa LatexMath ? "\\mathcal{D}" : "D"
+    end
 end
 
 function emit_math(io::IO, fmt::Union{LatexMath,TypstMath}, doc::DisplayDocument)::Nothing
@@ -828,16 +1574,53 @@ function emit_math(io::IO, fmt::Union{LatexMath,TypstMath}, doc::DisplayDocument
         push!(by_comp[t.component], t)
     end
     if length(comp_order) <= 1
+        # For 4-point / general multi-leg diagrams (e.g. Bethe-Salpeter kernels, 4-point
+        # vertices), group by external leg channel signature so distinct Keldysh matrix
+        # elements never collapse into an unlabeled sum.
+        if length(comp_order) == 1 &&
+            comp_order[1] === :general &&
+            any(t -> length(t.legs) >= 3, doc.terms)
+            first_pat = Tuple{String,Bool}[
+                (l.label, l.is_barred) for l in sort(doc.terms[1].legs; by=l -> l.leg_id)
+            ]
+            vary_fields = any(doc.terms) do t
+                pat = Tuple{String,Bool}[
+                    (l.label, l.is_barred) for l in sort(t.legs; by=l -> l.leg_id)
+                ]
+                return pat != first_pat
+            end
+            ch_order = String[]
+            by_ch = Dict{String,Vector{DisplayTerm}}()
+            for t in doc.terms
+                ch_lbl = _term_leg_channel_label(fmt, t, vary_fields)
+                if !haskey(by_ch, ch_lbl)
+                    by_ch[ch_lbl] = DisplayTerm[]
+                    push!(ch_order, ch_lbl)
+                end
+                push!(by_ch[ch_lbl], t)
+            end
+            if length(ch_order) > 1 || (
+                length(ch_order) == 1 &&
+                !isempty(ch_order[1]) &&
+                doc.role_label == "BetheSalpeterKernel"
+            )
+                sym_lhs = _doc_lhs_symbol(fmt, doc.role_label)
+                for (ci, ch_lbl) in enumerate(ch_order)
+                    ci > 1 && write(io, fmt isa LatexMath ? " \\\\ " : " \\ ")
+                    if fmt isa LatexMath
+                        write(io, sym_lhs, "^{(", ch_lbl, ")} = ")
+                    else
+                        write(io, sym_lhs, "^(", ch_lbl, ") = ")
+                    end
+                    _emit_doc_terms_math(io, fmt, by_ch[ch_lbl])
+                end
+                return nothing
+            end
+        end
         _emit_doc_terms_math(io, fmt, doc.terms)
         return nothing
     end
-    sym_lhs = if doc.role_label == "SelfEnergy"
-        fmt isa LatexMath ? "\\Sigma" : "Sigma"
-    elseif doc.role_label == "Propagator"
-        "G"
-    else
-        fmt isa LatexMath ? "\\mathcal{D}" : "D"
-    end
+    sym_lhs = _doc_lhs_symbol(fmt, doc.role_label)
     for (ci, comp) in enumerate(comp_order)
         ci > 1 && write(io, fmt isa LatexMath ? " \\\\ " : " \\ ")
         cp = _emit_component(fmt, comp)
@@ -1092,6 +1875,27 @@ function export_svg(
     return String(take!(io))
 end
 
+function _ascii_tikz_comment(s::String)::String
+    out = IOBuffer()
+    for c in s
+        sym = Symbol(c)
+        if haskey(_GREEK_TYPST, sym)
+            write(out, _GREEK_TYPST[sym])
+        elseif isascii(c)
+            write(out, c)
+        elseif c == '⁺'
+            write(out, "+")
+        elseif c == '⁻'
+            write(out, "-")
+        elseif c == '̃'
+            write(out, "tilde")
+        else
+            write(out, "?")
+        end
+    end
+    return String(take!(out))
+end
+
 function export_tikz(
     doc::DisplayDocument;
     standalone::Bool=false,
@@ -1103,47 +1907,96 @@ function export_tikz(
     io = IOBuffer()
     if standalone
         println(io, "\\documentclass[tikz,border=4pt]{standalone}")
+        println(io, "\\usepackage{amsmath}")
         println(io, "\\usepackage[compat=1.1.0]{tikz-feynman}")
         println(io, "\\begin{document}")
     end
-    println(io, "\\begin{tikzpicture}")
-    println(io, "  \\begin{feynman}")
-    for t in selected
-        println(io, "    % Diagram [$(t.index)] ($(t.component)) sector $(t.sector_label)")
-        for leg in t.legs
-            lsym = _emit_symbol(LatexMath(), Symbol(leg.label))
-            lbase = leg.is_barred ? "\\bar{$lsym}" : lsym
-            lmath = _append_math_subscript(LatexMath(), lbase, leg.branch_label)
-            println(io, "    \\vertex (ext$(t.index)_$(leg.leg_id)) {\$$lmath\$};")
-        end
-        for s in 1:t.n_sites
-            println(io, "    \\vertex (v$(t.index)_$s);")
-        end
-        println(io, "    \\diagram* {")
-        for leg in t.legs
-            println(io, "      (ext$(t.index)_$(leg.leg_id)) -- (v$(t.index)_$(leg.site)),")
-        end
-        for e in t.edges
-            style = if e.role === LineRole.Kernel
-                boson_style
-            elseif e.role === LineRole.Disorder
-                "scalar"
-            elseif e.role === LineRole.Full || e.role === LineRole.Resummed
-                "double"
-            else
-                "fermion"
-            end
-            elbl = _emit_edge(LatexMath(), e)
+    if isempty(selected)
+        println(io, "\\begin{tikzpicture}")
+        isempty(caption) || println(io, "  % $(_ascii_tikz_comment(caption))")
+        println(io, "\\end{tikzpicture}")
+    else
+        for (ti, t) in enumerate(selected)
+            ti > 1 && println(io)
+            println(io, "\\begin{tikzpicture}")
+            println(io, "  \\begin{feynman}")
             println(
                 io,
-                "      (v$(t.index)_$(e.src_site)) -- [$style, edge label={\$$elbl\$}] (v$(t.index)_$(e.dst_site)),",
+                "    % Diagram [$(t.index)] ($(t.component)) sector $(_ascii_tikz_comment(t.sector_label))",
             )
+            ns = max(1, t.n_sites)
+            site_xs = Float64[(s - 1) * 2.8 for s in 1:ns]
+            for s in 1:t.n_sites
+                sx = round(site_xs[s]; digits=2)
+                println(io, "    \\vertex (v$(t.index)_$s) at ($sx, 0);")
+            end
+            nlegs = length(t.legs)
+            for (li, leg) in enumerate(t.legs)
+                lsym = _emit_symbol(LatexMath(), Symbol(leg.label))
+                lbase = leg.is_barred ? _bar_math_symbol(LatexMath(), lsym) : lsym
+                bl = _format_branch_math(LatexMath(), leg.branch_label)
+                lmath = _append_math_subscript(LatexMath(), lbase, bl)
+                vx = site_xs[clamp(leg.site, 1, ns)]
+                ang = pi + (li - 1) * pi / max(1, nlegs - 1)
+                ex = round(vx + 1.5 * cos(ang); digits=2)
+                ey = round(1.0 * sin(ang); digits=2)
+                println(
+                    io,
+                    "    \\vertex (ext$(t.index)_$(leg.leg_id)) at ($ex, $ey) {\$$lmath\$};",
+                )
+            end
+            println(io, "    \\diagram* {")
+            for leg in t.legs
+                println(
+                    io, "      (ext$(t.index)_$(leg.leg_id)) -- (v$(t.index)_$(leg.site)),"
+                )
+            end
+            edge_counts = Dict{Tuple{Int,Int},Int}()
+            self_counts = Dict{Int,Int}()
+            for e in t.edges
+                style = if e.role === LineRole.Kernel
+                    boson_style
+                elseif e.role === LineRole.Disorder
+                    "scalar"
+                elseif e.role === LineRole.Full || e.role === LineRole.Resummed
+                    "double"
+                else
+                    "fermion"
+                end
+                elbl = _emit_edge(LatexMath(), e)
+                if e.src_site == e.dst_site
+                    scnt = get(self_counts, e.src_site, 0)
+                    self_counts[e.src_site] = scnt + 1
+                    dist = round(1.3 + 0.5 * scnt; digits=2)
+                    in_ang, out_ang = iseven(scnt) ? (135, 45) : (225, 315)
+                    println(
+                        io,
+                        "      (v$(t.index)_$(e.src_site)) -- [$style, loop, min distance=$(dist)cm, in=$in_ang, out=$out_ang, edge label={\$$elbl\$}] (v$(t.index)_$(e.dst_site)),",
+                    )
+                else
+                    pair_key = (min(e.src_site, e.dst_site), max(e.src_site, e.dst_site))
+                    cnt = get(edge_counts, pair_key, 0)
+                    edge_counts[pair_key] = cnt + 1
+                    bend_opt = if cnt == 0
+                        ""
+                    elseif isodd(cnt)
+                        ", half left"
+                    else
+                        ", half right"
+                    end
+                    println(
+                        io,
+                        "      (v$(t.index)_$(e.src_site)) -- [$style$bend_opt, edge label={\$$elbl\$}] (v$(t.index)_$(e.dst_site)),",
+                    )
+                end
+            end
+            println(io, "    };")
+            println(io, "  \\end{feynman}")
+            (ti == 1 && !isempty(caption)) &&
+                println(io, "  % $(_ascii_tikz_comment(caption))")
+            println(io, "\\end{tikzpicture}")
         end
-        println(io, "    };")
     end
-    println(io, "  \\end{feynman}")
-    isempty(caption) || println(io, "  % $caption")
-    println(io, "\\end{tikzpicture}")
     standalone && println(io, "\\end{document}")
     return String(take!(io))
 end
@@ -1247,10 +2100,31 @@ function Base.show(io::IO, ::MIME"text/plain", Σ::NambuSelfEnergy)
     return nothing
 end
 
+function Base.show(io::IO, ::MIME"text/latex", Σ::NambuSelfEnergy)
+    show(io, MIME"text/latex"(), Rendered{:latex}(latex_string(Σ)))
+    return nothing
+end
+
+function _join_signed_terms(parts::Vector{String})::String
+    isempty(parts) && return "0"
+    io = IOBuffer()
+    for (i, p) in enumerate(parts)
+        if i == 1
+            write(io, p)
+        elseif startswith(p, "-")
+            write(io, " - ", p[nextind(p, firstindex(p)):lastindex(p)])
+        else
+            write(io, " + ", p)
+        end
+    end
+    return String(take!(io))
+end
+
 function _emit_qexpr_math(fmt::AbstractMathFormat, e::QExpr)::String
     fmt isa PlainMath && return sprint(show, MIME"text/plain"(), e)
     isempty(e.terms) && return "0"
     parts = String[]
+    mul = fmt isa LatexMath ? " \\, " : " "
     for (mono, w) in e.terms
         iszero(w) && continue
         w_parts = String[]
@@ -1262,21 +2136,23 @@ function _emit_qexpr_math(fmt::AbstractMathFormat, e::QExpr)::String
             )
         end
         isempty(w_parts) && continue
-        w_str = length(w_parts) == 1 ? w_parts[1] : "(" * join(w_parts, " + ") * ")"
-        f_parts = String[]
-        for fa in mono.fields
-            base = _emit_symbol(fmt, fa.name)
-            if fa.orientation === Orientation.Barred
-                base = fmt isa LatexMath ? "\\bar{$base}" : "macron($base)"
+        w_body = _join_signed_terms(w_parts)
+        f_parts = String[_emit_field_atom_math(fmt, fa) for fa in mono.fields]
+        if isempty(f_parts)
+            push!(parts, w_body)
+        else
+            needs_p = length(w_parts) > 1 || _has_top_level_addsub(w_body)
+            w_str = needs_p ? string("(", w_body, ")") : w_body
+            if w_str == "1"
+                push!(parts, join(f_parts, mul))
+            elseif w_str == "-1"
+                push!(parts, string("-", join(f_parts, mul)))
+            else
+                push!(parts, string(w_str, mul, join(f_parts, mul)))
             end
-            bl = _emit_branch_label(fa.branch, is_fermionic(fa))
-            base = _append_math_subscript(fmt, base, bl)
-            push!(f_parts, base)
         end
-        mul = fmt isa LatexMath ? " \\, " : " "
-        push!(parts, isempty(f_parts) ? w_str : string(w_str, mul, join(f_parts, mul)))
     end
-    return isempty(parts) ? "0" : join(parts, " + ")
+    return _join_signed_terms(parts)
 end
 
 function latex_string(d::DiagramExpr)::String
@@ -1293,54 +2169,140 @@ function _action_math_string(fmt::AbstractMathFormat, A::Action)::String
         iszero(piece) && continue
         push!(parts, _emit_qexpr_math(fmt, piece))
     end
-    return isempty(parts) ? "0" : join(parts, " + ")
+    return _join_signed_terms(parts)
 end
 latex_string(A::Action)::String = _action_math_string(LatexMath(), A)
 typst_string(A::Action)::String = _action_math_string(TypstMath(), A)
 function latex_string(W::ResummedPropagator)::String
-    return string(
-        "\\text{",
-        W.name,
-        "} = ",
-        W.bare.name,
-        " + ",
-        W.bare.name,
-        " \\, \\Pi \\, \\text{",
-        W.name,
-        "}",
-    )
+    w_sym = _emit_symbol(LatexMath(), W.name)
+    b_sym = _emit_symbol(LatexMath(), W.bare.name)
+    return string(w_sym, " = ", b_sym, " + ", b_sym, " \\, \\Pi \\, ", w_sym)
 end
 function typst_string(W::ResummedPropagator)::String
-    return string(
-        "\"", W.name, "\" = ", W.bare.name, " + ", W.bare.name, " Pi \"", W.name, "\""
-    )
+    w_sym = _emit_symbol(TypstMath(), W.name)
+    b_sym = _emit_symbol(TypstMath(), W.bare.name)
+    return string(w_sym, " = ", b_sym, " + ", b_sym, " Pi ", w_sym)
 end
-function latex_string(Σ::NambuSelfEnergy)::String
-    return string(
-        "\\begin{pmatrix} ",
-        latex_string(Σ.normal),
-        " & ",
-        latex_string(Σ.anomalous),
-        " \\\\ ",
-        latex_string(Σ.anomalous_bar),
-        " & ",
-        latex_string(Σ.normal_transpose),
-        " \\end{pmatrix}",
-    )
+
+function _emit_doc_block_for_comp(
+    fmt::Union{LatexMath,TypstMath}, doc::DisplayDocument, comp::Symbol
+)::String
+    selected = if comp === :all
+        doc.terms
+    else
+        DisplayTerm[t for t in doc.terms if t.component === comp]
+    end
+    isempty(selected) && return "0"
+    io = IOBuffer()
+    _emit_doc_terms_math(io, fmt, selected)
+    return String(take!(io))
 end
-function typst_string(Σ::NambuSelfEnergy)::String
-    return string(
-        "mat(",
-        typst_string(Σ.normal),
-        ", ",
-        typst_string(Σ.anomalous),
-        "; ",
-        typst_string(Σ.anomalous_bar),
-        ", ",
-        typst_string(Σ.normal_transpose),
-        ")",
-    )
+
+function _nambu_component_order(docs::NTuple{4,DisplayDocument})::Vector{Symbol}
+    seen = Set{Symbol}()
+    raw = Symbol[]
+    for doc in docs
+        for t in doc.terms
+            if !(t.component in seen)
+                push!(seen, t.component)
+                push!(raw, t.component)
+            end
+        end
+    end
+    ordered = Symbol[]
+    for canonical in (:R, :A, :K, :T, :Ttilde, :lesser, :greater, :M)
+        if canonical in seen
+            push!(ordered, canonical)
+        end
+    end
+    for c in raw
+        c in ordered || push!(ordered, c)
+    end
+    return ordered
 end
+
+function _emit_nambu_math(fmt::Union{LatexMath,TypstMath}, Σ::NambuSelfEnergy)::String
+    docs = (
+        project_display(Σ.normal),
+        project_display(Σ.anomalous),
+        project_display(Σ.anomalous_bar),
+        project_display(Σ.normal_transpose),
+    )
+    comps = _nambu_component_order(docs)
+    if length(comps) <= 1
+        c = isempty(comps) ? :all : comps[1]
+        e11 = _emit_doc_block_for_comp(fmt, docs[1], c)
+        e12 = _emit_doc_block_for_comp(fmt, docs[2], c)
+        e21 = _emit_doc_block_for_comp(fmt, docs[3], c)
+        e22 = _emit_doc_block_for_comp(fmt, docs[4], c)
+        if fmt isa LatexMath
+            return string(
+                "\\begin{pmatrix} ",
+                e11,
+                " & ",
+                e12,
+                " \\\\ ",
+                e21,
+                " & ",
+                e22,
+                " \\end{pmatrix}",
+            )
+        else
+            return string("mat(", e11, ", ", e12, "; ", e21, ", ", e22, ")")
+        end
+    end
+    rows = String[]
+    for c in comps
+        cp = _emit_component(fmt, c)
+        e11 = _emit_doc_block_for_comp(fmt, docs[1], c)
+        e12 = _emit_doc_block_for_comp(fmt, docs[2], c)
+        e21 = _emit_doc_block_for_comp(fmt, docs[3], c)
+        e22 = _emit_doc_block_for_comp(fmt, docs[4], c)
+        if fmt isa LatexMath
+            push!(
+                rows,
+                string(
+                    "\\Sigma^{",
+                    cp,
+                    "}_{\\text{Nambu}} &= \\begin{pmatrix} ",
+                    e11,
+                    " & ",
+                    e12,
+                    " \\\\ ",
+                    e21,
+                    " & ",
+                    e22,
+                    " \\end{pmatrix}",
+                ),
+            )
+        else
+            push!(
+                rows,
+                string(
+                    "Sigma^(",
+                    cp,
+                    ")_(\"Nambu\") &= mat(",
+                    e11,
+                    ", ",
+                    e12,
+                    "; ",
+                    e21,
+                    ", ",
+                    e22,
+                    ")",
+                ),
+            )
+        end
+    end
+    if fmt isa LatexMath
+        return string("\\begin{aligned}\n", join(rows, " \\\\\n"), "\n\\end{aligned}")
+    else
+        return join(rows, " \\\n")
+    end
+end
+
+latex_string(Σ::NambuSelfEnergy)::String = _emit_nambu_math(LatexMath(), Σ)
+typst_string(Σ::NambuSelfEnergy)::String = _emit_nambu_math(TypstMath(), Σ)
 function latex_string(C::CollisionKernel)::String
     s = strip(sprint(show, MIME"text/latex"(), C))
     s = replace(s, r"^\$\$+" => "")
@@ -1383,8 +2345,24 @@ function _latex_fracs_to_typst(s::String)::String
     end
 end
 
-function typst_string(C::CollisionKernel)::String
-    s = latex_string(C)
+function _latex_text_cmd_to_typst(s::String, cmd::String)::String
+    needle = string(cmd, "{")
+    while true
+        r = findfirst(needle, s)
+        r === nothing && return s
+        open_i = last(r)
+        close_i = _find_matching_brace(s, open_i)
+        close_i == 0 && return s
+        inner = s[nextind(s, open_i):prevind(s, close_i)]
+        inner_clean = replace(inner, "\\_" => "_")
+        prefix = first(r) > firstindex(s) ? s[firstindex(s):prevind(s, first(r))] : ""
+        suffix = close_i < lastindex(s) ? s[nextind(s, close_i):lastindex(s)] : ""
+        s = string(prefix, "\"", inner_clean, "\"", suffix)
+    end
+end
+
+function _latex_to_typst_math(s_in::String)::String
+    s = s_in
     # Strip LaTeX alignment environments and spacing commands cleanly
     s = replace(s, "\\begin{aligned}" => "")
     s = replace(s, "\\end{aligned}" => "")
@@ -1396,27 +2374,37 @@ function typst_string(C::CollisionKernel)::String
     s = replace(s, "\\!" => "")
     s = replace(s, "\\," => " ")
     s = replace(s, "\\;" => " ")
+    s = replace(s, "\\qquad" => " ")
     s = replace(s, "\\quad" => " ")
     # Convert balanced (possibly nested) \frac{num}{den} -> (num)/(den)
     s = _latex_fracs_to_typst(s)
-    s = replace(s, "\\int_" => "integral_")
-    s = replace(s, "\\operatorname{PV}" => "\"PV\"")
-    s = replace(s, "\\mathrm{PV}" => "\"PV\"")
+    # Convert \text{...}, \mathrm{...}, \operatorname{...} -> "..."
+    s = _latex_text_cmd_to_typst(s, "\\operatorname")
+    s = _latex_text_cmd_to_typst(s, "\\mathrm")
+    s = _latex_text_cmd_to_typst(s, "\\text")
+    s = replace(s, "\\int_" => " integral_")
     s = replace(s, "\\left[" => "[")
     s = replace(s, "\\right]" => "]")
     s = replace(s, "\\left(" => "(")
     s = replace(s, "\\right)" => ")")
-    # Convert LaTeX Greek commands (\alpha, \gamma, \phi, \psi, \delta, \varepsilon, ...) -> Typst names
-    for (g_sym, l_cmd) in _GREEK_LATEX
+    # Convert LaTeX Greek commands in descending length order
+    greek_pairs = sort!(collect(pairs(_GREEK_LATEX)); by=p -> -ncodeunits(p.second))
+    for (g_sym, l_cmd) in greek_pairs
         t_cmd = get(_GREEK_TYPST, g_sym, string(g_sym))
         s = replace(s, l_cmd => t_cmd)
     end
+    s = replace(s, "\\tilde{" => "tilde(")
     s = replace(s, "\\bar{" => "macron(")
     # Convert remaining LaTeX grouping braces { ... } -> ( ... )
     s = replace(s, "{" => "(")
     s = replace(s, "}" => ")")
     s = _replace_greek_identifiers(s, TypstMath())
+    s = _sanitize_typst_math_identifiers(s)
     return strip(replace(s, r"[ \t]{2,}" => " "))
+end
+
+function typst_string(C::CollisionKernel)::String
+    return _latex_to_typst_math(latex_string(C))
 end
 function _contour_math_label(fmt::AbstractMathFormat, c::AbstractContour)::String
     if c isa KeldyshContour
@@ -1442,43 +2430,107 @@ function Base.show(io::IO, j::WignerJet{O}) where {O}
     print(io, ")")
     return nothing
 end
+
+_emit_jet_val(fmt::AbstractMathFormat, v::Rational)::String = _emit_rational(fmt, v)
+_emit_jet_val(::AbstractMathFormat, v::Real)::String = string(v)
+function _emit_jet_val(fmt::AbstractMathFormat, v::Complex)::String
+    re, imv = real(v), imag(v)
+    iszero(imv) && return _emit_jet_val(fmt, re)
+    if iszero(re)
+        imv == 1 && return "i"
+        imv == -1 && return "-i"
+        return string(_emit_jet_val(fmt, imv), " i")
+    end
+    av = abs(imv)
+    im_str = av == 1 ? "i" : string(_emit_jet_val(fmt, av), " i")
+    return string(_emit_jet_val(fmt, re), imv >= 0 ? " + " : " - ", im_str)
+end
+function _emit_jet_val(fmt::AbstractMathFormat, v::AbstractMatrix)::String
+    nrows, ncols = size(v)
+    rows = String[]
+    sizehint!(rows, nrows)
+    col_sep = fmt isa LatexMath ? " & " : ", "
+    for r in 1:nrows
+        push!(rows, join([_emit_jet_val(fmt, v[r, c]) for c in 1:ncols], col_sep))
+    end
+    if fmt isa LatexMath
+        return string("\\begin{pmatrix} ", join(rows, " \\\\ "), " \\end{pmatrix}")
+    elseif fmt isa TypstMath
+        return string("mat(", join(rows, "; "), ")")
+    end
+    return string(v)
+end
+function _emit_jet_val(fmt::AbstractMathFormat, v::AbstractVector)::String
+    elems = String[_emit_jet_val(fmt, el) for el in v]
+    if fmt isa LatexMath
+        return string("\\begin{pmatrix} ", join(elems, " \\\\ "), " \\end{pmatrix}")
+    elseif fmt isa TypstMath
+        return string("mat(", join(elems, "; "), ")")
+    end
+    return string(v)
+end
+function _emit_jet_val(fmt::AbstractMathFormat, v::Tuple)::String
+    return string("(", join([_emit_jet_val(fmt, el) for el in v], ", "), ")")
+end
+function _emit_jet_val(fmt::AbstractMathFormat, v)::String
+    s = string(v)
+    if fmt isa LatexMath || fmt isa TypstMath
+        s = replace(s, r"(\d)im\b" => s"\1 i")
+        s = replace(s, r"(?<![A-Za-z_])im\b" => "i")
+    end
+    return s
+end
+
 function latex_string(j::WignerJet{O})::String where {O}
-    O == 0 && return string("W = ", j.value)
+    fmt = LatexMath()
+    O == 0 && return string("W = ", _emit_jet_val(fmt, j.value))
     O == 1 && return string(
-        "W = ", j.value, ", \\; \\partial_X W = ", j.dX, ", \\; \\partial_p W = ", j.dp
+        "W = ",
+        _emit_jet_val(fmt, j.value),
+        ", \\; \\partial_X W = ",
+        _emit_jet_val(fmt, j.dX),
+        ", \\; \\partial_p W = ",
+        _emit_jet_val(fmt, j.dp),
     )
     return string(
         "W = ",
-        j.value,
+        _emit_jet_val(fmt, j.value),
         ", \\; \\partial_X W = ",
-        j.dX,
+        _emit_jet_val(fmt, j.dX),
         ", \\; \\partial_p W = ",
-        j.dp,
+        _emit_jet_val(fmt, j.dp),
         ", \\; \\partial_X^2 W = ",
-        j.d2XX,
+        _emit_jet_val(fmt, j.d2XX),
         ", \\; \\partial_X\\partial_p W = ",
-        j.d2Xp,
+        _emit_jet_val(fmt, j.d2Xp),
         ", \\; \\partial_p^2 W = ",
-        j.d2pp,
+        _emit_jet_val(fmt, j.d2pp),
     )
 end
 function typst_string(j::WignerJet{O})::String where {O}
-    O == 0 && return string("W = ", j.value)
-    O == 1 &&
-        return string("W = ", j.value, ", partial_X W = ", j.dX, ", partial_p W = ", j.dp)
+    fmt = TypstMath()
+    O == 0 && return string("W = ", _emit_jet_val(fmt, j.value))
+    O == 1 && return string(
+        "W = ",
+        _emit_jet_val(fmt, j.value),
+        ", partial_X W = ",
+        _emit_jet_val(fmt, j.dX),
+        ", partial_p W = ",
+        _emit_jet_val(fmt, j.dp),
+    )
     return string(
         "W = ",
-        j.value,
+        _emit_jet_val(fmt, j.value),
         ", partial_X W = ",
-        j.dX,
+        _emit_jet_val(fmt, j.dX),
         ", partial_p W = ",
-        j.dp,
+        _emit_jet_val(fmt, j.dp),
         ", partial_X^2 W = ",
-        j.d2XX,
+        _emit_jet_val(fmt, j.d2XX),
         ", partial_X partial_p W = ",
-        j.d2Xp,
+        _emit_jet_val(fmt, j.d2Xp),
         ", partial_p^2 W = ",
-        j.d2pp,
+        _emit_jet_val(fmt, j.d2pp),
     )
 end
 function latex_string(G::ContourBlock)::String
@@ -1486,6 +2538,43 @@ function latex_string(G::ContourBlock)::String
 end
 function typst_string(G::ContourBlock)::String
     return string("G_(", _contour_math_label(TypstMath(), G.contour), ")")
+end
+
+function _emit_propagator_handle_math(
+    fmt::Union{LatexMath,TypstMath}, h::PropagatorHandle
+)::String
+    head = if h.kind === HandleKind.Normal
+        "G"
+    elseif h.kind === HandleKind.BareNormal
+        "G_0"
+    elseif h.kind === HandleKind.Anomalous
+        "F"
+    else
+        fmt isa LatexMath ? "\\bar{F}" : "macron(F)"
+    end
+    f1 = _emit_symbol(fmt, name(h.family1))
+    sub = if isequal(h.family1, h.family2)
+        f1
+    else
+        string(f1, ",", _emit_symbol(fmt, name(h.family2)))
+    end
+    if head == "G_0"
+        return fmt isa LatexMath ? string("G_{0,", sub, "}") : string("G_(0,", sub, ")")
+    end
+    return _append_math_subscript(fmt, head, sub)
+end
+latex_string(h::PropagatorHandle)::String = _emit_propagator_handle_math(LatexMath(), h)
+typst_string(h::PropagatorHandle)::String = _emit_propagator_handle_math(TypstMath(), h)
+
+function latex_string(x)::String
+    return throw(
+        ArgumentError("render format :latex is not supported for $(typeof(x)); use :plain")
+    )
+end
+function typst_string(x)::String
+    return throw(
+        ArgumentError("render format :typst is not supported for $(typeof(x)); use :plain")
+    )
 end
 
 function write_latex(
@@ -1519,61 +2608,6 @@ function write_typst(
 )::Nothing
     write(io, typst_string(d))
     return nothing
-end
-
-"""
-    render(x, format::Symbol=:plain; kwargs...) -> Rendered{format}
-    render(io::IO, x, format::Symbol=:plain; kwargs...) -> Nothing
-
-Render any Keldysh CAS object to a supported format (`:plain`, `:latex`, `:typst`, `:svg`,
-`:tikz`, `:dot`), returning a `Rendered` `AbstractString` wrapper with native rich
-`MIME` display in notebooks.
-"""
-function render(
-    x,
-    format::Symbol=:plain;
-    standalone::Bool=false,
-    component::Symbol=:all,
-    caption::String="",
-    boson_style::String="boson",
-    graph_name::String="FeynmanDiagram",
-    width::Int=360,
-    height::Int=220,
-    columns::Int=2,
-)
-    if format === :plain
-        return Rendered{:plain}(sprint(show, MIME"text/plain"(), x))
-    elseif format === :latex
-        return Rendered{:latex}(latex_string(x))
-    elseif format === :typst
-        return Rendered{:typst}(typst_string(x))
-    elseif format === :tikz
-        (x isa DiagramExpr || x isa DisplayDocument) || throw(
-            ArgumentError(
-                "render format :tikz is only supported for DiagramExpr (got $(typeof(x))); use :plain, :latex, or :typst",
-            ),
-        )
-        return Rendered{:tikz}(to_tikz(x; standalone, component, caption, boson_style))
-    elseif format === :dot
-        (x isa DiagramExpr || x isa DisplayDocument) || throw(
-            ArgumentError(
-                "render format :dot is only supported for DiagramExpr (got $(typeof(x))); use :plain, :latex, or :typst",
-            ),
-        )
-        return Rendered{:dot}(to_dot(x; graph_name, component, caption))
-    elseif format === :svg
-        (x isa DiagramExpr || x isa DisplayDocument) || throw(
-            ArgumentError(
-                "render format :svg is only supported for DiagramExpr (got $(typeof(x))); use :plain, :latex, or :typst",
-            ),
-        )
-        return Rendered{:svg}(to_svg(x; width, height, columns, component, caption))
-    end
-    return throw(
-        ArgumentError(
-            "unknown render format :$format; expected :plain, :latex, :typst, :tikz, :dot, or :svg",
-        ),
-    )
 end
 
 function render(
@@ -1694,6 +2728,25 @@ function to_dot(
     caption::String="",
 )::String
     return export_dot(project_display(d); graph_name, component, caption)
+end
+
+function Base.show(io::IO, h::PropagatorHandle)
+    head = if h.kind === HandleKind.Normal
+        "G"
+    elseif h.kind === HandleKind.BareNormal
+        "G0"
+    elseif h.kind === HandleKind.Anomalous
+        "F"
+    else
+        "Fbar"
+    end
+    n1 = string(name(h.family1))
+    if isequal(h.family1, h.family2)
+        write(io, head, "(", n1, ")")
+    else
+        write(io, head, "(", n1, ", ", string(name(h.family2)), ")")
+    end
+    return nothing
 end
 
 function Base.show(io::IO, W::ResummedPropagator)

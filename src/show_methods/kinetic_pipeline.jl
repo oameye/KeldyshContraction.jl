@@ -67,17 +67,78 @@ function write_latex_symbol(io::IO, symbol::Symbol)
     return nothing
 end
 
-function _display_number(x::Number, latex::Bool)
-    x isa Complex && iszero(imag(x)) && return _display_number(real(x), latex)
-    io = IOBuffer()
-    if latex
-        write_latex_number(io, x)
-    elseif x isa Rational
+function _display_real_plain(io::IO, x::Real)::Nothing
+    if x isa Rational
         if denominator(x) == 1
             write(io, string(numerator(x)))
         else
             write(io, string(numerator(x)), "/", string(denominator(x)))
         end
+    else
+        show(io, x)
+    end
+    return nothing
+end
+
+function _display_number(x::Number, latex::Bool)::String
+    if latex
+        io = IOBuffer()
+        write_latex_number(io, x)
+        return String(take!(io))
+    end
+    if x isa Complex
+        re, imv = real(x), imag(x)
+        iszero(imv) && return _display_number(re, false)
+        io = IOBuffer()
+        if iszero(re)
+            if imv == 1
+                write(io, "im")
+            elseif imv == -1
+                write(io, "-im")
+            elseif imv isa Rational && denominator(imv) != 1
+                if imv < 0
+                    write(
+                        io,
+                        "-(",
+                        string(-numerator(imv)),
+                        "/",
+                        string(denominator(imv)),
+                        ")*im",
+                    )
+                else
+                    write(
+                        io,
+                        "(",
+                        string(numerator(imv)),
+                        "/",
+                        string(denominator(imv)),
+                        ")*im",
+                    )
+                end
+            else
+                _display_real_plain(io, imv)
+                write(io, "*im")
+            end
+        else
+            write(io, "(")
+            _display_real_plain(io, re)
+            write(io, imv >= 0 ? " + " : " - ")
+            av = abs(imv)
+            if av == 1
+                write(io, "im")
+            elseif av isa Rational && denominator(av) != 1
+                write(io, "(", string(numerator(av)), "/", string(denominator(av)), ")*im")
+            else
+                _display_real_plain(io, av)
+                write(io, "*im")
+            end
+            write(io, ")")
+        end
+        return String(take!(io))
+    end
+    io = IOBuffer()
+    if x isa Real
+        _display_real_plain(io, x)
     else
         show(io, x)
     end
@@ -540,4 +601,322 @@ function Base.show(io::IO, ::MIME"text/latex", collision::SpectralDispersiveColl
         )
         return nothing
     end
+end
+
+function _count_fw_kinds(expr::FiniteWidthFrequencyExpression)::NTuple{3,Int}
+    n_fac = 0
+    n_conv = 0
+    n_unsup = 0
+    for (term, _) in expr
+        kind = finite_width_reduction_kind(term)
+        if kind === FiniteWidthFactorized
+            n_fac += 1
+        elseif kind === FiniteWidthConvolution
+            n_conv += 1
+        else
+            n_unsup += 1
+        end
+    end
+    return (n_fac, n_conv, n_unsup)
+end
+
+function Base.show(io::IO, c::FiniteWidthFrequencyCollision)
+    print(
+        io,
+        "FiniteWidthFrequencyCollision(order=",
+        order(c),
+        ", target=",
+        name(target_family(c)),
+        ", offset_terms=",
+        length(collision_offset(c)),
+        ", dist_terms=",
+        length(collision_distribution_coefficient(c)),
+        ")",
+    )
+    return nothing
+end
+
+function Base.show(io::IO, ::MIME"text/plain", c::FiniteWidthFrequencyCollision)
+    _show_stage_plain(io, "Finite-width frequency collision", c)
+    off = collision_offset(c)
+    dist = collision_distribution_coefficient(c)
+    of, oc, ou = _count_fw_kinds(off)
+    df, dc, du = _count_fw_kinds(dist)
+    print(
+        io,
+        "\n  target: ",
+        name(target_family(c)),
+        "\n  offset I_0: ",
+        length(off),
+        " terms (factorized=",
+        of,
+        ", convolution=",
+        oc,
+        ", unsupported=",
+        ou,
+        ")",
+        "\n  distribution coeff I_1: ",
+        length(dist),
+        " terms (factorized=",
+        df,
+        ", convolution=",
+        dc,
+        ", unsupported=",
+        du,
+        ")",
+    )
+    return nothing
+end
+
+function Base.show(io::IO, c::FiniteWidthEvaluatedCollision)
+    off = collision_offset(c)
+    dist = collision_distribution_coefficient(c)
+    n_res =
+        length(finite_width_resolved_terms(off)) + length(finite_width_resolved_terms(dist))
+    n_unsup =
+        length(finite_width_unsupported_terms(off)) +
+        length(finite_width_unsupported_terms(dist))
+    print(
+        io,
+        "FiniteWidthEvaluatedCollision(order=",
+        order(c),
+        ", target=",
+        name(target_family(c)),
+        ", resolved=",
+        n_res,
+        ", unsupported=",
+        n_unsup,
+        ")",
+    )
+    return nothing
+end
+
+function Base.show(io::IO, ::MIME"text/plain", c::FiniteWidthEvaluatedCollision)
+    _show_stage_plain(io, "Finite-width evaluated collision", c)
+    off = collision_offset(c)
+    dist = collision_distribution_coefficient(c)
+    print(
+        io,
+        "\n  target: ",
+        name(target_family(c)),
+        "\n  offset I_0: resolved=",
+        length(finite_width_resolved_terms(off)),
+        ", unsupported=",
+        length(finite_width_unsupported_terms(off)),
+        "\n  distribution coeff I_1: resolved=",
+        length(finite_width_resolved_terms(dist)),
+        ", unsupported=",
+        length(finite_width_unsupported_terms(dist)),
+    )
+    return nothing
+end
+
+function Base.show(
+    io::IO, c::AffineCollision{Expr,C,S,G,Ctx,Tag}
+) where {Expr,C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext,Tag}
+    print(
+        io,
+        "AffineCollision{:",
+        Tag,
+        "}(order=",
+        order(c),
+        ", target=",
+        name(target_family(c)),
+        ", offset_terms=",
+        length(collision_offset(c)),
+        ", dist_terms=",
+        length(collision_distribution_coefficient(c)),
+        ")",
+    )
+    return nothing
+end
+
+function Base.show(
+    io::IO, ::MIME"text/plain", c::AffineCollision{Expr,C,S,G,Ctx,Tag}
+) where {Expr,C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext,Tag}
+    _show_stage_plain(io, string("Affine collision (:", Tag, ")"), c)
+    print(
+        io,
+        "\n  target: ",
+        name(target_family(c)),
+        "\n  offset I_0: ",
+        length(collision_offset(c)),
+        " terms",
+        "\n  distribution coeff I_1: ",
+        length(collision_distribution_coefficient(c)),
+        " terms",
+    )
+    return nothing
+end
+
+function Base.show(
+    io::IO, r::FiniteWidthLinearization{C,S,G,Ctx,Mode}
+) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext,Mode}
+    n_unsup = length(r.unsupported_offset) + length(r.unsupported_distribution)
+    print(
+        io,
+        "FiniteWidthLinearization{:",
+        Mode,
+        "}(order=",
+        order(r),
+        ", target=",
+        name(target_family(r)),
+        ", terms=",
+        length(r.terms),
+        ", unsupported=",
+        n_unsup,
+        ")",
+    )
+    return nothing
+end
+
+function Base.show(
+    io::IO, ::MIME"text/plain", r::FiniteWidthLinearization{C,S,G,Ctx,Mode}
+) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext,Mode}
+    label = if Mode === :fixed_frequency
+        "Finite-width collision linearization (fixed frequency)"
+    elseif Mode === :external_spectral
+        "Finite-width collision linearization (external spectral)"
+    else
+        string("Finite-width collision linearization (:", Mode, ")")
+    end
+    _show_stage_plain(io, label, r)
+    print(
+        io,
+        "\n  target: ",
+        name(target_family(r)),
+        "\n  resolved terms: ",
+        length(r.terms),
+        " (occupation=",
+        length(r.occupation),
+        ", spectral=",
+        length(r.spectral),
+        ")",
+        "\n  unsupported: offset=",
+        length(r.unsupported_offset),
+        ", distribution=",
+        length(r.unsupported_distribution),
+    )
+    return nothing
+end
+
+function Base.show(io::IO, k::BackgroundLinearizedCollisionKernel)
+    print(
+        io,
+        "BackgroundLinearizedCollisionKernel(order=",
+        order(k),
+        ", target=",
+        name(target_family(k)),
+        ", sectors=",
+        length(k),
+        ")",
+    )
+    return nothing
+end
+
+function Base.show(io::IO, ::MIME"text/plain", k::BackgroundLinearizedCollisionKernel)
+    _show_stage_plain(io, "Background-linearized collision kernel", k)
+    n_channels = 0
+    for (_, lin) in background_linearized_collision_terms(k)
+        n_channels += length(lin)
+    end
+    print(
+        io,
+        "\n  target: ",
+        name(target_family(k)),
+        "\n  sectors: ",
+        length(k),
+        ", variation channels: ",
+        n_channels,
+    )
+    return nothing
+end
+
+function Base.show(
+    io::IO, k::CollisionKernelData{K,V,S,G,Ctx,Tag}
+) where {K,V,S<:Statistics,G,Ctx<:AbstractWignerContext,Tag}
+    print(
+        io,
+        "CollisionKernelData{:",
+        Tag,
+        "}(order=",
+        order(k),
+        ", target=",
+        name(target_family(k)),
+        ", sectors=",
+        length(k),
+        ")",
+    )
+    return nothing
+end
+
+function Base.show(
+    io::IO, ::MIME"text/plain", k::CollisionKernelData{K,V,S,G,Ctx,Tag}
+) where {K,V,S<:Statistics,G,Ctx<:AbstractWignerContext,Tag}
+    _show_stage_plain(io, string("Collision kernel data (:", Tag, ")"), k)
+    print(io, "\n  target: ", name(target_family(k)), "\n  sectors: ", length(k))
+    return nothing
+end
+
+function Base.show(io::IO, M::ProjectedCollisionMatrix{V}) where {V<:Number}
+    nr, nc = size(M.values)
+    print(
+        io,
+        "ProjectedCollisionMatrix{",
+        V,
+        "}(",
+        nr,
+        "x",
+        nc,
+        ", left=",
+        M.left,
+        ", right=",
+        M.right,
+        ")",
+    )
+    return nothing
+end
+
+function Base.show(
+    io::IO, ::MIME"text/plain", M::ProjectedCollisionMatrix{V}
+) where {V<:Number}
+    nr, nc = size(M.values)
+    print(
+        io,
+        nr,
+        "x",
+        nc,
+        " ProjectedCollisionMatrix{",
+        V,
+        "}\n  left:  ",
+        M.left,
+        "\n  right: ",
+        M.right,
+    )
+    for r in 1:nr
+        print(io, "\n  [")
+        for c in 1:nc
+            c > 1 && print(io, "  ")
+            show(io, M.values[r, c])
+        end
+        print(io, "]")
+    end
+    return nothing
+end
+
+function Base.show(io::IO, p::CollisionMomentProjection)
+    print(io, "CollisionMomentProjection(moment=")
+    show(io, p.moment)
+    print(io, ", collision=")
+    show(io, p.collision)
+    print(io, ")")
+    return nothing
+end
+
+function Base.show(io::IO, ::MIME"text/plain", p::CollisionMomentProjection)
+    print(io, "CollisionMomentProjection\n  moment: ")
+    show(io, p.moment)
+    print(io, "\n  collision: ")
+    show(io, p.collision)
+    return nothing
 end

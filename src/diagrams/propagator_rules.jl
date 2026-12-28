@@ -8,9 +8,8 @@
 """
     AbstractPropagatorRule
 
-Open protocol governing which pairs of fields can contract, what `PropagatorLineSpec`
-their propagator edge receives, and what index tensor (diagonal `Delta` vs non-diagonal
-`EdgeTensor`) accompanies the edge.
+Open protocol governing which field pairs contract, what [`PropagatorLineSpec`](@ref) each
+edge receives, and what index tensor accompanies the edge.
 
 Custom subtypes implement:
 - `can_contract(rule, f1::FieldSpec, f2::FieldSpec)::Bool`
@@ -27,12 +26,14 @@ abstract type AbstractPropagatorRule end
     PropagatorRule(; anomalous=false, matrix=false, mixing=false,
                      anomalous_pairs=(), matrix_families=(), bare_action=nothing)
 
-Composable, concrete propagator-contraction rule supporting:
+Composable, concrete propagator-contraction rule for Wick contractions.
+
+Supports:
 - Normal Keldysh / contour propagators (default)
 - Anomalous propagators (`anomalous=true` for BEC `⟨ψψ⟩`, or `anomalous_pairs=[(ψ_up, ψ_dn)]`
-  for spin-singlet BCS!)
+  for spin-singlet BCS)
 - Matrix / non-diagonal propagators (`matrix=true` or `matrix_families=[ψ]` for Dirac spinor,
-  multi-band, spin-orbit, or gauge propagators emitting `EdgeTensor` instead of `Delta`)
+  multi-band, spin-orbit, or gauge propagators)
 - Cross-family mixing propagators (`mixing=true`)
 - Optional `bare_action` `S0::QExpr` metadata
 """
@@ -248,9 +249,9 @@ function _classify_keldysh_component(
     elseif b1.kind === BranchKind.Contour && b2.kind === BranchKind.Contour
         if b1.fold == b2.fold
             if b1.slot == Int8(1) && b2.slot == Int8(1)
-                return (:T, CausalDirection.NonCausal, false)
+                return (:T, CausalDirection.NonCausal, is_real && !is_fermion)
             elseif b1.slot == Int8(-1) && b2.slot == Int8(-1)
-                return (:Ttilde, CausalDirection.NonCausal, false)
+                return (:Ttilde, CausalDirection.NonCausal, is_real && !is_fermion)
             elseif b1.slot == Int8(1) && b2.slot == Int8(-1)
                 return (:lesser, CausalDirection.NonCausal, false)
             else
@@ -277,9 +278,11 @@ end
     propagator_spec(rule::AbstractPropagatorRule, f1, f2, contour, basis; role=LineRole.Bare)
     propagator_spec(rule::AbstractPropagatorRule, f1, f2, contour, basis, role)
 
-Return the `PropagatorLineSpec` describing the contraction of field specifications `f1` and
-`f2` under `rule` on `contour` in `basis`. Extend the 5-argument + keyword `role` method
-for custom subtypes of [`AbstractPropagatorRule`](@ref).
+Return the [`PropagatorLineSpec`](@ref) describing the contraction of `f1` and `f2` under
+`rule` on `contour` in `basis`.
+
+Extend the 5-argument + keyword `role` method for custom subtypes of
+[`AbstractPropagatorRule`](@ref).
 """
 function propagator_spec(
     rule::AbstractPropagatorRule,
@@ -336,10 +339,11 @@ end
 """
     edge_index_tensor(rule, f1, f2, idx1, idx2, edge_id) -> Vector{TensorAtom}
 
-Emit index tensors associated with a contracted propagator edge:
-- Diagonal families: Kronecker `Delta(i1, i2)` (or `Metric` for Lorentz indices)
-- Non-diagonal matrix families (`MatrixPropagatorRule`): `TensorAtom(:edge_prop, ...)`
-  so spinor/band/Lorentz matrix chains stay uncontracted and ordered along the loop!
+Emit index tensors associated with a contracted propagator edge.
+
+Diagonal families emit Kronecker [`Delta`](@ref) (or [`Metric`](@ref) for Lorentz indices),
+while non-diagonal matrix families emit `TensorAtom(:edge_prop, ...)` so matrix chains stay
+uncontracted and ordered along the loop.
 """
 function edge_index_tensor(
     rule::PropagatorRule,
@@ -423,8 +427,10 @@ end
     G(f1, f2)
 
 Construct a normal propagator handle ``G = -i\\langle f\\,\\bar{f}\\rangle`` (or off-diagonal
-``-i\\langle f_1\\,\\bar{f}_2\\rangle``) for functional differentiation with [`δ`](@ref),
-[`self_energy`](@ref), [`bethe_salpeter`](@ref), and [`dyson_resum`](@ref).
+``-i\\langle f_1\\,\\bar{f}_2\\rangle``).
+
+Used as a target for [`δ`](@ref), [`self_energy`](@ref), [`bethe_salpeter`](@ref), and
+[`dyson_resum`](@ref).
 """
 G(f) = (m=_to_mixed_fam(f); PropagatorHandle(HandleKind.Normal, m, m))
 G(f1, f2) = PropagatorHandle(HandleKind.Normal, _to_mixed_fam(f1), _to_mixed_fam(f2))
@@ -435,8 +441,10 @@ G0(f1, f2) = PropagatorHandle(HandleKind.BareNormal, _to_mixed_fam(f1), _to_mixe
     F(f1, f2)
 
 Construct an anomalous propagator handle ``F = -i\\langle f\\,f\\rangle`` (or cross-species
-pairing ``-i\\langle f_1\\,f_2\\rangle``) for Nambu–Gor'kov 2PI functional differentiation with
-[`δ`](@ref) and [`self_energy`](@ref). Use `bar(F(f))` for the conjugate ``\\bar{F}``.
+pairing ``-i\\langle f_1\\,f_2\\rangle``).
+
+Used for Nambu-Gor'kov 2PI functional differentiation with [`δ`](@ref) and
+[`self_energy`](@ref); use `bar(F(f))` for the conjugate ``\\bar{F}``.
 """
 F(f) = (m=_to_mixed_fam(f); PropagatorHandle(HandleKind.Anomalous, m, m))
 F(f1, f2) = PropagatorHandle(HandleKind.Anomalous, _to_mixed_fam(f1), _to_mixed_fam(f2))

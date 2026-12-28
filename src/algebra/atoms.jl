@@ -60,12 +60,17 @@ Declare discrete spacetime site coordinates as `CoordExpr` bindings for non-loca
 interaction kernels `V(x - y)`.
 """
 macro coords(syms...)
-    defs = map(syms) do s
+    raw = if length(syms) == 1 && syms[1] isa Expr && syms[1].head === :block
+        filter(x -> !(x isa LineNumberNode), syms[1].args)
+    else
+        collect(Any, syms)
+    end
+    defs = map(raw) do s
         s isa Symbol ||
             throw(ArgumentError("@coords expects bare variable symbols, got $s"))
         return :($(esc(s)) = CoordExpr($(QuoteNode(s))))
     end
-    names = map(esc, syms)
+    names = map(esc, raw)
     return Expr(:block, defs..., :(tuple($(names...))))
 end
 
@@ -173,7 +178,12 @@ end
 Declare symbolic interaction `Kernel` bindings.
 """
 macro kernels(ks...)
-    defs = map(ks) do k
+    raw = if length(ks) == 1 && ks[1] isa Expr && ks[1].head === :block
+        filter(x -> !(x isa LineNumberNode), ks[1].args)
+    else
+        collect(Any, ks)
+    end
+    defs = map(raw) do k
         if k isa Symbol
             return :($(esc(k)) = Kernel($(QuoteNode(k))))
         elseif k isa Expr && k.head === :(::) && length(k.args) == 2
@@ -212,7 +222,7 @@ macro kernels(ks...)
             throw(ArgumentError("invalid @kernels declaration: $k"))
         end
     end
-    names = map(k -> esc(k isa Symbol ? k : k.args[1]), ks)
+    names = map(k -> esc(k isa Symbol ? k : k.args[1]), raw)
     return Expr(:block, defs..., :(tuple($(names...))))
 end
 
@@ -371,7 +381,12 @@ Declare c-number background/probe `CFieldFamily` bindings for condensate shifts,
 gauge/probe sources, and 1PI equations of motion.
 """
 macro cfields(cs...)
-    defs = map(cs) do c
+    raw = if length(cs) == 1 && cs[1] isa Expr && cs[1].head === :block
+        filter(x -> !(x isa LineNumberNode), cs[1].args)
+    else
+        collect(Any, cs)
+    end
+    defs = map(raw) do c
         if c isa Symbol
             return :($(esc(c)) = CFieldFamily($(QuoteNode(c))))
         elseif c isa Expr && c.head === :(::) && length(c.args) == 2
@@ -394,7 +409,7 @@ macro cfields(cs...)
             throw(ArgumentError("invalid @cfields declaration: $c"))
         end
     end
-    names = map(c -> esc(c isa Symbol ? c : c.args[1]), cs)
+    names = map(c -> esc(c isa Symbol ? c : c.args[1]), raw)
     return Expr(:block, defs..., :(tuple($(names...))))
 end
 
@@ -510,6 +525,8 @@ function bar(a::CFieldAtom)::CFieldAtom
     )
 end
 bar(f::CFieldFamily)::CFieldAtom = bar(CFieldAtom(f))
+Base.:(==)(a::CFieldAtom, f::CFieldFamily)::Bool = isequal(a, CFieldAtom(f))
+Base.:(==)(f::CFieldFamily, a::CFieldAtom)::Bool = isequal(CFieldAtom(f), a)
 Base.adjoint(a::CFieldAtom)::CFieldAtom = bar(a)
 Base.adjoint(f::CFieldFamily)::CFieldAtom = bar(f)
 Base.conj(a::CFieldAtom)::CFieldAtom = bar(a)
@@ -684,6 +701,40 @@ struct FieldAtom
     reg::Regularization.T
     deriv::DerivativeMultiIndex
     indexed_derivs::Vector{SymIndex}
+    traits::FieldTraitFlags
+end
+
+function FieldAtom(
+    name::Symbol,
+    stats::FieldStatistics.T,
+    kind::FieldKindTag.T,
+    real::Bool,
+    charge::Int16,
+    family_indices::FieldIndices,
+    orientation::Orientation.T,
+    branch::BranchId,
+    indices::Vector{SymIndex},
+    coord::CoordExpr,
+    reg::Regularization.T,
+    deriv::DerivativeMultiIndex,
+    indexed_derivs::Vector{SymIndex},
+)
+    return FieldAtom(
+        name,
+        stats,
+        kind,
+        real,
+        charge,
+        family_indices,
+        orientation,
+        branch,
+        indices,
+        coord,
+        reg,
+        deriv,
+        indexed_derivs,
+        _default_field_traits(kind),
+    )
 end
 
 function field_atom(
@@ -712,6 +763,7 @@ function field_atom(
         reg,
         deriv,
         idvs,
+        f.traits,
     )
 end
 
@@ -736,6 +788,7 @@ function field_atom(
         reg,
         derivative_multiindex(f),
         EMPTY_SYM_INDICES,
+        fam.traits,
     )
 end
 
@@ -746,10 +799,6 @@ end
 @inline signed_charge(a::FieldAtom) =
     a.orientation === Orientation.Unbarred ? Int(a.charge) : -Int(a.charge)
 @inline field_kind_tag(a::FieldAtom) = a.kind
-@inline exchange_statistics(a::FieldAtom) = exchange_statistics(a.kind)
-@inline kms_statistics(a::FieldAtom) = kms_statistics(a.kind)
-@inline causal_structure(a::FieldAtom) = causal_structure(a.kind)
-@inline conjugation_structure(a::FieldAtom) = conjugation_structure(a.kind)
 @inline indexed_derivatives(a::FieldAtom) = a.indexed_derivs
 
 function reconstruct_atom(
@@ -778,6 +827,7 @@ function reconstruct_atom(
         reg,
         deriv,
         idvs,
+        a.traits,
     )
 end
 
@@ -794,34 +844,39 @@ function Base.isequal(a::FieldAtom, b::FieldAtom)::Bool
            isequal(a.coord, b.coord) &&
            a.reg === b.reg &&
            isequal(a.deriv, b.deriv) &&
-           isequal(a.indexed_derivs, b.indexed_derivs)
+           isequal(a.indexed_derivs, b.indexed_derivs) &&
+           isequal(a.traits, b.traits)
 end
 Base.:(==)(a::FieldAtom, b::FieldAtom) = isequal(a, b)
 function Base.hash(a::FieldAtom, h::UInt)
     return hash(
         FieldAtom,
         hash(
-            a.indexed_derivs,
+            a.traits,
             hash(
-                a.deriv,
+                a.indexed_derivs,
                 hash(
-                    a.reg,
+                    a.deriv,
                     hash(
-                        a.coord,
+                        a.reg,
                         hash(
-                            a.indices,
+                            a.coord,
                             hash(
-                                a.branch,
+                                a.indices,
                                 hash(
-                                    a.orientation,
+                                    a.branch,
                                     hash(
-                                        a.family_indices,
+                                        a.orientation,
                                         hash(
-                                            a.charge,
+                                            a.family_indices,
                                             hash(
-                                                a.real,
+                                                a.charge,
                                                 hash(
-                                                    a.kind, hash(a.stats, hash(a.name, h))
+                                                    a.real,
+                                                    hash(
+                                                        a.kind,
+                                                        hash(a.stats, hash(a.name, h)),
+                                                    ),
                                                 ),
                                             ),
                                         ),
@@ -861,7 +916,8 @@ function Base.isless(a::FieldAtom, b::FieldAtom)::Bool
     a.stats === b.stats || return Int(a.stats) < Int(b.stats)
     a.kind === b.kind || return Int(a.kind) < Int(b.kind)
     a.real == b.real || return a.real < b.real
-    return a.charge < b.charge
+    a.charge == b.charge || return a.charge < b.charge
+    return isless(a.traits, b.traits)
 end
 
 function bar(a::FieldAtom)::FieldAtom
@@ -870,6 +926,8 @@ function bar(a::FieldAtom)::FieldAtom
     return reconstruct_atom(a; orientation=o)
 end
 bar(f::FieldFamily)::FieldAtom = bar(field_atom(f))
+Base.:(==)(a::FieldAtom, f::FieldFamily)::Bool = isequal(a, field_atom(f))
+Base.:(==)(f::FieldFamily, a::FieldAtom)::Bool = isequal(field_atom(f), a)
 
 function Base.adjoint(a::FieldAtom)::FieldAtom
     if is_fermionic(a) && !a.real && a.branch.kind === BranchKind.Rotated

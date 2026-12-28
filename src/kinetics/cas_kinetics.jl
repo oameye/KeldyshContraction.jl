@@ -20,10 +20,11 @@ end
     wigner_transform(d::DiagramExpr{MomentumRep, Role}; gradient_order=Val(0))
     wigner_transform(d::DiagramExpr{CoordinateRep, Role}; gradient_order=Val(0))
 
-Promote a unified `DiagramExpr` directly to Wigner representation `DiagramExpr{WignerRep{O}, Role}`
-with zero re-lowering, preserving exact `ContourMeta` (`BasisNormalization`), `WeightExpr`
-(`ExactCoefficients.Coeff`, `DimPoly`, `KernelAtom`, `CFieldAtom`, `TensorAtom`), and
-`FeynmanGraph` topology.
+Promote a [`DiagramExpr`](@ref) directly to Wigner representation
+`DiagramExpr{WignerRep{O}, Role}` with zero re-lowering.
+
+Preserves exact contour provenance ([`BasisNormalization`](@ref)), symbolic weights, kernels,
+tensors, and graph topology.
 """
 function wigner_transform(
     d::DiagramExpr{MomentumRep,Role}; gradient_order::Val{O}=Val(0)
@@ -52,24 +53,33 @@ end
 
 @inline function _family_basis_norm(cm::ContourMeta, fam::FieldFamily)::BasisNormalization
     btag = cm.basis_tag
-    if !(
-        btag === :DefaultBasis ||
-        btag === :SymmetricRAK ||
-        btag === :AsymmetricRAK ||
-        btag === :LarkinOvchinnikov ||
-        btag === :MajoranaRAK ||
-        btag === :ContourPM
-    )
-        # Preserve custom external AbstractContourBasis normalization verbatim!
-        return cm.norm
+    btag === :ContourPM && return UNIT_BASIS_NORMALIZATION
+    is_f = fam.stats === FieldStatistics.Fermionic
+    is_r = fam.self_conjugate
+    if btag === :SymmetricRAK
+        return basis_normalization(
+            KeldyshContour(), SymmetricRAK(); is_fermion=is_f, is_real=is_r
+        )
+    elseif btag === :AsymmetricRAK
+        return basis_normalization(
+            KeldyshContour(), AsymmetricRAK(); is_fermion=is_f, is_real=is_r
+        )
+    elseif btag === :LarkinOvchinnikov
+        return basis_normalization(
+            KeldyshContour(), LarkinOvchinnikov(); is_fermion=is_f, is_real=is_r
+        )
+    elseif btag === :MajoranaRAK
+        return basis_normalization(
+            KeldyshContour(), MajoranaRAK(); is_fermion=is_f, is_real=is_r
+        )
+    elseif btag === :DefaultBasis
+        return basis_normalization(
+            KeldyshContour(), DefaultBasis(); is_fermion=is_f, is_real=is_r
+        )
     end
-    c = _contour_from_meta(cm)
-    b = _basis_from_meta(cm)
+    # Custom external AbstractContourBasis: compute per-family normalization from stored matrices.
     return basis_normalization(
-        c,
-        b;
-        is_fermion=(fam.stats === FieldStatistics.Fermionic),
-        is_real=fam.self_conjugate,
+        KeldyshContour(), stored_basis(cm); is_fermion=is_f, is_real=is_r
     )
 end
 
@@ -606,160 +616,118 @@ struct Quasiparticle <: AbstractSpectralModel end
 #  Direct collision_kernel on DiagramExpr & Extended QExpr pinch/spectral Contract
 #########################
 
-function _compile_qp_kinetic_sector(KΣ::KineticSelfEnergy, pinch::Symbol)
+function _compile_qp_kinetic_sector(KΣ::KineticSelfEnergy, ::Val{:regular})
     I = off_shell_collision(KΣ)
     SD = spectral_dispersive(I)
     R = reduce_frequencies(SD)
-    if pinch === :regular
-        occ = reduce_occupations(resolved_only(R))
-        return collision_kernel(quotient_momenta(occ))
-    elseif pinch === :error
-        return collision_kernel(R)
-    else
-        throw(
-            ArgumentError(
-                "unknown pinch policy :$pinch; expected :error, :regular, or :all"
-            ),
-        )
-    end
+    occ = reduce_occupations(resolved_only(R))
+    return collision_kernel(quotient_momenta(occ))
 end
 
-function _compile_single_kinetic_sector(KΣ::KineticSelfEnergy, spectral, pinch::Symbol)
-    if spectral === nothing || spectral isa Quasiparticle || spectral === Quasiparticle
-        if pinch === :all
-            return reduce_frequencies(spectral_dispersive(off_shell_collision(KΣ)))
-        end
-        return _compile_qp_kinetic_sector(KΣ, pinch)
-    elseif spectral === Lorentzian ||
-        spectral isa Type{<:AbstractSpectralModel} ||
-        spectral isa AbstractSpectralModel
-        pinch === :error || throw(
-            ArgumentError(
-                "resolved_only=true / pinch=:$pinch is only supported for strict-quasiparticle kinetics, not spectral=$spectral",
-            ),
-        )
-        return finite_width_frequency_collision(
-            spectral_dispersive(off_shell_collision(KΣ))
-        )
-    else
-        throw(ArgumentError("unsupported spectral argument $(spectral)"))
-    end
+function _compile_qp_kinetic_sector(KΣ::KineticSelfEnergy, ::Val{:error})
+    I = off_shell_collision(KΣ)
+    SD = spectral_dispersive(I)
+    R = reduce_frequencies(SD)
+    return collision_kernel(R)
 end
 
-"""
-    collision_kernel(Σ::DiagramExpr{MomentumRep, SelfEnergyRole}; spectral=Quasiparticle(), pinch=:error)
-    collision_kernel(Σ::DiagramExpr{WignerRep{0}, SelfEnergyRole}; spectral=Quasiparticle(), pinch=:error)
-
-Compile a unified `DiagramExpr` self-energy directly to a `CollisionKernel` (or
-`FiniteWidthFrequencyCollision` / `ReducedFrequencyCollision` depending on `spectral` and
-`pinch`), honoring `BasisNormalization` (e.g. `AsymmetricRAK` factor of 2) and preserving
-all coupling sectors.
-"""
-function collision_kernel(
-    Σ::DiagramExpr{WignerRep{0},SelfEnergyRole};
-    spectral=Quasiparticle(),
-    pinch::Symbol=:error,
-    resolved_only::Bool=false,
+function _compile_qp_sectors(
+    sectors::Vector{KineticSelfEnergy{ComplexRationals,Mixed,0,HomogeneousWignerContext}},
+    pinch::Union{Val{:error},Val{:regular}},
 )
-    eff_pinch = resolved_only ? :regular : pinch
-    sectors = _diagram_expr_to_kinetic_sectors(Σ)
-    isempty(sectors) &&
-        throw(ArgumentError("cannot build collision_kernel from empty SelfEnergy"))
-    if length(sectors) == 1
-        return _compile_single_kinetic_sector(sectors[1], spectral, eff_pinch)
-    end
-    # Multi-coupling sector compilation: compile each coupling sector and sum!
-    if eff_pinch === :all ||
-        !(spectral === nothing || spectral isa Quasiparticle || spectral === Quasiparticle)
-        throw(
-            ArgumentError(
-                "multi-coupling DiagramExpr collision compilation currently supports quasiparticle kernels (pinch=:error or :regular); select a single sector via Σ[g^2] for finite-width or pinch=:all",
-            ),
-        )
-    end
-    acc = _compile_qp_kinetic_sector(sectors[1], eff_pinch)
+    acc = _compile_qp_kinetic_sector(sectors[1], pinch)
     for i in 2:length(sectors)
-        acc = acc + _compile_qp_kinetic_sector(sectors[i], eff_pinch)
+        acc = acc + _compile_qp_kinetic_sector(sectors[i], pinch)
     end
     return acc
 end
 
-function collision_kernel(
-    Σ::DiagramExpr{WignerRep{O},SelfEnergyRole};
-    spectral=Quasiparticle(),
-    pinch::Symbol=:error,
-    resolved_only::Bool=false,
-) where {O}
+const _QPSpectralArg = Union{Nothing,Quasiparticle,Type{Quasiparticle}}
+const _FiniteWidthSpectralArg = Union{Type{<:AbstractSpectralModel},AbstractSpectralModel}
+
+function _compile_collision_sectors(
+    sectors::Vector{KineticSelfEnergy{ComplexRationals,Mixed,0,HomogeneousWignerContext}},
+    ::_QPSpectralArg,
+    ::Val{:error},
+)
+    return _compile_qp_sectors(sectors, Val(:error))
+end
+
+function _compile_collision_sectors(
+    sectors::Vector{KineticSelfEnergy{ComplexRationals,Mixed,0,HomogeneousWignerContext}},
+    ::_QPSpectralArg,
+    ::Val{:regular},
+)
+    return _compile_qp_sectors(sectors, Val(:regular))
+end
+
+function _compile_collision_sectors(
+    sectors::Vector{KineticSelfEnergy{ComplexRationals,Mixed,0,HomogeneousWignerContext}},
+    ::_QPSpectralArg,
+    ::Val{:all},
+)
+    length(sectors) == 1 || throw(
+        ArgumentError(
+            "multi-coupling DiagramExpr collision compilation currently supports quasiparticle kernels (pinch=:error or :regular); select a single sector via Σ[g^2] for finite-width or pinch=:all",
+        ),
+    )
+    return reduce_frequencies(spectral_dispersive(off_shell_collision(sectors[1])))
+end
+
+function _compile_collision_sectors(
+    sectors::Vector{KineticSelfEnergy{ComplexRationals,Mixed,0,HomogeneousWignerContext}},
+    ::_FiniteWidthSpectralArg,
+    ::Val{:error},
+)
+    length(sectors) == 1 || throw(
+        ArgumentError(
+            "multi-coupling DiagramExpr collision compilation currently supports quasiparticle kernels (pinch=:error or :regular); select a single sector via Σ[g^2] for finite-width or pinch=:all",
+        ),
+    )
+    return finite_width_frequency_collision(
+        spectral_dispersive(off_shell_collision(sectors[1]))
+    )
+end
+
+function _compile_collision_sectors(
+    ::Vector{KineticSelfEnergy{ComplexRationals,Mixed,0,HomogeneousWignerContext}},
+    spectral::_FiniteWidthSpectralArg,
+    ::Val{:regular},
+)
     return throw(
         ArgumentError(
-            "collision_kernel extracts the local strict-quasiparticle collision integral at WignerRep{0}; got WignerRep{$O}. For gradient order $O >= 1, evaluate inhomogeneous diagrams via `compile(Σ; G=...)` with `WignerJet{$O}` propagators and `kadanoff_baym_lhs`.",
+            "resolved_only=true / pinch=:regular is only supported for strict-quasiparticle kinetics, not spectral=$spectral",
         ),
     )
 end
 
-function collision_kernel(
-    Σ::DiagramExpr{MomentumRep,SelfEnergyRole};
-    spectral=Quasiparticle(),
-    pinch::Symbol=:error,
-    resolved_only::Bool=false,
+function _compile_collision_sectors(
+    ::Vector{KineticSelfEnergy{ComplexRationals,Mixed,0,HomogeneousWignerContext}},
+    spectral::_FiniteWidthSpectralArg,
+    ::Val{:all},
 )
-    return collision_kernel(
-        wigner_transform(Σ; gradient_order=Val(0));
-        spectral=spectral,
-        pinch=pinch,
-        resolved_only=resolved_only,
+    return throw(
+        ArgumentError(
+            "resolved_only=true / pinch=:all is only supported for strict-quasiparticle kinetics, not spectral=$spectral",
+        ),
     )
 end
 
-function collision_kernel(
-    Σ::DiagramExpr{CoordinateRep,SelfEnergyRole};
-    spectral=Quasiparticle(),
-    pinch::Symbol=:error,
-    resolved_only::Bool=false,
+function _compile_collision_sectors(
+    ::Vector{KineticSelfEnergy{ComplexRationals,Mixed,0,HomogeneousWignerContext}},
+    spectral,
+    ::Val,
 )
-    return collision_kernel(fourier_transform(Σ); spectral, pinch, resolved_only)
+    return throw(ArgumentError("unsupported spectral argument $(spectral)"))
 end
 
-function collision_kernel(
-    S::QExpr,
-    order::Union{Int,AbstractUnitRange{Int}};
-    target=nothing,
-    spectral=Quasiparticle(),
-    pinch::Symbol=:error,
-    resolved_only::Bool=false,
-    propagators::AbstractPropagatorRule=DefaultPropagatorRule(),
-    contour=nothing,
-    basis=nothing,
-    check_charge::Bool=true,
+function _collision_kernel_stable(
+    Σ::DiagramExpr{WignerRep{0},SelfEnergyRole}, spectral, pinch::Val
 )
-    Σ = self_energy(
-        S,
-        order;
-        target,
-        propagators,
-        contour,
-        basis,
-        physical=true,
-        representation=:momentum,
-        check_charge,
-    )
-    return collision_kernel(Σ; spectral, pinch, resolved_only)
-end
-
-function collision_kernel(
-    A::Action,
-    order::Union{Int,AbstractUnitRange{Int}};
-    target=nothing,
-    propagators::Union{Nothing,AbstractPropagatorRule}=nothing,
-    kwargs...,
-)
-    return collision_kernel(
-        A.S_int,
-        order;
-        target=_action_default_target(A, target),
-        propagators=_action_propagators(A, propagators),
-        kwargs...,
-    )
+    sectors = _diagram_expr_to_kinetic_sectors(Σ)
+    isempty(sectors) &&
+        throw(ArgumentError("cannot build collision_kernel from empty SelfEnergy"))
+    return _compile_collision_sectors(sectors, spectral, pinch)
 end
 
 #########################
@@ -869,49 +837,51 @@ function _project_with_grid(
         nbasis = length(basis)
         ext_idx = _external_basis_index(basis, external_wigner_momentum(sec))
         kin = kinematic_factor(sec)
-        # Integrate over Cartesian product of basis momenta on grid
-        for tup in Iterators.product(ntuple(_ -> eachindex(pts), nbasis)...)
-            basis_moms = ntuple(i -> D == 1 ? pts[tup[i]][1] : pts[tup[i]], nbasis)
+        # Integrate over Cartesian product of basis momenta on grid (zero runtime-splat odometer)
+        npts = length(pts)
+        idx_vec = ones(Int, nbasis)
+        basis_moms = Vector{D == 1 ? QT : NTuple{D,QT}}(undef, nbasis)
+        while true
             w_total = one(T)
-            for idx in tup
-                w_total *= wts[idx] * mf
+            @inbounds for b in 1:nbasis
+                k = idx_vec[b]
+                basis_moms[b] = D == 1 ? pts[k][1] : pts[k]
+                w_total *= wts[k] * mf
             end
             kval = evaluate_kinematic_factor(kin, basis_moms)
-            iszero(kval) && continue
-            lin_pt = integrand(basis_moms)
-            p_ext = basis_moms[ext_idx]
-            for (atom, response_coeff) in lin_pt
-                p_atom = evaluate_linear_momentum(atom.momentum, basis_moms)
-                for j in 1:m
-                    rj = modes[j].second(p_atom)
-                    iszero(rj) && continue
-                    for i in 1:m
-                        li = conj(modes[i].second(p_ext))
-                        val = w_total * kval * response_coeff * rj * li
-                        mat[i, j] += T <: Real ? convert(T, real(val)) : convert(T, val)
+            if !iszero(kval)
+                lin_pt = integrand(basis_moms)
+                p_ext = basis_moms[ext_idx]
+                for (atom, response_coeff) in lin_pt
+                    p_atom = evaluate_linear_momentum(atom.momentum, basis_moms)
+                    for j in 1:m
+                        rj = modes[j].second(p_atom)
+                        iszero(rj) && continue
+                        for i in 1:m
+                            li = conj(modes[i].second(p_ext))
+                            val = w_total * kval * response_coeff * rj * li
+                            mat[i, j] += T <: Real ? convert(T, real(val)) : convert(T, val)
+                        end
                     end
                 end
             end
+            pos = nbasis
+            while pos >= 1
+                idx_vec[pos] += 1
+                if idx_vec[pos] <= npts
+                    break
+                end
+                idx_vec[pos] = 1
+                pos -= 1
+            end
+            pos == 0 && break
         end
     end
     return ProjectedCollisionMatrix{T,typeof(labels),typeof(labels)}(labels, labels, mat)
 end
 
-function project(
-    kernel::LinearizedCollisionIntegrandKernel,
-    modes::Tuple{Vararg{Pair}};
-    grid::Union{Nothing,MomentumGrid}=nothing,
-    quadrature::Union{Nothing,MomentumGrid}=nothing,
-    value_type::Type{V}=Float64,
-) where {V<:Number}
-    eff_grid = grid === nothing ? quadrature : grid
-    eff_grid === nothing && throw(
-        ArgumentError(
-            "Galerkin pair projection of a LinearizedCollisionIntegrandKernel requires `grid=MomentumGrid(...)`",
-        ),
-    )
-    return _project_with_grid(kernel, modes, eff_grid, V)
-end
+# Note: `project(::LinearizedCollisionIntegrandKernel, ::Tuple{Vararg{Pair}}; ...)`
+# lives in `src/algebra/dynamic_bridges.jl` and delegates directly to `_project_with_grid`.
 
 #########################
 #  Unified collective_mode_poles for ResummedPropagator
@@ -957,11 +927,12 @@ end
     collective_mode_poles(W::ResummedPropagator; denominator, guesses, tol=1e-12, maxiter=64)
     collective_mode_poles(W::ResummedPropagator; G, loop_grid, guesses, ext=0.0, params=NamedTuple(), V_val=1.0, tol=1e-12, maxiter=64)
 
-Solve the collective-mode pole equation `det(denominator(Ω)) = 0` (e.g. `1 - V(q) Π^R(q, Ω) = 0`
-for an RPA propagator or `det(I - K Π(Ω)) = 0` for a matrix T-matrix / Bethe-Salpeter
-resummation) starting from complex frequency guesses `guesses`.
+Solve the collective-mode pole equation `det(denominator(Ω)) = 0` starting from complex
+frequency guesses `guesses`.
 
-Returns a vector of `CollectiveModePole`s sorted by frequency.
+Handles scalar RPA denominators `1 - V(q) Π^R(q, Ω) = 0` as well as matrix T-matrix and
+Bethe-Salpeter resummations `det(I - K Π(Ω)) = 0`. Returns a vector of `CollectiveModePole`s
+sorted by frequency.
 """
 function collective_mode_poles(
     W::ResummedPropagator;

@@ -91,7 +91,7 @@ rhs! = compile(Cg2; grid=kgrid, dispersion=k -> 0.5 * k^2, params=(g=0.5,), widt
 u0 = [exp(-0.5 * p[1]^2) for p in kgrid.points]
 du0 = rhs!(u0)
 Σ1 = self_energy(Sg, 1)
-(length(du0), occursin("eval_diagram", emit_code(Σ1)))
+(length(du0), occursin("eval_self_energy", emit_code(Σ1)))
 ```
 
 ```@docs

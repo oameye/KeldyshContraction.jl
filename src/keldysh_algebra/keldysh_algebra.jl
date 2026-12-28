@@ -14,6 +14,7 @@ struct FieldFamily{S<:Statistics}
     self_conjugate::Bool
     charge::Int
     kind::FieldKindTag.T
+    traits::FieldTraitFlags
 
     function FieldFamily{S}(
         name::Symbol,
@@ -22,13 +23,14 @@ struct FieldFamily{S<:Statistics}
         self_conjugate::Bool,
         charge::Int,
         kind::FieldKindTag.T=_default_field_kind_tag(stats, self_conjugate),
+        traits::FieldTraitFlags=_default_field_traits(kind),
     ) where {S<:Statistics}
         self_conjugate &&
             charge != 0 &&
             throw(
                 ArgumentError("real/self-conjugate fields must have charge 0, got $charge")
             )
-        return new{S}(name, indices, stats, self_conjugate, charge, kind)
+        return new{S}(name, indices, stats, self_conjugate, charge, kind, traits)
     end
 end
 
@@ -48,7 +50,7 @@ promote_statistics(::Type{<:Statistics}, ::Type{<:Statistics}) = Mixed
 promote_family(::Type{S}, f::FieldFamily{S}) where {S<:Statistics} = f
 function promote_family(::Type{Mixed}, f::FieldFamily{S}) where {S<:Statistics}
     return FieldFamily{Mixed}(
-        f.name, f.indices, f.stats, f.self_conjugate, f.charge, f.kind
+        f.name, f.indices, f.stats, f.self_conjugate, f.charge, f.kind, f.traits
     )
 end
 
@@ -69,8 +71,11 @@ function FieldFamily{S}(
     real::Bool=self_conjugate,
     charge::Int=(real ? 0 : 1),
     kind::FieldKindTag.T=_default_field_kind_tag(default_field_statistics(S), real),
+    traits::FieldTraitFlags=_default_field_traits(kind),
 ) where {S<:Statistics}
-    return FieldFamily{S}(name, indices, default_field_statistics(S), real, charge, kind)
+    return FieldFamily{S}(
+        name, indices, default_field_statistics(S), real, charge, kind, traits
+    )
 end
 function FieldFamily{S}(
     name::Symbol;
@@ -78,9 +83,10 @@ function FieldFamily{S}(
     real::Bool=self_conjugate,
     charge::Int=(real ? 0 : 1),
     kind::FieldKindTag.T=_default_field_kind_tag(default_field_statistics(S), real),
+    traits::FieldTraitFlags=_default_field_traits(kind),
 ) where {S<:Statistics}
     return FieldFamily{S}(
-        name, FieldIndices(), default_field_statistics(S), real, charge, kind
+        name, FieldIndices(), default_field_statistics(S), real, charge, kind, traits
     )
 end
 function FieldFamily(
@@ -91,14 +97,14 @@ function FieldFamily(
     real::Bool=self_conjugate,
     charge::Int=(real ? 0 : 1),
     kind::FieldKindTag.T=_default_field_kind_tag(default_field_statistics(S), real),
+    traits::FieldTraitFlags=_default_field_traits(kind),
 ) where {S<:Statistics}
-    return FieldFamily{S}(name, indices, default_field_statistics(S), real, charge, kind)
+    return FieldFamily{S}(
+        name, indices, default_field_statistics(S), real, charge, kind, traits
+    )
 end
 
 field_kind_tag(f::FieldFamily) = f.kind
-exchange_statistics(f::FieldFamily) = exchange_statistics(f.kind)
-causal_structure(f::FieldFamily) = causal_structure(f.kind)
-conjugation_structure(f::FieldFamily) = conjugation_structure(f.kind)
 
 function make_field_family(
     name::Symbol,
@@ -110,20 +116,21 @@ function make_field_family(
     is_real = conjugation_structure(K) isa RealConjugation
     S = is_ferm ? Fermion : Boson
     ch = charge === nothing ? (is_real ? 0 : 1) : charge
-    ktag = if causal_structure(K) isa StaticDisorderCausal
+    traits = _field_traits_from_kind(K)
+    ktag = if traits.causal == CAUSAL_STATIC_DISORDER
         FieldKindTag.QuenchedDisorder
-    elseif is_ferm && kms_statistics(K) isa PeriodicKMS
+    elseif is_ferm && traits.kms == KMS_PERIODIC
         FieldKindTag.Ghost
-    elseif is_ferm && kms_statistics(K) isa TwistedKMS
+    elseif is_ferm && traits.kms == KMS_TWISTED
         FieldKindTag.PopovFedotov
-    elseif !is_ferm && kms_statistics(K) isa ClassicalFDT
+    elseif !is_ferm && traits.kms == KMS_CLASSICAL_FDT
         FieldKindTag.MSR
     elseif is_ferm
         is_real ? FieldKindTag.Majorana : FieldKindTag.Fermion
     else
         is_real ? FieldKindTag.RealBoson : FieldKindTag.Boson
     end
-    return FieldFamily{S}(name, indices; real=is_real, charge=ch, kind=ktag)
+    return FieldFamily{S}(name, indices; real=is_real, charge=ch, kind=ktag, traits=traits)
 end
 
 function make_field_family(
@@ -218,7 +225,8 @@ function Base.isequal(a::FieldFamily{S}, b::FieldFamily{S}) where {S<:Statistics
            field_statistics(a) === field_statistics(b) &&
            is_self_conjugate(a) == is_self_conjugate(b) &&
            field_charge(a) == field_charge(b) &&
-           a.kind === b.kind
+           a.kind === b.kind &&
+           isequal(a.traits, b.traits)
 end
 Base.:(==)(a::FieldFamily{S}, b::FieldFamily{S}) where {S<:Statistics} = isequal(a, b)
 function Base.isless(a::FieldFamily{S}, b::FieldFamily{S}) where {S<:Statistics}
@@ -230,7 +238,8 @@ function Base.isless(a::FieldFamily{S}, b::FieldFamily{S}) where {S<:Statistics}
     is_self_conjugate(a) == is_self_conjugate(b) ||
         return is_self_conjugate(a) < is_self_conjugate(b)
     field_charge(a) == field_charge(b) || return field_charge(a) < field_charge(b)
-    return Int(a.kind) < Int(b.kind)
+    a.kind === b.kind || return Int(a.kind) < Int(b.kind)
+    return isless(a.traits, b.traits)
 end
 
 #########################
@@ -325,8 +334,10 @@ derivatives(f::Field) = derivative_axes(derivative_multiindex(f))
     partial(expr, axis::Symbol[, n::Integer=1])
 
 Return a field or field expression differentiated along coordinate `axis` (`:t`, `:x`, `:y`,
-or `:z`). On products and sums, `partial` applies the Leibniz product rule and linearity
-while preserving Grassmann ordering.
+or `:z`).
+
+On products and sums, `partial` applies the Leibniz product rule and linearity while
+preserving Grassmann ordering.
 
 # Examples
 
@@ -383,9 +394,10 @@ contour_integers(v::Vector{Field{S}}) where {S} = Int[Int(keldysh_index(x)) for 
 """
     bar(x)
 
-Toggle the path-integral orientation of a field, product, or sum. For [`Fermion`](@ref)
-fields this produces the independent barred Grassmann variable, not an operator adjoint.
-Self-conjugate fields satisfy `bar(φ) == φ`.
+Toggle the path-integral orientation of a field, product, or sum.
+
+For [`Fermion`](@ref) fields this produces the independent barred Grassmann variable, not an
+operator adjoint. Self-conjugate fields satisfy `bar(φ) == φ`.
 
 # Examples
 

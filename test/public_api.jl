@@ -128,12 +128,18 @@ const EXPECTED_QUALIFIED_PUBLIC = Set{Symbol}([
     :GrassmannExchange,
     :PeriodicKMS,
     :AntiperiodicKMS,
+    :TwistedKMS,
+    :ClassicalFDT,
+    :NoKMS,
     :DynamicalCausal,
     :StaticDisorderCausal,
+    :InstantaneousCausal,
     :RealConjugation,
     :ComplexConjugation,
     :AbstractContour,
     :AbstractContourBasis,
+    :Mat2,
+    :BasisNormalization,
     :BranchId,
     :BranchKind,
     :branches,
@@ -146,15 +152,30 @@ const EXPECTED_QUALIFIED_PUBLIC = Set{Symbol}([
     :barred_rotation_matrix,
     :basis_normalization,
     :AbstractIndexSpace,
+    :IndexSpace,
+    :MetricKind,
+    :IndexVariance,
     :space_name,
     :space_dim,
+    :metric_kind,
+    :index_variance,
     :SymIndex,
+    :AbstractTensor,
     :TensorAtom,
+    :TensorExpr,
     :AbstractTensorRule,
+    :apply_tensor_rule!,
+    :ContractionContext,
+    :fresh_index!,
+    :DEFAULT_TENSOR_RULES,
     :AbstractPropagatorRule,
     :can_contract,
     :propagator_spec,
     :edge_index_tensor,
+    :Orientation,
+    :FieldStatistics,
+    :FieldFamily,
+    :FieldKindTag,
     :FieldSpec,
     :PropagatorLineSpec,
     :LineRole,
@@ -184,7 +205,7 @@ const EXPECTED_QUALIFIED_PUBLIC = Set{Symbol}([
 
     # Hard quantitative caps preventing future API bloat
     @test length(exported) <= 60
-    @test length(all_public) <= 165
+    @test length(all_public) <= 185
     @test exported == EXPECTED_EXPORTS
     @test qualified_public == EXPECTED_QUALIFIED_PUBLIC
 

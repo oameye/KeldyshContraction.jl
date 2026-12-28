@@ -29,13 +29,15 @@ Transform a coordinate- or momentum-space [`DiagramExpr`](@ref) to Wigner repres
     component(x, which::Symbol)
     component(block::ContourBlock, b1::BranchId, b2::BranchId)
 
-Select a semantic component from any multi-component Keldysh object:
+Select a semantic component from any multi-component Keldysh object.
+
+Supported targets:
 - Two-point [`DiagramExpr`](@ref): `:R`/`:retarded`, `:A`/`:advanced`, `:K`/`:keldysh`,
   `:lesser`, `:greater`, `:M`/`:matsubara`, `:rm`/`:right_mixing`, `:lm`/`:left_mixing`.
 - [`ContourBlock`](@ref): `:R`, `:A`, `:K`, `:lesser`, `:greater`, `:matsubara`,
   `:right_mixing`, `:left_mixing`, or a pair of [`BranchId`](@ref) branches (`Forward`,
   `Backward`, `Matsubara`).
-- `NambuSelfEnergy`: `:normal`, `:anomalous`, `:anomalous_bar`, `:normal_transpose`.
+- [`NambuSelfEnergy`](@ref): `:normal`, `:anomalous`, `:anomalous_bar`, `:normal_transpose`.
 - Affine collision containers: `:offset` or `:distribution`.
 - Finite-width linearizations: `:total`, `:occupation`, or `:spectral`.
 """
@@ -74,9 +76,11 @@ end
 """
     evaluate(x, args...; kwargs...)
 
-Evaluate a symbolic momentum, kinematic polynomial, occupation polynomial, linearized
-collision kernel, spectral self-energy kernel, [`Lorentzian`](@ref) spectral model, or
-finite-width collision expression at supplied numerical or symbolic data.
+Evaluate a symbolic momentum, occupation polynomial, linearized collision kernel,
+[`Lorentzian`](@ref) spectral model, or finite-width collision expression.
+
+Supports numerical or symbolic inputs as well as custom [`BackgroundStyle`](@ref) and
+[`AbstractSpectralModel`](@ref) extensions.
 """
 evaluate(m::LinearMomentum, basis_momenta) = evaluate_linear_momentum(m, basis_momenta)
 function evaluate(poly::MomentumPolynomial, basis_momenta)
@@ -132,9 +136,11 @@ evaluate(data::LorentzianSpectralData, ω::Real) = lorentzian_spectral_value(dat
     linearize(projection[, bg])
     linearize(fw::FiniteWidthFrequencyCollision, model::Lorentzian, bg; response=nothing, ω=nothing)
 
-Linearize an occupation polynomial, [`CollisionKernel`](@ref), collision moment projection,
-or finite-width collision expression around a background state `bg` (any object implementing
-[`BackgroundStyle`](@ref), including a plain `Number`, `Dict`, `Function`, or custom type).
+Linearize an occupation polynomial, [`CollisionKernel`](@ref), moment projection, or
+finite-width collision expression around a background `bg`.
+
+Accepts any object implementing [`BackgroundStyle`](@ref), including a plain `Number`,
+`Dict`, `Function`, or custom distribution type.
 """
 linearize(poly::OccupationPolynomial) = occupation_linearization(poly)
 linearize(kernel::CollisionKernel) = linearize_collision_kernel(kernel)
@@ -308,29 +314,201 @@ function project(
 end
 
 #########################
+#  Block-Syntax Macro Methods (`@params begin ... end`, `@dims begin ... end`)
+#########################
+
+function _expand_params_decl(p)
+    if p isa Symbol
+        return :($(esc(p)) = param_var($(QuoteNode(p)); complex=false)), esc(p)
+    elseif p isa Expr && p.head === :(::) && length(p.args) == 2
+        pname, ptype = p.args
+        pname isa Symbol ||
+            throw(ArgumentError("@params name must be a symbol, got $pname"))
+        is_c = if ptype === :Complex
+            true
+        elseif ptype === :Real
+            false
+        else
+            throw(ArgumentError("@params type annotation must be Real or Complex, got $ptype"))
+        end
+        return :($(esc(pname)) = param_var($(QuoteNode(pname)); complex=$is_c)), esc(pname)
+    else
+        throw(ArgumentError("invalid @params declaration: $p"))
+    end
+end
+
+macro params(arg::Expr)
+    raw = if arg.head === :block
+        filter(x -> !(x isa LineNumberNode), arg.args)
+    else
+        Any[arg]
+    end
+    pairs = map(_expand_params_decl, raw)
+    defs = map(first, pairs)
+    names = map(last, pairs)
+    return Expr(:block, defs..., :(tuple($(names...))))
+end
+
+macro dims(arg::Expr)
+    raw = if arg.head === :block
+        filter(x -> !(x isa LineNumberNode), arg.args)
+    else
+        throw(ArgumentError("@dims expects bare variable symbols, got $arg"))
+    end
+    defs = map(raw) do s
+        s isa Symbol || throw(ArgumentError("@dims expects bare variable symbols, got $s"))
+        return :($(esc(s)) = dim_var($(QuoteNode(s))))
+    end
+    names = map(esc, raw)
+    return Expr(:block, defs..., :(tuple($(names...))))
+end
+
+#########################
 #  Public CAS Protocol Docstrings
 #########################
 
-@doc "Forward real-time contour branch tag (`fold=1, slot=+1`)." Forward
-@doc "Backward real-time contour branch tag (`fold=1, slot=-1`)." Backward
-@doc "Vertical imaginary-time Matsubara branch tag (`fold=0, slot=0`)." Matsubara
-@doc "Self-conjugate real bosonic field kind (`Boson(real=true)`)." RealBoson
-@doc "Self-conjugate Majorana fermionic field kind (`Fermion(real=true)`)." Majorana
-@doc "Faddeev-Popov ghost field kind (Grassmann exchange with periodic KMS)." Ghost
-@doc "Quenched disorder auxiliary field kind (static, elastic `ω_q = 0`)." QuenchedDisorder
-@doc "Martin-Siggia-Rose classical stochastic response field kind." MSRField
-@doc "Popov-Fedotov auxiliary spin fermion field kind (twisted KMS)." PopovFedotov
-@doc "Return the exchange statistics trait (`CommutingExchange` or `GrassmannExchange`) of a field kind or family." exchange_statistics
-@doc "Return the KMS thermal periodicity trait of a field kind or family." kms_statistics
-@doc "Return the causal propagator structure trait of a field kind or family." causal_structure
-@doc "Return the field conjugation trait (`ComplexConjugation` or `RealConjugation`) of a field kind or family." conjugation_structure
-@doc "Return the tuple of [`BranchId`](@ref) branches belonging to an [`AbstractContour`](@ref)." branches
-@doc "Return the contour integration sign (`+1`, `-1`, `-im`) of branch `b` on contour `c`." branch_sign
-@doc "Return the contour ordering sign (`-1`, `0`, `+1`) between branches `b1` and `b2` on contour `c`." contour_order
-@doc "Return the exact 2x2 unbarred field rotation matrix `U_B` for `(contour, basis, is_fermion, is_real)`." unbarred_rotation_matrix
-@doc "Return the exact 2x2 barred field rotation matrix `Ū_B` for `(contour, basis, is_fermion, is_real)`." barred_rotation_matrix
-@doc "Auto-derive exact `BasisNormalization` factors (`gk_scale`, `gr_scale`, `ga_scale`, `sigmak_to_phys`) from `(U_B, Ū_B)`." basis_normalization
-@doc "Enum module classifying contour branch kinds (`Unbranched`, `Contour`, `Rotated`, `Imaginary`)." BranchKind
-@doc "Enum module classifying directed propagator causality (`NonCausal`, `Forward`, `Backward`)." CausalDirection
-@doc "Enum module classifying internal propagator lines (`Bare`, `Full`, `Resummed`, `Kernel`, `Disorder`, `Custom`)." LineRole
-@doc "Functional differentiation operator on `DiagramExpr`, `QExpr`, and `Action` (for example `δ(Γ2, G(ϕ))` or `δ(Σ, A; mode=:partial)`)." δ
+@doc """
+    Forward
+
+Forward real-time contour branch tag (`fold=1, slot=+1`).
+""" Forward
+@doc """
+    Backward
+
+Backward real-time contour branch tag (`fold=1, slot=-1`).
+""" Backward
+@doc """
+    Matsubara
+
+Vertical imaginary-time Matsubara branch tag (`fold=0, slot=0`).
+""" Matsubara
+@doc """
+    RealBoson
+
+Self-conjugate real bosonic field kind (`Boson(real=true)`).
+""" RealBoson
+@doc """
+    Majorana
+
+Self-conjugate Majorana fermionic field kind (`Fermion(real=true)`).
+""" Majorana
+@doc """
+    Ghost
+
+Faddeev-Popov ghost field kind (Grassmann exchange with periodic KMS).
+""" Ghost
+@doc """
+    QuenchedDisorder
+
+Quenched disorder auxiliary field kind (static, elastic `ω_q = 0`).
+""" QuenchedDisorder
+@doc """
+    MSRField
+
+Martin-Siggia-Rose classical stochastic response field kind.
+""" MSRField
+@doc """
+    PopovFedotov
+
+Popov-Fedotov auxiliary spin fermion field kind (twisted KMS).
+""" PopovFedotov
+@doc """
+    exchange_statistics(x)
+
+Return the exchange statistics trait (`CommutingExchange` or `GrassmannExchange`) of a field kind or family.
+""" exchange_statistics
+@doc """
+    kms_statistics(x)
+
+Return the KMS thermal periodicity trait of a field kind or family.
+""" kms_statistics
+@doc """
+    causal_structure(x)
+
+Return the causal propagator structure trait of a field kind or family.
+""" causal_structure
+@doc """
+    conjugation_structure(x)
+
+Return the field conjugation trait (`ComplexConjugation` or `RealConjugation`) of a field kind or family.
+""" conjugation_structure
+@doc """
+    branches(c::AbstractContour)
+
+Return the tuple of [`BranchId`](@ref) branches belonging to an [`AbstractContour`](@ref).
+""" branches
+@doc """
+    branch_sign(c::AbstractContour, b::BranchId)
+
+Return the contour integration sign (`+1`, `-1`, `-im`) of branch `b` on contour `c`.
+""" branch_sign
+@doc """
+    contour_order(c::AbstractContour, b1::BranchId, b2::BranchId)
+
+Return the contour ordering sign (`-1`, `0`, `+1`) between branches `b1` and `b2` on contour `c`.
+""" contour_order
+@doc """
+    unbarred_rotation_matrix(contour, basis, is_fermion::Bool, is_real::Bool)
+
+Return the exact 2x2 unbarred field rotation matrix `U_B` for `(contour, basis, is_fermion, is_real)`.
+""" unbarred_rotation_matrix
+@doc """
+    barred_rotation_matrix(contour, basis, is_fermion::Bool, is_real::Bool)
+
+Return the exact 2x2 barred field rotation matrix `Ū_B` for `(contour, basis, is_fermion, is_real)`.
+""" barred_rotation_matrix
+@doc """
+    basis_normalization(contour, basis; is_fermion=false, is_real=false)
+
+Auto-derive exact [`BasisNormalization`](@ref) factors (`gk_scale`, `gr_scale`, `ga_scale`, `sigmak_to_phys`) from `(U_B, Ū_B)`.
+""" basis_normalization
+@doc """
+    BranchKind
+
+Enum module classifying contour branch kinds (`Unbranched`, `Contour`, `Rotated`, `Imaginary`).
+""" BranchKind
+@doc """
+    CausalDirection
+
+Enum module classifying directed propagator causality (`NonCausal`, `Forward`, `Backward`).
+""" CausalDirection
+@doc """
+    LineRole
+
+Enum module classifying internal propagator lines (`Bare`, `Full`, `Resummed`, `Kernel`, `Disorder`, `Custom`).
+""" LineRole
+@doc """
+    Orientation
+
+Enum module classifying path-integral field orientation (`Unbarred`, `Barred`).
+""" Orientation
+@doc """
+    FieldStatistics
+
+Enum module classifying quantum field exchange statistics (`Bosonic`, `Fermionic`).
+""" FieldStatistics
+@doc """
+    FieldKindTag
+
+Enum module tagging built-in field species (`Boson`, `RealBoson`, `Fermion`, `Majorana`, `Ghost`, `QuenchedDisorder`, `MSR`, `PopovFedotov`).
+""" FieldKindTag
+@doc """
+    MetricKind
+
+Enum module classifying metric signatures on an [`IndexSpace`](@ref) (`None`, `Euclidean`, `MinkowskiMostlyMinus`, `MinkowskiMostlyPlus`, `Symplectic`).
+""" MetricKind
+@doc """
+    IndexVariance
+
+Enum module classifying covariant/contravariant variance on a [`SymIndex`](@ref) (`SelfDual`, `Lower`, `Upper`).
+""" IndexVariance
+@doc """
+    apply_tensor_rule!(rule::AbstractTensorRule, worklist, atoms, coeff, ctx::ContractionContext) -> Bool
+
+Attempt to apply tensor contraction `rule` to monomial `(atoms, coeff)`, pushing reduced terms onto `worklist`.
+""" apply_tensor_rule!
+@doc """
+    δ(expr, target; mode=:total)
+
+Functional differentiation operator on [`DiagramExpr`](@ref), [`QExpr`](@ref), and [`Action`](@ref).
+""" δ

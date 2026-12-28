@@ -783,6 +783,8 @@ function Base.hash(e::LoopQuotientedExpression{C,S,G}, h::UInt) where {C,S,G}
 end
 
 """
+    CollisionKernel
+
 Canonical regular quasiparticle phase-space kernel after the physical dummy-loop quotient.
 
 Only regular strict-QP terms enter this representation. Dependent-shell, unresolved causal, and
@@ -1014,30 +1016,7 @@ function quotient_momenta(
     )
 end
 
-"""
-    collision_kernel(S::QExpr, order; target=nothing, spectral=Quasiparticle(), pinch=:error)
-    collision_kernel(A::Action, order; target=nothing, spectral=Quasiparticle(), pinch=:error)
-    collision_kernel(Σ::DiagramExpr; spectral=Quasiparticle(), pinch=:error)
-
-Compile a perturbative action, [`DiagramExpr`](@ref) self-energy, or intermediate kinetic
-expression to a canonical strict-quasiparticle [`CollisionKernel`](@ref).
-
-Throws an error if genuine causal-frequency pinches or unresolved finite-Trotter states remain;
-pass `pinch=:regular` (or `resolved_only=true`) to discard unresolved branches explicitly.
-
-# Examples
-
-```jldoctest
-julia> @qfields ϕ::Boson; @params g;
-
-julia> S = keldysh_action((g // 2) * bar(ϕ)^2 * ϕ^2);
-
-julia> length(collision_kernel(S, 2))
-1
-```
-
-See also [`CollisionKernel`](@ref), [Quantum kinetic theory](@ref kinetics-theory).
-"""
+"""Construct a canonical [`CollisionKernel`](@ref) from a loop-quotiented occupation expression."""
 function collision_kernel(
     expression::LoopQuotientedExpression{C,S,G,Ctx}
 ) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}

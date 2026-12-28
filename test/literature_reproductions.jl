@@ -1,5 +1,6 @@
 using Test
 using LinearAlgebra
+using ForwardDiff
 using KeldyshContraction
 import KeldyshContraction as KC
 using KeldyshContraction:
@@ -353,6 +354,10 @@ using KeldyshContraction:
         du_deph = cc_deph(n_test, (γ_deph=0.3,))
         @test maximum(abs, du_deph) > 1e-6
         @test abs(sum(du_deph)) < 1e-12 * maximum(abs, du_deph)
+        # Uniform occupation distribution is an exact steady state of number-conserving dephasing
+        n_unif = fill(0.45, length(kgrid.points))
+        du_unif = cc_deph(n_unif, (γ_deph=0.3,))
+        @test maximum(abs, du_unif) < 1e-14
     end
 
     @testset "5. Bogoliubov (1947), Beliaev (1958) & Multi-Species Hubbard 2PI / Skeleton Expansion" begin
@@ -504,32 +509,50 @@ using KeldyshContraction:
         Σ2_w1 = wigner_transform(Σ2_mom; gradient_order=Val(1))
         @test Σ2_w1 isa KC.DiagramExpr{KC.WignerRep{1},KC.SelfEnergyRole}
 
-        # Exact analytic propagator G(ω) with exact derivative dG/dω:
-        # Verify WignerRep{1} `dp` matches exact central finite difference ∂Σ/∂ω_ext via chain rule!
-        G_val(comp, ω) =
+        # Exact analytic propagator G(X, ω) with exact derivatives ∂_X G and ∂_ω G:
+        # Verify WignerRep{1} `dX` AND `dp` both match central finite differences via chain rule!
+        G_val_X(comp, X, ω) = begin
+            mX = 0.5 + 0.25 * X
             if comp === :R
-                1.0 / (ω + 0.5im)
+                return 1.0 / (ω + im * mX)
             elseif comp === :A
-                1.0 / (ω - 0.5im)
+                return 1.0 / (ω - im * mX)
             else
-                -1.0im / (ω^2 + 0.25)
+                return -2.0im * mX / (ω^2 + mX^2)
             end
-        dG_dω(comp, ω) =
-            if comp === :R
-                -1.0 / (ω + 0.5im)^2
-            elseif comp === :A
-                -1.0 / (ω - 0.5im)^2
-            else
-                2.0im * ω / (ω^2 + 0.25)^2
-            end
-
-        G_w0 = (comp, _fam, p) -> G_val(comp, p[1])
-        G_w1 = (comp, _fam, p) -> begin
-            ω = p[1]
-            v = G_val(comp, ω)
-            return WignerJet(v, (0.2 * v,), (dG_dω(comp, ω),))
         end
-        plan_w0 = compile(Σ2_mom; G=G_w0, component=:R)
+        dG_dX(comp, X, ω) = begin
+            mX = 0.5 + 0.25 * X
+            dm = 0.25
+            if comp === :R
+                return -im * dm / (ω + im * mX)^2
+            elseif comp === :A
+                return im * dm / (ω - im * mX)^2
+            else
+                return -2.0im * dm * (ω^2 - mX^2) / (ω^2 + mX^2)^2
+            end
+        end
+        dG_dω(comp, X, ω) = begin
+            mX = 0.5 + 0.25 * X
+            if comp === :R
+                return -1.0 / (ω + im * mX)^2
+            elseif comp === :A
+                return -1.0 / (ω - im * mX)^2
+            else
+                return 4.0im * mX * ω / (ω^2 + mX^2)^2
+            end
+        end
+
+        X0 = 0.4
+        G_w0_at(X) = (comp, _fam, p) -> G_val_X(comp, X, p[1])
+        G_w1 =
+            (comp, _fam, p) -> begin
+                ω = p[1]
+                return WignerJet(
+                    G_val_X(comp, X0, ω), (dG_dX(comp, X0, ω),), (dG_dω(comp, X0, ω),)
+                )
+            end
+        plan_w0 = compile(Σ2_mom; G=G_w0_at(X0), component=:R)
         plan_w1 = compile(Σ2_w1; G=G_w1, component=:R)
 
         res_w1 = plan_w1([0.3, -0.4], [0.7, 1.0])
@@ -537,9 +560,91 @@ using KeldyshContraction:
         fd_dp =
             (plan_w0([0.3, -0.4], [0.7 + h, 1.0]) - plan_w0([0.3, -0.4], [0.7 - h, 1.0])) /
             (2 * h)
+        plan_w0_p = compile(Σ2_mom; G=G_w0_at(X0 + h), component=:R)
+        plan_w0_m = compile(Σ2_mom; G=G_w0_at(X0 - h), component=:R)
+        fd_dX =
+            (plan_w0_p([0.3, -0.4], [0.7, 1.0]) - plan_w0_m([0.3, -0.4], [0.7, 1.0])) /
+            (2 * h)
         @test res_w1 isa WignerJet{1}
         @test isapprox(res_w1.value, plan_w0([0.3, -0.4], [0.7, 1.0]); rtol=1e-12)
         @test isapprox(res_w1.dp[1], fd_dp; rtol=1e-6)
+        @test isapprox(res_w1.dX[1], fd_dX; rtol=1e-6)
+
+        # 1-loop complex boson propagator WignerRep{1} :K matches i*(G^R ⋆ T ⋆ G^K + G^K ⋆ T ⋆ G^A)
+        # and is strictly anti-Hermitian (|real| < 1e-12)!
+        @qfields ψ_w::Boson
+        @params g_w::Real
+        S_w = keldysh_action(-(g_w / 2) * bar(ψ_w)^2 * ψ_w^2)
+        P1_w1 = wigner_transform(propagator(S_w, 1); gradient_order=Val(1))
+        plan_p1_K = compile(P1_w1; G=G_w1, component=:K)
+        q_w, l_w, g_val = 0.7, 0.3, 0.8
+        res_p1_K = plan_p1_K([l_w], (q=q_w, g_w=g_val))
+        # Exact tadpole jet T(X) = +g_w * G^K(X, l) (independent of external momentum q)
+        G_R_j = G_w1(:R, ψ_w, (q_w,))
+        G_A_j = G_w1(:A, ψ_w, (q_w,))
+        G_K_j = G_w1(:K, ψ_w, (q_w,))
+        G_K_l = G_w1(:K, ψ_w, (l_w,))
+        T_j = WignerJet(g_val * G_K_l.value, (g_val * G_K_l.dX[1],), (0.0 + 0.0im,))
+        # Order-1 Moyal triple product A ⋆ B ⋆ C = A*B*C + (i/2)({A,B}*C + {A*B,C})
+        # Wait: exact WignerJet star composition at order 1:
+        star1_val(A, B, C) = begin
+            # (A ⋆ B) has value A*B + (i/2){A,B}, and its 1st-order derivatives are ∂(A*B)
+            AB = A * B
+            val_AB = moyal_star(A, B; order=Val(1))
+            AB_j = WignerJet(val_AB, AB.dX, AB.dp)
+            return moyal_star(AB_j, C; order=Val(1))
+        end
+        expected_p1_K = im * (star1_val(G_R_j, T_j, G_K_j) + star1_val(G_K_j, T_j, G_A_j))
+        @test isapprox(res_p1_K.value, expected_p1_K; rtol=1e-12)
+        @test abs(real(res_p1_K.value)) < 1e-12
+
+        # Exact order-2 Moyal star associativity |(A ⋆ B) ⋆ C - A ⋆ (B ⋆ C)| < 1e-13
+        # For any three quadratic polynomials in 2D phase space (X1, X2, p1, p2),
+        # order-2 Moyal star is exact to all orders, so associativity holds to machine precision!
+        function _jet2_2d(f, X, p)
+            z0 = vcat(collect(X), collect(p))
+            val = f(z0)
+            g_re = ForwardDiff.gradient(z -> real(f(z)), z0)
+            g_im = ForwardDiff.gradient(z -> imag(f(z)), z0)
+            g = Complex.(g_re, g_im)
+            H_re = ForwardDiff.hessian(z -> real(f(z)), z0)
+            H_im = ForwardDiff.hessian(z -> imag(f(z)), z0)
+            H = Complex.(H_re, H_im)
+            return WignerJet(
+                val, (g[1], g[2]), (g[3], g[4]), H[1:2, 1:2], H[1:2, 3:4], H[3:4, 3:4]
+            )
+        end
+        polyA(z) =
+            (1.2 + 0.3im) + 0.5 * z[1] - 0.4 * z[2] + 0.7 * z[3] - 0.2 * z[4] +
+            0.3 * z[1]^2 - 0.25 * z[1] * z[4] +
+            0.4 * z[2] * z[3] +
+            0.15 * z[3]^2
+        polyB(z) =
+            (0.8 - 0.5im) - 0.3 * z[1] + 0.6 * z[2] - 0.1 * z[3] +
+            0.5 * z[4] +
+            0.2 * z[2]^2 +
+            0.35 * z[1] * z[3] - 0.18 * z[2] * z[4] + 0.22 * z[4]^2
+        polyC(z) =
+            (-0.6 + 0.4im) + 0.4 * z[1] + 0.2 * z[2] + 0.3 * z[3] - 0.6 * z[4] -
+            0.15 * z[1] * z[2] + 0.28 * z[1] * z[4] - 0.33 * z[3] * z[4] + 0.19 * z[1]^2
+        star2_fn(f, g) =
+            z -> moyal_star(
+                _jet2_2d(f, (z[1], z[2]), (z[3], z[4])),
+                _jet2_2d(g, (z[1], z[2]), (z[3], z[4]));
+                order=Val(2),
+            )
+        X_pt, p_pt = (0.3, -0.5), (0.7, 0.2)
+        lhs_assoc = moyal_star(
+            _jet2_2d(star2_fn(polyA, polyB), X_pt, p_pt),
+            _jet2_2d(polyC, X_pt, p_pt);
+            order=Val(2),
+        )
+        rhs_assoc = moyal_star(
+            _jet2_2d(polyA, X_pt, p_pt),
+            _jet2_2d(star2_fn(polyB, polyC), X_pt, p_pt);
+            order=Val(2),
+        )
+        @test abs(lhs_assoc - rhs_assoc) < 1e-13
 
         # QuenchedDisorder basis invariance: V_imp^+ = V_imp^- = V_imp^c (no spurious √2 factor!)
         @qfields V_imp::KC.QuenchedDisorder c_imp::Fermion

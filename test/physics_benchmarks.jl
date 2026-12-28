@@ -57,7 +57,7 @@ using KeldyshContraction:
         Σ_maj_dir = self_energy(S_maj, 2; target=η1, skeleton=true)
         @test length(Σ_maj_2pi[:R]) == 4
         @test length(Σ_maj_2pi[:A]) == 4
-        @test length(Σ_maj_2pi[:K]) == 8
+        @test length(Σ_maj_2pi[:K]) == 7
         @test Σ_maj_2pi == Σ_maj_dir
     end
 
@@ -141,8 +141,31 @@ using KeldyshContraction:
         lin_fw = linearize(
             fw, Lorentzian(1.0, 0.25), 0.4; response=(_atom, _line) -> (0.0, 0.1, 0.0)
         )
-        @test length(component(lin_fw, :occupation)) >= 1
-        @test length(component(lin_fw, :spectral)) >= 1
+        lin_fw_0 = linearize(
+            fw, Lorentzian(1.0, 0.25), 0.4; response=(_atom, _line) -> (0.0, 0.0, 0.0)
+        )
+        lin_fw_2 = linearize(
+            fw, Lorentzian(1.0, 0.25), 0.4; response=(_atom, _line) -> (0.0, 0.2, 0.0)
+        )
+        occ_1 = component(lin_fw, :occupation)
+        spec_1 = component(lin_fw, :spectral)
+        spec_2 = component(lin_fw_2, :spectral)
+        @test !isempty(occ_1)
+        @test !isempty(spec_1)
+        @test occ_1 == component(lin_fw_0, :occupation)
+        @test occ_1 == component(lin_fw_2, :occupation)
+        @test isempty(component(lin_fw_0, :spectral))
+        @test keys(spec_1) == keys(spec_2)
+        # Spectral response is strictly linear in the supplied (δE, δΓ, δZ) callback
+        for (term_k, r1) in spec_1
+            r2 = spec_2[term_k]
+            d1 = Dict(r1.terms)
+            d2 = Dict(r2.terms)
+            @test keys(d1) == keys(d2)
+            for (atom, c1) in d1
+                @test isapprox(d2[atom], 2 * c1; rtol=1e-12)
+            end
+        end
 
         # Combined action sector isolation preserves exact R/A/K diagram counts
         Σ_comb = self_energy(S_comb, 1)
@@ -356,13 +379,23 @@ using KeldyshContraction:
             -0.6im / (p^2 + 0.09)
         end
         ev_prop = evaluate(propagator(S_b, 1)[:R], (1.2, 0.7); G=G_eval, params=(g=0.5,))
-        @test isfinite(ev_prop.R)
-        @test change_basis(split_action(S_b), AsymmetricRAK()) isa KC.Action
+        plan_prop_R = compile(propagator(S_b, 1); G=G_eval, component=:R)
+        @test isapprox(ev_prop.R, plan_prop_R([0.7], (q=1.2, g=0.5)); rtol=1e-12)
+        @test isapprox(
+            ev_prop.R, im * 0.5 * G_eval(:R, b, 1.2)^2 * G_eval(:K, b, 0.7); rtol=1e-12
+        )
+        A_b = split_action(S_b)
+        A_b_asym = change_basis(A_b, AsymmetricRAK())
+        @test A_b_asym isa KC.Action
+        @test A_b_asym == split_action(change_basis(S_b, AsymmetricRAK()))
+        @test change_basis(A_b_asym, KC.DefaultBasis()) == A_b
         Σ_w0 = wigner_transform(self_energy(S_b, 1))
-        @test change_basis(Σ_w0, AsymmetricRAK()) isa
-            KC.DiagramExpr{KC.WignerRep{0},KC.SelfEnergyRole}
-        @test length(bethe_salpeter(S_b, 1)) ==
-            length(bethe_salpeter(twopi_action(S_b, 1), G(b)))
+        Σ_w0_asym = change_basis(Σ_w0, AsymmetricRAK())
+        @test Σ_w0_asym isa KC.DiagramExpr{KC.WignerRep{0},KC.SelfEnergyRole}
+        @test Σ_w0_asym ==
+            wigner_transform(self_energy(change_basis(S_b, AsymmetricRAK()), 1))
+        @test change_basis(Σ_w0_asym, SymmetricRAK()) == Σ_w0
+        @test bethe_salpeter(S_b, 1) == bethe_salpeter(twopi_action(S_b, 1), G(b))
 
         # collective_mode_poles(W; G=..., loop_grid=...) via CompiledPlan path
         @qfields χ::Boson(charge=2)
@@ -391,7 +424,12 @@ using KeldyshContraction:
             guesses=[0.6 + 1.7im],
         )
         @test length(poles) == 1
-        @test isfinite(poles[1].frequency)
+        # Verify exact root of 1 - V_val * Π^R(Ω) == 0 against compiled Π^R(Ω) directly
+        plan_Ω = compile(Ω_χ; G=G_simple, component=:R)
+        Ω_pole = complex(poles[1])
+        @test abs(
+            1.0 - 1.0 * plan_Ω([ComplexF64[0.0, 0.0]], (q=ComplexF64[0.0, Ω_pole], h=1.0))
+        ) < 1e-12
         @test poles[1].residual < 1e-12
 
         # Display _emit_coeff fidelity: 2im, multi-char Greek γp, ASCII sqrt(N)

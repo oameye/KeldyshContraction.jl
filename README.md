@@ -57,6 +57,6 @@ render(C_scat, :typst)
 
 ## Documentation
 
-The documentation is organized into a concise [theory introduction](https://oameye.github.io/KeldyshContraction.jl/dev/theory/keldysh/), a task-oriented [manual](https://oameye.github.io/KeldyshContraction.jl/dev/manual/fields_and_actions/), and eight worked literature examples covering bosonic and fermionic transport, viscous lossy fluids, O(N) $\phi^4$ thermalization, Yukawa/Migdal-Eliashberg RPA, 2PI BEC/BCS condensates, large-N nonlocal interactions, and Konstantinov-Perel Matsubara contours.
+The documentation is organized into a concise [theory introduction](https://oameye.github.io/KeldyshContraction.jl/dev/theory/keldysh/), a task-oriented [manual](https://oameye.github.io/KeldyshContraction.jl/dev/manual/fields_and_actions/), and eight worked literature examples covering bosonic and fermionic transport, viscous lossy fluids, O(N) $\phi^4$ thermalization, Yukawa/Migdal-Eliashberg RPA, 2PI BEC condensates, large-N nonlocal interactions, and Konstantinov-Perel Matsubara contours.
 
 The core Keldysh conventions build on [`SciPost Phys. Core 8, 014 (2025)`](https://doi.org/10.21468/SciPostPhysCore.8.1.014).

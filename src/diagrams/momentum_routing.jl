@@ -291,12 +291,12 @@ function _strip_and_route_derivatives(
             e.index_spaces,
         ) for e in g.edges
     ]
-    stripped_g, site_perm = _canonicalize_graph_with_perm(
+    stripped_g, site_perm, canon_sgn = _canonicalize_graph_with_perm_signed(
         Int(g.n_vertices), Int(g.n_sites), raw_legs, raw_edges, g.skeleton
     )
     flow = route_graph_momenta(stripped_g)
 
-    poly = _kinematic_identity()
+    poly = canon_sgn == Int8(1) ? _kinematic_identity() : -_kinematic_identity()
     used_stripped = fill(false, length(stripped_g.edges))
     for e in g.edges
         u = UInt16(site_perm[Int(e.src_site)])
@@ -362,10 +362,11 @@ end
     fourier_transform(d::DiagramExpr{CoordinateRep, Role}) -> DiagramExpr{MomentumRep, Role}
     fourier_transform(d::DiagramExpr{MomentumRep, Role}) -> DiagramExpr{MomentumRep, Role}
 
-Transform a coordinate-space [`DiagramExpr`](@ref) to momentum space by solving exact
-site-level momentum and frequency conservation (including static disorder and bilocal kernels)
-and lowering all coordinate derivatives into exact momentum polynomials. On a `MomentumRep`
-diagram, returns `d` unchanged.
+Transform a coordinate-space [`DiagramExpr`](@ref) to momentum space with exact momentum
+conservation and derivative lowering.
+
+Handles static disorder and bilocal kernels automatically. On a `MomentumRep` diagram,
+returns `d` unchanged.
 
 See also [`wigner_transform`](@ref), [`shift`](@ref).
 """
@@ -651,12 +652,12 @@ end
     ward_reduce(d::DiagramExpr{MomentumRep, Role}, q_sym::Union{Symbol,Coeff,Num}=:q)
 
 Apply the exact algebraic Ward-Takahashi identity `q_μ γ^μ = S₀⁻¹(l + q) - S₀⁻¹(l)` to
-momentum-space diagrams containing a momentum vector `MomVec(q_sym, μ)` contracted with a
-matrix vertex inserted between two matrix propagator edges whose momenta differ by `±q_sym`.
+momentum-space matrix-propagator diagrams.
 
-Each matched 2-edge bubble splits into the exact difference of two 1-edge tadpole loops
-(`+S₀(l) - S₀(l + q)`), after which loop-momentum translation invariance (`l -> l - q`)
-cancels identical tadpoles identically (e.g. QED 1-loop `ward_reduce(MomVec(:q, μ) * Π, :q) == 0`).
+Matches an external momentum four-vector `q_μ` contracted with a matrix vertex between two
+matrix propagator edges whose momenta differ by `±q_sym`. Each matched 2-edge bubble splits
+into the difference of two 1-edge tadpoles (`+S₀(l) - S₀(l + q)`), after which loop-momentum
+translation invariance (`l -> l - q`) cancels identical tadpoles identically.
 """
 function ward_reduce(
     d::DiagramExpr{MomentumRep,Role}, q_arg::Union{Symbol,Coeff,Num}=:q
@@ -706,15 +707,29 @@ function ward_reduce(
             continue
         end
 
-        # Check each WeightExpr term for MomVec(q_sym, μ) contracted with a vertex tensor
-        # Require identical propagator family, name, and Keldysh/contour component!
+        # Require identical propagator family and name; allow Keldysh matrix components
+        # where (G_0^{-1})^R G_0^R = 1, (G_0^{-1})^A G_0^A = 1, and on-shell
+        # (G_0^{-1}) G_0^K = 0 (and similarly G_0^{<,>} on ContourPM).
         e1, e2 = g.edges[1], g.edges[2]
         same_prop_kind =
             isequal(e1.src_field.family, e2.src_field.family) &&
             isequal(e1.dst_field.family, e2.dst_field.family) &&
-            e1.spec.name === e2.spec.name &&
-            e1.spec.component === e2.spec.component
+            e1.spec.name === e2.spec.name
         if !same_prop_kind
+            out[k] = get(out, k, zero(WeightExpr)) + w
+            continue
+        end
+        c1, c2 = e1.spec.component, e2.spec.component
+        is_inv1 =
+            c1 === :G || c1 === :R || c1 === :A || c1 === :T || c1 === :Ttilde || c1 === :M
+        is_inv2 =
+            c2 === :G || c2 === :R || c2 === :A || c2 === :T || c2 === :Ttilde || c2 === :M
+        is_onshell1 = c1 === :K || c1 === :lesser || c1 === :greater
+        is_onshell2 = c2 === :K || c2 === :lesser || c2 === :greater
+        # Inv-sign of S_0^{-1} G_0: +1 for R/A/T/M, -1 for Ttilde
+        inv_sgn1 = c1 === :Ttilde ? -1 : 1
+        inv_sgn2 = c2 === :Ttilde ? -1 : 1
+        if !(is_inv1 || is_onshell1) || !(is_inv2 || is_onshell2)
             out[k] = get(out, k, zero(WeightExpr)) + w
             continue
         end
@@ -770,10 +785,16 @@ function ward_reduce(
             end
             rem_fk = FactorKey(fk.cfields, fk.kernels, rem_tensors, fk.mom_monomial)
 
-            # Ward-Takahashi split:
-            #   q_μ γ^μ = S₀⁻¹(p2) - S₀⁻¹(p1)  (up to sign_q)
-            # => S₀(p1) (q_μ γ^μ) S₀(p2) = sign_q * (S₀(p1) - S₀(p2))
-            for (surv_idx, branch_sign) in ((1, sign_q), (2, -sign_q))
+            # Ward-Takahashi split on Keldysh matrix propagators:
+            #   q_μ γ^μ = sign_q * (S₀⁻¹(p2) - S₀⁻¹(p1))
+            # => S₀(p1) (q_μ γ^μ) S₀(p2) =
+            #      +sign_q * (S₀⁻¹(p2) S₀(p2)) * S₀(p1)  (survives iff e2 is invertible: R/A/T/Ttilde/M)
+            #      -sign_q * (S₀⁻¹(p1) S₀(p1)) * S₀(p2)  (survives iff e1 is invertible: R/A/T/Ttilde/M)
+            # On-shell components (K, lesser, greater) satisfy S₀⁻¹ G^{K,<,>} = 0, so
+            # G^R(p+q) (q_μ γ^μ) G^K(p) + G^K(p+q) (q_μ γ^μ) G^A(p) = G^K(p) - G^K(p+q) -> 0!
+            for (surv_idx, branch_sign, active) in
+                ((1, sign_q * inv_sgn2, is_inv2), (2, -sign_q * inv_sgn1, is_inv1))
+                active || continue
                 surv_edge = g.edges[surv_idx]
                 surv_flow = MomentumFlowData(
                     flow.basis,

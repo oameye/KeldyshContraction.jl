@@ -65,6 +65,19 @@ end
         ),
     )
 end
+@inline function _normalize_signature(
+    sig::AbstractVector{<:Integer}, ::Val{N}
+)::NTuple{N,Int8} where {N}
+    length(sig) == N || throw(
+        DimensionMismatch(
+            "WignerJet signature length $(length(sig)) does not match gradient dimension $N",
+        ),
+    )
+    out = ntuple(i -> Int8(sig[i]), Val(N))
+    all(s -> s == Int8(1) || s == Int8(-1), out) ||
+        throw(ArgumentError("WignerJet signature entries must be ±1"))
+    return out
+end
 @inline _normalize_signature_vec(::Nothing, ::Int) = nothing
 @inline function _normalize_signature_vec(sig::Symbol, dim::Int)::Vector{Int8}
     if sig === :minkowski
@@ -81,6 +94,19 @@ end
 end
 @inline function _normalize_signature_vec(
     sig::Tuple{Vararg{Integer}}, dim::Int
+)::Vector{Int8}
+    length(sig) == dim || throw(
+        DimensionMismatch(
+            "WignerJet signature length $(length(sig)) does not match gradient dimension $dim",
+        ),
+    )
+    out = Int8[Int8(s) for s in sig]
+    all(s -> s == Int8(1) || s == Int8(-1), out) ||
+        throw(ArgumentError("WignerJet signature entries must be ±1"))
+    return out
+end
+@inline function _normalize_signature_vec(
+    sig::AbstractVector{<:Integer}, dim::Int
 )::Vector{Int8}
     length(sig) == dim || throw(
         DimensionMismatch(
@@ -376,16 +402,21 @@ end
     return all(i -> _jet_isapprox(a[i], b[i]; kwargs...), eachindex(a))
 end
 
-@inline function _merge_signatures(a::Nothing, b::Nothing)
+@inline function _merge_signatures(::Nothing, ::Nothing)
     return nothing
 end
+@inline _merge_signatures(::Nothing, b) = b
+@inline _merge_signatures(a, ::Nothing) = a
 @inline function _merge_signatures(a::NTuple{N,Int8}, b::NTuple{N,Int8}) where {N}
     a == b || throw(ArgumentError("WignerJet signatures do not match: $a != $b"))
     return a
 end
+@inline function _merge_signatures(a::AbstractVector{Int8}, b::AbstractVector{Int8})
+    a == b || throw(ArgumentError("WignerJet signatures do not match: $a != $b"))
+    return a
+end
 @inline function _merge_signatures(a, b)
-    a === nothing && return b
-    b === nothing && return a
+    a == b && return a
     throw(ArgumentError("WignerJet signatures do not match: $a != $b"))
 end
 
@@ -569,34 +600,81 @@ function _jet_outer_prod_T(a::AbstractVector, b::AbstractVector)
     return [a[j] * b[i] for i in eachindex(a), j in eachindex(b)]
 end
 
+@inline function _hess_prod_sym(
+    av, bH::AbstractMatrix, aH::AbstractMatrix, bv, ad::NTuple{N,Any}, bd::NTuple{N,Any}
+) where {N}
+    return [
+        av * bH[i, j] + aH[i, j] * bv + ad[i] * bd[j] + ad[j] * bd[i] for i in 1:N, j in 1:N
+    ]
+end
+@inline function _hess_prod_sym(
+    av, bH::AbstractMatrix, aH::AbstractMatrix, bv, ad::AbstractVector, bd::AbstractVector
+)
+    n = length(ad)
+    n == length(bd) || throw(DimensionMismatch("gradient lengths must match"))
+    return [
+        av * bH[i, j] + aH[i, j] * bv + ad[i] * bd[j] + ad[j] * bd[i] for i in 1:n, j in 1:n
+    ]
+end
+@inline function _hess_prod_sym(av, bH, aH, bv, ad, bd)
+    op = _jet_outer_prod(ad, bd)
+    op_sym = if op isa AbstractMatrix && !(ad isa AbstractMatrix)
+        _jet_add(op, permutedims(op))
+    else
+        _jet_lmul(2, op)
+    end
+    return _jet_add(_jet_add(_jet_lmul(av, bH), _jet_rmul(aH, bv)), op_sym)
+end
+
+@inline function _hess_prod_mixed(
+    av,
+    bH::AbstractMatrix,
+    aH::AbstractMatrix,
+    bv,
+    adX::NTuple{N,Any},
+    bdp::NTuple{N,Any},
+    adp::NTuple{N,Any},
+    bdX::NTuple{N,Any},
+) where {N}
+    return [
+        av * bH[i, j] + aH[i, j] * bv + adX[i] * bdp[j] + adp[j] * bdX[i] for
+        i in 1:N, j in 1:N
+    ]
+end
+@inline function _hess_prod_mixed(
+    av,
+    bH::AbstractMatrix,
+    aH::AbstractMatrix,
+    bv,
+    adX::AbstractVector,
+    bdp::AbstractVector,
+    adp::AbstractVector,
+    bdX::AbstractVector,
+)
+    n = length(adX)
+    n == length(bdp) && n == length(adp) && n == length(bdX) ||
+        throw(DimensionMismatch("gradient lengths must match"))
+    return [
+        av * bH[i, j] + aH[i, j] * bv + adX[i] * bdp[j] + adp[j] * bdX[i] for
+        i in 1:n, j in 1:n
+    ]
+end
+@inline function _hess_prod_mixed(av, bH, aH, bv, adX, bdp, adp, bdX)
+    return _jet_add(
+        _jet_add(_jet_lmul(av, bH), _jet_rmul(aH, bv)),
+        _jet_add(_jet_outer_prod(adX, bdp), _jet_outer_prod_T(adp, bdX)),
+    )
+end
+
 function Base.:*(a::WignerJet{2}, b::WignerJet{2})
     sig = _merge_signatures(a.signature, b.signature)
     dX = _jet_add(_jet_lmul(a.value, b.dX), _jet_rmul(a.dX, b.value))
     dp = _jet_add(_jet_lmul(a.value, b.dp), _jet_rmul(a.dp, b.value))
     # Exact 2nd-order product rule for 1D and multi-D scalar/matrix jets:
     # ∂_μ ∂_ν (A B) = A (∂_μ ∂_ν B) + (∂_μ ∂_ν A) B + (∂_μ A)(∂_ν B) + (∂_ν A)(∂_μ B)
-    op_XX = _jet_outer_prod(a.dX, b.dX)
-    op_XX_sym = if op_XX isa AbstractMatrix && !(a.dX isa AbstractMatrix)
-        _jet_add(op_XX, permutedims(op_XX))
-    else
-        _jet_lmul(2, op_XX)
-    end
-    d2XX = _jet_add(
-        _jet_add(_jet_lmul(a.value, b.d2XX), _jet_rmul(a.d2XX, b.value)), op_XX_sym
-    )
-    d2Xp = _jet_add(
-        _jet_add(_jet_lmul(a.value, b.d2Xp), _jet_rmul(a.d2Xp, b.value)),
-        _jet_add(_jet_outer_prod(a.dX, b.dp), _jet_outer_prod_T(a.dp, b.dX)),
-    )
-    op_pp = _jet_outer_prod(a.dp, b.dp)
-    op_pp_sym = if op_pp isa AbstractMatrix && !(a.dp isa AbstractMatrix)
-        _jet_add(op_pp, permutedims(op_pp))
-    else
-        _jet_lmul(2, op_pp)
-    end
-    d2pp = _jet_add(
-        _jet_add(_jet_lmul(a.value, b.d2pp), _jet_rmul(a.d2pp, b.value)), op_pp_sym
-    )
+    d2XX = _hess_prod_sym(a.value, b.d2XX, a.d2XX, b.value, a.dX, b.dX)
+    d2Xp = _hess_prod_mixed(a.value, b.d2Xp, a.d2Xp, b.value, a.dX, b.dp, a.dp, b.dX)
+    d2pp = _hess_prod_sym(a.value, b.d2pp, a.d2pp, b.value, a.dp, b.dp)
     return _rebuild_jet(Val(2), a.value * b.value, dX, dp, d2XX, d2Xp, d2pp, sig)
 end
 
@@ -643,6 +721,69 @@ function Base.inv(a::WignerJet{1})
         a.signature,
     )
 end
+@inline function _hess_inv_sym(
+    neg_iv, aH::AbstractMatrix, iv, d_inv::NTuple{N,Any}, a_d_iv::NTuple{N,Any}
+) where {N}
+    return [
+        neg_iv * aH[i, j] * iv - (d_inv[i] * a_d_iv[j] + d_inv[j] * a_d_iv[i]) for
+        i in 1:N, j in 1:N
+    ]
+end
+@inline function _hess_inv_sym(
+    neg_iv, aH::AbstractMatrix, iv, d_inv::AbstractVector, a_d_iv::AbstractVector
+)
+    n = length(d_inv)
+    return [
+        neg_iv * aH[i, j] * iv - (d_inv[i] * a_d_iv[j] + d_inv[j] * a_d_iv[i]) for
+        i in 1:n, j in 1:n
+    ]
+end
+@inline function _hess_inv_sym(neg_iv, aH, iv, d_inv, a_d_iv)
+    t = _jet_outer_prod(d_inv, a_d_iv)
+    t_sym = if t isa AbstractMatrix && !(d_inv isa AbstractMatrix)
+        _jet_add(t, permutedims(t))
+    else
+        _jet_lmul(2, t)
+    end
+    return _jet_sub(_jet_sandwich(neg_iv, aH, iv), t_sym)
+end
+
+@inline function _hess_inv_mixed(
+    neg_iv,
+    aH::AbstractMatrix,
+    iv,
+    dX_inv::NTuple{N,Any},
+    a_dp_iv::NTuple{N,Any},
+    dp_inv::NTuple{N,Any},
+    a_dX_iv::NTuple{N,Any},
+) where {N}
+    return [
+        neg_iv * aH[i, j] * iv - (dX_inv[i] * a_dp_iv[j] + dp_inv[j] * a_dX_iv[i]) for
+        i in 1:N, j in 1:N
+    ]
+end
+@inline function _hess_inv_mixed(
+    neg_iv,
+    aH::AbstractMatrix,
+    iv,
+    dX_inv::AbstractVector,
+    a_dp_iv::AbstractVector,
+    dp_inv::AbstractVector,
+    a_dX_iv::AbstractVector,
+)
+    n = length(dX_inv)
+    return [
+        neg_iv * aH[i, j] * iv - (dX_inv[i] * a_dp_iv[j] + dp_inv[j] * a_dX_iv[i]) for
+        i in 1:n, j in 1:n
+    ]
+end
+@inline function _hess_inv_mixed(neg_iv, aH, iv, dX_inv, a_dp_iv, dp_inv, a_dX_iv)
+    return _jet_sub(
+        _jet_sandwich(neg_iv, aH, iv),
+        _jet_add(_jet_outer_prod(dX_inv, a_dp_iv), _jet_outer_prod_T(dp_inv, a_dX_iv)),
+    )
+end
+
 function Base.inv(a::WignerJet{2})
     iv = inv(a.value)
     neg_iv = -iv
@@ -652,24 +793,9 @@ function Base.inv(a::WignerJet{2})
     # ∂_μ ∂_ν (A⁻¹) = -A⁻¹ (∂_μ ∂_ν A) A⁻¹ - (∂_μ A⁻¹)(∂_ν A) A⁻¹ - (∂_ν A⁻¹)(∂_μ A) A⁻¹
     a_dX_iv = _jet_rmul(a.dX, iv)
     a_dp_iv = _jet_rmul(a.dp, iv)
-    t_XX = _jet_outer_prod(dX_inv, a_dX_iv)
-    t_XX_sym = if t_XX isa AbstractMatrix && !(dX_inv isa AbstractMatrix)
-        _jet_add(t_XX, permutedims(t_XX))
-    else
-        _jet_lmul(2, t_XX)
-    end
-    d2XX = _jet_sub(_jet_sandwich(neg_iv, a.d2XX, iv), t_XX_sym)
-    d2Xp = _jet_sub(
-        _jet_sandwich(neg_iv, a.d2Xp, iv),
-        _jet_add(_jet_outer_prod(dX_inv, a_dp_iv), _jet_outer_prod_T(dp_inv, a_dX_iv)),
-    )
-    t_pp = _jet_outer_prod(dp_inv, a_dp_iv)
-    t_pp_sym = if t_pp isa AbstractMatrix && !(dp_inv isa AbstractMatrix)
-        _jet_add(t_pp, permutedims(t_pp))
-    else
-        _jet_lmul(2, t_pp)
-    end
-    d2pp = _jet_sub(_jet_sandwich(neg_iv, a.d2pp, iv), t_pp_sym)
+    d2XX = _hess_inv_sym(neg_iv, a.d2XX, iv, dX_inv, a_dX_iv)
+    d2Xp = _hess_inv_mixed(neg_iv, a.d2Xp, iv, dX_inv, a_dp_iv, dp_inv, a_dX_iv)
+    d2pp = _hess_inv_sym(neg_iv, a.d2pp, iv, dp_inv, a_dp_iv)
     return _rebuild_jet(Val(2), iv, dX_inv, dp_inv, d2XX, d2Xp, d2pp, a.signature)
 end
 
@@ -861,11 +987,144 @@ end
 ) where {N}
     length(A_dX) == N && length(B_dX) == N ||
         throw(DimensionMismatch("phase-space gradient lengths must match signature"))
-    acc = Int(sig[1]) * (A_dp[1] * B_dX[1] - A_dX[1] * B_dp[1])
-    for i in 2:N
+    @inbounds acc = Int(sig[1]) * (A_dp[1] * B_dX[1] - A_dX[1] * B_dp[1])
+    @inbounds for i in 2:N
         acc = acc + Int(sig[i]) * (A_dp[i] * B_dX[i] - A_dX[i] * B_dp[i])
     end
     return acc
+end
+
+@inline function _signed_bracket(
+    A_dX::AbstractVector,
+    A_dp::AbstractVector,
+    B_dX::AbstractVector,
+    B_dp::AbstractVector,
+    sig::AbstractVector{Int8},
+)
+    n = length(sig)
+    (length(A_dX) == n && length(A_dp) == n && length(B_dX) == n && length(B_dp) == n) ||
+        throw(DimensionMismatch("phase-space gradient lengths must match signature"))
+    n > 0 || throw(ArgumentError("phase-space gradient vector must be non-empty"))
+    @inbounds acc = Int(sig[1]) * (A_dp[1] * B_dX[1] - A_dX[1] * B_dp[1])
+    @inbounds for i in 2:n
+        acc = acc + Int(sig[i]) * (A_dp[i] * B_dX[i] - A_dX[i] * B_dp[i])
+    end
+    return acc
+end
+
+@inline _bracket_sign(::Nothing, ::Int) = -1
+@inline _bracket_sign(sig::NTuple{N,Int8}, μ::Int) where {N} = @inbounds Int(sig[μ])
+@inline _bracket_sign(sig::AbstractVector{Int8}, μ::Int) = @inbounds Int(sig[μ])
+
+@inline _hess_at(H::AbstractMatrix, i::Int, j::Int) = @inbounds H[i, j]
+@inline _hess_at(H::Tuple, i::Int, j::Int) = @inbounds H[i][j]
+
+# Exact 1st-order jet of `(i/2) {A, B}_PB` computed from 2nd-order jets A, B.
+# Preserves non-commutative matrix order and enables exact order-2 Moyal associativity
+# `(A ⋆ B) ⋆ C == A ⋆ (B ⋆ C)` (including the nested bracket `-(1/4) {{A, B}, C}`).
+function _moyal_bracket_jet1(A::WignerJet{2}, B::WignerJet{2}, sig)
+    c = im // 2
+    val = c * _signed_bracket(A.dX, A.dp, B.dX, B.dp, sig)
+    if A.dX isa Union{Number,AbstractMatrix}
+        s = _bracket_sign(sig, 1)
+        dX = (c * s) * (A.d2Xp * B.dX + A.dp * B.d2XX - A.d2XX * B.dp - A.dX * B.d2Xp)
+        dp = (c * s) * (A.d2pp * B.dX + A.dp * B.d2Xp - A.d2Xp * B.dp - A.dX * B.d2pp)
+        return _rebuild_jet(Val(1), val, dX, dp, nothing, nothing, nothing, sig)
+    elseif A.dX isa Tuple
+        return _moyal_bracket_jet1_tuple(A, B, sig, val, Val(length(A.dX)))
+    else
+        D = length(A.dX)
+        dX_vec = [
+            let
+                s1 = _bracket_sign(sig, 1)
+                acc =
+                    s1 * (
+                        _hess_at(A.d2Xp, α, 1) * B.dX[1] +
+                        A.dp[1] * _hess_at(B.d2XX, α, 1) -
+                        _hess_at(A.d2XX, α, 1) * B.dp[1] - A.dX[1] * _hess_at(B.d2Xp, α, 1)
+                    )
+                for μ in 2:D
+                    sμ = _bracket_sign(sig, μ)
+                    acc =
+                        acc +
+                        sμ * (
+                            _hess_at(A.d2Xp, α, μ) * B.dX[μ] +
+                            A.dp[μ] * _hess_at(B.d2XX, α, μ) -
+                            _hess_at(A.d2XX, α, μ) * B.dp[μ] -
+                            A.dX[μ] * _hess_at(B.d2Xp, α, μ)
+                        )
+                end
+                c * acc
+            end for α in 1:D
+        ]
+        dp_vec = [
+            let
+                s1 = _bracket_sign(sig, 1)
+                acc =
+                    s1 * (
+                        _hess_at(A.d2pp, α, 1) * B.dX[1] +
+                        A.dp[1] * _hess_at(B.d2Xp, 1, α) -
+                        _hess_at(A.d2Xp, 1, α) * B.dp[1] - A.dX[1] * _hess_at(B.d2pp, α, 1)
+                    )
+                for μ in 2:D
+                    sμ = _bracket_sign(sig, μ)
+                    acc =
+                        acc +
+                        sμ * (
+                            _hess_at(A.d2pp, α, μ) * B.dX[μ] +
+                            A.dp[μ] * _hess_at(B.d2Xp, μ, α) -
+                            _hess_at(A.d2Xp, μ, α) * B.dp[μ] -
+                            A.dX[μ] * _hess_at(B.d2pp, α, μ)
+                        )
+                end
+                c * acc
+            end for α in 1:D
+        ]
+        return _rebuild_jet(Val(1), val, dX_vec, dp_vec, nothing, nothing, nothing, sig)
+    end
+end
+
+function _moyal_bracket_jet1_tuple(
+    A::WignerJet{2}, B::WignerJet{2}, sig, val, ::Val{N}
+) where {N}
+    c = im // 2
+    dX_tup = ntuple(Val(N)) do α
+        s1 = _bracket_sign(sig, 1)
+        acc =
+            s1 * (
+                _hess_at(A.d2Xp, α, 1) * B.dX[1] + A.dp[1] * _hess_at(B.d2XX, α, 1) -
+                _hess_at(A.d2XX, α, 1) * B.dp[1] - A.dX[1] * _hess_at(B.d2Xp, α, 1)
+            )
+        for μ in 2:N
+            sμ = _bracket_sign(sig, μ)
+            acc =
+                acc +
+                sμ * (
+                    _hess_at(A.d2Xp, α, μ) * B.dX[μ] + A.dp[μ] * _hess_at(B.d2XX, α, μ) -
+                    _hess_at(A.d2XX, α, μ) * B.dp[μ] - A.dX[μ] * _hess_at(B.d2Xp, α, μ)
+                )
+        end
+        return c * acc
+    end
+    dp_tup = ntuple(Val(N)) do α
+        s1 = _bracket_sign(sig, 1)
+        acc =
+            s1 * (
+                _hess_at(A.d2pp, α, 1) * B.dX[1] + A.dp[1] * _hess_at(B.d2Xp, 1, α) -
+                _hess_at(A.d2Xp, 1, α) * B.dp[1] - A.dX[1] * _hess_at(B.d2pp, α, 1)
+            )
+        for μ in 2:N
+            sμ = _bracket_sign(sig, μ)
+            acc =
+                acc +
+                sμ * (
+                    _hess_at(A.d2pp, α, μ) * B.dX[μ] + A.dp[μ] * _hess_at(B.d2Xp, μ, α) -
+                    _hess_at(A.d2Xp, μ, α) * B.dp[μ] - A.dX[μ] * _hess_at(B.d2pp, α, μ)
+                )
+        end
+        return c * acc
+    end
+    return _rebuild_jet(Val(1), val, dX_tup, dp_tup, nothing, nothing, nothing, sig)
 end
 
 function _resolve_effective_signature(A::WignerJet, B::WignerJet, signature)
@@ -943,7 +1202,7 @@ end
 function _moyal_star_product(A::WignerJet{2}, B::WignerJet{2}, ::Val{2}, sig)
     eff_sig = _resolve_effective_signature(A, B, sig)
     return A.value * B.value +
-           (im // 2) * moyal_poisson_bracket(A, B; signature=eff_sig) +
+           (im // 2) * _signed_bracket(A.dX, A.dp, B.dX, B.dp, eff_sig) +
            _moyal_second_order(A, B, eff_sig)
 end
 function _moyal_star_product(
@@ -973,8 +1232,9 @@ end
     moyal_star(A::WignerJet, B::WignerJet; order=Val(1), signature=nothing)
 
 Evaluate the non-commutative Moyal star product ``(A \\star B)(X, p)`` of two
-[`WignerJet`](@ref) phase-space jets up to gradient order `Val(1)` or `Val(2)`. Pass
-`signature` (for example `(1, -1, -1, -1)`) for Minkowski metric contractions.
+[`WignerJet`](@ref) phase-space jets up to gradient order `Val(1)` or `Val(2)`.
+
+Pass `signature` (for example `(1, -1, -1, -1)`) for Minkowski metric contractions.
 
 See also [`WignerJet`](@ref), [`kadanoff_baym_lhs`](@ref).
 """

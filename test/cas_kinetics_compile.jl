@@ -129,7 +129,7 @@ end
     end
 
     @testset "Scalar & Matrix WignerJet (Orders 0, 1, 2), Minkowski signature & Rashba KB LHS" begin
-        # 1. Minkowski signature (+1, -1) on (T, R) vs (ω, p):
+        # 1. Minkowski signature (+1, -1) on (T, R) vs (ω, p) with Tuple AND Vector gradients:
         #    G0_inv = ω - (p^2/2 + V(R)) => dX = (0, -V'(R)), dp = (1, -p)
         #    {G0_inv, F}_Minkowski = ∂_T F + p ∂_R F - V'(R) ∂_p F
         Vp = 0.7
@@ -138,6 +138,14 @@ end
         F_mink = WignerJet(2.0, (0.3, -0.4), (0.1, 0.8); signature=:minkowski)
         pb_mink = poisson_bracket(G0_inv_mink, F_mink)
         @test isapprox(pb_mink, 0.3 + p_val * (-0.4) - Vp * 0.8; atol=1e-13)
+        G0_inv_vec = WignerJet(0.5, [0.0, -Vp], [1.0, -p_val]; signature=:minkowski)
+        F_vec = WignerJet(2.0, [0.3, -0.4], [0.1, 0.8]; signature=:minkowski)
+        @test isapprox(poisson_bracket(G0_inv_vec, F_vec), pb_mink; atol=1e-13)
+        @test isapprox(
+            moyal_star(G0_inv_vec, F_vec; order=Val(1)),
+            moyal_star(G0_inv_mink, F_mink; order=Val(1));
+            atol=1e-13,
+        )
 
         # 2. Keyword-only scalar kadanoff_baym_lhs matches Botermans-Malfliet cancellation
         M = WignerJet(1.3, (0.4, -0.2), (0.7, 0.3))
@@ -304,6 +312,28 @@ end
         @test isapprox(
             res_kp.corr[:matsubara][1, 1], -im * res_kp.corr[:greater][1, 1]; rtol=1e-12
         )
+
+        # Real-boson CompiledContourSelfEnergy: SymmetricRAK == ContourPM + ForwardDiff w.r.t. coupling
+        @qfields ϕ_r::RealBoson
+        @params λ_r::Real
+        S_r_sym = keldysh_action(-(λ_r / 24) * ϕ_r^4; basis=SymmetricRAK())
+        S_r_pm = keldysh_action(-(λ_r / 24) * ϕ_r^4; basis=ContourPM())
+        fn_r_sym = compile(self_energy(S_r_sym, 1:2), grid_kp)
+        fn_r_pm = compile(self_energy(S_r_pm, 1:2), grid_kp)
+        G_real_kp = thermal_propagator(grid_kp, RealBoson; energy=1.1)
+        out_r_sym = fn_r_sym(G_real_kp; params=(λ_r=0.6,))
+        out_r_pm = fn_r_pm(G_real_kp; params=(λ_r=0.6,))
+        @test isapprox(out_r_sym.hf, out_r_pm.hf; rtol=1e-12)
+        @test isapprox(out_r_sym.corr[:lesser], out_r_pm.corr[:lesser]; rtol=1e-12)
+        @test isapprox(out_r_sym.corr[:matsubara], out_r_pm.corr[:matsubara]; rtol=1e-12)
+        f_cse_ad(lv) = begin
+            res = fn_r_sym(G_real_kp; params=(λ_r=lv[1],))
+            return real(res.hf[1]) + imag(res.corr[:lesser][1, 1])
+        end
+        g_cse_ad = ForwardDiff.gradient(f_cse_ad, [0.6])
+        h_cse = 1e-6
+        g_cse_fd = (f_cse_ad([0.6 + h_cse]) - f_cse_ad([0.6 - h_cse])) / (2 * h_cse)
+        @test isapprox(g_cse_ad[1], g_cse_fd; rtol=1e-7)
     end
 
     @testset "Two-Tier Compilation, Safety Guard, emit_code & ForwardDiff AD" begin
@@ -358,7 +388,7 @@ end
         @test isapprox(grad_lor[1], fd_lor1; rtol=1e-7)
         @test isapprox(grad_lor[2], fd_lor2; rtol=1e-7)
 
-        # Tier 2: CompiledCollision SciML ODE (du, u, p, t) + AD Jacobian
+        # Tier 2: CompiledCollision SciML ODE (du, u, p, t) + AD Jacobian vs central FD
         grid = MomentumGrid(range(-1.0, 1.0; length=5))
         rhs! = compile(C_loss; grid=grid, dispersion=p -> p^2 / 2, params=(γ=0.5,))
         u0 = [0.2, 0.5, 0.8, 0.5, 0.2]
@@ -369,7 +399,91 @@ end
         @test all(x -> x < 0.0, du_op)  # 2-body loss strictly decays occupations!
         J_ad = ForwardDiff.jacobian(u -> rhs!(u, (γ=0.5,)), u0)
         @test size(J_ad) == (5, 5)
-        @test all(isfinite, J_ad)
+        h_fd = 1e-6
+        J_fd = similar(J_ad)
+        for j in 1:5
+            up_v = copy(u0)
+            um_v = copy(u0)
+            up_v[j] += h_fd
+            um_v[j] -= h_fd
+            J_fd[:, j] = (rhs!(up_v, (γ=0.5,)) - rhs!(um_v, (γ=0.5,))) / (2 * h_fd)
+        end
+        @test isapprox(J_ad, J_fd; rtol=1e-7, atol=1e-10)
+
+        # 2D and 3D CompiledPlan + ForwardDiff.gradient + :retarded alias
+        G_nd = (comp, _fam, p) -> begin
+            r2 = sum(abs2, p)
+            if comp === :R
+                return inv(r2 + 0.5 + 0.2im)
+            elseif comp === :A
+                return inv(r2 + 0.5 - 0.2im)
+            else
+                return -0.4im / ((r2 + 0.5)^2 + 0.04)
+            end
+        end
+        plan_2d = compile(Σ; G=G_nd, component=:retarded, spatial_dim=2)
+        plan_2d_R = compile(Σ; G=G_nd, component=:R, spatial_dim=2)
+        @test isapprox(
+            plan_2d([0.3, -0.2], (q=(0.5, 0.1), g=1.2)),
+            plan_2d_R([0.3, -0.2], (q=(0.5, 0.1), g=1.2));
+            atol=1e-14,
+        )
+        f_2d(u) = real(plan_2d(u, (q=(0.5, 0.1), g=1.2)))
+        g_2d_ad = ForwardDiff.gradient(f_2d, [0.3, -0.2])
+        g_2d_fd = [
+            (f_2d([0.3 + h_fd, -0.2]) - f_2d([0.3 - h_fd, -0.2])) / (2 * h_fd),
+            (f_2d([0.3, -0.2 + h_fd]) - f_2d([0.3, -0.2 - h_fd])) / (2 * h_fd),
+        ]
+        @test isapprox(g_2d_ad, g_2d_fd; rtol=1e-7)
+
+        plan_3d = compile(Σ; G=G_nd, component=:R, spatial_dim=3)
+        f_3d(u) = real(plan_3d(u, (q=(0.2, -0.1, 0.4), g=1.2)))
+        g_3d_ad = ForwardDiff.gradient(f_3d, [0.1, -0.3, 0.2])
+        g_3d_fd = [
+            (f_3d([0.1 + h_fd, -0.3, 0.2]) - f_3d([0.1 - h_fd, -0.3, 0.2])) / (2 * h_fd),
+            (f_3d([0.1, -0.3 + h_fd, 0.2]) - f_3d([0.1, -0.3 - h_fd, 0.2])) / (2 * h_fd),
+            (f_3d([0.1, -0.3, 0.2 + h_fd]) - f_3d([0.1, -0.3, 0.2 - h_fd])) / (2 * h_fd),
+        ]
+        @test isapprox(g_3d_ad, g_3d_fd; rtol=1e-7)
+
+        # CompiledCollision ForwardDiff w.r.t. dispersion mass and Lorentzian width + 2D grid
+        C_el = collision_kernel(Sg, 2)
+        @test !iszero(project(C_el, KC.NumberMoment()))
+        @test iszero(project(C_el - C_el, KC.NumberMoment()))
+        @test iszero(project(collision_kernel(Sg, 1), KC.NumberMoment()))
+        grid_1d = MomentumGrid(collect(range(-1.5, 1.5; length=7)))
+        u_el = [0.2 + 0.5 * exp(-k[1]^2) for k in grid_1d.points]
+        f_mw(x) = begin
+            m_val, w_val = x[1], x[2]
+            cc_mw = compile(
+                C_el;
+                grid=grid_1d,
+                dispersion=k -> sum(abs2, k) / (2 * m_val),
+                width=w_val,
+                params=(g=0.5,),
+            )
+            return sum(abs2, cc_mw(u_el, (g=0.5,)))
+        end
+        g_mw_ad = ForwardDiff.gradient(f_mw, [1.2, 0.3])
+        g_mw_fd = [
+            (f_mw([1.2 + h_fd, 0.3]) - f_mw([1.2 - h_fd, 0.3])) / (2 * h_fd),
+            (f_mw([1.2, 0.3 + h_fd]) - f_mw([1.2, 0.3 - h_fd])) / (2 * h_fd),
+        ]
+        @test isapprox(g_mw_ad, g_mw_fd; rtol=1e-6)
+
+        pts_2d = [(kx, ky) for kx in (-1.0, 0.0, 1.0) for ky in (-1.0, 0.0, 1.0)]
+        grid_2d = MomentumGrid(pts_2d; weights=fill(1.0, length(pts_2d)))
+        cc_2d = compile(
+            C_el;
+            grid=grid_2d,
+            dispersion=k -> 0.5 * (k[1]^2 + k[2]^2),
+            width=0.4,
+            params=(g=0.5,),
+        )
+        u_2d = [0.3 * exp(-(p[1]^2 + 2.0 * p[2]^2)) for p in grid_2d.points]
+        du_2d = cc_2d(u_2d, (g=0.5,))
+        @test maximum(abs, du_2d) > 1e-6
+        @test abs(sum(du_2d)) < 1e-12 * maximum(abs, du_2d)
 
         # emit_code produces valid parseable Julia code
         src_code = KC.emit_code(plan)

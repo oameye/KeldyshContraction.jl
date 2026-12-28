@@ -539,9 +539,11 @@ end
 """
     DiagramExpr{Rep<:AbstractDiagramRep, Role<:AbstractDiagramRole} <: AbstractWeightedSum{DiagramKey{Rep}}
 
-The ONE unified diagram expression container across coordinate space, momentum space,
-Wigner space, and kinetic space, and across correlators, propagators, self-energies,
-2PI effective actions, effective vertices, and Bethe-Salpeter kernels.
+Unified diagram expression container across coordinate, momentum, and Wigner
+representations.
+
+Covers correlators, propagators, self-energies, 2PI effective actions, effective vertices,
+and Bethe-Salpeter kernels.
 """
 struct DiagramExpr{Rep<:AbstractDiagramRep,Role<:AbstractDiagramRole} <:
        AbstractWeightedSum{DiagramKey{Rep}}
@@ -895,8 +897,26 @@ function _normalize_component_symbol(comp::Symbol)::Symbol
         return :K
     elseif comp === :formal || comp === :qq
         return :formal
+    elseif comp === :M || comp === :matsubara
+        return :M
+    elseif comp === :rm || comp === :right_mixing
+        return :rm
+    elseif comp === :lm || comp === :left_mixing
+        return :lm
+    elseif comp === :lesser || comp === :lt
+        return :lesser
+    elseif comp === :greater || comp === :gt
+        return :greater
+    elseif comp === :T || comp === :time_ordered || comp === :pp
+        return :T
+    elseif comp === :Ttilde || comp === :anti_time_ordered || comp === :mm
+        return :Ttilde
     else
-        return comp
+        throw(
+            ArgumentError(
+                "unknown diagram component :$comp; expected one of :R/:retarded, :A/:advanced, :K/:keldysh, :formal, :M/:matsubara, :rm/:right_mixing, :lm/:left_mixing, :lesser, :greater, :T/:time_ordered, :Ttilde/:anti_time_ordered",
+            ),
+        )
     end
 end
 

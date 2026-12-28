@@ -1,8 +1,8 @@
 using PrecompileTools: @setup_workload, @compile_workload
 
 @setup_workload begin
-    @qfields _pc_ϕ::RealBoson _pc_ψ::Boson
-    @params _pc_λ::Real _pc_g::Real _pc_γ::Real
+    @qfields _pc_ϕ::RealBoson _pc_ψ::Boson _pc_cu::Fermion _pc_cd::Fermion
+    @params _pc_λ::Real _pc_g::Real _pc_γ::Real _pc_U::Real
     @compile_workload begin
         # 1. Core action construction, RAK rotation, and self-energy (O=1, 2)
         S_phi4 = keldysh_action(-(_pc_λ / 24) * _pc_ϕ^4)
@@ -19,20 +19,16 @@ using PrecompileTools: @setup_workload, @compile_workload
         C_loss = collision_kernel(S_loss, 1)
         _ = linearize(C_loss, 0.5)
 
-        # 3. Display emitters
+        # 3. Multi-species Hubbard self-energy (O=1:2)
+        S_hub = keldysh_action(-_pc_U * bar(_pc_cu) * _pc_cu * bar(_pc_cd) * _pc_cd)
+        Σ_hub = self_energy(S_hub, 1:2; target=_pc_cu, skeleton=true)
+
+        # 4. Display emitters
         _ = render(Σ1, :latex)
         _ = render(Σ1, :svg)
 
-        # 4. Compiled numerical kernels, WignerJet, and ContourGrid
-        grid1d = MomentumGrid(collect(range(-1.0, 1.0; length=5)))
-        cc = compile(
-            C_loss; grid=grid1d, dispersion=k -> k^2, params=(_pc_γ=0.1,), width=0.1
-        )
-        cc(fill(0.5, 5), (_pc_γ=0.1,))
-
-        gf_pc = (comp, fam, p) -> ComplexF64(1.0 / (p[1]^2 + 1.0))
-        cp = compile(Σ1; G=gf_pc, component=:R)
-        cp([0.1], [0.2, 1.0])
+        # 5. Shared concrete numerical workloads (no private closures!)
+        _ = MomentumGrid(collect(range(-1.0, 1.0; length=5)))
 
         wj = WignerJet(1.0 + 0.1im, (0.2,), (-0.1,))
         _ = moyal_star(wj, wj; order=Val(1))
@@ -40,5 +36,7 @@ using PrecompileTools: @setup_workload, @compile_workload
         cgrid = ContourGrid(KonstantinovPerelContour(1.0); nt=4, dt=0.1, nτ=5)
         G_pc = thermal_propagator(cgrid, Fermion; energy=0.5)
         _ = langreth_convolution_slice(G_pc, G_pc, cgrid, 4; order=4)
+        fn_hub = compile(Σ_hub, cgrid; params=(_pc_U=0.5,))
+        _ = fn_hub((_pc_cu=G_pc, _pc_cd=G_pc))
     end
 end

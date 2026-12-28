@@ -116,13 +116,49 @@ end
 #  Exact 2x2 Matrix over ExactNum
 #########################
 
-"""Concrete `isbits` 2x2 matrix over `ExactNum` for zero-allocation exact basis rotations."""
+"""
+    Mat2(a11, a12, a21, a22)
+    Mat2(M::AbstractMatrix)
+
+Concrete `isbits` 2x2 matrix over `Coeff` for exact contour basis rotations.
+"""
 struct Mat2{T}
     a11::T
     a12::T
     a21::T
     a22::T
 end
+
+function Mat2{T}(M::AbstractMatrix) where {T}
+    size(M) == (2, 2) ||
+        throw(DimensionMismatch("Mat2 requires a 2x2 matrix, got $(size(M))"))
+    return Mat2{T}(
+        convert(T, M[1, 1]), convert(T, M[1, 2]), convert(T, M[2, 1]), convert(T, M[2, 2])
+    )
+end
+
+function Mat2(M::AbstractMatrix)
+    size(M) == (2, 2) ||
+        throw(DimensionMismatch("Mat2 requires a 2x2 matrix, got $(size(M))"))
+    return Mat2{ExactNum}(
+        exact_scalar(M[1, 1]),
+        exact_scalar(M[1, 2]),
+        exact_scalar(M[2, 1]),
+        exact_scalar(M[2, 2]),
+    )
+end
+
+Base.convert(::Type{Mat2{ExactNum}}, M::Mat2{ExactNum}) = M
+function Base.convert(::Type{Mat2{ExactNum}}, M::Mat2)
+    return Mat2{ExactNum}(
+        exact_scalar(M.a11), exact_scalar(M.a12), exact_scalar(M.a21), exact_scalar(M.a22)
+    )
+end
+Base.convert(::Type{Mat2{ExactNum}}, M::AbstractMatrix) = Mat2(M)
+
+@inline _as_mat2(M::Mat2{ExactNum})::Mat2{ExactNum} = M
+@inline _as_mat2(M::Mat2)::Mat2{ExactNum} = convert(Mat2{ExactNum}, M)
+@inline _as_mat2(M::AbstractMatrix)::Mat2{ExactNum} = Mat2(M)
 
 @inline Base.isequal(x::Mat2, y::Mat2)::Bool =
     isequal(x.a11, y.a11) &&
@@ -162,14 +198,15 @@ const IDENTITY_MAT2 = Mat2{ExactNum}(
 """
     AbstractContourBasis
 
-Open abstract supertype for contour field bases. Subtypes implement exact invertible 2x2
-rotation matrices mapping contour `(+, -)` fields into the rotated `(slot=1, slot=2)` basis:
-- `unbarred_rotation_matrix(contour, basis, is_fermion::Bool, is_real::Bool)::Mat2{ExactNum}`
-- `barred_rotation_matrix(contour, basis, is_fermion::Bool, is_real::Bool)::Mat2{ExactNum}`
+Open abstract supertype for exact invertible 2x2 contour field rotation bases mapping
+contour `(+, -)` fields into rotated `(slot=1, slot=2)` slots.
+
+Subtypes implement:
+- `unbarred_rotation_matrix(contour, basis, is_fermion::Bool, is_real::Bool)`
+- `barred_rotation_matrix(contour, basis, is_fermion::Bool, is_real::Bool)`
 
 Row 1 is `+` (Forward) expressed in `(slot=1, slot=2)`; row 2 is `-` (Backward) expressed
-in `(slot=1, slot=2)`:
-`[φ_+; φ_-] = U * [φ_1; φ_2]`.
+in `(slot=1, slot=2)`: `[φ_+; φ_-] = U * [φ_1; φ_2]`.
 """
 abstract type AbstractContourBasis end
 
@@ -228,16 +265,6 @@ basis_tag(::LarkinOvchinnikov)::Symbol = :LarkinOvchinnikov
 basis_tag(::MajoranaRAK)::Symbol = :MajoranaRAK
 basis_tag(::ContourPM)::Symbol = :ContourPM
 basis_tag(b::AbstractContourBasis)::Symbol = nameof(typeof(b))
-
-function basis_from_tag(tag::Symbol)::AbstractContourBasis
-    tag === :DefaultBasis && return DefaultBasis()
-    tag === :SymmetricRAK && return SymmetricRAK()
-    tag === :AsymmetricRAK && return AsymmetricRAK()
-    tag === :LarkinOvchinnikov && return LarkinOvchinnikov()
-    tag === :MajoranaRAK && return MajoranaRAK()
-    tag === :ContourPM && return ContourPM()
-    return DefaultBasis()
-end
 
 # Convention:
 # Vector order for Rotated slots is ALWAYS [slot=1, slot=2]:
@@ -309,8 +336,8 @@ function basis_normalization(
     contour, basis::AbstractContourBasis; is_fermion::Bool=false, is_real::Bool=false
 )::BasisNormalization
     basis isa ContourPM && return UNIT_BASIS_NORMALIZATION
-    U = unbarred_rotation_matrix(contour, basis, is_fermion, is_real)
-    Ubar = barred_rotation_matrix(contour, basis, is_fermion, is_real)
+    U = _as_mat2(unbarred_rotation_matrix(contour, basis, is_fermion, is_real))
+    Ubar = _as_mat2(barred_rotation_matrix(contour, basis, is_fermion, is_real))
     Uinv = inv(U)
     Ubar_inv_T = transpose(inv(Ubar))
     # Contour propagator matrix in (+, -) basis with canonical unit physical components:
@@ -372,7 +399,9 @@ end
     AbstractContour
 
 Open abstract supertype for time-contour geometries in non-equilibrium Green's function
-algebra. External contours opt into the full CAS by implementing 6 methods:
+algebra.
+
+External contours opt into the full CAS by implementing 6 methods:
 1. `branches(c)::Tuple{Vararg{BranchId}}`
 2. `branch_sign(c, b::BranchId)` (`+1`, `-1`, `-im`, ...)
 3. `contour_order(c, b1::BranchId, b2::BranchId)::Int` (`-1`, `0`, `+1`)
@@ -478,11 +507,53 @@ end
 #########################
 
 """
+    StoredContourBasis
+
+Concrete [`AbstractContourBasis`](@ref) reconstructed from the exact 2x2 rotation matrices
+stored inside a [`ContourMeta`](@ref).
+"""
+struct StoredContourBasis <: AbstractContourBasis
+    tag::Symbol
+    u_boson::Mat2{ExactNum}
+    ubar_boson::Mat2{ExactNum}
+    u_fermion::Mat2{ExactNum}
+    ubar_fermion::Mat2{ExactNum}
+    u_majorana::Mat2{ExactNum}
+    ubar_majorana::Mat2{ExactNum}
+end
+
+basis_tag(b::StoredContourBasis)::Symbol = b.tag
+
+function unbarred_rotation_matrix(
+    _contour, b::StoredContourBasis, is_fermion::Bool, is_real::Bool
+)::Mat2{ExactNum}
+    if !is_fermion
+        return b.u_boson
+    elseif is_real
+        return b.u_majorana
+    else
+        return b.u_fermion
+    end
+end
+
+function barred_rotation_matrix(
+    _contour, b::StoredContourBasis, is_fermion::Bool, is_real::Bool
+)::Mat2{ExactNum}
+    if !is_fermion
+        return b.ubar_boson
+    elseif is_real
+        return b.ubar_majorana
+    else
+        return b.ubar_fermion
+    end
+end
+
+"""
     ContourMeta
 
 Concrete, 0-parameter provenance tag carried by [`QExpr`](@ref) and `DiagramExpr`, recording
-the contour geometry, active basis, fold count, Matsubara presence, and auto-derived
-[`BasisNormalization`](@ref).
+the contour geometry, active basis, fold count, Matsubara presence, extracted rotation
+matrices, branch sequence, and auto-derived [`BasisNormalization`](@ref).
 """
 struct ContourMeta
     contour_tag::Symbol
@@ -491,7 +562,21 @@ struct ContourMeta
     has_imaginary::Bool
     norm::BasisNormalization
     contour_β::Float64
+    u_boson::Mat2{ExactNum}
+    ubar_boson::Mat2{ExactNum}
+    u_fermion::Mat2{ExactNum}
+    ubar_fermion::Mat2{ExactNum}
+    u_majorana::Mat2{ExactNum}
+    ubar_majorana::Mat2{ExactNum}
+    branch_ids::Vector{BranchId}
+    branch_signs::Vector{ExactNum}
 end
+
+const _DEFAULT_BOSON_U = Mat2{ExactNum}(INV_SQRT2, INV_SQRT2, -INV_SQRT2, INV_SQRT2)
+const _DEFAULT_FERMION_U = Mat2{ExactNum}(INV_SQRT2, INV_SQRT2, INV_SQRT2, -INV_SQRT2)
+const _DEFAULT_FERMION_UBAR = Mat2{ExactNum}(INV_SQRT2, INV_SQRT2, -INV_SQRT2, INV_SQRT2)
+const _DEFAULT_BRANCH_IDS = BranchId[Forward, Backward]
+const _DEFAULT_BRANCH_SIGNS = ExactNum[one(ExactNum), -one(ExactNum)]
 
 function ContourMeta(
     contour_tag::Symbol,
@@ -499,13 +584,41 @@ function ContourMeta(
     n_folds::Int16,
     has_imaginary::Bool,
     norm::BasisNormalization,
+    contour_β::Float64=0.0,
 )
-    return ContourMeta(contour_tag, basis_tag, n_folds, has_imaginary, norm, 0.0)
+    return ContourMeta(
+        contour_tag,
+        basis_tag,
+        n_folds,
+        has_imaginary,
+        norm,
+        contour_β,
+        _DEFAULT_BOSON_U,
+        _DEFAULT_BOSON_U,
+        _DEFAULT_FERMION_U,
+        _DEFAULT_FERMION_UBAR,
+        _DEFAULT_FERMION_U,
+        _DEFAULT_FERMION_U,
+        _DEFAULT_BRANCH_IDS,
+        _DEFAULT_BRANCH_SIGNS,
+    )
 end
 
 const DEFAULT_CONTOUR_META = ContourMeta(
     :KeldyshContour, :DefaultBasis, Int16(1), false, UNIT_BASIS_NORMALIZATION, 0.0
 )
+
+function stored_basis(cm::ContourMeta)::StoredContourBasis
+    return StoredContourBasis(
+        cm.basis_tag,
+        cm.u_boson,
+        cm.ubar_boson,
+        cm.u_fermion,
+        cm.ubar_fermion,
+        cm.u_majorana,
+        cm.ubar_majorana,
+    )
+end
 
 function contour_meta(
     c::AbstractContour=KeldyshContour(),
@@ -516,13 +629,40 @@ function contour_meta(
     bs = branches(c)
     max_fold = Int16(1)
     has_im = false
+    bids = BranchId[]
+    bsigns = ExactNum[]
+    sizehint!(bids, length(bs))
+    sizehint!(bsigns, length(bs))
     for b in bs
         b.fold > max_fold && (max_fold = b.fold)
         is_imaginary(c, b) && (has_im = true)
+        push!(bids, b)
+        push!(bsigns, exact_scalar(branch_sign(c, b)))
     end
     norm = basis_normalization(c, basis; is_fermion, is_real)
     β_val = c isa KonstantinovPerelContour ? float(c.β) : 0.0
-    return ContourMeta(nameof(typeof(c)), basis_tag(basis), max_fold, has_im, norm, β_val)
+    u_b = _as_mat2(unbarred_rotation_matrix(c, basis, false, false))
+    ub_b = _as_mat2(barred_rotation_matrix(c, basis, false, false))
+    u_f = _as_mat2(unbarred_rotation_matrix(c, basis, true, false))
+    ub_f = _as_mat2(barred_rotation_matrix(c, basis, true, false))
+    u_m = _as_mat2(unbarred_rotation_matrix(c, basis, true, true))
+    ub_m = _as_mat2(barred_rotation_matrix(c, basis, true, true))
+    return ContourMeta(
+        nameof(typeof(c)),
+        basis_tag(basis),
+        max_fold,
+        has_im,
+        norm,
+        β_val,
+        u_b,
+        ub_b,
+        u_f,
+        ub_f,
+        u_m,
+        ub_m,
+        bids,
+        bsigns,
+    )
 end
 
 Base.isequal(a::ContourMeta, b::ContourMeta)::Bool =
@@ -531,22 +671,32 @@ Base.isequal(a::ContourMeta, b::ContourMeta)::Bool =
     a.n_folds == b.n_folds &&
     a.has_imaginary == b.has_imaginary &&
     isequal(a.norm, b.norm) &&
-    isequal(a.contour_β, b.contour_β)
+    isequal(a.contour_β, b.contour_β) &&
+    isequal(a.u_boson, b.u_boson) &&
+    isequal(a.ubar_boson, b.ubar_boson) &&
+    isequal(a.u_fermion, b.u_fermion) &&
+    isequal(a.ubar_fermion, b.ubar_fermion) &&
+    isequal(a.u_majorana, b.u_majorana) &&
+    isequal(a.ubar_majorana, b.ubar_majorana) &&
+    isequal(a.branch_ids, b.branch_ids) &&
+    isequal(a.branch_signs, b.branch_signs)
 Base.:(==)(a::ContourMeta, b::ContourMeta) = isequal(a, b)
 function Base.hash(m::ContourMeta, h::UInt)
-    return hash(
-        ContourMeta,
-        hash(
-            m.contour_β,
-            hash(
-                m.norm,
-                hash(
-                    m.has_imaginary,
-                    hash(m.n_folds, hash(m.basis_tag, hash(m.contour_tag, h))),
-                ),
-            ),
-        ),
-    )
+    h = hash(ContourMeta, h)
+    h = hash(m.contour_tag, h)
+    h = hash(m.basis_tag, h)
+    h = hash(m.n_folds, h)
+    h = hash(m.has_imaginary, h)
+    h = hash(m.norm, h)
+    h = hash(m.contour_β, h)
+    h = hash(m.u_boson, h)
+    h = hash(m.ubar_boson, h)
+    h = hash(m.u_fermion, h)
+    h = hash(m.ubar_fermion, h)
+    h = hash(m.u_majorana, h)
+    h = hash(m.ubar_majorana, h)
+    h = hash(m.branch_ids, h)
+    return hash(m.branch_signs, h)
 end
 
 @inline function _merge_contour_meta(a::ContourMeta, b::ContourMeta)::ContourMeta

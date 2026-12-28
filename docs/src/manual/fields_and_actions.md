@@ -52,8 +52,12 @@ CommutingExchange
 GrassmannExchange
 PeriodicKMS
 AntiperiodicKMS
+TwistedKMS
+ClassicalFDT
+NoKMS
 DynamicalCausal
 StaticDisorderCausal
+InstantaneousCausal
 RealConjugation
 ComplexConjugation
 ```
@@ -118,6 +122,8 @@ S_full == S_g + S_γ
 
 ```@docs
 AbstractContourBasis
+Mat2
+BasisNormalization
 SymmetricRAK
 AsymmetricRAK
 LarkinOvchinnikov
