@@ -3,7 +3,7 @@ module KeldyshContraction
 using LinearAlgebra: LinearAlgebra, SingularException
 using EnumX: @enumx
 
-using ExactCoefficients: ExactCoefficients, Coeff, to_cnum, to_num
+using ExactCoefficients: ExactCoefficients, Coeff, to_num
 using SymbolicUtils: SymbolicUtils
 import SymbolicUtils: substitute, simplify
 using Symbolics: Symbolics, Num

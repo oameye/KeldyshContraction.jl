@@ -16,8 +16,9 @@ const SQRT2 = sqrt(Coeff(2))
 const INV_SQRT2 = inv(SQRT2)
 
 @inline exact_scalar(x::Coeff)::Coeff = x
-@inline exact_scalar(x::Number)::Coeff = to_cnum(x)
-@inline exact_scalar(x::SymbolicUtils.BasicSymbolic)::Coeff = to_cnum(x)
+@inline to_cnum(x)::Coeff = Coeff(x)
+@inline exact_scalar(x::Number)::Coeff = Coeff(x)
+@inline exact_scalar(x::SymbolicUtils.BasicSymbolic)::Coeff = Coeff(x)
 
 @inline is_constant_dim(c::Coeff)::Bool = isempty(ExactCoefficients.variables(c))
 
