@@ -46,4 +46,5 @@ matrix with [`project`](@ref).
 AbstractSpectralModel
 Quasiparticle
 Lorentzian
+FiniteWidthFrequencyCollision
 ```

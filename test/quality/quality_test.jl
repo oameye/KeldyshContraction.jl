@@ -98,7 +98,11 @@ using ExplicitImports
     all_concrete(KeldyshContraction.WignerJet{1,Float64,Float64,Nothing,Nothing})
     all_concrete(
         KeldyshContraction.WignerJet{
-            2,Matrix{Float64},Tuple{Matrix{Float64},Matrix{Float64}},Matrix{Matrix{Float64}},Nothing
+            2,
+            Matrix{Float64},
+            Tuple{Matrix{Float64},Matrix{Float64}},
+            Matrix{Matrix{Float64}},
+            Nothing,
         },
     )
     all_concrete(KeldyshContraction.KeldyshStorage{Matrix{ComplexF64}})

@@ -81,7 +81,9 @@ using KeldyshContraction:
 
         # Exact discrete particle-number conservation sum(du) == 0 to machine precision
         kgrid = MomentumGrid(collect(range(-2.0, 2.0; length=17)); weights=fill(0.25, 17))
-        rhs! = compile(C_sym; grid=kgrid, dispersion=k -> 0.5 * k^2, width=0.3, params=(g=0.5,))
+        rhs! = compile(
+            C_sym; grid=kgrid, dispersion=k -> 0.5 * k^2, width=0.3, params=(g=0.5,)
+        )
         n0 = exp.(-(first.(kgrid.points) .^ 2))
         du = zero(n0)
         rhs!(du, n0, (g=0.5,), 0.0)
@@ -90,7 +92,9 @@ using KeldyshContraction:
 
         # Dilute vs classical limits have exact distinct monomial degrees (2 vs 3)
         @test all(p -> length(first(p)) == 2, only(values(dilute_limit(C_sym).terms)).terms)
-        @test all(p -> length(first(p)) == 3, only(values(classical_limit(C_sym).terms)).terms)
+        @test all(
+            p -> length(first(p)) == 3, only(values(classical_limit(C_sym).terms)).terms
+        )
 
         # Mixed Bose-Fermi Yukawa SymmetricRAK vs AsymmetricRAK exact per-edge basis invariance
         @qfields φ::RealBoson c_f::Fermion
@@ -98,9 +102,13 @@ using KeldyshContraction:
         S_yuk_asy = keldysh_action(-g * φ * bar(c_f) * c_f; basis=AsymmetricRAK())
         Σ_ys = self_energy(S_yuk_sym, 2; target=c_f)
         Σ_ya = self_energy(S_yuk_asy, 2; target=c_f)
-        G_eval = (comp, fam, p) ->
-            comp === :R ? 1.0 / (p + 0.3im) :
-            comp === :A ? 1.0 / (p - 0.3im) : -0.6im / (p^2 + 0.09)
+        G_eval = (comp, fam, p) -> if comp === :R
+            1.0 / (p + 0.3im)
+        elseif comp === :A
+            1.0 / (p - 0.3im)
+        else
+            -0.6im / (p^2 + 0.09)
+        end
         for comp in (:R, :A, :K)
             vs = compile(Σ_ys; G=G_eval, component=comp)([0.7], (q=1.2, g=0.5))
             va = compile(Σ_ya; G=G_eval, component=comp)([0.7], (q=1.2, g=0.5))
@@ -161,7 +169,8 @@ using KeldyshContraction:
         Γ_bec = twopi_action(S_bec, 1; anomalous=true)
         Δ_bec = self_energy(Γ_bec, F(b))
         @test length(Δ_bec[:R]) == 1 && length(Δ_bec[:A]) == 1 && length(Δ_bec[:K]) == 0
-        @test first(values(Δ_bec[:R].terms)) == KC.WeightExpr(KC.Coeff(Complex{Rational{Int}}(0, 1 // 2)) * g)
+        @test first(values(Δ_bec[:R].terms)) ==
+            KC.WeightExpr(KC.Coeff(Complex{Rational{Int}}(0, 1 // 2)) * g)
 
         # Spin-1/2 Hubbard / BCS model in Larkin-Ovchinnikov basis: 2x2 Nambu self-energy
         @qfields c_up::Fermion c_dn::Fermion
@@ -172,12 +181,15 @@ using KeldyshContraction:
         @test size(matrix(Σ_nambu)) == (2, 2)
         @test component(Σ_nambu, :normal) == Σ_nambu.normal
         @test length(Σ_nambu.anomalous[:R]) == 1 && length(Σ_nambu.anomalous[:A]) == 1
-        @test length(Σ_nambu.anomalous_bar[:R]) == 1 && length(Σ_nambu.anomalous_bar[:A]) == 1
+        @test length(Σ_nambu.anomalous_bar[:R]) == 1 &&
+            length(Σ_nambu.anomalous_bar[:A]) == 1
     end
 
     @testset "5. Konstantinov-Perel Contour: O(h^4) Gregory, Exact Causality & KMS Self-Energy" begin
         function kp_conv_err(nt, ntau)
-            grid = ContourGrid(KonstantinovPerelContour(1.0); nt=nt, dt=1.0 / (nt - 1), nτ=ntau)
+            grid = ContourGrid(
+                KonstantinovPerelContour(1.0); nt=nt, dt=1.0 / (nt - 1), nτ=ntau
+            )
             G1 = thermal_propagator(grid, Fermion; energy=1.2)
             G2 = thermal_propagator(grid, Fermion; energy=0.7)
             w1, w2, T = 1.2, 0.7, 1.0
@@ -185,8 +197,10 @@ using KeldyshContraction:
             res = langreth_convolution(G1, G2, grid; slice=nt, order=4)
             err_R = abs(res.retarded[1] - exact_R)
             G_exact_rm =
-                (G1.storage.right_mixing[nt, div(ntau + 1, 2)] -
-                 G2.storage.right_mixing[nt, div(ntau + 1, 2)]) / (w1 - w2)
+                (
+                    G1.storage.right_mixing[nt, div(ntau + 1, 2)] -
+                    G2.storage.right_mixing[nt, div(ntau + 1, 2)]
+                ) / (w1 - w2)
             err_rm = abs(res.right_mixing[div(ntau + 1, 2)] - G_exact_rm)
             return err_R, err_rm
         end
@@ -207,20 +221,28 @@ using KeldyshContraction:
         out_b = fn_b(G_b; params=Dict(g => 0.4))
         nB = 1.0 / (exp(1.3) - 1.0)
         @test isapprox(real(out_b.hf[1]), 2 * 0.4 * nB; rtol=1e-12)
-        @test imag(out_b.corr.storage.greater[1, 1] - out_b.corr.storage.lesser[1, 1]) < -0.1
+        @test imag(out_b.corr.storage.greater[1, 1] - out_b.corr.storage.lesser[1, 1]) <
+            -0.1
         @test isapprox(
-            out_b.corr.storage.matsubara[1, 1], -im * out_b.corr.storage.greater[1, 1]; rtol=1e-12
+            out_b.corr.storage.matsubara[1, 1],
+            -im * out_b.corr.storage.greater[1, 1];
+            rtol=1e-12,
         )
 
         # Hubbard fermion: HF = +U n_F(0.7), causal Im(Σ^> - Σ^<) < 0, exact KMS
-        Σ_f = self_energy(keldysh_action(-U * bar(c_up) * c_up * bar(c_dn) * c_dn), 1:2; target=c_up)
+        Σ_f = self_energy(
+            keldysh_action(-U * bar(c_up) * c_up * bar(c_dn) * c_dn), 1:2; target=c_up
+        )
         G_f = thermal_propagator(grid_kp, Fermion; energy=0.7)
         out_f = compile(Σ_f, grid_kp)(G_f; params=Dict(U => 0.4))
         nF = 1.0 / (exp(0.7) + 1.0)
         @test isapprox(real(out_f.hf[1]), 0.4 * nF; rtol=1e-12)
-        @test imag(out_f.corr.storage.greater[1, 1] - out_f.corr.storage.lesser[1, 1]) < -0.01
+        @test imag(out_f.corr.storage.greater[1, 1] - out_f.corr.storage.lesser[1, 1]) <
+            -0.01
         @test isapprox(
-            out_f.corr.storage.matsubara[1, 1], -im * out_f.corr.storage.greater[1, 1]; rtol=1e-12
+            out_f.corr.storage.matsubara[1, 1],
+            -im * out_f.corr.storage.greater[1, 1];
+            rtol=1e-12,
         )
 
         # In-place evaluation matches allocating evaluation identically
@@ -250,7 +272,7 @@ using KeldyshContraction:
         Hpp[2, 2] = [-0.07 0.04im; 0.08 0.1]
 
         A = WignerJet(
-            ComplexF64[2.0+0.1im 0.3-0.2im; 0.1+0.4im 1.5-0.3im],
+            ComplexF64[2.0 + 0.1im 0.3 - 0.2im; 0.1 + 0.4im 1.5 - 0.3im],
             (ComplexF64[0.1 0.05im; -0.02 0.2], ComplexF64[0.03 0.1; -0.1 0.04im]),
             (ComplexF64[0.2 -0.03im; 0.05 0.1], ComplexF64[0.1 0.04; 0.02im -0.1]),
             HXX,
@@ -268,20 +290,40 @@ using KeldyshContraction:
         end
 
         B1_e = WignerJet(
-            0.0, (0.0, 0.0), (0.0, 0.0), [0.0 1.0; 1.0 0.0], [1.0 0.0; 0.0 -1.0], zeros(2, 2);
+            0.0,
+            (0.0, 0.0),
+            (0.0, 0.0),
+            [0.0 1.0; 1.0 0.0],
+            [1.0 0.0; 0.0 -1.0],
+            zeros(2, 2);
             signature=(1, 1),
         )
         B2_e = WignerJet(
-            0.0, (0.0, 0.0), (0.0, 0.0), zeros(2, 2), [0.0 1.0; 1.0 0.0], [0.0 1.0; 1.0 0.0];
+            0.0,
+            (0.0, 0.0),
+            (0.0, 0.0),
+            zeros(2, 2),
+            [0.0 1.0; 1.0 0.0],
+            [0.0 1.0; 1.0 0.0];
             signature=(1, 1),
         )
         @test isapprox(moyal_star(B1_e, B2_e; order=Val(2)), -0.25; atol=1e-12)
         B1_m = WignerJet(
-            0.0, (0.0, 0.0), (0.0, 0.0), [0.0 1.0; 1.0 0.0], zeros(2, 2), zeros(2, 2);
+            0.0,
+            (0.0, 0.0),
+            (0.0, 0.0),
+            [0.0 1.0; 1.0 0.0],
+            zeros(2, 2),
+            zeros(2, 2);
             signature=:minkowski,
         )
         B2_m = WignerJet(
-            0.0, (0.0, 0.0), (0.0, 0.0), zeros(2, 2), zeros(2, 2), [0.0 1.0; 1.0 0.0];
+            0.0,
+            (0.0, 0.0),
+            (0.0, 0.0),
+            zeros(2, 2),
+            zeros(2, 2),
+            [0.0 1.0; 1.0 0.0];
             signature=:minkowski,
         )
         @test isapprox(moyal_star(B1_m, B2_m; order=Val(2)), +0.25; atol=1e-12)
@@ -296,22 +338,31 @@ using KeldyshContraction:
         vac = correlator(S_dyn, (), 1; connected=true, physical=true)
         Σ_dyn = self_energy(S_dyn, 2; target=ψ)
         @test isempty(vac)
-        @test all(k -> !KC._has_causal_cycle(Int(k.graph.n_sites), k.graph.edges), keys(Σ_dyn.terms))
+        @test all(
+            k -> !KC._has_causal_cycle(Int(k.graph.n_sites), k.graph.edges),
+            keys(Σ_dyn.terms),
+        )
 
         # Unified verbs across PropagatorRole, Action, WignerRep, bethe_salpeter(S, 1)
         @qfields b::Boson
         @params g::Real γp::Real
         @dims N
         S_b = keldysh_action(-(g // 2) * bar(b)^2 * b^2)
-        G_eval = (comp, fam, p) ->
-            comp === :R ? 1.0 / (p + 0.3im) :
-            comp === :A ? 1.0 / (p - 0.3im) : -0.6im / (p^2 + 0.09)
+        G_eval = (comp, fam, p) -> if comp === :R
+            1.0 / (p + 0.3im)
+        elseif comp === :A
+            1.0 / (p - 0.3im)
+        else
+            -0.6im / (p^2 + 0.09)
+        end
         ev_prop = evaluate(propagator(S_b, 1)[:R], (1.2, 0.7); G=G_eval, params=(g=0.5,))
         @test isfinite(ev_prop.R)
         @test change_basis(split_action(S_b), AsymmetricRAK()) isa KC.Action
         Σ_w0 = wigner_transform(self_energy(S_b, 1))
-        @test change_basis(Σ_w0, AsymmetricRAK()) isa KC.DiagramExpr{KC.WignerRep{0},KC.SelfEnergyRole}
-        @test length(bethe_salpeter(S_b, 1)) == length(bethe_salpeter(twopi_action(S_b, 1), G(b)))
+        @test change_basis(Σ_w0, AsymmetricRAK()) isa
+            KC.DiagramExpr{KC.WignerRep{0},KC.SelfEnergyRole}
+        @test length(bethe_salpeter(S_b, 1)) ==
+            length(bethe_salpeter(twopi_action(S_b, 1), G(b)))
 
         # collective_mode_poles(W; G=..., loop_grid=...) via CompiledPlan path
         @qfields χ::Boson(charge=2)
@@ -320,13 +371,24 @@ using KeldyshContraction:
         Ω_χ = self_energy(twopi_action(S_hs, 2), G(χ))
         W_pp = dyson_resum(G(χ), Ω_χ; channel=:pp)
         lgrid = MomentumGrid([0.0]; weights=[1.0], measure_factor=1.0)
-        G_simple = (comp, fam, p) -> begin
-            ω = p isa AbstractVector || p isa Tuple ? p[end] : p
-            comp === :R ? 1.0 / (ω - 1.0 + 0.2im) :
-            comp === :A ? 1.0 / (ω - 1.0 - 0.2im) : 1.0 / (ω - 1.0 + 0.2im)
-        end
+        G_simple =
+            (comp, fam, p) -> begin
+                ω = p isa AbstractVector || p isa Tuple ? p[end] : p
+                if comp === :R
+                    1.0 / (ω - 1.0 + 0.2im)
+                elseif comp === :A
+                    1.0 / (ω - 1.0 - 0.2im)
+                else
+                    1.0 / (ω - 1.0 + 0.2im)
+                end
+            end
         poles = collective_mode_poles(
-            W_pp; G=G_simple, loop_grid=lgrid, params=(h=1.0,), V_val=1.0, guesses=[1.2 - 0.3im]
+            W_pp;
+            G=G_simple,
+            loop_grid=lgrid,
+            params=(h=1.0,),
+            V_val=1.0,
+            guesses=[0.6 + 1.7im],
         )
         @test length(poles) == 1
         @test isfinite(poles[1].frequency)

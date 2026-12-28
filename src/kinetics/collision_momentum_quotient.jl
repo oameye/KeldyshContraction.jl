@@ -936,30 +936,69 @@ General exact unimodular transforms and external-momentum shifts remain availabl
 `LoopMomentumTransform`; automatic quotienting currently uses the universally safe signed-
 permutation subgroup.
 """
+function _stabilizer_canonical_monomial(
+    sector::CollisionKernelSector{S}, monomial::OccupationMonomial{S}
+) where {S<:Statistics}
+    basis = momentum_basis(sector)
+    external = external_wigner_momentum(sector)
+    nloops = length(basis) - 1
+    (iszero(nloops) || nloops > 4) && return (monomial, one(ComplexRationals))
+
+    best_mono = monomial
+    best_factor = one(ComplexRationals)
+    kin = kinematic_factor(sector)
+    supp = frequency_support(sector)
+    shifts = zeros(Int, nloops)
+    signs = ones(Int, nloops)
+    for perm in Combinatorics.permutations(1:nloops), mask in 0:(2 ^ nloops - 1)
+        for i in 1:nloops
+            signs[i] = isodd(mask >> (i - 1)) ? -1 : 1
+        end
+        transform = loop_permutation_transform(basis, external, perm, signs, shifts)
+        t_supp, s_factor = _transform_frequency_support(supp, transform)
+        t_supp == supp || continue
+        t_kin = transform_loop_momenta(kin, transform)
+        t_kin == kin || continue
+        cand = transform_loop_momenta(monomial, transform)
+        if isless(cand, best_mono)
+            best_mono = cand
+            best_factor = convert(ComplexRationals, s_factor)
+        end
+    end
+    return (best_mono, best_factor)
+end
+
 function quotient_momenta(
     expression::OccupationReducedExpression{C,S,G,Ctx}
 ) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
     D = promote_type(C, ComplexRationals, Rational{Int})
     out = Dict{CollisionKernelSector{S},OccupationPolynomial{D,S}}()
+    empty_mono = OccupationMonomial{S}()
 
     for (sector, polynomial) in occupation_reduced_terms(expression)
-        for (occupation_monomial, occupation_coefficient) in polynomial
-            for (kinematic_monomial, kinematic_coefficient) in kinematic_factor(sector)
-                atom_sector = _kinematic_atom_sector(sector, kinematic_monomial)
-                transform = _canonical_loop_transform(atom_sector, occupation_monomial)
-                transformed_sector, support_factor = _transform_kernel_sector(
-                    atom_sector, transform
-                )
-                transformed_monomial = transform_loop_momenta(
-                    occupation_monomial, transform
+        for (kinematic_monomial, kinematic_coefficient) in kinematic_factor(sector)
+            atom_sector = _kinematic_atom_sector(sector, kinematic_monomial)
+            # Canonicalize the sector (shell + PV + kinematics) FIRST so all monomials
+            # sharing the same physical phase-space shell always merge into one sector
+            # (e.g. Hubbard 2->2 Pauli blocking), then quotient each monomial under the
+            # stabilizer of that canonical sector.
+            sec_transform = _canonical_loop_transform(atom_sector, empty_mono)
+            canon_sector, sec_support_factor = _transform_kernel_sector(
+                atom_sector, sec_transform
+            )
+            for (occupation_monomial, occupation_coefficient) in polynomial
+                mono_in_sec = transform_loop_momenta(occupation_monomial, sec_transform)
+                canon_mono, stab_factor = _stabilizer_canonical_monomial(
+                    canon_sector, mono_in_sec
                 )
                 transformed_coefficient =
                     convert(D, occupation_coefficient) *
                     convert(D, kinematic_coefficient) *
-                    convert(D, support_factor)
-                contribution = Pair{OccupationMonomial{S},D}[transformed_monomial => transformed_coefficient]
+                    convert(D, sec_support_factor) *
+                    convert(D, stab_factor)
+                contribution = Pair{OccupationMonomial{S},D}[canon_mono => transformed_coefficient]
                 _push_kernel_polynomial!(
-                    out, transformed_sector, OccupationPolynomial{D,S}(contribution)
+                    out, canon_sector, OccupationPolynomial{D,S}(contribution)
                 )
             end
         end
@@ -1028,9 +1067,8 @@ Lower a completely regular reduced collision to the final `CollisionKernel`.
 
 This method is deliberately strict. Genuine causal-frequency blockers and unresolved
 finite-Trotter states do not have a finite value in the strict quasiparticle reduction and
-are therefore never discarded implicitly. If only the finite regular branch is wanted
-explicitly, call `collision_kernel(resolved_only(result))` or
-`collision_kernel(reduce_occupations(result))`.
+are therefore never discarded implicitly. To opt in to the finite regular branch explicitly,
+pass `pinch=:regular` to `collision_kernel(S, order; pinch=:regular)`.
 """
 function collision_kernel(result::ReducedFrequencyCollision)
     blocked = reduced_blocked_terms(result)
@@ -1041,8 +1079,7 @@ function collision_kernel(result::ReducedFrequencyCollision)
                 "cannot construct a complete CollisionKernel: the reduced collision contains " *
                 "$(length(blocked)) causal-frequency blocker(s) and $(length(unresolved)) " *
                 "unresolved finite-Trotter state(s). Opt in to the finite regular branch " *
-                "explicitly with collision_kernel(resolved_only(result)) or " *
-                "collision_kernel(reduce_occupations(result)).",
+                "explicitly with `collision_kernel(S, order; pinch=:regular)`.",
             ),
         )
     end

@@ -62,7 +62,17 @@ function IndexSpace(
     return IndexSpace(name, dual_name, d, metric, c, t, default_var)
 end
 
+"""
+    space_name(s::AbstractIndexSpace) -> Symbol
+
+Return the canonical symbolic name identifying index space `s`.
+"""
 space_name(s::IndexSpace)::Symbol = s.name
+"""
+    space_dim(s::AbstractIndexSpace) -> DimPoly
+
+Return the symbolic or integer dimension of index space `s`.
+"""
 space_dim(s::IndexSpace)::DimPoly = s.dim
 as_index_space(s::IndexSpace)::IndexSpace = s
 as_index_space(s::AbstractIndexSpace)::IndexSpace = IndexSpace(space_name(s), space_dim(s))
@@ -442,7 +452,7 @@ end
 """
     TensorAtom
 
-Concrete 0-parameter storage node for any built-in or external [`AbstractTensor`](@ref)
+Concrete 0-parameter storage node for any built-in or external tensor (`Delta`, `Metric`, `Epsilon`, `Pauli`, `SUNGenerator`, or custom [`AbstractTensorRule`](@ref))
 inside `WeightExpr`, `TensorExpr`, `QExpr`, and `DiagramExpr`. Preserves the exact open
 `species::Symbol` (no enum erasure!) so external packages can hook into `contract_tensors`
 with zero modifications to core.
@@ -753,7 +763,7 @@ Base.:(==)(a::MomDot, b::MomDot) = isequal(a, b)
 Base.hash(m::MomDot, h::UInt) = hash(MomDot, hash(m.mom2, hash(m.mom1, h)))
 Base.show(io::IO, m::MomDot) = show(io, to_tensor_atom(m))
 
-"""Convert any [`AbstractTensor`](@ref) into a concrete [`TensorAtom`](@ref) preserving its species."""
+"""Convert any built-in or custom tensor into a concrete [`TensorAtom`](@ref) preserving its species."""
 function to_tensor_atom(t::AbstractTensor)::TensorAtom
     return TensorAtom(tensor_species(t), tensor_name(t), tensor_indices(t))
 end

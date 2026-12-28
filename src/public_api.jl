@@ -330,3 +330,7 @@ end
 @doc "Return the exact 2x2 unbarred field rotation matrix `U_B` for `(contour, basis, is_fermion, is_real)`." unbarred_rotation_matrix
 @doc "Return the exact 2x2 barred field rotation matrix `Ū_B` for `(contour, basis, is_fermion, is_real)`." barred_rotation_matrix
 @doc "Auto-derive exact `BasisNormalization` factors (`gk_scale`, `gr_scale`, `ga_scale`, `sigmak_to_phys`) from `(U_B, Ū_B)`." basis_normalization
+@doc "Enum module classifying contour branch kinds (`Unbranched`, `Contour`, `Rotated`, `Imaginary`)." BranchKind
+@doc "Enum module classifying directed propagator causality (`NonCausal`, `Forward`, `Backward`)." CausalDirection
+@doc "Enum module classifying internal propagator lines (`Bare`, `Full`, `Resummed`, `Kernel`, `Disorder`, `Custom`)." LineRole
+@doc "Functional differentiation operator on `DiagramExpr`, `QExpr`, and `Action` (for example `δ(Γ2, G(ϕ))` or `δ(Σ, A; mode=:partial)`)." δ

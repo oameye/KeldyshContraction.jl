@@ -3,7 +3,7 @@ CurrentModule = KeldyshContraction
 CollapsedDocStrings = true
 ```
 
-# [Equal-time regularisation](@id regularisation-theory)
+# [Equal-time regularization](@id regularisation-theory)
 
 Coincident-time propagators are ambiguous in continuum path-integral notation because their
 value depends on the discrete-time operator ordering inherited from the Trotter construction of
@@ -47,6 +47,6 @@ canonically before frequency integration. In particular, the retarded step funct
 so the regulator selects which causal propagators survive or vanish at coincident times without
 introducing ad hoc subtraction rules.
 
-For attaching regularisation labels to fields and preserving them through Wick contraction and
+For attaching regularization labels to fields and preserving them through Wick contraction and
 kinetic reduction, see [Fields and interactions](@ref fields-and-actions-manual) and
 [Propagators and self-energy](@ref propagators-manual).

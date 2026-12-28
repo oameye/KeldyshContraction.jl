@@ -61,6 +61,13 @@ struct DisplayExternalLeg
     label::String
     branch_label::String
     fold::Int
+    is_barred::Bool
+end
+
+function DisplayExternalLeg(
+    leg_id::Int, site::Int, label::String, branch_label::String, fold::Int
+)
+    return DisplayExternalLeg(leg_id, site, label, branch_label, fold, false)
 end
 
 struct DisplayEdge
@@ -72,6 +79,22 @@ struct DisplayEdge
     momentum_label::String
     is_static::Bool
     fold::Int
+    family_label::String
+end
+
+function DisplayEdge(
+    src_site::Int,
+    dst_site::Int,
+    name::Symbol,
+    component::Symbol,
+    role::LineRole.T,
+    momentum_label::String,
+    is_static::Bool,
+    fold::Int,
+)
+    return DisplayEdge(
+        src_site, dst_site, name, component, role, momentum_label, is_static, fold, ""
+    )
 end
 
 struct DisplayVertex
@@ -201,8 +224,44 @@ const _GREEK_TYPST = Dict{Symbol,String}(
 )
 
 _emit_symbol(::PlainMath, s::Symbol)::String = string(s)
-_emit_symbol(::LatexMath, s::Symbol)::String = get(_GREEK_LATEX, s, string(s))
-_emit_symbol(::TypstMath, s::Symbol)::String = get(_GREEK_TYPST, s, string(s))
+function _emit_symbol(::LatexMath, s::Symbol)::String
+    haskey(_GREEK_LATEX, s) && return _GREEK_LATEX[s]
+    str = string(s)
+    if occursin("_", str)
+        parts = split(str, "_"; limit=2)
+        head = _emit_symbol(LatexMath(), Symbol(parts[1]))
+        tail = _replace_greek_identifiers(String(parts[2]), LatexMath())
+        return string(head, "_{", tail, "}")
+    end
+    return _replace_greek_identifiers(str, LatexMath())
+end
+function _emit_symbol(::TypstMath, s::Symbol)::String
+    haskey(_GREEK_TYPST, s) && return _GREEK_TYPST[s]
+    str = string(s)
+    if occursin("_", str)
+        parts = split(str, "_"; limit=2)
+        head = _emit_symbol(TypstMath(), Symbol(parts[1]))
+        tail = _replace_greek_identifiers(String(parts[2]), TypstMath())
+        return string(head, "_(", tail, ")")
+    end
+    return _replace_greek_identifiers(str, TypstMath())
+end
+
+function _append_math_subscript(fmt::AbstractMathFormat, base::String, sub::String)::String
+    isempty(sub) && return base
+    if fmt isa LatexMath
+        if endswith(base, "}") && occursin("_{", base)
+            return string(base[1:(end - 1)], ",", sub, "}")
+        end
+        return string(base, "_{", sub, "}")
+    elseif fmt isa TypstMath
+        if endswith(base, ")") && occursin("_(", base)
+            return string(base[1:(end - 1)], ",", sub, ")")
+        end
+        return string(base, "_(", sub, ")")
+    end
+    return string(base, "_", sub)
+end
 
 function _emit_component(::PlainMath, c::Symbol)::String
     c === :R && return "ᴿ"
@@ -308,7 +367,11 @@ function _emit_tensor_atom(fmt::AbstractMathFormat, t::TensorAtom)::String
     idxs = join(
         [_emit_symbol(fmt, idx.name) for idx in t.indices], fmt isa PlainMath ? "," : " "
     )
-    sp = _emit_symbol(fmt, t.species)
+    sp = if t.species === :Delta || t.species === :delta
+        fmt isa PlainMath ? "δ" : (fmt isa LatexMath ? "\\delta" : "delta")
+    else
+        _emit_symbol(fmt, t.species)
+    end
     if fmt isa PlainMath
         return isempty(idxs) ? sp : string(sp, "(", idxs, ")")
     elseif fmt isa LatexMath
@@ -318,29 +381,78 @@ function _emit_tensor_atom(fmt::AbstractMathFormat, t::TensorAtom)::String
     end
 end
 
+function _format_edge_name(fmt::AbstractMathFormat, name::Symbol, fam::String)::String
+    s = string(name)
+    if fmt isa PlainMath
+        return isempty(fam) ? s : string(s, "[", fam, "]")
+    elseif fmt isa LatexMath
+        fs = isempty(fam) ? "" : _emit_symbol(fmt, Symbol(fam))
+        if s == "G0"
+            return isempty(fs) ? "G_0" : "G_{0,$fs}"
+        elseif s == "F0"
+            return isempty(fs) ? "F_0" : "F_{0,$fs}"
+        elseif s == "F0bar"
+            return isempty(fs) ? "\\bar{F}_0" : "\\bar{F}_{0,$fs}"
+        elseif s == "Fbar"
+            return isempty(fs) ? "\\bar{F}" : "\\bar{F}_{$fs}"
+        end
+        base = _emit_symbol(fmt, name)
+        return _append_math_subscript(fmt, base, fs)
+    else
+        fs = isempty(fam) ? "" : _emit_symbol(fmt, Symbol(fam))
+        if s == "G0"
+            return isempty(fs) ? "G_0" : "G_(0,$fs)"
+        elseif s == "F0"
+            return isempty(fs) ? "F_0" : "F_(0,$fs)"
+        elseif s == "F0bar"
+            return isempty(fs) ? "macron(F)_0" : "macron(F)_(0,$fs)"
+        elseif s == "Fbar"
+            return isempty(fs) ? "macron(F)" : "macron(F)_($fs)"
+        end
+        base = _emit_symbol(fmt, name)
+        return _append_math_subscript(fmt, base, fs)
+    end
+end
+
+function _format_momentum_math(fmt::AbstractMathFormat, ml::String)::String
+    fmt isa PlainMath && return ml
+    return replace(ml, r"\b([A-Za-z])(\d+)\b" => s"\1_\2")
+end
+
 function _emit_edge(fmt::AbstractMathFormat, e::DisplayEdge)::String
-    nm = _emit_symbol(fmt, e.name)
-    cp = _emit_component(fmt, e.component)
+    nm = _format_edge_name(fmt, e.name, e.family_label)
+    cp = e.component === :static ? "" : _emit_component(fmt, e.component)
     arg = if isempty(e.momentum_label)
         "($(e.src_site),$(e.dst_site))"
     else
-        "($(e.momentum_label))"
+        "($(_format_momentum_math(fmt, e.momentum_label)))"
     end
     fold_tag = e.fold > 1 ? "[f$(e.fold)]" : ""
     if fmt isa PlainMath
         return string(nm, cp, arg, fold_tag)
     elseif fmt isa LatexMath
-        return string(nm, "^{", cp, "}", arg, fold_tag)
+        return if isempty(cp)
+            string(nm, arg, fold_tag)
+        else
+            string(nm, "^{", cp, "}", arg, fold_tag)
+        end
     else
-        return string(nm, "^(", cp, ")", arg, fold_tag)
+        return if isempty(cp)
+            string(nm, arg, fold_tag)
+        else
+            string(nm, "^(", cp, ")", arg, fold_tag)
+        end
     end
 end
 
 function _emit_rational(fmt::AbstractMathFormat, r::Rational{Int})::String
     isone(denominator(r)) && return string(numerator(r))
     if fmt isa LatexMath
-        return r < 0 ? "-\\frac{$(-numerator(r))}{$(denominator(r))}" :
-               "\\frac{$(numerator(r))}{$(denominator(r))}"
+        return if r < 0
+            "-\\frac{$(-numerator(r))}{$(denominator(r))}"
+        else
+            "\\frac{$(numerator(r))}{$(denominator(r))}"
+        end
     else
         return "$(numerator(r))/$(denominator(r))"
     end
@@ -361,7 +473,9 @@ function _replace_greek_identifiers(s::String, fmt::AbstractMathFormat)::String
             j = nextind(s, i)
             # Check for trailing alphanumeric/underscore suffix forming one identifier
             suffix_start = j
-            while j <= n && (isletter(s[j]) || isdigit(s[j]) || s[j] == '_') && isascii(s[j])
+            while j <= n &&
+                  (isletter(s[j]) || isdigit(s[j]) || s[j] == '_') &&
+                  isascii(s[j])
                 j = nextind(s, j)
             end
             if j > suffix_start
@@ -433,7 +547,16 @@ function _emit_weight(fmt::AbstractMathFormat, w::DisplayWeight)::String
     for t in w.tensors
         push!(parts, _emit_tensor_atom(fmt, t))
     end
-    return join(parts, fmt isa LatexMath ? " \\, " : fmt isa TypstMath ? " " : " * ")
+    return join(
+        parts,
+        if fmt isa LatexMath
+            " \\, "
+        elseif fmt isa TypstMath
+            " "
+        else
+            " * "
+        end,
+    )
 end
 
 #########################
@@ -496,18 +619,28 @@ function project_display(
         for l in g.legs
             bl = _emit_branch_label(l.field.branch, is_fermionic(l.field.family))
             lbl = string(l.field.family.name)
+            is_bar = l.field.orientation === Orientation.Barred
             push!(
                 dlegs,
                 DisplayExternalLeg(
-                    Int(l.leg_id), Int(l.site), lbl, bl, Int(l.field.branch.fold)
+                    Int(l.leg_id), Int(l.site), lbl, bl, Int(l.field.branch.fold), is_bar
                 ),
             )
         end
 
+        multi_fam = length(d.families) > 1
         dedges = DisplayEdge[]
         for (ei, e) in enumerate(g.edges)
             ml = _emit_momentum_label(flow, ei)
             fl = max(Int(e.src_field.branch.fold), Int(e.dst_field.branch.fold))
+            flbl =
+                if multi_fam &&
+                    e.spec.role !== LineRole.Kernel &&
+                    e.spec.role !== LineRole.Disorder
+                    string(e.src_field.family.name)
+                else
+                    ""
+                end
             push!(
                 dedges,
                 DisplayEdge(
@@ -519,6 +652,7 @@ function project_display(
                     ml,
                     e.spec.is_static,
                     fl,
+                    flbl,
                 ),
             )
         end
@@ -560,7 +694,11 @@ function project_display(W::ResummedPropagator)::DisplayDocument
 end
 
 function project_display(Σ::NambuSelfEnergy)::DisplayDocument
-    n_tot = length(Σ.normal) + length(Σ.anomalous) + length(Σ.anomalous_bar) + length(Σ.normal_transpose)
+    n_tot =
+        length(Σ.normal) +
+        length(Σ.anomalous) +
+        length(Σ.anomalous_bar) +
+        length(Σ.normal_transpose)
     return DisplayDocument(
         "NambuSelfEnergy",
         "NambuSelfEnergy",
@@ -602,11 +740,7 @@ end
 
 function project_display(j::WignerJet{O})::DisplayDocument where {O}
     return DisplayDocument(
-        "WignerJet{O=$O}",
-        "WignerJet",
-        false,
-        "value=$(j.value)",
-        DisplayTerm[],
+        "WignerJet{O=$O}", "WignerJet", false, "value=$(j.value)", DisplayTerm[]
     )
 end
 
@@ -658,12 +792,12 @@ function emit_math(io::IO, fmt::PlainMath, doc::DisplayDocument)::Nothing
     return nothing
 end
 
-function emit_math(io::IO, fmt::Union{LatexMath,TypstMath}, doc::DisplayDocument)::Nothing
-    isempty(doc.terms) && (write(io, "0"); return nothing)
-    sep = fmt isa LatexMath ? " + " : " + "
+function _emit_doc_terms_math(
+    io::IO, fmt::Union{LatexMath,TypstMath}, terms::Vector{DisplayTerm}
+)::Nothing
     mul = fmt isa LatexMath ? " \\, " : " "
-    for (i, t) in enumerate(doc.terms)
-        i > 1 && write(io, sep)
+    for (i, t) in enumerate(terms)
+        i > 1 && write(io, " + ")
         wstr = join([_emit_weight(fmt, w) for w in t.weights], " + ")
         estr = join([_emit_edge(fmt, e) for e in t.edges], mul)
         write(io, "(", wstr, ")")
@@ -676,6 +810,43 @@ function emit_math(io::IO, fmt::Union{LatexMath,TypstMath}, doc::DisplayDocument
                 write(io, " ", ch.label, "[", tstr, "]")
             end
         end
+    end
+    return nothing
+end
+
+function emit_math(io::IO, fmt::Union{LatexMath,TypstMath}, doc::DisplayDocument)::Nothing
+    isempty(doc.terms) && (write(io, "0"); return nothing)
+    # Group distinct two-point components (R, A, K, ...) so multi-component expressions
+    # never silently add distinct matrix entries together!
+    comp_order = Symbol[]
+    by_comp = Dict{Symbol,Vector{DisplayTerm}}()
+    for t in doc.terms
+        if !haskey(by_comp, t.component)
+            by_comp[t.component] = DisplayTerm[]
+            push!(comp_order, t.component)
+        end
+        push!(by_comp[t.component], t)
+    end
+    if length(comp_order) <= 1
+        _emit_doc_terms_math(io, fmt, doc.terms)
+        return nothing
+    end
+    sym_lhs = if doc.role_label == "SelfEnergy"
+        fmt isa LatexMath ? "\\Sigma" : "Sigma"
+    elseif doc.role_label == "Propagator"
+        "G"
+    else
+        fmt isa LatexMath ? "\\mathcal{D}" : "D"
+    end
+    for (ci, comp) in enumerate(comp_order)
+        ci > 1 && write(io, fmt isa LatexMath ? " \\\\ " : " \\ ")
+        cp = _emit_component(fmt, comp)
+        if fmt isa LatexMath
+            write(io, sym_lhs, "^{", cp, "} = ")
+        else
+            write(io, sym_lhs, "^(", cp, ") = ")
+        end
+        _emit_doc_terms_math(io, fmt, by_comp[comp])
     end
     return nothing
 end
@@ -728,6 +899,13 @@ function _svg_edge_path(
     return "M $(round(x1; digits=1)) $(round(y1; digits=1)) Q $(round(mx; digits=1)) $(round(my; digits=1)) $(round(x2; digits=1)) $(round(y2; digits=1))"
 end
 
+function _xml_escape(s::String)::String
+    s = replace(s, "&" => "&amp;")
+    s = replace(s, "<" => "&lt;")
+    s = replace(s, ">" => "&gt;")
+    return s
+end
+
 function export_svg(
     doc::DisplayDocument;
     width::Int=360,
@@ -735,23 +913,31 @@ function export_svg(
     columns::Int=2,
     component::Symbol=:all,
     caption::String="",
+    max_panels::Int=0,
 )::String
-    selected = _filter_doc_terms(doc, component)
+    all_selected = _filter_doc_terms(doc, component)
+    truncated = max_panels > 0 && length(all_selected) > max_panels
+    selected = truncated ? all_selected[1:max_panels] : all_selected
     ncols = max(1, min(columns, max(1, length(selected))))
     nrows = max(1, cld(max(1, length(selected)), ncols))
+    foot_h = truncated ? 24 : 0
     total_w = ncols * width
-    total_h = nrows * height + (isempty(caption) ? 0 : 28)
+    total_h = nrows * height + (isempty(caption) ? 0 : 28) + foot_h
 
     io = IOBuffer()
     println(
         io,
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"$total_w\" height=\"$total_h\" viewBox=\"0 0 $total_w $total_h\">",
     )
+    println(
+        io,
+        "  <defs><marker id=\"kc-arrow\" viewBox=\"0 0 10 10\" refX=\"8\" refY=\"5\" markerWidth=\"6\" markerHeight=\"6\" orient=\"auto-start-reverse\"><path d=\"M 0 1 L 10 5 L 0 9 z\" fill=\"context-stroke\"/></marker></defs>",
+    )
     println(io, "  <rect width=\"100%\" height=\"100%\" fill=\"#ffffff\"/>")
     if !isempty(caption)
         println(
             io,
-            "  <text x=\"$(total_w ÷ 2)\" y=\"20\" text-anchor=\"middle\" font-family=\"monospace\" font-size=\"13\" fill=\"#222\">$caption</text>",
+            "  <text x=\"$(total_w ÷ 2)\" y=\"20\" text-anchor=\"middle\" font-family=\"monospace\" font-size=\"13\" fill=\"#222\">$(_xml_escape(caption))</text>",
         )
     end
     y_off = isempty(caption) ? 0 : 28
@@ -769,19 +955,28 @@ function export_svg(
         hdr = "[$(t.index)] $(t.component)  sector $(t.sector_label)"
         println(
             io,
-            "    <text x=\"16\" y=\"24\" font-family=\"monospace\" font-size=\"11\" fill=\"#333\">$hdr</text>",
+            "    <text x=\"16\" y=\"24\" font-family=\"monospace\" font-size=\"11\" fill=\"#333\">$(_xml_escape(hdr))</text>",
         )
+        # Render exact diagram weight/sign directly on the panel!
+        wstr = join([_emit_weight(PlainMath(), w) for w in t.weights], " + ")
+        if !isempty(wstr)
+            wshort = length(wstr) > 46 ? first(wstr, 43) * "..." : wstr
+            println(
+                io,
+                "    <text x=\"16\" y=\"40\" font-family=\"monospace\" font-size=\"10\" fill=\"#0f766e\">w = $(_xml_escape(wshort))</text>",
+            )
+        end
 
         # Lay out vertex sites horizontally across the panel
         ns = max(1, t.n_sites)
         coords = Tuple{Float64,Float64}[
             (
                 ns == 1 ? width / 2.0 : (70.0 + (s - 1) * (width - 140.0) / (ns - 1)),
-                height / 2.0 + 10.0,
+                height / 2.0 + 14.0,
             ) for s in 1:ns
         ]
 
-        # Open N-point external stubs
+        # Open N-point external stubs (preserving bar(...) orientation!)
         for (li, leg) in enumerate(t.legs)
             vx, vy = coords[clamp(leg.site, 1, ns)]
             ang = pi + (li - 1) * pi / max(1, length(t.legs) - 1)
@@ -791,10 +986,11 @@ function export_svg(
                 io,
                 "    <line x1=\"$(round(vx; digits=1))\" y1=\"$(round(vy; digits=1))\" x2=\"$(round(ex; digits=1))\" y2=\"$(round(ey; digits=1))\" stroke=\"#444\" stroke-width=\"1.5\"/>",
             )
-            lbl = "$(leg.label)_$(leg.branch_label)"
+            base_lbl = leg.is_barred ? "bar($(leg.label))" : leg.label
+            lbl = isempty(leg.branch_label) ? base_lbl : "$(base_lbl)_$(leg.branch_label)"
             println(
                 io,
-                "    <text x=\"$(round(ex; digits=1))\" y=\"$(round(ey - 4; digits=1))\" text-anchor=\"middle\" font-family=\"monospace\" font-size=\"10\" fill=\"#222\">$lbl</text>",
+                "    <text x=\"$(round(ex; digits=1))\" y=\"$(round(ey - 4; digits=1))\" text-anchor=\"middle\" font-family=\"monospace\" font-size=\"10\" fill=\"#222\">$(_xml_escape(lbl))</text>",
             )
         end
 
@@ -817,6 +1013,16 @@ function export_svg(
             end
             dash = e.role === LineRole.Disorder ? " stroke-dasharray=\"5,4\"" : ""
             sw = (e.role === LineRole.Full || e.role === LineRole.Resummed) ? "3.0" : "1.8"
+            marker =
+                if (
+                    e.role !== LineRole.Kernel &&
+                    e.role !== LineRole.Disorder &&
+                    e.src_site != e.dst_site
+                )
+                    " marker-mid=\"url(#kc-arrow)\" marker-end=\"url(#kc-arrow)\""
+                else
+                    ""
+                end
 
             if e.src_site == e.dst_site
                 # Tadpole loop above vertex
@@ -829,7 +1035,7 @@ function export_svg(
                 elbl = _emit_edge(PlainMath(), e)
                 println(
                     io,
-                    "    <text x=\"$(round(x1; digits=1))\" y=\"$(round(cy - r - 4; digits=1))\" text-anchor=\"middle\" font-family=\"monospace\" font-size=\"10\" fill=\"$stroke\">$elbl</text>",
+                    "    <text x=\"$(round(x1; digits=1))\" y=\"$(round(cy - r - 4; digits=1))\" text-anchor=\"middle\" font-family=\"monospace\" font-size=\"10\" fill=\"$stroke\">$(_xml_escape(elbl))</text>",
                 )
             else
                 curve = if cnt == 0
@@ -840,10 +1046,9 @@ function export_svg(
                 dpath = _svg_edge_path(x1, y1, x2, y2, curve, e.role)
                 println(
                     io,
-                    "    <path d=\"$dpath\" fill=\"none\" stroke=\"$stroke\" stroke-width=\"$sw\"$dash/>",
+                    "    <path d=\"$dpath\" fill=\"none\" stroke=\"$stroke\" stroke-width=\"$sw\"$dash$marker/>",
                 )
                 if e.role === LineRole.Full || e.role === LineRole.Resummed
-                    # Inner white line for double-line dressed/resummed visual
                     println(
                         io,
                         "    <path d=\"$dpath\" fill=\"none\" stroke=\"#fafafa\" stroke-width=\"1.0\"/>",
@@ -854,7 +1059,7 @@ function export_svg(
                 elbl = _emit_edge(PlainMath(), e)
                 println(
                     io,
-                    "    <text x=\"$(round(lx; digits=1))\" y=\"$(round(ly; digits=1))\" text-anchor=\"middle\" font-family=\"monospace\" font-size=\"10\" fill=\"$stroke\">$elbl</text>",
+                    "    <text x=\"$(round(lx; digits=1))\" y=\"$(round(ly; digits=1))\" text-anchor=\"middle\" font-family=\"monospace\" font-size=\"10\" fill=\"$stroke\">$(_xml_escape(elbl))</text>",
                 )
             end
         end
@@ -870,11 +1075,18 @@ function export_svg(
                 tlbl = join([_emit_tensor_atom(PlainMath(), a) for a in v.tensors], " ")
                 println(
                     io,
-                    "    <text x=\"$(round(vx; digits=1))\" y=\"$(round(vy + 18; digits=1))\" text-anchor=\"middle\" font-family=\"monospace\" font-size=\"10\" fill=\"#0f766e\">$tlbl</text>",
+                    "    <text x=\"$(round(vx; digits=1))\" y=\"$(round(vy + 18; digits=1))\" text-anchor=\"middle\" font-family=\"monospace\" font-size=\"10\" fill=\"#0f766e\">$(_xml_escape(tlbl))</text>",
                 )
             end
         end
         println(io, "  </g>")
+    end
+    if truncated
+        note = "Showing $max_panels of $(length(all_selected)) diagrams (use render(d, :svg) for all)"
+        println(
+            io,
+            "  <text x=\"$(total_w ÷ 2)\" y=\"$(total_h - 7)\" text-anchor=\"middle\" font-family=\"monospace\" font-size=\"11\" fill=\"#666\">$(_xml_escape(note))</text>",
+        )
     end
     println(io, "</svg>")
     return String(take!(io))
@@ -899,10 +1111,10 @@ function export_tikz(
     for t in selected
         println(io, "    % Diagram [$(t.index)] ($(t.component)) sector $(t.sector_label)")
         for leg in t.legs
-            println(
-                io,
-                "    \\vertex (ext$(t.index)_$(leg.leg_id)) {\$$(leg.label)_{$(leg.branch_label)}\$};",
-            )
+            lsym = _emit_symbol(LatexMath(), Symbol(leg.label))
+            lbase = leg.is_barred ? "\\bar{$lsym}" : lsym
+            lmath = _append_math_subscript(LatexMath(), lbase, leg.branch_label)
+            println(io, "    \\vertex (ext$(t.index)_$(leg.leg_id)) {\$$lmath\$};")
         end
         for s in 1:t.n_sites
             println(io, "    \\vertex (v$(t.index)_$s);")
@@ -936,6 +1148,10 @@ function export_tikz(
     return String(take!(io))
 end
 
+function _dot_escape(s::AbstractString)::String
+    return replace(String(s), "\\" => "\\\\", "\"" => "\\\"")
+end
+
 function export_dot(
     doc::DisplayDocument;
     graph_name::String="FeynmanDiagram",
@@ -945,14 +1161,19 @@ function export_dot(
     selected = _filter_doc_terms(doc, component)
     io = IOBuffer()
     println(io, "digraph $graph_name {")
-    isempty(caption) || println(io, "  label=\"$caption\";")
+    isempty(caption) || println(io, "  label=\"$(_dot_escape(caption))\";")
     for t in selected
         println(io, "  subgraph cluster_$(t.index) {")
-        println(io, "    label=\"[$(t.index)] $(t.component) sector $(t.sector_label)\";")
+        println(
+            io,
+            "    label=\"$(_dot_escape("[$(t.index)] $(t.component) sector $(t.sector_label)"))\";",
+        )
         for leg in t.legs
+            lbase = leg.is_barred ? "bar($(leg.label))" : leg.label
+            llbl = isempty(leg.branch_label) ? lbase : "$(lbase)_$(leg.branch_label)"
             println(
                 io,
-                "    ext_$(t.index)_$(leg.leg_id) [shape=none, label=\"$(leg.label)_$(leg.branch_label)\"];",
+                "    ext_$(t.index)_$(leg.leg_id) [shape=none, label=\"$(_dot_escape(llbl))\"];",
             )
             println(
                 io,
@@ -995,19 +1216,22 @@ function Base.show(io::IO, ::MIME"text/plain", d::DiagramExpr)
 end
 
 function Base.show(io::IO, ::MIME"text/latex", d::DiagramExpr)
-    write(io, "\$")
-    emit_math(io, LatexMath(), project_display(d))
-    write(io, "\$")
+    s = emit_math_string(LatexMath(), project_display(d))
+    if occursin("\\\\", s)
+        write(io, "\$\$\\begin{aligned}\n", s, "\n\\end{aligned}\$\$")
+    else
+        write(io, "\$", s, "\$")
+    end
     return nothing
 end
 
 function Base.show(io::IO, ::MIME"text/html", d::DiagramExpr)
-    write(io, export_svg(project_display(d)))
+    write(io, export_svg(project_display(d); max_panels=4))
     return nothing
 end
 
 function Base.show(io::IO, ::MIME"image/svg+xml", d::DiagramExpr)
-    write(io, export_svg(project_display(d)))
+    write(io, export_svg(project_display(d); max_panels=4))
     return nothing
 end
 
@@ -1032,7 +1256,10 @@ function _emit_qexpr_math(fmt::AbstractMathFormat, e::QExpr)::String
         w_parts = String[]
         for (fk, c) in w.terms
             iszero(c) && continue
-            push!(w_parts, _emit_weight(fmt, DisplayWeight(c, fk.kernels, fk.cfields, fk.tensors)))
+            push!(
+                w_parts,
+                _emit_weight(fmt, DisplayWeight(c, fk.kernels, fk.cfields, fk.tensors)),
+            )
         end
         isempty(w_parts) && continue
         w_str = length(w_parts) == 1 ? w_parts[1] : "(" * join(w_parts, " + ") * ")"
@@ -1043,9 +1270,7 @@ function _emit_qexpr_math(fmt::AbstractMathFormat, e::QExpr)::String
                 base = fmt isa LatexMath ? "\\bar{$base}" : "macron($base)"
             end
             bl = _emit_branch_label(fa.branch, is_fermionic(fa))
-            if !isempty(bl)
-                base = fmt isa LatexMath ? "$(base)_{$bl}" : "$(base)_($bl)"
-            end
+            base = _append_math_subscript(fmt, base, bl)
             push!(f_parts, base)
         end
         mul = fmt isa LatexMath ? " \\, " : " "
@@ -1062,17 +1287,33 @@ function typst_string(d::DiagramExpr)::String
 end
 latex_string(e::QExpr)::String = _emit_qexpr_math(LatexMath(), e)
 typst_string(e::QExpr)::String = _emit_qexpr_math(TypstMath(), e)
-function latex_string(A::Action)::String
-    return string(latex_string(A.S0), " + ", latex_string(A.S_int))
+function _action_math_string(fmt::AbstractMathFormat, A::Action)::String
+    parts = String[]
+    for piece in (A.S_bg, A.S_lin, A.S0, A.S_int)
+        iszero(piece) && continue
+        push!(parts, _emit_qexpr_math(fmt, piece))
+    end
+    return isempty(parts) ? "0" : join(parts, " + ")
 end
-function typst_string(A::Action)::String
-    return string(typst_string(A.S0), " + ", typst_string(A.S_int))
-end
+latex_string(A::Action)::String = _action_math_string(LatexMath(), A)
+typst_string(A::Action)::String = _action_math_string(TypstMath(), A)
 function latex_string(W::ResummedPropagator)::String
-    return string("\\text{", W.name, "} = ", W.bare.name, " + ", W.bare.name, " \\, \\Pi \\, \\text{", W.name, "}")
+    return string(
+        "\\text{",
+        W.name,
+        "} = ",
+        W.bare.name,
+        " + ",
+        W.bare.name,
+        " \\, \\Pi \\, \\text{",
+        W.name,
+        "}",
+    )
 end
 function typst_string(W::ResummedPropagator)::String
-    return string("\"", W.name, "\" = ", W.bare.name, " + ", W.bare.name, " Pi \"", W.name, "\"")
+    return string(
+        "\"", W.name, "\" = ", W.bare.name, " + ", W.bare.name, " Pi \"", W.name, "\""
+    )
 end
 function latex_string(Σ::NambuSelfEnergy)::String
     return string(
@@ -1106,40 +1347,139 @@ function latex_string(C::CollisionKernel)::String
     s = replace(s, r"\$\$+$" => "")
     return strip(s)
 end
+function _find_matching_brace(s::String, open_idx::Int)::Int
+    depth = 0
+    i = open_idx
+    last_i = lastindex(s)
+    while i <= last_i
+        ch = s[i]
+        if ch == '{'
+            depth += 1
+        elseif ch == '}'
+            depth -= 1
+            depth == 0 && return i
+        end
+        i = nextind(s, i)
+    end
+    return 0
+end
+
+function _latex_fracs_to_typst(s::String)::String
+    while true
+        r = findfirst("\\frac{", s)
+        r === nothing && return s
+        num_open = last(r)
+        num_close = _find_matching_brace(s, num_open)
+        num_close == 0 && return s
+        den_open = nextind(s, num_close)
+        (den_open > lastindex(s) || s[den_open] != '{') && return s
+        den_close = _find_matching_brace(s, den_open)
+        den_close == 0 && return s
+        num = s[nextind(s, num_open):prevind(s, num_close)]
+        den = s[nextind(s, den_open):prevind(s, den_close)]
+        prefix = first(r) > firstindex(s) ? s[firstindex(s):prevind(s, first(r))] : ""
+        suffix = den_close < lastindex(s) ? s[nextind(s, den_close):lastindex(s)] : ""
+        s = string(prefix, "(", num, ")/(", den, ")", suffix)
+    end
+end
+
 function typst_string(C::CollisionKernel)::String
     s = latex_string(C)
-    s = replace(s, "\\int_" => "integral_")
-    s = replace(s, "\\delta" => "delta")
-    s = replace(s, "\\varepsilon" => "epsilon")
-    s = replace(s, "\\mathrm{PV}" => "\"PV\"")
-    s = replace(s, "\\frac{" => "(")
-    s = replace(s, "}{" => ")/(")
+    # Strip LaTeX alignment environments and spacing commands cleanly
+    s = replace(s, "\\begin{aligned}" => "")
+    s = replace(s, "\\end{aligned}" => "")
+    s = replace(s, "&{}" => "")
+    s = replace(s, "{}&" => "")
+    s = replace(s, "&=" => "=")
+    s = replace(s, "&" => "")
+    s = replace(s, "\\\\" => " \\ ")
+    s = replace(s, "\\!" => "")
     s = replace(s, "\\," => " ")
+    s = replace(s, "\\;" => " ")
+    s = replace(s, "\\quad" => " ")
+    # Convert balanced (possibly nested) \frac{num}{den} -> (num)/(den)
+    s = _latex_fracs_to_typst(s)
+    s = replace(s, "\\int_" => "integral_")
+    s = replace(s, "\\operatorname{PV}" => "\"PV\"")
+    s = replace(s, "\\mathrm{PV}" => "\"PV\"")
     s = replace(s, "\\left[" => "[")
     s = replace(s, "\\right]" => "]")
     s = replace(s, "\\left(" => "(")
     s = replace(s, "\\right)" => ")")
+    # Convert LaTeX Greek commands (\alpha, \gamma, \phi, \psi, \delta, \varepsilon, ...) -> Typst names
+    for (g_sym, l_cmd) in _GREEK_LATEX
+        t_cmd = get(_GREEK_TYPST, g_sym, string(g_sym))
+        s = replace(s, l_cmd => t_cmd)
+    end
+    s = replace(s, "\\bar{" => "macron(")
+    # Convert remaining LaTeX grouping braces { ... } -> ( ... )
+    s = replace(s, "{" => "(")
+    s = replace(s, "}" => ")")
     s = _replace_greek_identifiers(s, TypstMath())
-    return s
+    return strip(replace(s, r"[ \t]{2,}" => " "))
 end
 function _contour_math_label(fmt::AbstractMathFormat, c::AbstractContour)::String
     if c isa KeldyshContour
         return fmt isa LatexMath ? "\\mathcal{C}_K" : "C_K"
     elseif c isa KonstantinovPerelContour
-        return fmt isa LatexMath ? "\\mathcal{C}_{\\mathrm{KP}}(\\beta=$(c.beta))" :
-               "C_\"KP\"(beta=$(c.beta))"
+        return if fmt isa LatexMath
+            "\\mathcal{C}_{\\mathrm{KP}}(\\beta=$(c.β))"
+        else
+            "C_\"KP\"(beta=$(c.β))"
+        end
     end
     return fmt isa LatexMath ? "\\mathcal{C}" : "C"
 end
 function Base.show(io::IO, j::WignerJet{O}) where {O}
-    print(io, "WignerJet{", O, "}(value=", j.value, ")")
+    print(io, "WignerJet{", O, "}(value=", j.value)
+    if O >= 1
+        print(io, ", dX=", j.dX, ", dp=", j.dp)
+    end
+    if O >= 2
+        print(io, ", d2XX=", j.d2XX, ", d2Xp=", j.d2Xp, ", d2pp=", j.d2pp)
+    end
+    j.signature === nothing || print(io, ", signature=", j.signature)
+    print(io, ")")
     return nothing
 end
-function latex_string(j::WignerJet)::String
-    return string("W(", j.value, ")")
+function latex_string(j::WignerJet{O})::String where {O}
+    O == 0 && return string("W = ", j.value)
+    O == 1 && return string(
+        "W = ", j.value, ", \\; \\partial_X W = ", j.dX, ", \\; \\partial_p W = ", j.dp
+    )
+    return string(
+        "W = ",
+        j.value,
+        ", \\; \\partial_X W = ",
+        j.dX,
+        ", \\; \\partial_p W = ",
+        j.dp,
+        ", \\; \\partial_X^2 W = ",
+        j.d2XX,
+        ", \\; \\partial_X\\partial_p W = ",
+        j.d2Xp,
+        ", \\; \\partial_p^2 W = ",
+        j.d2pp,
+    )
 end
-function typst_string(j::WignerJet)::String
-    return string("W(", j.value, ")")
+function typst_string(j::WignerJet{O})::String where {O}
+    O == 0 && return string("W = ", j.value)
+    O == 1 &&
+        return string("W = ", j.value, ", partial_X W = ", j.dX, ", partial_p W = ", j.dp)
+    return string(
+        "W = ",
+        j.value,
+        ", partial_X W = ",
+        j.dX,
+        ", partial_p W = ",
+        j.dp,
+        ", partial_X^2 W = ",
+        j.d2XX,
+        ", partial_X partial_p W = ",
+        j.d2Xp,
+        ", partial_p^2 W = ",
+        j.d2pp,
+    )
 end
 function latex_string(G::ContourBlock)::String
     return string("G_{", _contour_math_label(LatexMath(), G.contour), "}")
@@ -1151,7 +1491,14 @@ end
 function write_latex(
     io::IO,
     d::Union{
-        DiagramExpr,QExpr,Action,ResummedPropagator,NambuSelfEnergy,CollisionKernel,WignerJet,ContourBlock
+        DiagramExpr,
+        QExpr,
+        Action,
+        ResummedPropagator,
+        NambuSelfEnergy,
+        CollisionKernel,
+        WignerJet,
+        ContourBlock,
     },
 )::Nothing
     write(io, latex_string(d))
@@ -1160,7 +1507,14 @@ end
 function write_typst(
     io::IO,
     d::Union{
-        DiagramExpr,QExpr,Action,ResummedPropagator,NambuSelfEnergy,CollisionKernel,WignerJet,ContourBlock
+        DiagramExpr,
+        QExpr,
+        Action,
+        ResummedPropagator,
+        NambuSelfEnergy,
+        CollisionKernel,
+        WignerJet,
+        ContourBlock,
     },
 )::Nothing
     write(io, typst_string(d))
@@ -1194,15 +1548,30 @@ function render(
     elseif format === :typst
         return Rendered{:typst}(typst_string(x))
     elseif format === :tikz
+        (x isa DiagramExpr || x isa DisplayDocument) || throw(
+            ArgumentError(
+                "render format :tikz is only supported for DiagramExpr (got $(typeof(x))); use :plain, :latex, or :typst",
+            ),
+        )
         return Rendered{:tikz}(to_tikz(x; standalone, component, caption, boson_style))
     elseif format === :dot
+        (x isa DiagramExpr || x isa DisplayDocument) || throw(
+            ArgumentError(
+                "render format :dot is only supported for DiagramExpr (got $(typeof(x))); use :plain, :latex, or :typst",
+            ),
+        )
         return Rendered{:dot}(to_dot(x; graph_name, component, caption))
     elseif format === :svg
+        (x isa DiagramExpr || x isa DisplayDocument) || throw(
+            ArgumentError(
+                "render format :svg is only supported for DiagramExpr (got $(typeof(x))); use :plain, :latex, or :typst",
+            ),
+        )
         return Rendered{:svg}(to_svg(x; width, height, columns, component, caption))
     end
     return throw(
         ArgumentError(
-            "unknown render format :$format; expected :plain, :latex, :typst, :tikz, :dot, or :svg"
+            "unknown render format :$format; expected :plain, :latex, :typst, :tikz, :dot, or :svg",
         ),
     )
 end
@@ -1271,6 +1640,16 @@ function render(
 end
 
 function to_svg(
+    d::DisplayDocument;
+    width::Int=360,
+    height::Int=220,
+    columns::Int=2,
+    component::Symbol=:all,
+    caption::String="",
+)::String
+    return export_svg(d; width, height, columns, component, caption)
+end
+function to_svg(
     d::DiagramExpr;
     width::Int=360,
     height::Int=220,
@@ -1282,6 +1661,15 @@ function to_svg(
 end
 
 function to_tikz(
+    d::DisplayDocument;
+    standalone::Bool=false,
+    component::Symbol=:all,
+    caption::String="",
+    boson_style::String="boson",
+)::String
+    return export_tikz(d; standalone, component, caption, boson_style)
+end
+function to_tikz(
     d::DiagramExpr;
     standalone::Bool=false,
     component::Symbol=:all,
@@ -1291,6 +1679,14 @@ function to_tikz(
     return export_tikz(project_display(d); standalone, component, caption, boson_style)
 end
 
+function to_dot(
+    d::DisplayDocument;
+    graph_name::String="FeynmanDiagram",
+    component::Symbol=:all,
+    caption::String="",
+)::String
+    return export_dot(d; graph_name, component, caption)
+end
 function to_dot(
     d::DiagramExpr;
     graph_name::String="FeynmanDiagram",

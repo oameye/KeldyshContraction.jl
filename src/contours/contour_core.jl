@@ -77,7 +77,12 @@ end
 
 kms_statistics_sign(::Type{Boson}) = 1
 kms_statistics_sign(::Type{Fermion}) = -1
-kms_statistics_sign(f::FieldFamily) = is_bosonic(f) ? 1 : -1
+function kms_statistics_sign(::Type{K}) where {K<:Union{Statistics,AbstractFieldKind}}
+    return kms_statistics(K) isa AntiperiodicKMS ? -1 : 1
+end
+function kms_statistics_sign(f::FieldFamily)
+    return kms_statistics(f) isa AntiperiodicKMS ? -1 : 1
+end
 
 function _kms_pair_ok(
     lhs, rhs, name_lhs::String, name_rhs::String, rtol::Real, atol::Real
@@ -91,7 +96,7 @@ end
 
 function check_kms_boundary(
     ::Type{S}, gm_tau, gm_tau_plus_beta; rtol::Real=1e-9, atol::Real=1e-12
-)::Bool where {S<:Union{Boson,Fermion}}
+)::Bool where {S<:Union{Statistics,AbstractFieldKind}}
     ξ = kms_statistics_sign(S)
     return isapprox(gm_tau_plus_beta, ξ * gm_tau; rtol=rtol, atol=atol)
 end
@@ -751,13 +756,28 @@ function _equilibrium_occupation(::Type{Boson}, β::Real, ε::Real)
         throw(DomainError(ε, "bosonic equilibrium energy ε - μ must be strictly positive"))
     return inv(exp(β * ε) - one(ε))
 end
+function _equilibrium_occupation(
+    ::Type{K}, β::Real, ε::Real
+) where {K<:Union{Statistics,AbstractFieldKind}}
+    return if kms_statistics(K) isa AntiperiodicKMS
+        _equilibrium_occupation(Fermion, β, ε)
+    else
+        _equilibrium_occupation(Boson, β, ε)
+    end
+end
+
+@inline function _contour_stats_type(
+    ::Type{K}
+) where {K<:Union{Statistics,AbstractFieldKind}}
+    return kms_statistics(K) isa AntiperiodicKMS ? Fermion : Boson
+end
 
 """
     thermal_propagator(grid::ContourGrid, ::Type{S}; energy, μ=0, β=nothing) -> ContourBlock
 
 Construct the exact non-interacting equilibrium two-time Green's function on `grid` for
-statistics `S` (`Boson` or `Fermion`) and single-particle energy `energy` (relative to
-chemical potential `μ`).
+field kind `S` (`Boson`, `RealBoson`, `Fermion`, `Majorana`, `Ghost`, or any
+`AbstractFieldKind`) and single-particle energy `energy` (relative to chemical potential `μ`).
 
 On [`KonstantinovPerelContour`](@ref), satisfies all exact KMS boundary conditions
 (`check_kms_boundary`) to machine precision:
@@ -771,7 +791,7 @@ function thermal_propagator(
     energy::Real,
     μ::Real=zero(energy),
     β::Real=one(energy),
-) where {T<:Real,S<:Union{Boson,Fermion}}
+) where {T<:Real,S<:Union{Statistics,AbstractFieldKind}}
     β > zero(β) || throw(ArgumentError("inverse temperature β must be positive"))
     R = promote_type(T, typeof(energy), typeof(μ), typeof(β))
     C = Complex{R}
@@ -793,7 +813,14 @@ function thermal_propagator(
         GL[i, j] = (-im * ξ) * f * phase
         GG[i, j] = (-im) * (one(R) + ξ * f) * phase
     end
-    return ContourBlock(grid.contour, S; retarded=GR, advanced=GA, lesser=GL, greater=GG)
+    return ContourBlock(
+        grid.contour,
+        _contour_stats_type(S);
+        retarded=GR,
+        advanced=GA,
+        lesser=GL,
+        greater=GG,
+    )
 end
 
 function thermal_propagator(
@@ -801,7 +828,7 @@ function thermal_propagator(
     ::Type{S};
     energy::Real,
     μ::Real=zero(energy),
-) where {B<:Real,T<:Real,S<:Union{Boson,Fermion}}
+) where {B<:Real,T<:Real,S<:Union{Statistics,AbstractFieldKind}}
     R = promote_type(B, T, typeof(energy), typeof(μ))
     C = Complex{R}
     β = convert(R, grid.contour.β)
@@ -848,7 +875,7 @@ function thermal_propagator(
 
     return ContourBlock(
         grid.contour,
-        S;
+        _contour_stats_type(S);
         retarded=GR,
         advanced=GA,
         lesser=GL,
@@ -859,9 +886,51 @@ function thermal_propagator(
     )
 end
 
+function thermal_propagator(grid::ContourGrid, family::FieldFamily; kwargs...)
+    S = kms_statistics(family) isa AntiperiodicKMS ? Fermion : Boson
+    return thermal_propagator(grid, S; kwargs...)
+end
+
 #########################
 #  Gregory Quadrature Langreth Convolution Slice
 #########################
+
+@inline function _gregory_weight_at(i::Int, n::Int, order::Int)::Float64
+    n <= 1 && return 0.0
+    if n == 2 || order <= 1
+        return (i == 1 || i == n) ? 0.5 : 1.0
+    elseif n == 3
+        return i == 2 ? (4 / 3) : (1 / 3)
+    elseif n == 4
+        return (i == 1 || i == 4) ? (3 / 8) : (9 / 8)
+    elseif order == 2
+        if i == 1 || i == n
+            return 5 / 12
+        elseif i == 2 || i == n - 1
+            return 13 / 12
+        else
+            return 1.0
+        end
+    elseif n == 5
+        if i == 1 || i == 5
+            return 3 / 8
+        elseif i == 2 || i == 4
+            return 7 / 6
+        else
+            return 11 / 12
+        end
+    else
+        if i == 1 || i == n
+            return 3 / 8
+        elseif i == 2 || i == n - 1
+            return 7 / 6
+        elseif i == 3 || i == n - 2
+            return 23 / 24
+        else
+            return 1.0
+        end
+    end
+end
 
 """
     _gregory_weights(n::Int, order::Int=3) -> Vector{Float64}
@@ -870,36 +939,11 @@ Compute Gregory quadrature weights on `n` uniform nodes (`1..n`) with unit spaci
 Exact for polynomials up to degree 3 (`O(h^4)`) when `order >= 3` and `n >= 4`.
 """
 function _gregory_weights(n::Int, order::Int=3)::Vector{Float64}
-    n <= 1 && return zeros(Float64, n)
-    if n == 2 || order <= 1
-        w = ones(Float64, n)
-        w[1] = 0.5
-        w[end] = 0.5
-        return w
-    elseif n == 3
-        return Float64[1 / 3, 4 / 3, 1 / 3]
-    elseif n == 4
-        return Float64[3 / 8, 9 / 8, 9 / 8, 3 / 8]
-    elseif order == 2
-        w = ones(Float64, n)
-        w[1] = 5 / 12
-        w[2] = 13 / 12
-        w[end - 1] = 13 / 12
-        w[end] = 5 / 12
-        return w
-    elseif n == 5
-        # Exact 5-point overlapping-stencil degree-3 Gregory weights (integrates 1, x, x^2, x^3 exactly)
-        return Float64[3 / 8, 7 / 6, 11 / 12, 7 / 6, 3 / 8]
-    else
-        w = ones(Float64, n)
-        w[1] = 3 / 8
-        w[2] = 7 / 6
-        w[3] = 23 / 24
-        w[end - 2] = 23 / 24
-        w[end - 1] = 7 / 6
-        w[end] = 3 / 8
-        return w
+    w = Vector{Float64}(undef, n)
+    @inbounds for i in 1:n
+        w[i] = _gregory_weight_at(i, n, order)
     end
+    return w
 end
 
 # One-sided causal limits at equal time t_i = t_i± so θ(0) = 1/2 diagonal storage does not
@@ -950,30 +994,27 @@ function langreth_convolution_slice(
     sa, sb = A.storage, B.storage
     T = promote_type(eltype(sa.retarded), eltype(sb.retarded), typeof(grid.dt))
     dt = grid.dt
-    w_n = _gregory_weights(n, order)
 
     c_r = zeros(T, n)
     c_l = zeros(T, n)
     c_g = zeros(T, n)
 
     @inbounds for j in 1:n
-        # Retarded integral: ∫_{t_j}^{t_n} ds A^R(t_n, s) B^R(s, t_j)
         len_r = n - j + 1
         if len_r >= 2
-            w_r = _gregory_weights(len_r, order)
             acc_r = zero(T)
             for idx in 1:len_r
                 s = j + idx - 1
-                acc_r += w_r[idx] * _retarded_val(sa, n, s) * _retarded_val(sb, s, j)
+                w = _gregory_weight_at(idx, len_r, order)
+                acc_r += w * _retarded_val(sa, n, s) * _retarded_val(sb, s, j)
             end
             c_r[j] = dt * acc_r
         end
 
-        # Lesser & greater integrals: ∫_{t_0}^{t_n} A^R B^{<,>} + ∫_{t_0}^{t_j} A^{<,>} B^A
         acc_l1 = zero(T)
         acc_g1 = zero(T)
         for s in 1:n
-            w = w_n[s]
+            w = _gregory_weight_at(s, n, order)
             ar = _retarded_val(sa, n, s)
             acc_l1 += w * ar * sb.lesser[s, j]
             acc_g1 += w * ar * sb.greater[s, j]
@@ -982,9 +1023,8 @@ function langreth_convolution_slice(
         acc_l2 = zero(T)
         acc_g2 = zero(T)
         if j >= 2
-            w_j = _gregory_weights(j, order)
             for s in 1:j
-                w = w_j[s]
+                w = _gregory_weight_at(s, j, order)
                 ba = _advanced_val(sb, s, j)
                 acc_l2 += w * sa.lesser[n, s] * ba
                 acc_g2 += w * sa.greater[n, s] * ba
@@ -1013,10 +1053,7 @@ function langreth_convolution_slice(
     dtau = grid.dtau
     nτ = length(grid.taus)
     ξ = kms_statistics_sign(S)
-    w_n = _gregory_weights(n, order)
-    w_τ = _gregory_weights(nτ, order)
 
-    # Matsubara equal-τ discontinuity: G^M(0^+) - G^M(0^-) = G^M(0^+) - ξ G^M(β)
     jump_B = sb.matsubara[1, 1] - ξ * sb.matsubara[nτ, 1]
     jump_A = sa.matsubara[1, 1] - ξ * sa.matsubara[nτ, 1]
 
@@ -1029,11 +1066,11 @@ function langreth_convolution_slice(
     @inbounds for j in 1:n
         len_r = n - j + 1
         if len_r >= 2
-            w_r = _gregory_weights(len_r, order)
             acc_r = zero(T)
             for idx in 1:len_r
                 s = j + idx - 1
-                acc_r += w_r[idx] * _retarded_val(sa, n, s) * _retarded_val(sb, s, j)
+                w = _gregory_weight_at(idx, len_r, order)
+                acc_r += w * _retarded_val(sa, n, s) * _retarded_val(sb, s, j)
             end
             c_r[j] = dt * acc_r
         end
@@ -1041,7 +1078,7 @@ function langreth_convolution_slice(
         acc_l1 = zero(T)
         acc_g1 = zero(T)
         for s in 1:n
-            w = w_n[s]
+            w = _gregory_weight_at(s, n, order)
             ar = _retarded_val(sa, n, s)
             acc_l1 += w * ar * sb.lesser[s, j]
             acc_g1 += w * ar * sb.greater[s, j]
@@ -1050,9 +1087,8 @@ function langreth_convolution_slice(
         acc_l2 = zero(T)
         acc_g2 = zero(T)
         if j >= 2
-            w_j = _gregory_weights(j, order)
             for s in 1:j
-                w = w_j[s]
+                w = _gregory_weight_at(s, j, order)
                 ba = _advanced_val(sb, s, j)
                 acc_l2 += w * sa.lesser[n, s] * ba
                 acc_g2 += w * sa.greater[n, s] * ba
@@ -1061,7 +1097,8 @@ function langreth_convolution_slice(
 
         acc_mix = zero(T)
         for k in 1:nτ
-            acc_mix += w_τ[k] * sa.right_mixing[n, k] * sb.left_mixing[k, j]
+            w = _gregory_weight_at(k, nτ, order)
+            acc_mix += w * sa.right_mixing[n, k] * sb.left_mixing[k, j]
         end
         mix = mixing_prefactor * dtau * acc_mix
 
@@ -1070,61 +1107,61 @@ function langreth_convolution_slice(
     end
 
     @inbounds for k in 1:nτ
-        # Right-mixing: ∫_{t_0}^{t_n} ds A^R(t_n, s) B^⌉(s, τ_k) + ∫_0^β dτ A^⌉(t_n, τ) B^M(τ, τ_k)
-        # Split Matsubara integral at τ = τ_k to preserve O(Δτ^4) across the jump!
         acc_rt = zero(T)
         for s in 1:n
-            acc_rt += w_n[s] * _retarded_val(sa, n, s) * sb.right_mixing[s, k]
+            w = _gregory_weight_at(s, n, order)
+            acc_rt += w * _retarded_val(sa, n, s) * sb.right_mixing[s, k]
         end
         acc_m1 = zero(T)
         if k >= 2
-            wk = _gregory_weights(k, order)
             for l in 1:(k - 1)
-                acc_m1 += wk[l] * sa.right_mixing[n, l] * sb.matsubara[l, k]
+                w = _gregory_weight_at(l, k, order)
+                acc_m1 += w * sa.right_mixing[n, l] * sb.matsubara[l, k]
             end
-            # Left-sided limit B^M(τ_k^-, τ_k) = B^M(τ_k^+, τ_k) - jump_B
-            acc_m1 += wk[k] * sa.right_mixing[n, k] * (sb.matsubara[k, k] - jump_B)
+            acc_m1 +=
+                _gregory_weight_at(k, k, order) *
+                sa.right_mixing[n, k] *
+                (sb.matsubara[k, k] - jump_B)
         end
         acc_m2 = zero(T)
         len2 = nτ - k + 1
         if len2 >= 2
-            w2 = _gregory_weights(len2, order)
             for idx in 1:len2
                 l = k + idx - 1
-                acc_m2 += w2[idx] * sa.right_mixing[n, l] * sb.matsubara[l, k]
+                w = _gregory_weight_at(idx, len2, order)
+                acc_m2 += w * sa.right_mixing[n, l] * sb.matsubara[l, k]
             end
         end
         c_rm[k] = dt * acc_rt + dtau * (acc_m1 + acc_m2)
 
-        # Left-mixing: ∫_0^β dτ A^M(τ_k, τ) B^⌈(τ, t_n) + ∫_{t_0}^{t_n} ds A^⌈(τ_k, s) B^A(s, t_n)
         acc_lm_rt = zero(T)
         for s in 1:n
-            acc_lm_rt += w_n[s] * sa.left_mixing[k, s] * _advanced_val(sb, s, n)
+            w = _gregory_weight_at(s, n, order)
+            acc_lm_rt += w * sa.left_mixing[k, s] * _advanced_val(sb, s, n)
         end
         acc_lm1 = zero(T)
         if k >= 2
-            wk = _gregory_weights(k, order)
             for l in 1:k
-                # τ <= τ_k => τ_k - τ >= 0^+ (matches sa.matsubara[k, l] directly!)
-                acc_lm1 += wk[l] * sa.matsubara[k, l] * sb.left_mixing[l, n]
+                w = _gregory_weight_at(l, k, order)
+                acc_lm1 += w * sa.matsubara[k, l] * sb.left_mixing[l, n]
             end
         end
         acc_lm2 = zero(T)
         if len2 >= 2
-            w2 = _gregory_weights(len2, order)
-            # Right-sided limit τ -> τ_k^+ => τ_k - τ -> 0^- => A^M(τ_k, τ_k^+) = A^M(0^+) - jump_A
-            acc_lm2 += w2[1] * (sa.matsubara[k, k] - jump_A) * sb.left_mixing[k, n]
+            acc_lm2 +=
+                _gregory_weight_at(1, len2, order) *
+                (sa.matsubara[k, k] - jump_A) *
+                sb.left_mixing[k, n]
             for idx in 2:len2
                 l = k + idx - 1
-                acc_lm2 += w2[idx] * sa.matsubara[k, l] * sb.left_mixing[l, n]
+                w = _gregory_weight_at(idx, len2, order)
+                acc_lm2 += w * sa.matsubara[k, l] * sb.left_mixing[l, n]
             end
         end
         c_lm[k] = dt * acc_lm_rt + dtau * (acc_lm1 + acc_lm2)
     end
 
-    return (;
-        retarded=c_r, lesser=c_l, greater=c_g, right_mixing=c_rm, left_mixing=c_lm
-    )
+    return (; retarded=c_r, lesser=c_l, greater=c_g, right_mixing=c_rm, left_mixing=c_lm)
 end
 
 """

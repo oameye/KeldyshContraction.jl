@@ -95,9 +95,7 @@ using KeldyshContraction: QuenchedDisorder, bubble
         @test occursin("style=dashed", dot_dis)
 
         # Bold skeleton double-line rendering
-        Σ_skel = self_energy(
-            keldysh_action(-(g // 2) * bar(b)^2 * b^2), 1; skeleton=true
-        )
+        Σ_skel = self_energy(keldysh_action(-(g // 2) * bar(b)^2 * b^2), 1; skeleton=true)
         svg_skel = render(Σ_skel, :svg)
         tikz_skel = render(Σ_skel, :tikz)
         @test occursin("stroke-width=\"3.0\"", svg_skel)

@@ -35,6 +35,8 @@ Cγ1 = collision_kernel(Sγ, 1)
 ```@docs
 collision_kernel
 CollisionKernel
+regular_branch
+pinch_branch
 dilute_limit
 classical_limit
 ```
@@ -80,6 +82,17 @@ via [`collective_mode_poles`](@ref). Compile momentum-space self-energies, Boltz
 collision kernels on a [`MomentumGrid`](@ref), or real-time contour self-energies into fast
 numeric evaluators with [`compile`](@ref), or export standalone Julia source via
 [`emit_code`](@ref).
+
+```@example kinetics
+using KeldyshContraction: MomentumGrid, emit_code
+
+kgrid = MomentumGrid(collect(range(-2.0, 2.0; length=9)))
+rhs! = compile(Cg2; grid=kgrid, dispersion=k -> 0.5 * k^2, params=(g=0.5,), width=0.25)
+u0 = [exp(-0.5 * p[1]^2) for p in kgrid.points]
+du0 = rhs!(u0)
+Σ1 = self_energy(Sg, 1)
+(length(du0), occursin("eval_diagram", emit_code(Σ1)))
+```
 
 ```@docs
 collective_mode_poles

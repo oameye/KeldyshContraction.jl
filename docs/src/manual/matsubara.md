@@ -46,9 +46,13 @@ AbstractContour
 KeldyshContour
 KonstantinovPerelContour
 BranchId
+BranchKind
 branches
 branch_sign
 contour_order
+is_imaginary
+default_basis
+block_components
 ContourGrid
 ContourBlock
 thermal_propagator

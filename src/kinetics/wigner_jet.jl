@@ -36,15 +36,13 @@ WignerPhaseSpaceJet(value, dX, dp) = WignerJet(value, dX, dp)
 jet_order(::WignerJet{O}) where {O} = Val(O)
 jet_signature(j::WignerJet) = j.signature
 
-@inline function _normalize_signature(::Nothing, ::Int)
-    return nothing
-end
-@inline function _normalize_signature(sig::Symbol, dim::Int)
+@inline _normalize_signature(::Nothing, ::Val{N}) where {N} = nothing
+@inline function _normalize_signature(sig::Symbol, ::Val{N})::NTuple{N,Int8} where {N}
     if sig === :minkowski
-        dim >= 1 || throw(ArgumentError("Minkowski signature requires dimension >= 1"))
-        return ntuple(i -> i == 1 ? Int8(1) : Int8(-1), dim)
+        N >= 1 || throw(ArgumentError("Minkowski signature requires dimension >= 1"))
+        return ntuple(i -> i == 1 ? Int8(1) : Int8(-1), Val(N))
     elseif sig === :euclidean || sig === :canonical
-        return nothing
+        return ntuple(_ -> Int8(1), Val(N))
     end
     return throw(
         ArgumentError(
@@ -52,17 +50,51 @@ end
         ),
     )
 end
-@inline function _normalize_signature(sig::Tuple{Vararg{Integer}}, dim::Int)
-    length(sig) == dim || throw(
-        DimensionMismatch(
-            "WignerJet signature length $(length(sig)) does not match gradient dimension $dim",
-        ),
-    )
+@inline function _normalize_signature(
+    sig::NTuple{N,Integer}, ::Val{N}
+)::NTuple{N,Int8} where {N}
     out = map(Int8, sig)
     all(s -> s == Int8(1) || s == Int8(-1), out) ||
         throw(ArgumentError("WignerJet signature entries must be ±1"))
     return out
 end
+@inline function _normalize_signature(sig::Tuple{Vararg{Integer}}, ::Val{N}) where {N}
+    throw(
+        DimensionMismatch(
+            "WignerJet signature length $(length(sig)) does not match gradient dimension $N"
+        ),
+    )
+end
+@inline _normalize_signature_vec(::Nothing, ::Int) = nothing
+@inline function _normalize_signature_vec(sig::Symbol, dim::Int)::Vector{Int8}
+    if sig === :minkowski
+        dim >= 1 || throw(ArgumentError("Minkowski signature requires dimension >= 1"))
+        return Int8[i == 1 ? Int8(1) : Int8(-1) for i in 1:dim]
+    elseif sig === :euclidean || sig === :canonical
+        return fill(Int8(1), dim)
+    end
+    return throw(
+        ArgumentError(
+            "unknown WignerJet signature :$sig; expected :minkowski, :euclidean, or a tuple of ±1",
+        ),
+    )
+end
+@inline function _normalize_signature_vec(
+    sig::Tuple{Vararg{Integer}}, dim::Int
+)::Vector{Int8}
+    length(sig) == dim || throw(
+        DimensionMismatch(
+            "WignerJet signature length $(length(sig)) does not match gradient dimension $dim",
+        ),
+    )
+    out = Int8[Int8(s) for s in sig]
+    all(s -> s == Int8(1) || s == Int8(-1), out) ||
+        throw(ArgumentError("WignerJet signature entries must be ±1"))
+    return out
+end
+@inline _jet_dim_val(::Number) = Val(1)
+@inline _jet_dim_val(::AbstractMatrix) = Val(1)
+@inline _jet_dim_val(::NTuple{N,Any}) where {N} = Val(N)
 
 function WignerJet(value::V; order::Val{0}=Val(0)) where {V}
     return WignerJet{0,V,Nothing,Nothing,Nothing}(
@@ -74,7 +106,7 @@ function WignerJet(
     value::V, dX::G1, dp::G2; signature=nothing
 ) where {V<:Number,G1<:Number,G2<:Number}
     G = promote_type(G1, G2)
-    sig = _normalize_signature(signature, 1)
+    sig = _normalize_signature(signature, Val(1))
     return WignerJet{1,V,G,Nothing,typeof(sig)}(
         value, convert(G, dX), convert(G, dp), nothing, nothing, nothing, sig
     )
@@ -87,58 +119,64 @@ function WignerJet(
         throw(DimensionMismatch("matrix WignerJet value and derivative sizes must match"))
     T = promote_type(eltype(G1), eltype(G2))
     G = Matrix{T}
-    sig = _normalize_signature(signature, 1)
+    sig = _normalize_signature(signature, Val(1))
     return WignerJet{1,V,G,Nothing,typeof(sig)}(
         value, G(dX), G(dp), nothing, nothing, nothing, sig
     )
 end
 
 function WignerJet(
-    value::V, dX::Tuple{Vararg{Number}}, dp::Tuple{Vararg{Number}}; signature=nothing
-) where {V<:Number}
-    length(dX) == length(dp) || throw(
-        DimensionMismatch(
-            "phase-space gradient tuple lengths must match: $(length(dX)) != $(length(dp))",
-        ),
-    )
-    isempty(dX) && throw(ArgumentError("phase-space gradient tuple must be non-empty"))
-    T = promote_type(map(typeof, dX)..., map(typeof, dp)...)
-    N = length(dX)
-    sig = _normalize_signature(signature, N)
+    value::V, dX::NTuple{N,Number}, dp::NTuple{N,Number}; signature=nothing
+) where {V<:Number,N}
+    N == 0 && throw(ArgumentError("phase-space gradient tuple must be non-empty"))
+    T = promote_type(typeof(dX).parameters..., typeof(dp).parameters...)
+    sig = _normalize_signature(signature, Val(N))
     return WignerJet{1,V,NTuple{N,T},Nothing,typeof(sig)}(
         value,
-        map(x -> convert(T, x), dX),
-        map(x -> convert(T, x), dp),
+        ntuple(i -> convert(T, dX[i]), Val(N)),
+        ntuple(i -> convert(T, dp[i]), Val(N)),
         nothing,
         nothing,
         nothing,
         sig,
     )
 end
+function WignerJet(
+    value::V, dX::Tuple{Vararg{Number}}, dp::Tuple{Vararg{Number}}; signature=nothing
+) where {V<:Number}
+    return throw(
+        DimensionMismatch(
+            "phase-space gradient tuple lengths must match: $(length(dX)) != $(length(dp))"
+        ),
+    )
+end
 
+function WignerJet(
+    value::V, dX::NTuple{N,AbstractMatrix}, dp::NTuple{N,AbstractMatrix}; signature=nothing
+) where {V<:AbstractMatrix,N}
+    N == 0 && throw(ArgumentError("phase-space gradient tuple must be non-empty"))
+    T = promote_type(map(eltype, dX)..., map(eltype, dp)...)
+    sig = _normalize_signature(signature, Val(N))
+    return WignerJet{1,V,NTuple{N,Matrix{T}},Nothing,typeof(sig)}(
+        value,
+        ntuple(i -> Matrix{T}(dX[i]), Val(N)),
+        ntuple(i -> Matrix{T}(dp[i]), Val(N)),
+        nothing,
+        nothing,
+        nothing,
+        sig,
+    )
+end
 function WignerJet(
     value::V,
     dX::Tuple{Vararg{AbstractMatrix}},
     dp::Tuple{Vararg{AbstractMatrix}};
     signature=nothing,
 ) where {V<:AbstractMatrix}
-    length(dX) == length(dp) || throw(
+    return throw(
         DimensionMismatch(
-            "phase-space gradient tuple lengths must match: $(length(dX)) != $(length(dp))",
+            "phase-space gradient tuple lengths must match: $(length(dX)) != $(length(dp))"
         ),
-    )
-    isempty(dX) && throw(ArgumentError("phase-space gradient tuple must be non-empty"))
-    T = promote_type(map(eltype, dX)..., map(eltype, dp)...)
-    N = length(dX)
-    sig = _normalize_signature(signature, N)
-    return WignerJet{1,V,NTuple{N,Matrix{T}},Nothing,typeof(sig)}(
-        value,
-        map(x -> Matrix{T}(x), dX),
-        map(x -> Matrix{T}(x), dp),
-        nothing,
-        nothing,
-        nothing,
-        sig,
     )
 end
 
@@ -152,7 +190,7 @@ function WignerJet(
     )
     isempty(dX) && throw(ArgumentError("phase-space gradient vector must be non-empty"))
     T = promote_type(T1, T2)
-    sig = _normalize_signature(signature, length(dX))
+    sig = _normalize_signature_vec(signature, length(dX))
     return WignerJet{1,V,Vector{T},Nothing,typeof(sig)}(
         value, Vector{T}(dX), Vector{T}(dp), nothing, nothing, nothing, sig
     )
@@ -163,8 +201,11 @@ function WignerJet(
 ) where {V,G1,G2,H1,H2,H3}
     G = promote_type(G1, G2)
     H = promote_type(H1, H2, H3)
-    dim = dX isa Number || dX isa AbstractMatrix ? 1 : length(dX)
-    sig = _normalize_signature(signature, dim)
+    sig = if dX isa AbstractVector
+        _normalize_signature_vec(signature, length(dX))
+    else
+        _normalize_signature(signature, _jet_dim_val(dX))
+    end
     return WignerJet{2,V,G,H,typeof(sig)}(
         value,
         convert(G, dX),
@@ -358,6 +399,30 @@ end
 #  Full Scalar & Matrix Jet Arithmetic
 #########################
 
+function _truncate_jet(j::WignerJet{O}, ::Val{M}) where {O,M}
+    O == M && return j
+    M == 0 && return WignerJet{0,typeof(j.value),Nothing,Nothing,typeof(j.signature)}(
+        j.value, nothing, nothing, nothing, nothing, nothing, j.signature
+    )
+    M == 1 && return WignerJet{1,typeof(j.value),typeof(j.dX),Nothing,typeof(j.signature)}(
+        j.value, j.dX, j.dp, nothing, nothing, nothing, j.signature
+    )
+    return throw(ArgumentError("cannot truncate WignerJet{$O} to order $M"))
+end
+
+function Base.:+(a::WignerJet{O1}, b::WignerJet{O2}) where {O1,O2}
+    M = min(O1, O2)
+    return _truncate_jet(a, Val(M)) + _truncate_jet(b, Val(M))
+end
+function Base.:-(a::WignerJet{O1}, b::WignerJet{O2}) where {O1,O2}
+    M = min(O1, O2)
+    return _truncate_jet(a, Val(M)) - _truncate_jet(b, Val(M))
+end
+function Base.:*(a::WignerJet{O1}, b::WignerJet{O2}) where {O1,O2}
+    M = min(O1, O2)
+    return _truncate_jet(a, Val(M)) * _truncate_jet(b, Val(M))
+end
+
 Base.:+(j::WignerJet) = j
 function Base.:-(j::WignerJet{O}) where {O}
     return _rebuild_jet(
@@ -482,7 +547,8 @@ function Base.:*(a::WignerJet{1}, b::WignerJet{1})
         sig,
     )
 end
-@inline _jet_outer_prod(a::Union{Number,AbstractMatrix}, b::Union{Number,AbstractMatrix}) = a * b
+@inline _jet_outer_prod(a::Union{Number,AbstractMatrix}, b::Union{Number,AbstractMatrix}) =
+    a * b
 function _jet_outer_prod(a::NTuple{N,Any}, b::NTuple{N,Any}) where {N}
     return [a[i] * b[j] for i in 1:N, j in 1:N]
 end
@@ -492,7 +558,9 @@ function _jet_outer_prod(a::AbstractVector, b::AbstractVector)
 end
 
 # Transposed outer product: entry (μ, ν) is a[ν] * b[μ] (needed for mixed ∂_{X_μ} ∂_{p_ν} product rule).
-@inline _jet_outer_prod_T(a::Union{Number,AbstractMatrix}, b::Union{Number,AbstractMatrix}) = a * b
+@inline _jet_outer_prod_T(
+    a::Union{Number,AbstractMatrix}, b::Union{Number,AbstractMatrix}
+) = a * b
 function _jet_outer_prod_T(a::NTuple{N,Any}, b::NTuple{N,Any}) where {N}
     return [a[j] * b[i] for i in 1:N, j in 1:N]
 end
@@ -508,22 +576,26 @@ function Base.:*(a::WignerJet{2}, b::WignerJet{2})
     # Exact 2nd-order product rule for 1D and multi-D scalar/matrix jets:
     # ∂_μ ∂_ν (A B) = A (∂_μ ∂_ν B) + (∂_μ ∂_ν A) B + (∂_μ A)(∂_ν B) + (∂_ν A)(∂_μ B)
     op_XX = _jet_outer_prod(a.dX, b.dX)
-    op_XX_sym = op_XX isa AbstractMatrix && !(a.dX isa AbstractMatrix) ?
-        _jet_add(op_XX, permutedims(op_XX)) : _jet_lmul(2, op_XX)
+    op_XX_sym = if op_XX isa AbstractMatrix && !(a.dX isa AbstractMatrix)
+        _jet_add(op_XX, permutedims(op_XX))
+    else
+        _jet_lmul(2, op_XX)
+    end
     d2XX = _jet_add(
-        _jet_add(_jet_lmul(a.value, b.d2XX), _jet_rmul(a.d2XX, b.value)),
-        op_XX_sym,
+        _jet_add(_jet_lmul(a.value, b.d2XX), _jet_rmul(a.d2XX, b.value)), op_XX_sym
     )
     d2Xp = _jet_add(
         _jet_add(_jet_lmul(a.value, b.d2Xp), _jet_rmul(a.d2Xp, b.value)),
         _jet_add(_jet_outer_prod(a.dX, b.dp), _jet_outer_prod_T(a.dp, b.dX)),
     )
     op_pp = _jet_outer_prod(a.dp, b.dp)
-    op_pp_sym = op_pp isa AbstractMatrix && !(a.dp isa AbstractMatrix) ?
-        _jet_add(op_pp, permutedims(op_pp)) : _jet_lmul(2, op_pp)
+    op_pp_sym = if op_pp isa AbstractMatrix && !(a.dp isa AbstractMatrix)
+        _jet_add(op_pp, permutedims(op_pp))
+    else
+        _jet_lmul(2, op_pp)
+    end
     d2pp = _jet_add(
-        _jet_add(_jet_lmul(a.value, b.d2pp), _jet_rmul(a.d2pp, b.value)),
-        op_pp_sym,
+        _jet_add(_jet_lmul(a.value, b.d2pp), _jet_rmul(a.d2pp, b.value)), op_pp_sym
     )
     return _rebuild_jet(Val(2), a.value * b.value, dX, dp, d2XX, d2Xp, d2pp, sig)
 end
@@ -581,16 +653,22 @@ function Base.inv(a::WignerJet{2})
     a_dX_iv = _jet_rmul(a.dX, iv)
     a_dp_iv = _jet_rmul(a.dp, iv)
     t_XX = _jet_outer_prod(dX_inv, a_dX_iv)
-    t_XX_sym = t_XX isa AbstractMatrix && !(dX_inv isa AbstractMatrix) ?
-        _jet_add(t_XX, permutedims(t_XX)) : _jet_lmul(2, t_XX)
+    t_XX_sym = if t_XX isa AbstractMatrix && !(dX_inv isa AbstractMatrix)
+        _jet_add(t_XX, permutedims(t_XX))
+    else
+        _jet_lmul(2, t_XX)
+    end
     d2XX = _jet_sub(_jet_sandwich(neg_iv, a.d2XX, iv), t_XX_sym)
     d2Xp = _jet_sub(
         _jet_sandwich(neg_iv, a.d2Xp, iv),
         _jet_add(_jet_outer_prod(dX_inv, a_dp_iv), _jet_outer_prod_T(dp_inv, a_dX_iv)),
     )
     t_pp = _jet_outer_prod(dp_inv, a_dp_iv)
-    t_pp_sym = t_pp isa AbstractMatrix && !(dp_inv isa AbstractMatrix) ?
-        _jet_add(t_pp, permutedims(t_pp)) : _jet_lmul(2, t_pp)
+    t_pp_sym = if t_pp isa AbstractMatrix && !(dp_inv isa AbstractMatrix)
+        _jet_add(t_pp, permutedims(t_pp))
+    else
+        _jet_lmul(2, t_pp)
+    end
     d2pp = _jet_sub(_jet_sandwich(neg_iv, a.d2pp, iv), t_pp_sym)
     return _rebuild_jet(Val(2), iv, dX_inv, dp_inv, d2XX, d2Xp, d2pp, a.signature)
 end
@@ -609,13 +687,19 @@ function Base.:/(a::WignerJet{O}, c::Number) where {O}
 end
 Base.:/(c::Number, a::WignerJet) = c * inv(a)
 Base.:/(a::WignerJet, b::WignerJet) = a * inv(b)
-Base.abs2(a::WignerJet) = a.value isa AbstractMatrix ? hermitian_part(a * a') : real(a * conj(a))
+function Base.abs2(a::WignerJet)
+    return a.value isa AbstractMatrix ? hermitian_part(a * a') : real(a * conj(a))
+end
 function Base.:^(a::WignerJet, n::Integer)
-    n == 0 && return one(a)
     n < 0 && return inv(a)^(-n)
-    acc = a
+    # Promote to the product type (`one(a) * a`) so n == 0, n == 1, and n >= 2 all
+    # share one concrete WignerJet return type (type-stable under DispatchDoctor!).
+    acc = one(a) * one(a)
+    n == 0 && return acc
+    base = one(a) * a
+    acc = base
     for _ in 2:n
-        acc = acc * a
+        acc = acc * base
     end
     return acc
 end
@@ -788,8 +872,10 @@ function _resolve_effective_signature(A::WignerJet, B::WignerJet, signature)
     if signature === nothing
         return _merge_signatures(A.signature, B.signature)
     end
-    dim = A.dX isa Number || A.dX isa AbstractMatrix ? 1 : length(A.dX)
-    return _normalize_signature(signature, dim)
+    if A.dX isa AbstractVector
+        return _normalize_signature_vec(signature, length(A.dX))
+    end
+    return _normalize_signature(signature, _jet_dim_val(A.dX))
 end
 
 """
@@ -844,7 +930,14 @@ end
 function _moyal_star_product(A::WignerJet, B::WignerJet, ::Val{0}, _sig)
     return A.value * B.value
 end
-function _moyal_star_product(A::WignerJet, B::WignerJet, ::Val{1}, sig)
+function _moyal_star_product(
+    A::WignerJet{O1}, B::WignerJet{O2}, ::Val{1}, sig
+) where {O1,O2}
+    (O1 >= 1 && O2 >= 1) || throw(
+        ArgumentError(
+            "moyal_star at order Val(1) requires at least 1st-order WignerJets; got WignerJet{$O1} and WignerJet{$O2}",
+        ),
+    )
     return A.value * B.value + (im // 2) * moyal_poisson_bracket(A, B; signature=sig)
 end
 function _moyal_star_product(A::WignerJet{2}, B::WignerJet{2}, ::Val{2}, sig)

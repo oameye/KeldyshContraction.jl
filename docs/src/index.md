@@ -35,7 +35,7 @@ features:
     details: Extend kinetics with custom occupation backgrounds, Lorentzian spectral models, self-consistent linearizations, moment projections, and order-2 Wigner jet arithmetic.
   - icon: ∑
     title: Open index spaces, tensors, and contours
-    details: Contract arbitrary symbolic dimensions, O(N), SU(N), Lorentz, spinor, Pauli, and user-defined tensors, and evaluate two- and three-branch Gregory Langreth convolutions.
+    details: Contract arbitrary symbolic dimensions, O(N), SU(N), Lorentz, spinor, Pauli, and user-defined tensors, and evaluate two- and three-branch Gregory-Langreth convolutions.
   - icon: ✓
     title: Exact, type-stable Julia workflow
     details: Keep exact rational and symbolic ExactCoefficients end to end, with LaTeX, Typst, TikZ, DOT, and SVG rendering built in.
@@ -59,16 +59,18 @@ I_{\mathrm{coll}} = i\Sigma^K - F_k\, i\left(\Sigma^R - \Sigma^A\right).
 
 ## Get started
 
-Install the development version in Julia's package manager:
+Install the development version in Julia's package manager (until `ExactCoefficients.jl` is
+registered in General, add it first from its feature branch):
 
 ```julia-repl
+pkg> add https://github.com/qojulia/SecondQuantizedAlgebra.jl#feat/lib-exact-coefficients:lib/ExactCoefficients
 pkg> add https://github.com/oameye/KeldyshContraction.jl
 ```
 
 Declare a bosonic field and coupling, rotate a coherent contact interaction automatically, and
 compile the second-order Boltzmann collision kernel:
 
-```julia
+```@example quickstart
 using KeldyshContraction
 
 @qfields ϕ::Boson

@@ -41,8 +41,7 @@ function _solve_conservation_flows(
         mult[ep] = get(mult, ep, 0) + 1
     end
     col_order = sort!(
-        collect(1:n_edges);
-        by=e -> (get(mult, edge_endpoints[e], typemax(Int)), e),
+        collect(1:n_edges); by=e -> (get(mult, edge_endpoints[e], typemax(Int)), e)
     )
 
     # Incidence matrix A (n_sites x n_edges): +1 incoming (dst), -1 outgoing (src)
@@ -110,7 +109,9 @@ function _solve_static_frequency_flows(
     # and frequency loop index ω_{l_k}!
     free_set = Set(spatial_free_cols)
     col_order = vcat(Int[c for c in 1:n_edges if !(c in free_set)], spatial_free_cols)
-    spatial_loop_idx = Dict{Int,Int}(col => idx for (idx, col) in enumerate(spatial_free_cols))
+    spatial_loop_idx = Dict{Int,Int}(
+        col => idx for (idx, col) in enumerate(spatial_free_cols)
+    )
 
     static_cols = Int[k for k in 1:n_edges if is_static[col_order[k]]]
     n_rows = n_sites + length(static_cols)
@@ -287,6 +288,7 @@ function _strip_and_route_derivatives(
             _strip_fs_deriv(e.dst_field),
             e.spec,
             e.edge_id,
+            e.index_spaces,
         ) for e in g.edges
     ]
     stripped_g, site_perm = _canonicalize_graph_with_perm(
@@ -303,7 +305,7 @@ function _strip_and_route_derivatives(
         df0 = _strip_fs_deriv(e.dst_field)
         # Apply the exact same canonicalization rule used on stripped_g.edges to match the
         # edge and track whether its orientation flipped relative to e!
-        cand_direct = PropagatorEdge(u, v, sf0, df0, e.spec, UInt16(0))
+        cand_direct = PropagatorEdge(u, v, sf0, df0, e.spec, UInt16(0), e.index_spaces)
         cand_canon = _canonicalize_edge_direction(cand_direct)
         flipped =
             (cand_canon.src_site != u || cand_canon.dst_site != v) ||
@@ -322,7 +324,8 @@ function _strip_and_route_derivatives(
                 break
             end
         end
-        matched_ei == 0 && error("internal error aligning derivative edge during fourier_transform")
+        matched_ei == 0 &&
+            error("internal error aligning derivative edge during fourier_transform")
         p = flow.edge_flows[matched_ei].spatial
         # In stripped_g, momentum p flows from cand_canon.src -> cand_canon.dst.
         # If flipped, e.src_field sits at cand_canon.dst (incoming) and e.dst_field sits at cand_canon.src (outgoing).
@@ -337,7 +340,8 @@ function _strip_and_route_derivatives(
     for l in g.legs
         isempty(l.field.deriv) && continue
         li = findfirst(sl -> sl.leg_id == l.leg_id, stripped_g.legs)
-        li === nothing && error("internal error aligning derivative leg during fourier_transform")
+        li === nothing &&
+            error("internal error aligning derivative leg during fourier_transform")
         p = flow.ext_momenta[li]
         is_out = l.field.orientation === Orientation.Unbarred
         for axis in l.field.deriv
@@ -629,7 +633,7 @@ function _canonicalize_single_edge_loop(
     # Canonicalize single edge endpoints and edge_id to 1
     e = g.edges[1]
     canon_edge = PropagatorEdge(
-        UInt16(1), UInt16(1), e.src_field, e.dst_field, e.spec, UInt16(1)
+        UInt16(1), UInt16(1), e.src_field, e.dst_field, e.spec, UInt16(1), e.index_spaces
     )
     # Collapse vertex/edge skeleton to canonical single-loop trace
     canon_graph = FeynmanGraph(

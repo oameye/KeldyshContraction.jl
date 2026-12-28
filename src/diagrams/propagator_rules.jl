@@ -90,6 +90,15 @@ function Base.isequal(a::PropagatorRule, b::PropagatorRule)::Bool
            isequal(a.bare_action, b.bare_action)
 end
 Base.:(==)(a::PropagatorRule, b::PropagatorRule) = isequal(a, b)
+function Base.hash(r::PropagatorRule, h::UInt)
+    h = hash(PropagatorRule, h)
+    h = hash(r.anomalous, h)
+    h = hash(r.matrix, h)
+    h = hash(r.mixing, h)
+    h = hash(r.anomalous_pairs, h)
+    h = hash(r.matrix_families, h)
+    return hash(r.bare_action, h)
+end
 
 function Base.:|(a::PropagatorRule, b::PropagatorRule)::PropagatorRule
     ap = copy(a.anomalous_pairs)
@@ -265,12 +274,24 @@ function _classify_keldysh_component(
 end
 
 """
+    propagator_spec(rule::AbstractPropagatorRule, f1, f2, contour, basis; role=LineRole.Bare)
     propagator_spec(rule::AbstractPropagatorRule, f1, f2, contour, basis, role)
 
 Return the `PropagatorLineSpec` describing the contraction of field specifications `f1` and
-`f2` under `rule` on `contour` in `basis`. Extend this method for custom subtypes of
-[`AbstractPropagatorRule`](@ref).
+`f2` under `rule` on `contour` in `basis`. Extend the 5-argument + keyword `role` method
+for custom subtypes of [`AbstractPropagatorRule`](@ref).
 """
+function propagator_spec(
+    rule::AbstractPropagatorRule,
+    f1::FieldSpec,
+    f2::FieldSpec,
+    contour::AbstractContour,
+    basis::AbstractContourBasis,
+    role::LineRole.T,
+)::PropagatorLineSpec
+    return propagator_spec(rule, f1, f2, contour, basis; role=role)
+end
+
 function propagator_spec(
     rule::PropagatorRule,
     f1::FieldSpec,

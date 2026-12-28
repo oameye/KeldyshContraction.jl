@@ -97,9 +97,34 @@ end
 
 field_kind_tag(f::FieldFamily) = f.kind
 exchange_statistics(f::FieldFamily) = exchange_statistics(f.kind)
-kms_statistics(f::FieldFamily) = kms_statistics(f.kind)
 causal_structure(f::FieldFamily) = causal_structure(f.kind)
 conjugation_structure(f::FieldFamily) = conjugation_structure(f.kind)
+
+function make_field_family(
+    name::Symbol,
+    ::Type{K};
+    indices::FieldIndices=FieldIndices(),
+    charge::Union{Nothing,Int}=nothing,
+) where {K<:AbstractFieldKind}
+    is_ferm = exchange_statistics(K) isa GrassmannExchange
+    is_real = conjugation_structure(K) isa RealConjugation
+    S = is_ferm ? Fermion : Boson
+    ch = charge === nothing ? (is_real ? 0 : 1) : charge
+    ktag = if causal_structure(K) isa StaticDisorderCausal
+        FieldKindTag.QuenchedDisorder
+    elseif is_ferm && kms_statistics(K) isa PeriodicKMS
+        FieldKindTag.Ghost
+    elseif is_ferm && kms_statistics(K) isa TwistedKMS
+        FieldKindTag.PopovFedotov
+    elseif !is_ferm && kms_statistics(K) isa ClassicalFDT
+        FieldKindTag.MSR
+    elseif is_ferm
+        is_real ? FieldKindTag.Majorana : FieldKindTag.Fermion
+    else
+        is_real ? FieldKindTag.RealBoson : FieldKindTag.Boson
+    end
+    return FieldFamily{S}(name, indices; real=is_real, charge=ch, kind=ktag)
+end
 
 function make_field_family(
     name::Symbol,
@@ -405,7 +430,11 @@ function Base.isless(a::Field{S}, b::Field{S}) where {S}
     isequal(da, db) || return isless(da, db)
     field_statistics(a) === field_statistics(b) ||
         return Int(field_statistics(a)) < Int(field_statistics(b))
-    return is_self_conjugate(a) < is_self_conjugate(b)
+    is_self_conjugate(a) == is_self_conjugate(b) ||
+        return is_self_conjugate(a) < is_self_conjugate(b)
+    field_family(a).charge == field_family(b).charge ||
+        return field_family(a).charge < field_family(b).charge
+    return Int(field_kind_tag(field_family(a))) < Int(field_kind_tag(field_family(b)))
 end
 
 """Exchange sign for statistics `S`."""
@@ -450,17 +479,22 @@ Declare physical `FieldFamily` bindings for bosonic or fermionic fields, with
 optional `real=true` (self-conjugate) and `charge=k` attributes.
 """
 macro qfields(qs...)
-    defs = map(qs) do q
+    raw_qs = if length(qs) == 1 && qs[1] isa Expr && qs[1].head === :block
+        filter(x -> !(x isa LineNumberNode), qs[1].args)
+    else
+        collect(Any, qs)
+    end
+    defs = map(raw_qs) do q
         q isa Expr && q.head == :(::) && length(q.args) == 2 ||
             throw(ArgumentError("expected field declaration of the form name::Statistics"))
 
         fname, spec = q.args
         fname isa Symbol || throw(ArgumentError("field family name must be a symbol"))
-        if spec isa Symbol
+        if spec isa Symbol || (spec isa Expr && spec.head === :.)
             return :($(esc(fname)) = make_field_family($(QuoteNode(fname)), $(esc(spec))))
         elseif spec isa Expr && spec.head === :call
             stat_sym = spec.args[1]
-            stat_sym isa Symbol || throw(
+            (stat_sym isa Symbol || (stat_sym isa Expr && stat_sym.head === :.)) || throw(
                 ArgumentError(
                     "expected statistics or field-kind type in @qfields, got $stat_sym"
                 ),
@@ -502,6 +536,6 @@ macro qfields(qs...)
         end
     end
 
-    names = map(q -> esc(q.args[1]), qs)
+    names = map(q -> esc(q.args[1]), raw_qs)
     return Expr(:block, defs..., :(tuple($(names...))))
 end

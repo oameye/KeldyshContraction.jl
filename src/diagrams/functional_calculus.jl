@@ -19,10 +19,16 @@ function physical_project(
 )::DiagramExpr{Rep,Role} where {Rep<:AbstractDiagramRep,Role<:AbstractDiagramRole}
     d.is_physical && return d
     out = Dict{DiagramKey{Rep},WeightExpr}()
+    is_se = Role <: SelfEnergyRole
     for (k, w) in d.terms
         g = k.graph
         all(e -> _is_edge_physical(e.spec), g.edges) || continue
         _has_causal_cycle(Int(g.n_sites), g.edges) && continue
+        if is_se &&
+            length(g.legs) == 2 &&
+            _two_point_component(g, SelfEnergyRole) === :formal
+            continue
+        end
         out[k] = w
     end
     return DiagramExpr{Rep,Role}(out, true, copy(d.families), d.contour, copy(d.resummed))
@@ -99,6 +105,115 @@ use [`self_energy`](@ref) for the physical observable with statistics prefactor)
 Defaults to `physical=false` so second derivatives `δ(δ(Γ₂, G(ψ)), F(ψ))` never lose
 intermediate formal `G^{qq}` contributions.
 """
+function _cut_edge_leg_indices(
+    e::PropagatorEdge, id1::UInt16, id2::UInt16
+)::Tuple{Vector{SymIndex},Vector{SymIndex},WeightExpr}
+    if isempty(e.index_spaces) || !e.spec.is_index_diagonal
+        return (EMPTY_SYM_INDICES, EMPTY_SYM_INDICES, one(WeightExpr))
+    end
+    n_sp = length(e.index_spaces)
+    e1 = SymIndex[
+        SymIndex(
+            n_sp == 1 ? Symbol(:e, Int(id1)) : Symbol(:e, Int(id1), :_, r),
+            e.index_spaces[r].space,
+            EXTERNAL_COPY_ID,
+        ) for r in 1:n_sp
+    ]
+    e2 = SymIndex[
+        SymIndex(
+            n_sp == 1 ? Symbol(:e, Int(id2)) : Symbol(:e, Int(id2), :_, r),
+            e.index_spaces[r].space,
+            EXTERNAL_COPY_ID,
+        ) for r in 1:n_sp
+    ]
+    # Exact Schur's Lemma factor for cutting an index-diagonal propagator line G_{ab} = G δ_{ab}
+    # from a traced vacuum bubble Γ₂[G]: δΓ₂/δG_{ba} = (1 / dim(V)) * (δΓ₂/δG) * δ_{ab}.
+    dim_prod = one(Coeff)
+    deltas = TensorAtom[]
+    for r in 1:n_sp
+        dim_prod = dim_prod * Coeff(space_dim(e.index_spaces[r].space))
+        push!(deltas, to_tensor_atom(Delta(e1[r], e2[r])))
+    end
+    sort!(deltas)
+    fk = FactorKey(EMPTY_CFIELDS, EMPTY_KERNELS, deltas, MomentumMonomial())
+    return (e1, e2, WeightExpr(fk, inv(dim_prod)))
+end
+
+function _cut_edge_leg_orientations(
+    e::PropagatorEdge,
+    handle::PropagatorHandle,
+    id1::UInt16,
+    id2::UInt16,
+    idx1::Vector{SymIndex},
+    idx2::Vector{SymIndex},
+)::Vector{Tuple{ExternalLeg,ExternalLeg,Int}}
+    # Exact symmetry of the cut propagator matrix:
+    # - Symmetric (real boson G_{ab}(x,y)=+G_{ba}(y,x) or same-species bosonic
+    #   anomalous F_{ab}(x,y)=+F_{ba}(y,x)): emit both (dst,src) and (src,dst) with +1.
+    # - Antisymmetric (Majorana G_{ab}(x,y)=-G_{ba}(y,x) or same-species fermionic
+    #   anomalous F_{ab}(x,y)=-F_{ba}(y,x)): emit (dst,src) with +1 and (src,dst) with -1.
+    # - Directed (complex normal G or cross-species anomalous F_{12}):
+    #   Σ_{ab} = ±δΓ₂/δG_{ba} emits (leg1 = dst, leg2 = src) with +1.
+    same_species = isequal(e.src_field.family, e.dst_field.family)
+    is_self_conj = e.src_field.family.self_conjugate && e.dst_field.family.self_conjugate
+    is_same_orient = e.src_field.orientation === e.dst_field.orientation
+    is_sym_prop =
+        same_species &&
+        (is_self_conj || is_same_orient) &&
+        e.src_field.family.stats === FieldStatistics.Bosonic
+    is_antisym_prop =
+        same_species &&
+        (is_self_conj || is_same_orient) &&
+        e.src_field.family.stats === FieldStatistics.Fermionic
+    if is_sym_prop
+        return Tuple{ExternalLeg,ExternalLeg,Int}[
+            (
+                ExternalLeg(id1, e.dst_site, e.dst_field, idx1),
+                ExternalLeg(id2, e.src_site, e.src_field, idx2),
+                1,
+            ),
+            (
+                ExternalLeg(id1, e.src_site, e.src_field, idx1),
+                ExternalLeg(id2, e.dst_site, e.dst_field, idx2),
+                1,
+            ),
+        ]
+    elseif is_antisym_prop
+        return Tuple{ExternalLeg,ExternalLeg,Int}[
+            (
+                ExternalLeg(id1, e.dst_site, e.dst_field, idx1),
+                ExternalLeg(id2, e.src_site, e.src_field, idx2),
+                1,
+            ),
+            (
+                ExternalLeg(id1, e.src_site, e.src_field, idx1),
+                ExternalLeg(id2, e.dst_site, e.dst_field, idx2),
+                -1,
+            ),
+        ]
+    else
+        # Directed complex normal G(ψ, bar(ψ)) or cross-species anomalous F(f1, f2):
+        # align leg1/leg2 with (handle.family2, handle.family1) when cross-species.
+        swap_cross =
+            !same_species &&
+            isequal(e.src_field.family, handle.family2) &&
+            isequal(e.dst_field.family, handle.family1)
+        if swap_cross
+            return Tuple{ExternalLeg,ExternalLeg,Int}[(
+                ExternalLeg(id1, e.src_site, e.src_field, idx1),
+                ExternalLeg(id2, e.dst_site, e.dst_field, idx2),
+                1,
+            )]
+        else
+            return Tuple{ExternalLeg,ExternalLeg,Int}[(
+                ExternalLeg(id1, e.dst_site, e.dst_field, idx1),
+                ExternalLeg(id2, e.src_site, e.src_field, idx2),
+                1,
+            )]
+        end
+    end
+end
+
 function differentiate(
     Γ::DiagramExpr{Rep,EffectiveActionRole},
     target::Union{PropagatorHandle,FieldFamily,Field,FieldAtom};
@@ -115,79 +230,18 @@ function differentiate(
             _edge_matches_handle(e, handle) || continue
 
             rem_edges = PropagatorEdge[g.edges[j] for j in 1:n_edges if j != cut_idx]
-            # Exact symmetry of the cut propagator matrix:
-            # - Symmetric (real boson G_{ab}(x,y)=+G_{ba}(y,x) or same-species bosonic
-            #   anomalous F_{ab}(x,y)=+F_{ba}(y,x)): emit both (dst,src) and (src,dst) with +1.
-            # - Antisymmetric (Majorana G_{ab}(x,y)=-G_{ba}(y,x) or same-species fermionic
-            #   anomalous F_{ab}(x,y)=-F_{ba}(y,x)): emit (dst,src) with +1 and (src,dst) with -1.
-            # - Directed (complex normal G or cross-species anomalous F_{12}):
-            #   Σ_{ab} = ±δΓ₂/δG_{ba} emits (leg1 = dst, leg2 = src) with +1.
-            same_species = isequal(e.src_field.family, e.dst_field.family)
-            is_self_conj =
-                e.src_field.family.self_conjugate && e.dst_field.family.self_conjugate
-            is_same_orient = e.src_field.orientation === e.dst_field.orientation
-            is_sym_prop =
-                same_species &&
-                (is_self_conj || is_same_orient) &&
-                e.src_field.family.stats === FieldStatistics.Bosonic
-            is_antisym_prop =
-                same_species &&
-                (is_self_conj || is_same_orient) &&
-                e.src_field.family.stats === FieldStatistics.Fermionic
-            leg_orientations = if is_sym_prop
-                Tuple{ExternalLeg,ExternalLeg,Int}[
-                    (
-                        ExternalLeg(UInt16(1), e.dst_site, e.dst_field, SymIndex[]),
-                        ExternalLeg(UInt16(2), e.src_site, e.src_field, SymIndex[]),
-                        1,
-                    ),
-                    (
-                        ExternalLeg(UInt16(1), e.src_site, e.src_field, SymIndex[]),
-                        ExternalLeg(UInt16(2), e.dst_site, e.dst_field, SymIndex[]),
-                        1,
-                    ),
-                ]
-            elseif is_antisym_prop
-                Tuple{ExternalLeg,ExternalLeg,Int}[
-                    (
-                        ExternalLeg(UInt16(1), e.dst_site, e.dst_field, SymIndex[]),
-                        ExternalLeg(UInt16(2), e.src_site, e.src_field, SymIndex[]),
-                        1,
-                    ),
-                    (
-                        ExternalLeg(UInt16(1), e.src_site, e.src_field, SymIndex[]),
-                        ExternalLeg(UInt16(2), e.dst_site, e.dst_field, SymIndex[]),
-                        -1,
-                    ),
-                ]
-            else
-                # Directed complex normal G(ψ, bar(ψ)) or cross-species anomalous F(f1, f2):
-                # align leg1/leg2 with (handle.family2, handle.family1) when cross-species.
-                swap_cross =
-                    !same_species &&
-                    isequal(e.src_field.family, handle.family2) &&
-                    isequal(e.dst_field.family, handle.family1)
-                if swap_cross
-                    Tuple{ExternalLeg,ExternalLeg,Int}[(
-                        ExternalLeg(UInt16(1), e.src_site, e.src_field, SymIndex[]),
-                        ExternalLeg(UInt16(2), e.dst_site, e.dst_field, SymIndex[]),
-                        1,
-                    )]
-                else
-                    Tuple{ExternalLeg,ExternalLeg,Int}[(
-                        ExternalLeg(UInt16(1), e.dst_site, e.dst_field, SymIndex[]),
-                        ExternalLeg(UInt16(2), e.src_site, e.src_field, SymIndex[]),
-                        1,
-                    )]
-                end
-            end
+            idx1, idx2, idx_w = _cut_edge_leg_indices(e, UInt16(1), UInt16(2))
+            w_adj = w * idx_w
+            leg_orientations = _cut_edge_leg_orientations(
+                e, handle, UInt16(1), UInt16(2), idx1, idx2
+            )
             for (l1, l2, osgn) in leg_orientations
                 new_legs = ExternalLeg[l1, l2]
                 ng = canonicalize_graph(
                     Int(g.n_vertices), Int(g.n_sites), new_legs, rem_edges, g.skeleton
                 )
                 nk = _rebuild_key_for_rep(Rep, ng)
-                w_signed = osgn == 1 ? w : -w
+                w_signed = osgn == 1 ? w_adj : -w_adj
                 if haskey(out, nk)
                     merged = out[nk] + w_signed
                     if iszero(merged)
@@ -233,23 +287,28 @@ function differentiate(
             _edge_matches_handle(e, handle) || continue
 
             rem_edges = PropagatorEdge[g.edges[j] for j in 1:n_edges if j != cut_idx]
-            pair2 = (
-                ExternalLeg(UInt16(3), e.src_site, e.src_field, SymIndex[]),
-                ExternalLeg(UInt16(4), e.dst_site, e.dst_field, SymIndex[]),
+            idx3, idx4, idx_w = _cut_edge_leg_indices(e, UInt16(3), UInt16(4))
+            w_adj = w * idx_w
+            leg_orientations = _cut_edge_leg_orientations(
+                e, handle, UInt16(3), UInt16(4), idx3, idx4
             )
-            ng = _canonicalize_bs_pairs(
-                Int(g.n_vertices), Int(g.n_sites), pair1, pair2, rem_edges, g.skeleton
-            )
-            nk = _rebuild_key_for_rep(Rep, ng)
-            if haskey(out, nk)
-                merged = out[nk] + w
-                if iszero(merged)
-                    delete!(out, nk)
+            for (l3, l4, osgn) in leg_orientations
+                pair2 = (l3, l4)
+                ng = _canonicalize_bs_pairs(
+                    Int(g.n_vertices), Int(g.n_sites), pair1, pair2, rem_edges, g.skeleton
+                )
+                nk = _rebuild_key_for_rep(Rep, ng)
+                w_signed = osgn == 1 ? w_adj : -w_adj
+                if haskey(out, nk)
+                    merged = out[nk] + w_signed
+                    if iszero(merged)
+                        delete!(out, nk)
+                    else
+                        out[nk] = merged
+                    end
                 else
-                    out[nk] = merged
+                    out[nk] = w_signed
                 end
-            else
-                out[nk] = w
             end
         end
     end
@@ -310,35 +369,40 @@ function differentiate(
         g = k.graph
 
         # 1. Explicit partial derivative ∂Σ/∂A|_G on CFieldAtom factors in WeightExpr
-        partial_pairs = Pair{FactorKey,Coeff}[]
+        # Group by the actual matched CFieldAtom (branch, orientation, indices) so that
+        # differentiating w.r.t. a CFieldFamily preserves A_c vs A_q faithfully!
+        grouped_partials = Dict{
+            Tuple{BranchId,Orientation.T,Vector{SymIndex}},Vector{Pair{FactorKey,Coeff}}
+        }()
         for (fk, c) in w.terms
             for (ci, cf) in enumerate(fk.cfields)
                 _cfield_matches(cf) || continue
                 rem_cf = CFieldAtom[fk.cfields[j] for j in eachindex(fk.cfields) if j != ci]
+                pkey = (cf.branch, cf.orientation, copy(cf.indices))
+                bucket = get!(grouped_partials, pkey) do
+                    return Pair{FactorKey,Coeff}[]
+                end
                 push!(
-                    partial_pairs,
-                    FactorKey(rem_cf, fk.kernels, fk.tensors, fk.mom_monomial) => c,
+                    bucket, FactorKey(rem_cf, fk.kernels, fk.tensors, fk.mom_monomial) => c
                 )
             end
         end
-        if !isempty(partial_pairs)
+        for ((cf_br, cf_or, cf_idxs), partial_pairs) in grouped_partials
             pw = WeightExpr(partial_pairs)
-            if !iszero(pw)
-                new_leg_id = UInt16(length(g.legs) + 1)
-                attach_site = isempty(g.legs) ? UInt16(1) : g.legs[1].site
-                nlegs = vcat(
-                    g.legs,
-                    ExternalLeg[ExternalLeg(
-                        new_leg_id, attach_site, src_fspec, src_indices
-                    )],
-                )
-                ng = canonicalize_graph(
-                    Int(g.n_vertices), Int(g.n_sites), nlegs, g.edges, g.skeleton
-                )
-                nk = _rebuild_key_for_rep(Rep, ng)
-                out[nk] = get(out, nk, zero(WeightExpr)) + pw
-                iszero(out[nk]) && delete!(out, nk)
-            end
+            iszero(pw) && continue
+            new_leg_id = UInt16(length(g.legs) + 1)
+            attach_site = isempty(g.legs) ? UInt16(1) : g.legs[1].site
+            leg_fspec = FieldSpec(src_fam, cf_or, cf_br)
+            nlegs = vcat(
+                g.legs,
+                ExternalLeg[ExternalLeg(new_leg_id, attach_site, leg_fspec, cf_idxs)],
+            )
+            ng = canonicalize_graph(
+                Int(g.n_vertices), Int(g.n_sites), nlegs, g.edges, g.skeleton
+            )
+            nk = _rebuild_key_for_rep(Rep, ng)
+            out[nk] = get(out, nk, zero(WeightExpr)) + pw
+            iszero(out[nk]) && delete!(out, nk)
         end
 
         # 2. Implicit Dyson chain-rule term (δΣ/δG) ∘ (G Λ_A G)
@@ -361,18 +425,19 @@ function differentiate(
                 is_f_e = e.src_field.family.stats === FieldStatistics.Fermionic
                 is_r_e = e.src_field.family.self_conjugate
                 # Candidate intermediate rotated slot pairs (m_left_dst, m_right_src) allowed by Λ_A
-                mid_pairs = if e.src_field.branch.kind === BranchKind.Rotated &&
-                    e.dst_field.branch.kind === BranchKind.Rotated
-                    if (!is_f_e && !is_q_src) || (is_f_e && !is_r_e && is_q_src)
-                        # Off-diagonal vertex: (1, 2) and (2, 1)
-                        ((Int8(1), Int8(2)), (Int8(2), Int8(1)))
+                mid_pairs =
+                    if e.src_field.branch.kind === BranchKind.Rotated &&
+                        e.dst_field.branch.kind === BranchKind.Rotated
+                        if (!is_f_e && !is_q_src) || (is_f_e && !is_r_e && is_q_src)
+                            # Off-diagonal vertex: (1, 2) and (2, 1)
+                            ((Int8(1), Int8(2)), (Int8(2), Int8(1)))
+                        else
+                            # Diagonal vertex: (1, 1) and (2, 2)
+                            ((Int8(1), Int8(1)), (Int8(2), Int8(2)))
+                        end
                     else
-                        # Diagonal vertex: (1, 1) and (2, 2)
-                        ((Int8(1), Int8(1)), (Int8(2), Int8(2)))
+                        ((e.dst_field.branch.slot, e.src_field.branch.slot),)
                     end
-                else
-                    ((e.dst_field.branch.slot, e.src_field.branch.slot),)
-                end
                 for (m_dst, m_src) in mid_pairs
                     b_md = BranchId(e.dst_field.branch.kind, e.dst_field.branch.fold, m_dst)
                     b_ms = BranchId(e.src_field.branch.kind, e.src_field.branch.fold, m_src)
@@ -517,7 +582,9 @@ Base.:(==)(a::NambuSelfEnergy, b::NambuSelfEnergy) = isequal(a, b)
 function Base.hash(x::NambuSelfEnergy, h::UInt)
     return hash(
         NambuSelfEnergy,
-        hash(x.normal_transpose, hash(x.anomalous_bar, hash(x.anomalous, hash(x.normal, h)))),
+        hash(
+            x.normal_transpose, hash(x.anomalous_bar, hash(x.anomalous, hash(x.normal, h)))
+        ),
     )
 end
 
@@ -526,7 +593,7 @@ function component(Σ::NambuSelfEnergy, which::Symbol)
     which === :anomalous && return Σ.anomalous
     which === :anomalous_bar && return Σ.anomalous_bar
     which === :normal_transpose && return Σ.normal_transpose
-    throw(
+    return throw(
         ArgumentError(
             "unknown NambuSelfEnergy component :$which; expected :normal, :anomalous, :anomalous_bar, or :normal_transpose",
         ),
@@ -950,7 +1017,15 @@ function bethe_salpeter(
     check_charge::Bool=true,
 )
     Γ = twopi_action(
-        S, order; propagators, anomalous, contour, basis, physical=false, representation, check_charge
+        S,
+        order;
+        propagators,
+        anomalous,
+        contour,
+        basis,
+        physical=false,
+        representation,
+        check_charge,
     )
     return bethe_salpeter(Γ, target, target2; physical)
 end
@@ -1581,8 +1656,8 @@ function _splice_self_energy_into_edge(
         j == edge_idx && continue
         push!(new_edges, ej)
     end
-    # Preserve bold LineRole.Full on internal edges of insertion `ins` so recursive
-    # expansion generates nested insertions (Σ_1 inside Σ_1) at order >= 3!
+    # Preserve bold LineRole.Full and index_spaces on internal edges of insertion `ins` so
+    # recursive expansion generates nested insertions (Σ_1 inside Σ_1) at order >= 3!
     for ei in ins.edges
         push!(
             new_edges,
@@ -1593,13 +1668,18 @@ function _splice_self_energy_into_edge(
                 ei.dst_field,
                 ei.spec,
                 UInt16(0),
+                ei.index_spaces,
             ),
         )
     end
     push!(
         new_edges,
-        PropagatorEdge(e.src_site, s_in, e.src_field, l1.field, spec_L, UInt16(0)),
-        PropagatorEdge(s_out, e.dst_site, l2.field, e.dst_field, spec_R, UInt16(0)),
+        PropagatorEdge(
+            e.src_site, s_in, e.src_field, l1.field, spec_L, UInt16(0), e.index_spaces
+        ),
+        PropagatorEdge(
+            s_out, e.dst_site, l2.field, e.dst_field, spec_R, UInt16(0), e.index_spaces
+        ),
     )
 
     new_n_sites = Int(g.n_sites) + Int(ins.n_sites)
@@ -1612,138 +1692,207 @@ function _splice_self_energy_into_edge(
     )
 end
 
-"""
-    expand_skeleton(Σ_skel::DiagramExpr{Rep, SelfEnergyRole}; max_order::Int)
-    expand_skeleton(Σ_skel::DiagramExpr{Rep, SelfEnergyRole}, Σ_ins::DiagramExpr{Rep, SelfEnergyRole}; max_order::Int)
+function _collect_skeleton_insertions(
+    ins::DiagramExpr{Rep,SelfEnergyRole}
+)::Vector{Pair{DiagramKey{Rep},WeightExpr}} where {Rep<:AbstractDiagramRep}
+    return weighted_pairs(ins)
+end
 
-Self-contained perturbative Dyson expansion of a bold/skeleton self-energy `Σ_skel[G]` by
-recursively substituting `G = G₀ + G₀ (i Σ_ins) G₀ + ...` on every internal bold line up to
-total vertex order `max_order`, canonicalizing every resulting bare graph so that
-`expand_skeleton(Σ_skel; max_order=n) == self_energy(S, 1:n)` holds identically!
-"""
-function expand_skeleton(
-    Σ_skel::DiagramExpr{Rep,SelfEnergyRole},
-    Σ_ins::DiagramExpr{Rep,SelfEnergyRole}=Σ_skel;
-    max_order::Int,
-)::DiagramExpr{Rep,SelfEnergyRole} where {Rep<:AbstractDiagramRep}
-    max_order >= 1 || throw(ArgumentError("max_order must be positive, got $max_order"))
-    c_obj = _contour_from_meta(Σ_skel.contour)
-    b_obj = _basis_from_meta(Σ_skel.contour)
-    ins_pairs = weighted_pairs(Σ_ins)
+function _collect_skeleton_insertions(ins_list::Union{Tuple,AbstractVector})
+    pairs_out = Pair{DiagramKey,WeightExpr}[]
+    for item in ins_list
+        item isa DiagramExpr || throw(
+            ArgumentError(
+                "expand_skeleton insertions must be SelfEnergyRole DiagramExprs, got $(typeof(item))",
+            ),
+        )
+        append!(pairs_out, weighted_pairs(item))
+    end
+    return pairs_out
+end
 
-    out = Dict{DiagramKey{Rep},WeightExpr}()
+function _collect_skeleton_insertions(ins_map::Union{AbstractDict,NamedTuple})
+    pairs_out = Pair{DiagramKey,WeightExpr}[]
+    for item in values(ins_map)
+        item isa DiagramExpr || throw(
+            ArgumentError(
+                "expand_skeleton insertions must be SelfEnergyRole DiagramExprs, got $(typeof(item))",
+            ),
+        )
+        append!(pairs_out, weighted_pairs(item))
+    end
+    return pairs_out
+end
 
-    # Recursive expansion over bold edges in graph `g` starting from edge index `start_idx`
-    function _expand_rec(g::FeynmanGraph, w::WeightExpr, start_idx::Int)
-        # Find next Full edge at index >= start_idx
-        next_full = 0
-        for j in start_idx:length(g.edges)
-            if g.edges[j].spec.role === LineRole.Full
-                next_full = j
-                break
-            end
-        end
-        if next_full == 0
-            # All edges are now Bare: canonicalize and accumulate!
-            if Int(g.n_vertices) <= max_order
-                cg = canonicalize_graph(
-                    Int(g.n_vertices), Int(g.n_sites), g.legs, g.edges, g.skeleton
-                )
-                ck = _rebuild_key_for_rep(Rep, cg)
-                if haskey(out, ck)
-                    merged = out[ck] + w
-                    if iszero(merged)
-                        delete!(out, ck)
-                    else
-                        out[ck] = merged
+function _strip_insertion_ext_deltas(w_ins::WeightExpr, g_ins::FeynmanGraph)::WeightExpr
+    length(g_ins.legs) == 2 || return w_ins
+    i1 = g_ins.legs[1].indices
+    i2 = g_ins.legs[2].indices
+    (isempty(i1) || isempty(i2) || length(i1) != length(i2)) && return w_ins
+    raw = Pair{FactorKey,Coeff}[]
+    for (fk, c) in w_ins.terms
+        isempty(fk.tensors) && (push!(raw, fk => c); continue)
+        kept = TensorAtom[]
+        for t in fk.tensors
+            is_ext_delta = false
+            if (t.species === :Delta || t.species === :delta) && length(t.indices) == 2
+                a, b = t.indices[1], t.indices[2]
+                for r in eachindex(i1)
+                    if (isequal(a, i1[r]) && isequal(b, i2[r])) ||
+                        (isequal(a, i2[r]) && isequal(b, i1[r]))
+                        is_ext_delta = true
+                        break
                     end
-                else
-                    out[ck] = w
                 end
             end
-            return nothing
+            is_ext_delta || push!(kept, t)
         end
+        push!(raw, FactorKey(fk.cfields, fk.kernels, kept, fk.mom_monomial) => c)
+    end
+    return WeightExpr(raw)
+end
 
-        # Branch 1: replace bold edge `next_full` by bare G₀ (0 insertions on this line)
-        e = g.edges[next_full]
-        bname = if e.spec.name === :G
-            :G0
-        elseif e.spec.name === :F
-            :F0
-        elseif e.spec.name === :Fbar
-            :F0bar
-        else
-            e.spec.name
+function _expand_skeleton_rec!(
+    out::Dict{DiagramKey{Rep},WeightExpr},
+    ins_pairs,
+    c_obj::AbstractContour,
+    b_obj::AbstractContourBasis,
+    is_physical::Bool,
+    max_order::Int,
+    g::FeynmanGraph,
+    w::WeightExpr,
+    start_idx::Int,
+)::Nothing where {Rep<:AbstractDiagramRep}
+    next_full = 0
+    for j in start_idx:length(g.edges)
+        if g.edges[j].spec.role === LineRole.Full
+            next_full = j
+            break
         end
-        bspec = PropagatorLineSpec(
-            bname,
-            LineRole.Bare,
-            e.spec.component,
-            e.spec.causal,
-            e.spec.is_symmetric,
-            e.spec.is_index_diagonal,
-            e.spec.is_static,
-        )
-        edges_bare = copy(g.edges)
-        edges_bare[next_full] = PropagatorEdge(
-            e.src_site, e.dst_site, e.src_field, e.dst_field, bspec, e.edge_id
-        )
-        g_bare = FeynmanGraph(
-            Int(g.n_vertices), Int(g.n_sites), g.legs, edges_bare, g.skeleton, g.topology
-        )
-        _expand_rec(g_bare, w, next_full + 1)
-
-        # Branch 2: insert a self-energy diagram `ins` onto bold edge `next_full`
-        # Note: each Dyson insertion G -> G0 * (i Σ) * G0 multiplies by `i` (from the extra
-        # bare propagator contraction `i G0` when splitting 1 edge into 2 edges + amputated Σ,
-        # where Σ already carries `-i` relative to the vertex -> `i * (-i) * i = +i`?
-        # Check: in Keldysh perturbation theory, G_1 = (i)^2 G0 * (i S_v) * G0 = -i G0 S_v G0,
-        # and Σ_1 = (-i) * (i S_v) = S_v (Wait: at order 1, Σ_1 has phase (-i) * i^1 * i^1 = +i?
-        # Let's check: a 1-loop tadpole has O=1 vertex (i^1), 1 internal loop edge (i^1),
-        # and amputated phase (-i), so Σ_1 carries i * (-i) * i = +i!
-        # When inserting Σ_1 into a line of Σ_1, the 2-loop double-tadpole has O=2 vertices
-        # (i^2 / 2! * 2! = -1), 3 internal edges (i^3 = -i), and amputated phase (-i), giving
-        # (-1)(-i)(-i) = +1. Meanwhile Σ_1 * Σ_1 carries (+i)*(+i) = -1, so inserting Σ_1
-        # multiplies by (-1) = (i)^2 (two new bare edges vs one old bold edge => factor i,
-        # times vertex insertion factor i => i^2 = -1!). Let's verify: Σ_1 * (-1) * Σ_1 = +1!
-        # Exact Dyson factor per insertion = -1 (i.e. G = G0 + G0 * (i Σ) * G0 with G_line = i G =>
-        # i G = i G0 + (i G0) * (i Σ) * (i G0) = i G0 - i G0 Σ G0 => replacing (i G) by
-        # (i G0) * (i Σ) * (i G0) introduces factor (+i) relative to (i G0)^2 * Σ, wait:
-        # amputated Σ_bare has factor (-i) already, so (i Σ_phys) = i * (-i) * (vertex) = +(vertex),
-        # and adding 1 extra propagator edge adds factor `i`, wait: let's check both ways!).
-        # Let's check carefully:
-        #   In _accumulate_amputated!, Σ_1 = (-i) * (i^1 / 1!) * (i^1) * V_1 = (+i) * V_1.
-        #   Double-tadpole Σ_2 = (-i) * (i^2 / 2!) * (i^3) * (2 * V_1^2) = (-i) * (-1/2) * (-i) * 2 * V_1^2 = (-1) * V_1^2?
-        #   Wait: (-i)*(-1)*(-i) = +(-i)^2 * (-1) = (-1)*(-1) = +1? No: (-i)*(-i) = -1, times (-1) = +1!
-        #   Wait: let's compute (-i) * (i^2) * (i^3) = (-i) * (-1) * (-i) = (+i) * (-i) = +1!
-        #   And Σ_1 * Σ_1 = (+i * V_1) * (+i * V_1) = -1 * V_1^2!
-        #   So to get +1 * V_1^2 from Σ_1 * Σ_1, the insertion factor is EXACTLY `-1`!
-        #   Wait: what about symmetry factor 1/2! in Σ_2? For two identical 1-loop tadpoles:
-        #   vertex 1 has 4 legs (2 external, 2 contracted into loop), vertex 2 has 4 legs (2 on line, 2 in loop).
-        #   In Σ_2, either vertex 1 or vertex 2 holds the external legs (factor 2 cancels 1/2!),
-        #   so Σ_2 = (+1) * V_1^2 * (wick_count_1 * wick_count_2)!
-        #   And Σ_skel has 1 bold edge, so splicing Σ_1 onto it happens once, giving `(-1) * Σ_1 * Σ_1 = (+1) * V_1^2 * (wick_count_1 * wick_count_2)`!
-        #   EXACT MATCH!!
-        # Under Dyson convention G = G0 + G0 Σ G0 (amp_phase = +i * i^n_int_pairs),
-        # substituting one bold line G -> G0 Σ G0 multiplies directly by +1.
-        dyson_factor = Coeff(1)
-        for (k_ins, w_ins) in ins_pairs
-            g_ins = k_ins.graph
-            Int(g.n_vertices) + Int(g_ins.n_vertices) <= max_order || continue
-            spliced = _splice_self_energy_into_edge(
-                g, next_full, g_ins, c_obj, b_obj, Σ_skel.is_physical
+    end
+    if next_full == 0
+        if Int(g.n_vertices) <= max_order
+            cg = canonicalize_graph(
+                Int(g.n_vertices), Int(g.n_sites), g.legs, g.edges, g.skeleton
             )
-            spliced === nothing && continue
-            # Note: spliced has the 2 new edges as Bare and remaining bold edges intact;
-            # restart scan from 1 since canonicalize_graph re-sorted edges!
-            _expand_rec(spliced, w * w_ins * dyson_factor, 1)
+            ck = _rebuild_key_for_rep(Rep, cg)
+            if haskey(out, ck)
+                merged = out[ck] + w
+                if iszero(merged)
+                    delete!(out, ck)
+                else
+                    out[ck] = merged
+                end
+            else
+                out[ck] = w
+            end
         end
         return nothing
     end
 
+    # Branch 1: replace bold edge `next_full` by bare G₀ (0 insertions on this line)
+    e = g.edges[next_full]
+    bname = if e.spec.name === :G
+        :G0
+    elseif e.spec.name === :F
+        :F0
+    elseif e.spec.name === :Fbar
+        :F0bar
+    else
+        e.spec.name
+    end
+    bspec = PropagatorLineSpec(
+        bname,
+        LineRole.Bare,
+        e.spec.component,
+        e.spec.causal,
+        e.spec.is_symmetric,
+        e.spec.is_index_diagonal,
+        e.spec.is_static,
+    )
+    edges_bare = copy(g.edges)
+    edges_bare[next_full] = PropagatorEdge(
+        e.src_site, e.dst_site, e.src_field, e.dst_field, bspec, e.edge_id, e.index_spaces
+    )
+    g_bare = FeynmanGraph(
+        Int(g.n_vertices), Int(g.n_sites), g.legs, edges_bare, g.skeleton, g.topology
+    )
+    _expand_skeleton_rec!(
+        out, ins_pairs, c_obj, b_obj, is_physical, max_order, g_bare, w, next_full + 1
+    )
+
+    # Branch 2: insert a matching self-energy diagram `ins` onto bold edge `next_full`
+    for (k_ins, w_ins) in ins_pairs
+        g_ins = k_ins.graph
+        Int(g.n_vertices) + Int(g_ins.n_vertices) <= max_order || continue
+        spliced = _splice_self_energy_into_edge(
+            g, next_full, g_ins, c_obj, b_obj, is_physical
+        )
+        spliced === nothing && continue
+        w_ins_eff =
+            e.spec.is_index_diagonal ? _strip_insertion_ext_deltas(w_ins, g_ins) : w_ins
+        _expand_skeleton_rec!(
+            out, ins_pairs, c_obj, b_obj, is_physical, max_order, spliced, w * w_ins_eff, 1
+        )
+    end
+    return nothing
+end
+
+"""
+    expand_skeleton(Σ_skel; max_order::Int)
+    expand_skeleton(Σ_skel, Σ_ins; max_order::Int)
+    expand_skeleton(S::Union{QExpr,Action}, Σ_skel; max_order::Int)
+
+Expand a bold/skeleton self-energy `Σ_skel[G]` by substituting `G = G₀ + G₀ Σ G₀ + ...`
+on every internal bold line up to vertex order `max_order`.
+
+For multi-species models (such as Hubbard or Yukawa), pass all species self-energies via
+`Σ_ins` (a `Tuple`, `Vector`, `Dict`, or `NamedTuple` of `SelfEnergyRole` diagrams) or
+pass the action `S` as the first argument to compute cross-species insertions automatically.
+"""
+function expand_skeleton(
+    Σ_skel::DiagramExpr{Rep,SelfEnergyRole}, Σ_ins=Σ_skel; max_order::Int
+)::DiagramExpr{Rep,SelfEnergyRole} where {Rep<:AbstractDiagramRep}
+    max_order >= 1 || throw(ArgumentError("max_order must be positive, got $max_order"))
+    c_obj = _contour_from_meta(Σ_skel.contour)
+    b_obj = _basis_from_meta(Σ_skel.contour)
+    ins_pairs = _collect_skeleton_insertions(Σ_ins)
+
+    # Verify that every internal bold species in Σ_skel with room for a 1-loop insertion
+    # is covered by Σ_ins, preventing silent omission of cross-species insertions.
+    covered_fams = Set{FieldFamily{Mixed}}()
+    for (k_ins, _) in ins_pairs
+        if length(k_ins.graph.legs) == 2
+            push!(covered_fams, k_ins.graph.legs[1].field.family)
+            push!(covered_fams, k_ins.graph.legs[2].field.family)
+        end
+    end
+    missing_fams = FieldFamily{Mixed}[]
+    for (k, _) in Σ_skel.terms
+        Int(k.graph.n_vertices) < max_order || continue
+        for e in k.graph.edges
+            e.spec.role === LineRole.Full || continue
+            f = e.src_field.family
+            if !(f in covered_fams) && !(f in missing_fams)
+                push!(missing_fams, f)
+            end
+        end
+    end
+    if !isempty(missing_fams)
+        fnames = join([string(f.name) for f in missing_fams], ", ")
+        throw(
+            ArgumentError(
+                "expand_skeleton found internal bold propagator(s) for species ($fnames) not present in `Σ_ins`; pass all species self-energies as a Tuple/Dict (e.g. `expand_skeleton(Σ_up, (Σ_up, Σ_dn); max_order=$max_order)`) or call `expand_skeleton(S, Σ_skel; max_order=$max_order)`",
+            ),
+        )
+    end
+
+    out = Dict{DiagramKey{Rep},WeightExpr}()
     for (k, w) in weighted_pairs(Σ_skel)
         Int(k.graph.n_vertices) <= max_order || continue
-        _expand_rec(k.graph, w, 1)
+        _expand_skeleton_rec!(
+            out, ins_pairs, c_obj, b_obj, Σ_skel.is_physical, max_order, k.graph, w, 1
+        )
     end
 
     return DiagramExpr{Rep,SelfEnergyRole}(
@@ -1753,4 +1902,32 @@ function expand_skeleton(
         Σ_skel.contour,
         copy(Σ_skel.resummed),
     )
+end
+
+function expand_skeleton(
+    S::Union{QExpr,Action}, Σ_skel::DiagramExpr{Rep,SelfEnergyRole}; max_order::Int
+)::DiagramExpr{Rep,SelfEnergyRole} where {Rep<:AbstractDiagramRep}
+    max_order >= 1 || throw(ArgumentError("max_order must be positive, got $max_order"))
+    needed = FieldFamily{Mixed}[]
+    for (k, _) in Σ_skel.terms
+        for e in k.graph.edges
+            e.spec.role === LineRole.Full || continue
+            f = e.src_field.family
+            f in needed || push!(needed, f)
+        end
+    end
+    rep_sym = Rep === CoordinateRep ? :coordinate : :momentum
+    ins_list = DiagramExpr{Rep,SelfEnergyRole}[]
+    for f in needed
+        Σ_f = self_energy(
+            S,
+            1:max_order;
+            target=f,
+            skeleton=true,
+            physical=Σ_skel.is_physical,
+            representation=rep_sym,
+        )
+        push!(ins_list, Σ_f)
+    end
+    return expand_skeleton(Σ_skel, ins_list; max_order=max_order)
 end

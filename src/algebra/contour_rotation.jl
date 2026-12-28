@@ -171,6 +171,17 @@ function _transform_field_between_bases(
     to_basis::AbstractContourBasis,
 )::QExpr
     (is_contour_branch(a.branch) || is_rotated_branch(a.branch)) || return qexpr(a)
+    if a.kind === FieldKindTag.QuenchedDisorder
+        # Quenched static disorder is identical on `+` and `-` branches (`V_imp^+ = V_imp^- = V_imp^c`,
+        # no `1/√2` factor): changing between ContourPM and any rotated basis preserves unit weight.
+        if to_basis isa ContourPM
+            b1 = BranchId(BranchKind.Contour, a.branch.fold, Int8(1))
+            return qexpr(reconstruct_atom(a; branch=b1))
+        else
+            bcl = BranchId(BranchKind.Rotated, a.branch.fold, Int8(2))
+            return qexpr(reconstruct_atom(a; branch=bcl))
+        end
+    end
     U_from = if is_contour_branch(a.branch)
         IDENTITY_MAT2
     else
@@ -574,10 +585,10 @@ function influence_action(
 
             # Construct O_x and O_y
             Ox = QExpr(
-                Pair{FieldMonomial,WeightExpr}[mx => WeightExpr(FactorKey(sort(cfields_x)))],
+                Pair{FieldMonomial,WeightExpr}[mx => WeightExpr(FactorKey(sort(cfields_x)))]
             )
             Oy = QExpr(
-                Pair{FieldMonomial,WeightExpr}[my => WeightExpr(FactorKey(sort(cfields_y)))],
+                Pair{FieldMonomial,WeightExpr}[my => WeightExpr(FactorKey(sort(cfields_y)))]
             )
             # Standard Keldysh double-contour matrix in (cl, q) = ((O_+ + O_-)/2, O_+ - O_-):
             # - ∫_C dx ∫_C dy O(x) V_C(x-y) O(y) =
@@ -661,6 +672,23 @@ function lindblad_action(
     regularize::Bool=true,
 )::QExpr
     return lindblad_action(pair.first, pair.second; contour, basis, regularize)
+end
+
+function lindblad_action(
+    p1::Pair,
+    p2::Pair,
+    rest::Pair...;
+    contour::AbstractContour=KeldyshContour(),
+    basis::AbstractContourBasis=default_basis(contour),
+    regularize::Bool=true,
+)::QExpr
+    acc =
+        lindblad_action(p1; contour, basis, regularize) +
+        lindblad_action(p2; contour, basis, regularize)
+    for p in rest
+        acc = acc + lindblad_action(p; contour, basis, regularize)
+    end
+    return acc
 end
 
 function lindblad_action(

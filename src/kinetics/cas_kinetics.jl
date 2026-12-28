@@ -50,13 +50,26 @@ function wigner_transform(
     return wigner_transform(fourier_transform(d); gradient_order=gradient_order)
 end
 
-@inline function _family_basis_norm(
-    cm::ContourMeta, fam::FieldFamily
-)::BasisNormalization
+@inline function _family_basis_norm(cm::ContourMeta, fam::FieldFamily)::BasisNormalization
+    btag = cm.basis_tag
+    if !(
+        btag === :DefaultBasis ||
+        btag === :SymmetricRAK ||
+        btag === :AsymmetricRAK ||
+        btag === :LarkinOvchinnikov ||
+        btag === :MajoranaRAK ||
+        btag === :ContourPM
+    )
+        # Preserve custom external AbstractContourBasis normalization verbatim!
+        return cm.norm
+    end
     c = _contour_from_meta(cm)
     b = _basis_from_meta(cm)
     return basis_normalization(
-        c, b; is_fermion=(fam.stats === FieldStatistics.Fermionic), is_real=fam.self_conjugate
+        c,
+        b;
+        is_fermion=(fam.stats === FieldStatistics.Fermionic),
+        is_real=fam.self_conjugate,
     )
 end
 
@@ -357,7 +370,7 @@ function kinetic_expression(Σ::DiagramExpr{WignerRep{0},SelfEnergyRole})
     isempty(sectors) &&
         throw(ArgumentError("empty self-energy cannot produce kinetic expression"))
     length(sectors) == 1 && return only(sectors)
-    throw(
+    return throw(
         ArgumentError(
             "kinetic_expression expects a single coupling sector (found $(length(sectors)) sectors); select one via `Σ[g^2]` or call `collision_kernel(Σ)` directly",
         ),
@@ -497,11 +510,7 @@ function coeff(
     for (sec, poly) in C.terms
         sec.parameter == pm || continue
         stripped = CollisionKernelSector{S}(
-            one_pm,
-            sec.basis,
-            sec.external_momentum,
-            sec.kinematic,
-            sec.support,
+            one_pm, sec.basis, sec.external_momentum, sec.kinematic, sec.support
         )
         out[stripped] = haskey(out, stripped) ? (out[stripped] + poly) : poly
     end
@@ -676,6 +685,19 @@ function collision_kernel(
 end
 
 function collision_kernel(
+    Σ::DiagramExpr{WignerRep{O},SelfEnergyRole};
+    spectral=Quasiparticle(),
+    pinch::Symbol=:error,
+    resolved_only::Bool=false,
+) where {O}
+    return throw(
+        ArgumentError(
+            "collision_kernel extracts the local strict-quasiparticle collision integral at WignerRep{0}; got WignerRep{$O}. For gradient order $O >= 1, evaluate inhomogeneous diagrams via `compile(Σ; G=...)` with `WignerJet{$O}` propagators and `kadanoff_baym_lhs`.",
+        ),
+    )
+end
+
+function collision_kernel(
     Σ::DiagramExpr{MomentumRep,SelfEnergyRole};
     spectral=Quasiparticle(),
     pinch::Symbol=:error,
@@ -805,10 +827,24 @@ function MomentumGrid(
     FT = float(promote_type(T, W))
     pts = NTuple{D,FT}[ntuple(i -> convert(FT, p[i]), D) for p in points]
     wts = FT[convert(FT, v) for v in weights]
-    mf =
-        measure_factor === nothing ? inv((2 * convert(FT, pi))^D) :
+    mf = if measure_factor === nothing
+        inv((2 * convert(FT, pi))^D)
+    else
         convert(FT, measure_factor)
+    end
     return MomentumGrid{D,FT}(pts, wts, mf)
+end
+
+function MomentumGrid(
+    points::AbstractVector{P};
+    weights::Union{Nothing,AbstractVector}=nothing,
+    measure_factor::Union{Nothing,Real}=nothing,
+) where {P<:Tuple{Real,Vararg{Real}}}
+    D = fieldcount(P)
+    FT = float(promote_type(fieldtypes(P)...))
+    wts =
+        weights === nothing ? ones(FT, length(points)) : FT[convert(FT, v) for v in weights]
+    return MomentumGrid(points, wts; measure_factor=measure_factor)
 end
 
 Base.length(g::MomentumGrid) = length(g.points)
@@ -932,7 +968,8 @@ function collective_mode_poles(
     denominator=nothing,
     G=nothing,
     ext=0.0,
-    loop_grid=nothing,
+    grid=nothing,
+    loop_grid=grid,
     params=NamedTuple(),
     V_val=1.0,
     guesses,
@@ -949,7 +986,7 @@ function collective_mode_poles(
         )
         loop_grid === nothing && throw(
             ArgumentError(
-                "collective_mode_poles(W; G=...) requires `loop_grid::MomentumGrid` to integrate W.insertion",
+                "collective_mode_poles(W; G=...) requires `grid::MomentumGrid` (or `loop_grid::MomentumGrid`) to integrate W.insertion",
             ),
         )
         plan = compile(W.insertion; G=G, component=:R)
@@ -957,7 +994,9 @@ function collective_mode_poles(
         wts = loop_grid.weights
         mf = loop_grid.measure_factor
         ext_sym = isempty(plan.ext_vars) ? :q : plan.ext_vars[1]
-        sign_rpa = W.channel === :pp ? 1 : -1
+        # `W.insertion` already carries the exact Wick diagram sign (including closed fermion loop
+        # `-1` for :ph and `+1` for :pp), matching `dyson_expand` `(1 - G_0 Σ)^{-1} G_0`.
+        sign_rpa = -1
         function (Ω)
             ext_vec = if ext isa Tuple || ext isa AbstractVector
                 vcat(ComplexF64[complex(float(x)) for x in ext], ComplexF64[Ω])
@@ -967,7 +1006,10 @@ function collective_mode_poles(
             p_ext = merge(NamedTuple(params), NamedTuple{(ext_sym,)}((ext_vec,)))
             acc = zero(ComplexF64)
             for (pt, wt) in zip(pts, wts)
-                lvec = vcat(ComplexF64[complex(float(x)) for x in pt], ComplexF64[zero(ComplexF64)])
+                lvec = vcat(
+                    ComplexF64[complex(float(x)) for x in pt],
+                    ComplexF64[zero(ComplexF64)],
+                )
                 acc += wt * plan([lvec], p_ext)
             end
             return one(ComplexF64) + sign_rpa * V_val * mf * acc

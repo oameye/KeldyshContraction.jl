@@ -38,6 +38,10 @@ contract_tensors(Pauli(μ, α, β) * Pauli(μ, γ, δ))
 @dims
 @indices
 AbstractIndexSpace
+space_name
+space_dim
+SymIndex
+TensorAtom
 Orthogonal
 FundamentalSpace
 AdjointSpace

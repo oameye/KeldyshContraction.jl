@@ -493,14 +493,16 @@ function canonicalize_indices(w::WeightExpr)::WeightExpr
             for idx in a.indices
                 if _is_contracted_label(idx, rep)
                     key = (idx.name, idx.copy_id, idx.space)
-                    base_idx = get!(mapping, key) do
+                    base_idx = get(mapping, key, nothing)
+                    if base_idx === nothing
                         counter += 1
-                        return SymIndex(
+                        base_idx = SymIndex(
                             Symbol(:_d, counter),
                             idx.space,
                             idx.space.default_var,
                             UInt16(0),
                         )
+                        mapping[key] = base_idx
                     end
                     push!(
                         new_idxs,

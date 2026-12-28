@@ -91,8 +91,15 @@ function _background_eltype(::Type{T}) where {T}
     ft = fieldtypes(T)
     acc = Union{}
     for f in ft
-        if f <: Number
-            acc = acc === Union{} ? f : promote_type(acc, f)
+        et = if f <: Number
+            f
+        elseif f <: AbstractArray && eltype(f) <: Number
+            eltype(f)
+        else
+            Union{}
+        end
+        if et !== Union{}
+            acc = acc === Union{} ? et : promote_type(acc, et)
         end
     end
     return acc === Union{} ? Float64 : acc
@@ -290,6 +297,7 @@ end
 function project(
     kernel::BackgroundLinearizedCollisionKernel,
     modes::Tuple{Vararg{Pair}};
+    grid=nothing,
     value_type::Type{V}=Float64,
 ) where {V<:Number}
     return _project_galerkin_pairs(kernel, modes, V)
@@ -298,6 +306,7 @@ end
 function project(
     response::FiniteWidthLinearization,
     modes::Tuple{Vararg{Pair}};
+    grid=nothing,
     value_type::Type{V}=Float64,
 ) where {V<:Number}
     return _project_galerkin_pairs(response, modes, V)
@@ -418,6 +427,8 @@ function _to_lorentzian_spectral_model(
 end
 function _to_lorentzian_spectral_model(m::Lorentzian, fw::FiniteWidthFrequencyCollision)
     # Probe first line if available to preserve AD Dual / BigFloat element types
+    isempty(fw.terms) &&
+        return LorentzianSpectralModel(line -> _lorentzian_line_data(m, line), fw, Float64)
     probe = _lorentzian_line_data(m, first(keys(fw.terms)))
     return LorentzianSpectralModel(
         line -> _lorentzian_line_data(m, line), fw, typeof(probe.energy)

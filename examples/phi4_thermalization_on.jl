@@ -50,7 +50,7 @@ C2
 # ``\lambda / (4N)`` quartic interaction directly as a single `QExpr`:
 
 @dims N
-@indices a b :: Orthogonal(N)
+@indices a b::Orthogonal(N)
 
 S_on = keldysh_action(-(λ / (4 * N)) * (ϕ[a] * ϕ[a]) * (ϕ[b] * ϕ[b]))
 

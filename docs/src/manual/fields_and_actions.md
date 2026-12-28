@@ -39,18 +39,29 @@ Backward
 Matsubara
 Classical
 Quantum
+One
+Two
 bar
+at_branch
 AbstractFieldKind
 exchange_statistics
 kms_statistics
 causal_structure
 conjugation_structure
+CommutingExchange
+GrassmannExchange
+PeriodicKMS
+AntiperiodicKMS
+DynamicalCausal
+StaticDisorderCausal
+RealConjugation
+ComplexConjugation
 ```
 
 ## Derivatives, regularization, and expressions
 
 Attach symbolic coordinate derivatives with [`partial`](@ref) and equal-time Trotter
-regulators with [`Regularization`](@ref); see [Equal-time regularisation](@ref regularisation-theory).
+regulators with [`Regularization`](@ref); see [Equal-time regularization](@ref regularisation-theory).
 Declare symbolic parameters with [`@params`](@ref) (backed by exact `ExactCoefficients.Coeff`),
 c-number backgrounds with [`@cfields`](@ref), spacetime sites with [`@coords`](@ref), and
 non-local interaction kernels with [`@kernels`](@ref). Manipulate any [`QExpr`](@ref) or
@@ -77,6 +88,8 @@ substitute
 coeff
 sector
 rewrite
+to_contour_basis
+DefaultBasis
 ```
 
 ## Contour rotation and action builders

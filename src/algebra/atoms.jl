@@ -939,6 +939,9 @@ function partial(a::Union{FieldFamily,FieldAtom}, axis::Symbol, n::Integer)::Fie
 end
 partial(a::Union{FieldFamily,FieldAtom}, c::CoordExpr, n::Integer)::FieldAtom =
     partial(a, _coord_axis_symbol(c), n)
+partial(f::Field, c::CoordExpr)::FieldAtom = partial(field_atom(f), c)
+partial(f::Field, c::CoordExpr, n::Integer)::FieldAtom = partial(field_atom(f), c, n)
+partial(f::Field, μ::SymIndex)::FieldAtom = partial(field_atom(f), μ)
 partial(a::Union{CFieldAtom,CFieldFamily}, c::CoordExpr)::CFieldAtom =
     partial(a, _coord_axis_symbol(c))
 
@@ -969,6 +972,18 @@ end
 function Base.getindex(f::Field, idx::SymIndex, rest::SymIndex...)
     return field_atom(f; indices=SymIndex[idx, rest...])
 end
+function Base.getindex(f::Field, b::BranchId, idxs::SymIndex...)
+    return field_atom(f)[b, idxs...]
+end
+function Base.getindex(f::Field, k::KeldyshIndex.T, idxs::SymIndex...)
+    return field_atom(f)[k, idxs...]
+end
+function Base.getindex(f::Field, ::typeof(+), idxs::SymIndex...)
+    return field_atom(f)[+, idxs...]
+end
+function Base.getindex(f::Field, ::typeof(-), idxs::SymIndex...)
+    return field_atom(f)[-, idxs...]
+end
 
 function Base.getindex(a::FieldAtom, idx::SymIndex, rest::SymIndex...)
     return reconstruct_atom(a; indices=vcat(a.indices, SymIndex[idx, rest...]))
@@ -995,6 +1010,8 @@ end
 (a::FieldAtom)(c::CoordExpr) = reconstruct_atom(a; coord=c)
 (a::FieldAtom)(r::Regularization.T) = reconstruct_atom(a; reg=r)
 (a::FieldAtom)(c::CoordExpr, r::Regularization.T) = reconstruct_atom(a; coord=c, reg=r)
+(f::Field)(c::CoordExpr) = field_atom(f; coord=c)
+(f::Field)(c::CoordExpr, r::Regularization.T) = field_atom(f; coord=c, reg=r)
 
 function Base.show(io::IO, a::FieldAtom)
     for axis in derivative_axes(a.deriv)

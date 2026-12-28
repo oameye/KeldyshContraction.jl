@@ -83,11 +83,9 @@ G_kel = restrict_contour(G_blk, KeldyshContour())
 C_asym = langreth_convolution(G_kel, G_kel, grid_kel)
 
 memory_term = component(C_full, :lesser) - component(C_asym, :lesser)
-exact_memory_diag = -im * β * (im * (1 / (exp(β * ω0) + 1))) * (-im * (1 - 1 / (exp(β * ω0) + 1)))
-(
-    memory_norm=norm(memory_term),
-    diag_t0_error=abs(memory_term[1, 1] - exact_memory_diag),
-)
+exact_memory_diag =
+    -im * β * (im * (1 / (exp(β * ω0) + 1))) * (-im * (1 - 1 / (exp(β * ω0) + 1)))
+(memory_norm=norm(memory_term), diag_t0_error=abs(memory_term[1, 1] - exact_memory_diag))
 
 # The difference is order unity (`memory_norm > 0`), showing that finite-``t_0`` memory is
 # not negligible at early times, and matches the exact analytic vertical-leg integral
@@ -123,10 +121,11 @@ G0_inv = M + Σ_re
 # Compare the naive Vlasov-only Moyal commutator against the complete Kadanoff–Baym
 # gradient left-hand side `kadanoff_baym_lhs`:
 
-vlasov_only = -im * (
-    (moyal_star(G0_inv, G_K) - moyal_star(G_K, G0_inv)) -
-    (moyal_star(Σ_re, G_K) - moyal_star(G_K, Σ_re))
-)
+vlasov_only =
+    -im * (
+        (moyal_star(G0_inv, G_K) - moyal_star(G_K, G0_inv)) -
+        (moyal_star(Σ_re, G_K) - moyal_star(G_K, Σ_re))
+    )
 full_kb_lhs = kadanoff_baym_lhs(G0_inv, Σ_re, G_K, Σ_K, G_re)
 (vlasov_only=vlasov_only, full_kb_lhs=full_kb_lhs, cancellation_error=abs(full_kb_lhs))
 

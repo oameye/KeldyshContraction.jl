@@ -187,6 +187,15 @@ function Base.isless(a::ExternalLeg, b::ExternalLeg)::Bool
     return _symindex_vec_isless(a.indices, b.indices)
 end
 
+function _canonical_edge_index_spaces(idxs::Vector{SymIndex})::Vector{SymIndex}
+    isempty(idxs) && return EMPTY_SYM_INDICES
+    out = Vector{SymIndex}(undef, length(idxs))
+    for i in eachindex(idxs)
+        out[i] = SymIndex(:_, idxs[i].space, 0)
+    end
+    return out
+end
+
 """A directed (or symmetric) propagator/kernel/disorder edge in a `FeynmanGraph`."""
 struct PropagatorEdge
     src_site::UInt16
@@ -195,6 +204,26 @@ struct PropagatorEdge
     dst_field::FieldSpec
     spec::PropagatorLineSpec
     edge_id::UInt16
+    index_spaces::Vector{SymIndex}
+    function PropagatorEdge(
+        src_site::UInt16,
+        dst_site::UInt16,
+        src_field::FieldSpec,
+        dst_field::FieldSpec,
+        spec::PropagatorLineSpec,
+        edge_id::UInt16,
+        index_spaces::Vector{SymIndex}=EMPTY_SYM_INDICES,
+    )
+        return new(
+            src_site,
+            dst_site,
+            src_field,
+            dst_field,
+            spec,
+            edge_id,
+            _canonical_edge_index_spaces(index_spaces),
+        )
+    end
 end
 
 function Base.isequal(a::PropagatorEdge, b::PropagatorEdge)::Bool
@@ -203,7 +232,8 @@ function Base.isequal(a::PropagatorEdge, b::PropagatorEdge)::Bool
            isequal(a.src_field, b.src_field) &&
            isequal(a.dst_field, b.dst_field) &&
            isequal(a.spec, b.spec) &&
-           a.edge_id == b.edge_id
+           a.edge_id == b.edge_id &&
+           isequal(a.index_spaces, b.index_spaces)
 end
 Base.:(==)(a::PropagatorEdge, b::PropagatorEdge) = isequal(a, b)
 
@@ -214,7 +244,8 @@ function Base.hash(x::PropagatorEdge, h::UInt)
     h = hash(x.src_field, h)
     h = hash(x.dst_field, h)
     h = hash(x.spec, h)
-    return hash(x.edge_id, h)
+    h = hash(x.edge_id, h)
+    return hash(x.index_spaces, h)
 end
 
 function Base.isless(a::PropagatorEdge, b::PropagatorEdge)::Bool
@@ -223,7 +254,8 @@ function Base.isless(a::PropagatorEdge, b::PropagatorEdge)::Bool
     isequal(a.spec, b.spec) || return isless(a.spec, b.spec)
     isequal(a.src_field, b.src_field) || return isless(a.src_field, b.src_field)
     isequal(a.dst_field, b.dst_field) || return isless(a.dst_field, b.dst_field)
-    return a.edge_id < b.edge_id
+    a.edge_id == b.edge_id || return a.edge_id < b.edge_id
+    return _symindex_vec_isless(a.index_spaces, b.index_spaces)
 end
 
 """Tensor skeleton carried by non-diagonal / indexed graphs (`EMPTY_INDEX_SKELETON` on scalar fast path)."""
@@ -334,6 +366,12 @@ abstract type AbstractDiagramRep end
 
 struct CoordinateRep <: AbstractDiagramRep end
 struct MomentumRep <: AbstractDiagramRep end
+"""
+    WignerRep{O}
+
+Representation tag for Wigner-space [`DiagramExpr`](@ref) objects truncated at gradient
+order `O` (`0`, `1`, or `2`).
+"""
 struct WignerRep{O} <: AbstractDiagramRep end
 struct KineticRep <: AbstractDiagramRep end
 

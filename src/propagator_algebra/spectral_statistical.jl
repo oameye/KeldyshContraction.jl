@@ -194,7 +194,9 @@ function component(Σ::KineticSelfEnergy, which::Symbol)
     (which === :keldysh || which === :K) && return Σ.keldysh
     (which === :retarded || which === :R) && return Σ.retarded
     (which === :advanced || which === :A) && return Σ.advanced
-    throw(ArgumentError("unknown KineticSelfEnergy component :$which; expected :R, :A, or :K"))
+    return throw(
+        ArgumentError("unknown KineticSelfEnergy component :$which; expected :R, :A, or :K")
+    )
 end
 
 function Base.isequal(a::KineticSelfEnergy, b::KineticSelfEnergy)::Bool
@@ -230,7 +232,11 @@ end
 statistical_occupation_coefficients(::Type{Boson}) = (Int8(1), Int8(2))
 statistical_occupation_coefficients(::Type{Fermion}) = (Int8(1), Int8(-2))
 function statistical_occupation_coefficients(family::FieldFamily)
-    return is_bosonic(family) ? (Int8(1), Int8(2)) : (Int8(1), Int8(-2))
+    return if kms_statistics(family) isa AntiperiodicKMS
+        (Int8(1), Int8(-2))
+    else
+        (Int8(1), Int8(2))
+    end
 end
 
 function statistical_from_occupation(::Type{S}, n::N) where {S<:Statistics,N<:Number}

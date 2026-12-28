@@ -28,12 +28,32 @@ struct PopovFedotov <: AbstractFieldKind end
 
 # 1. ExchangeStatistics trait
 abstract type ExchangeStatistics end
+"""
+    CommutingExchange
+
+Exchange-statistics trait indicating commuting (bosonic) fields with exchange sign `+1`.
+"""
 struct CommutingExchange <: ExchangeStatistics end
+"""
+    GrassmannExchange
+
+Exchange-statistics trait indicating anticommuting (Grassmann/fermionic) fields with exchange sign `-1`.
+"""
 struct GrassmannExchange <: ExchangeStatistics end
 
 # 2. KMSStatistics trait
 abstract type KMSStatistics end
+"""
+    PeriodicKMS
+
+Thermal KMS boundary trait indicating periodic imaginary-time boundary conditions (`+1`).
+"""
 struct PeriodicKMS <: KMSStatistics end
+"""
+    AntiperiodicKMS
+
+Thermal KMS boundary trait indicating antiperiodic imaginary-time boundary conditions (`-1`).
+"""
 struct AntiperiodicKMS <: KMSStatistics end
 struct TwistedKMS{T<:Real} <: KMSStatistics
     phase::T
@@ -43,13 +63,33 @@ struct NoKMS <: KMSStatistics end
 
 # 3. CausalStructure trait
 abstract type CausalStructure end
+"""
+    DynamicalCausal
+
+Causal-structure trait for propagating dynamical fields with retarded/advanced causality.
+"""
 struct DynamicalCausal <: CausalStructure end
+"""
+    StaticDisorderCausal
+
+Causal-structure trait for static quenched-disorder lines carrying zero frequency.
+"""
 struct StaticDisorderCausal <: CausalStructure end
 struct InstantaneousCausal <: CausalStructure end
 
 # 4. ConjugationStructure trait
 abstract type ConjugationStructure end
+"""
+    ComplexConjugation
+
+Conjugation trait for complex fields with distinct barred partner (`bar(ψ) != ψ`).
+"""
 struct ComplexConjugation <: ConjugationStructure end
+"""
+    RealConjugation
+
+Conjugation trait for self-conjugate real or Majorana fields (`bar(ϕ) == ϕ`).
+"""
 struct RealConjugation <: ConjugationStructure end
 
 @inline function _default_field_kind_tag(
@@ -62,7 +102,7 @@ struct RealConjugation <: ConjugationStructure end
     end
 end
 
-@inline function exchange_statistics(tag::FieldKindTag.T)::ExchangeStatistics
+@inline function exchange_statistics(tag::FieldKindTag.T)
     if tag === FieldKindTag.Fermion ||
         tag === FieldKindTag.Majorana ||
         tag === FieldKindTag.Ghost ||
@@ -72,28 +112,12 @@ end
     return CommutingExchange()
 end
 
-@inline function kms_statistics(tag::FieldKindTag.T)::KMSStatistics
-    if tag === FieldKindTag.Boson ||
-        tag === FieldKindTag.RealBoson ||
-        tag === FieldKindTag.Ghost
-        return PeriodicKMS()
-    elseif tag === FieldKindTag.Fermion || tag === FieldKindTag.Majorana
-        return AntiperiodicKMS()
-    elseif tag === FieldKindTag.PopovFedotov
-        return TwistedKMS(1 // 2)
-    elseif tag === FieldKindTag.MSR
-        return ClassicalFDT()
-    else
-        return NoKMS()
-    end
-end
-
-@inline function causal_structure(tag::FieldKindTag.T)::CausalStructure
+@inline function causal_structure(tag::FieldKindTag.T)
     tag === FieldKindTag.QuenchedDisorder && return StaticDisorderCausal()
     return DynamicalCausal()
 end
 
-@inline function conjugation_structure(tag::FieldKindTag.T)::ConjugationStructure
+@inline function conjugation_structure(tag::FieldKindTag.T)
     if tag === FieldKindTag.RealBoson ||
         tag === FieldKindTag.Majorana ||
         tag === FieldKindTag.QuenchedDisorder ||

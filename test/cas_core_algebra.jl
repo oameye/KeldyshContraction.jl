@@ -2,7 +2,6 @@ using Test
 using KeldyshContraction
 import KeldyshContraction as KC
 using KeldyshContraction:
-    expim,
     Coeff,
     Orthogonal,
     FundamentalSpace,

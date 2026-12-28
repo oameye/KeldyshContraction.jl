@@ -22,7 +22,7 @@ using KeldyshContraction: FundamentalSpace
 # discrete spacetime sites `x, y`, and a symmetric non-local potential `V`:
 
 @dims N
-@indices a b :: FundamentalSpace(N)
+@indices a b::FundamentalSpace(N)
 @coords x y
 @kernels V(symmetric=true)
 

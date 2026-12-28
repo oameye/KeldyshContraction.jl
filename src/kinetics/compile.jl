@@ -1,4 +1,4 @@
-# Layer 4: Two-Tier Numerical Compilation (`CompiledPlan`, `CompiledCollision`,
+# Layer 4: Three-Tier Numerical Compilation (`CompiledPlan`, `CompiledCollision`,
 # `CompiledContourSelfEnergy`, `compile`, `emit_code`, and safety-guarded
 # `evaluate(::DiagramExpr, ...)`).
 
@@ -8,11 +8,14 @@
 
 """
     evaluate(d::DiagramExpr{MomentumRep}, momenta; G, params=NamedTuple())
+    evaluate(d::DiagramExpr{WignerRep{O}}, momenta; G, params=NamedTuple())
 
-Evaluate a momentum-space [`DiagramExpr`](@ref) at numeric `momenta` using explicit
-propagator evaluators `G` (a callable `(comp::Symbol, family, p) -> val` or a `NamedTuple`
-`(R=..., A=..., K=...)`).
+Evaluate a momentum-space or Wigner-space [`DiagramExpr`](@ref) at numeric `momenta` using
+explicit propagator evaluators `G` (a callable `(comp::Symbol, family, p) -> val` or a
+`NamedTuple` `(R=..., A=..., K=...)`).
 
+For `WignerRep{1}` and `WignerRep{2}`, passing a `WignerJet`-returning evaluator `G`
+performs genuine Moyal star (`moyal_star`) gradient expansion across site-separated edges.
 Calling `evaluate(d, momenta)` without `G=...` throws `ArgumentError` to prevent silently
 dropping propagators. For repeated quadrature or AD, use [`compile`](@ref).
 """
@@ -38,20 +41,22 @@ end
 function evaluate(
     d::DiagramExpr{WignerRep{O},Role}, momenta; G=nothing, params=NamedTuple()
 ) where {O,Role<:AbstractDiagramRole}
-    return evaluate(
-        DiagramExpr{MomentumRep,Role}(
-            Dict{DiagramKey{MomentumRep},WeightExpr}(
-                DiagramKey{MomentumRep}(k.graph, k.momentum) => w for (k, w) in d.terms
-            ),
-            d.is_physical,
-            copy(d.families),
-            d.contour,
-            copy(d.resummed),
+    G === nothing && throw(
+        ArgumentError(
+            "evaluate(::DiagramExpr, momenta) requires explicit propagator functions via keyword `G=...` (or use `compile(Σ; G=...)`)",
         ),
-        momenta;
-        G=G,
-        params=params,
     )
+    plan = compile(d; G=G, component=:all)
+    n_ext = length(plan.ext_vars)
+    n_loop = length(plan.loop_vars)
+    length(momenta) == n_ext + n_loop || throw(
+        DimensionMismatch(
+            "expected $(n_ext + n_loop) momentum arguments ($(n_ext) external + $(n_loop) loop), got $(length(momenta))",
+        ),
+    )
+    ext_vals = ntuple(i -> momenta[i], n_ext)
+    loop_vals = [momenta[n_ext + i] for i in 1:n_loop]
+    return _eval_compiled_plan(plan, loop_vals, ext_vals, params)
 end
 
 function evaluate(d::DiagramExpr{CoordinateRep}, args...; kwargs...)
@@ -63,7 +68,7 @@ function evaluate(d::DiagramExpr{CoordinateRep}, args...; kwargs...)
 end
 
 #########################
-#  Tier 1: `CompiledPlan` for `DiagramExpr{MomentumRep, SelfEnergyRole}`
+#  Tier 1: `CompiledPlan` for `DiagramExpr{MomentumRep|WignerRep{O}, Role}`
 #########################
 
 """Compiled single propagator edge evaluation instruction."""
@@ -72,6 +77,7 @@ struct CompiledEdgeOp
     component::Symbol
     mom_coeffs::Vector{Rational{Int}}
     is_static::Bool
+    site_pair::Tuple{UInt16,UInt16}
 end
 
 """Pre-extracted parameter-monomial term inside a compiled diagram term."""
@@ -92,8 +98,8 @@ end
 """
     CompiledPlan
 
-Concrete, AD-safe, Integrals.jl-ready compiled evaluator for a momentum-space
-`DiagramExpr{MomentumRep, SelfEnergyRole}`.
+Concrete, AD-safe, Integrals.jl-ready compiled evaluator for a momentum-space or
+Wigner-space `DiagramExpr` (any diagram role).
 
 Callable in two forms:
 - Positional (`Integrals.jl`-ready): `plan(u::AbstractVector, p)` where `u` holds loop
@@ -103,7 +109,7 @@ Callable in two forms:
 
 Inspect variable names via `ext_vars(plan)`, `loop_vars(plan)`, and `param_vars(plan)`.
 """
-struct CompiledPlan{GF}
+struct CompiledPlan{GF,SD,SC,O,SMode}
     terms::Vector{CompiledTermOp}
     families::Vector{FieldFamily{Mixed}}
     ext_vars::Vector{Symbol}
@@ -143,26 +149,32 @@ function _basis_var_symbol(v::MomentumVariable)::Symbol
     return Symbol(string(v))
 end
 
+const _VALID_COMPILE_COMPONENTS = (
+    :all, :R, :A, :K, :T, :Ttilde, :lesser, :greater, :M, :rm, :lm
+)
+
 """
-    compile(d::DiagramExpr{MomentumRep, Role}; G, component=:all, backend=:plan, spatial_dim=1, include_measure=false) -> CompiledPlan
-    compile(d::DiagramExpr{WignerRep{O}, Role}; G, component=:all, backend=:plan, spatial_dim=1, include_measure=false) -> CompiledPlan
+    compile(d::DiagramExpr{MomentumRep, Role}; G, component=:all, spatial_dim=1, include_measure=false) -> CompiledPlan
+    compile(d::DiagramExpr{WignerRep{O}, Role}; G, component=:all, spatial_dim=1, include_measure=false) -> CompiledPlan
 
 Compile a momentum-space or Wigner-space `DiagramExpr` (any diagram role) into a concrete,
 AD-safe `CompiledPlan`.
+
+For `WignerRep{1}` and `WignerRep{2}`, edges connecting distinct site pairs are combined via
+[`moyal_star`](@ref) when `G` returns [`WignerJet`](@ref) values, preserving genuine
+first- and second-order gradient expansion terms.
 """
 function compile(
-    Σ::DiagramExpr{WignerRep{O},Role}; kwargs...
+    Σ::DiagramExpr{WignerRep{O},Role};
+    G,
+    component::Symbol=:all,
+    backend::Symbol=:plan,
+    spatial_dim::Int=1,
+    include_measure::Bool=false,
 ) where {O,Role<:AbstractDiagramRole}
-    m = DiagramExpr{MomentumRep,Role}(
-        Dict{DiagramKey{MomentumRep},WeightExpr}(
-            DiagramKey{MomentumRep}(k.graph, k.momentum) => w for (k, w) in Σ.terms
-        ),
-        Σ.is_physical,
-        copy(Σ.families),
-        Σ.contour,
-        copy(Σ.resummed),
+    return _compile_diagram_plan(
+        Σ, Val(O), G, component, backend, spatial_dim, include_measure
     )
-    return compile(m; kwargs...)
 end
 
 function compile(
@@ -173,14 +185,30 @@ function compile(
     spatial_dim::Int=1,
     include_measure::Bool=false,
 ) where {Role<:AbstractDiagramRole}
+    return _compile_diagram_plan(
+        Σ, Val(0), G, component, backend, spatial_dim, include_measure
+    )
+end
+
+function _compile_diagram_plan(
+    Σ::DiagramExpr{Rep,Role},
+    ::Val{O},
+    G,
+    component::Symbol,
+    backend::Symbol,
+    spatial_dim::Int,
+    include_measure::Bool,
+) where {Rep<:AbstractDiagramRep,Role<:AbstractDiagramRole,O}
     backend === :plan || throw(
         ArgumentError("unsupported compile backend :$backend; supported backend is :plan"),
     )
     spatial_dim >= 1 || throw(ArgumentError("spatial_dim must be >= 1"))
-    (component === :all || component === :R || component === :A || component === :K) ||
-        throw(ArgumentError("component must be :all, :R, :A, or :K, got :$component"))
+    component in _VALID_COMPILE_COMPONENTS || throw(
+        ArgumentError(
+            "component must be one of $(_VALID_COMPILE_COMPONENTS), got :$component"
+        ),
+    )
 
-    # Collect unique families, external/loop momentum names, and parameter names
     families = FieldFamily{Mixed}[]
     fam_index = Dict{FieldFamily{Mixed},Int}()
     for f in Σ.families
@@ -242,14 +270,15 @@ function compile(
         param_index[s] = i
     end
 
-    btag = Σ.contour.basis_tag
     compiled_terms = CompiledTermOp[]
+    is_two_point_role = (Role <: SelfEnergyRole || Role <: PropagatorRole)
+    has_non_rak_comp = false
 
     for (key, w) in Σ.terms
         iszero(w) && continue
         g = key.graph
         flow = key.momentum
-        comp = if length(g.legs) == 2 && (Role <: SelfEnergyRole || Role <: PropagatorRole)
+        comp = if length(g.legs) == 2 && is_two_point_role
             _two_point_component(g, Role)
         else
             :all
@@ -257,10 +286,13 @@ function compile(
         if component !== :all && comp !== component
             continue
         end
+        if !(comp === :R || comp === :A || comp === :K)
+            has_non_rak_comp = true
+        end
         ext_scale = if Role <: SelfEnergyRole && !isempty(g.legs)
             _ext_self_energy_scale(_family_basis_norm(Σ.contour, g.legs[1].field.family), comp)
         elseif Role <: PropagatorRole && !isempty(g.legs)
-            _edge_basis_scale(_family_basis_norm(Σ.contour, g.legs[1].field.family), comp)
+            inv(_edge_basis_scale(_family_basis_norm(Σ.contour, g.legs[1].field.family), comp))
         else
             one(ExactNum)
         end
@@ -272,22 +304,21 @@ function compile(
             edge_scale = edge_scale * _edge_basis_scale(enorm, ecomp)
             mom = flow.edge_flows[i].spatial
             coeffs = Rational{Int}[Rational{Int}(mom[j]) for j in 1:length(mom)]
+            spair = minmax(e.src_site, e.dst_site)
             push!(
                 edge_ops,
                 CompiledEdgeOp(
-                    fam_index[e.src_field.family], ecomp, coeffs, e.spec.is_static
+                    fam_index[e.src_field.family], ecomp, coeffs, e.spec.is_static, spair
                 ),
             )
         end
 
-        # Group WeightExpr terms by kinematic MomentumMonomial so derivative factors are
-        # evaluated faithfully rather than silently dropped!
         kin_groups = Dict{MomentumMonomial,Vector{CompiledCoeffTerm}}()
         for (fk, c) in w.terms
             iszero(c) && continue
             isempty(fk.kernels) || throw(
                 ArgumentError(
-                    "CompiledPlan cannot silently drop KernelAtom $(fk.kernels[1])",
+                    "CompiledPlan cannot silently drop KernelAtom $(fk.kernels[1])"
                 ),
             )
             isempty(fk.tensors) || throw(
@@ -336,8 +367,9 @@ function compile(
         end
     end
 
+    scalar_mode = (component !== :all) || !is_two_point_role || has_non_rak_comp
     g_eval = _wrap_propagator_eval(G)
-    return CompiledPlan{typeof(g_eval)}(
+    return CompiledPlan{typeof(g_eval),spatial_dim,component,O,scalar_mode}(
         compiled_terms,
         families,
         ext_syms,
@@ -369,15 +401,11 @@ function _lookup_param(params::AbstractDict, sym::Symbol)
     return throw(KeyError(sym))
 end
 
-function _eval_param_values(plan::CompiledPlan, params)
-    return [_lookup_param(params, s) for s in plan.param_vars]
-end
-
-function _eval_coeff_terms(
+@inline function _eval_coeff_terms(
     cterms::Vector{CompiledCoeffTerm}, param_vals::AbstractVector, ::Type{T}
 ) where {T<:Number}
     acc = zero(T)
-    for ct in cterms
+    @inbounds for ct in cterms
         v = _eval_coeff(T, ct.scalar)
         for (pidx, pow) in ct.param_powers
             v = v * (param_vals[pidx]^pow)
@@ -387,10 +415,25 @@ function _eval_coeff_terms(
     return acc
 end
 
+@inline function _basis_val_at(ext_vals, loop_vals, n_ext::Int, i::Int)
+    return i <= n_ext ? ext_vals[i] : loop_vals[i - n_ext]
+end
+
+function _eval_linear_combo_split(
+    coeffs::Vector{Rational{Int}}, ext_vals, loop_vals, n_ext::Int
+)
+    acc = coeffs[1] * _basis_val_at(ext_vals, loop_vals, n_ext, 1)
+    @inbounds for i in 2:length(coeffs)
+        c = coeffs[i]
+        iszero(c) && continue
+        acc = acc + c * _basis_val_at(ext_vals, loop_vals, n_ext, i)
+    end
+    return acc
+end
+
 function _eval_linear_combo(coeffs::Vector{Rational{Int}}, basis_vals)
-    # Works for scalars, tuples, and SVectors/Vectors (100% AD-safe!)
     acc = coeffs[1] * basis_vals[1]
-    for i in 2:length(coeffs)
+    @inbounds for i in 2:length(coeffs)
         c = coeffs[i]
         iszero(c) && continue
         acc = acc + c * basis_vals[i]
@@ -398,15 +441,132 @@ function _eval_linear_combo(coeffs::Vector{Rational{Int}}, basis_vals)
     return acc
 end
 
+@inline function _is_trivial_kinematic(k::MomentumPolynomial)::Bool
+    return isempty(k) || (length(k) == 1 && isempty(first(first(k))))
+end
+
 @inline _nested_scalar_type(::Type{T}) where {T<:Number} = T
 @inline _nested_scalar_type(::Type{T}) where {T<:Tuple} = promote_type(fieldtypes(T)...)
-@inline _nested_scalar_type(::Type{A}) where {A<:AbstractArray} = _nested_scalar_type(eltype(A))
+@inline _nested_scalar_type(::Type{A}) where {A<:AbstractArray} =
+    _nested_scalar_type(eltype(A))
 @inline _nested_scalar_type(::Type) = Float64
 
-function _eval_compiled_plan(plan::CompiledPlan, loop_vals, ext_vals, params)
-    param_vals = isempty(plan.param_vars) ? Float64[] : _eval_param_values(plan, params)
+@inline _scale_jet_field(x::Number, c::Real) = c * x
+@inline _scale_jet_field(x::Tuple, c::Real) = map(v -> c * v, x)
+@inline _scale_jet_field(x::AbstractArray, c::Real) = c .* x
+@inline _scale_jet_field(::Nothing, ::Real) = nothing
 
-    # Determine concrete AD-safe promotion scalar type
+@inline function _pullback_edge_jet(j::WignerJet{0}, ::Real)
+    return j
+end
+@inline function _pullback_edge_jet(j::WignerJet{1}, c_ext::Real)
+    c_ext == 1 && return j
+    return WignerJet(j.value, j.dX, _scale_jet_field(j.dp, c_ext); signature=j.signature)
+end
+@inline function _pullback_edge_jet(j::WignerJet{2}, c_ext::Real)
+    c_ext == 1 && return j
+    return WignerJet(
+        j.value,
+        j.dX,
+        _scale_jet_field(j.dp, c_ext),
+        j.d2XX,
+        _scale_jet_field(j.d2Xp, c_ext),
+        _scale_jet_field(j.d2pp, c_ext * c_ext);
+        signature=j.signature,
+    )
+end
+@inline _pullback_edge_jet(x, ::Real) = x
+
+@inline function _combine_wigner_edges(
+    edges::Vector{CompiledEdgeOp},
+    plan::CompiledPlan{GF,SD,SC,O},
+    ext_vals,
+    loop_vals,
+    n_ext::Int,
+    prefactor,
+) where {GF,SD,SC,O}
+    if O == 0 || isempty(edges)
+        prod_val = prefactor
+        @inbounds for eop in edges
+            p_edge = _eval_linear_combo_split(eop.mom_coeffs, ext_vals, loop_vals, n_ext)
+            gval = plan.propagator_eval(
+                eop.component, plan.families[eop.family_idx], p_edge
+            )
+            prod_val = prod_val * gval
+        end
+        return prod_val
+    end
+
+    # Genuine WignerRep{1|2} gradient expansion:
+    # 1. Each edge's momentum derivatives are pulled back via the chain rule
+    #    ∂_{p_ext} G(p_e) = (∂p_e / ∂p_ext) G'(p_e) using `eop.mom_coeffs[1]`.
+    # 2. Edges sharing the same site pair (u, v) multiply pointwise in coordinate space
+    #    (`*` on WignerJet{O}, preserving full X/p jet derivatives).
+    # 3. Bundles on distinct site pairs represent coordinate convolutions and combine via
+    #    exact `moyal_star(..., order=Val(O))` when evaluated on `WignerJet` propagators.
+    n_e = length(edges)
+    used = fill(false, n_e)
+    acc = nothing
+    for i in 1:n_e
+        used[i] && continue
+        sp = edges[i].site_pair
+        p_i = _eval_linear_combo_split(edges[i].mom_coeffs, ext_vals, loop_vals, n_ext)
+        c_i = isempty(edges[i].mom_coeffs) ? 0.0 : float(edges[i].mom_coeffs[1])
+        bundle = _pullback_edge_jet(
+            plan.propagator_eval(
+                edges[i].component, plan.families[edges[i].family_idx], p_i
+            ),
+            c_i,
+        )
+        used[i] = true
+        for j in (i + 1):n_e
+            used[j] && continue
+            if edges[j].site_pair == sp
+                p_j = _eval_linear_combo_split(
+                    edges[j].mom_coeffs, ext_vals, loop_vals, n_ext
+                )
+                c_j = isempty(edges[j].mom_coeffs) ? 0.0 : float(edges[j].mom_coeffs[1])
+                gj = _pullback_edge_jet(
+                    plan.propagator_eval(
+                        edges[j].component, plan.families[edges[j].family_idx], p_j
+                    ),
+                    c_j,
+                )
+                bundle = bundle * gj
+                used[j] = true
+            end
+        end
+        if acc === nothing
+            acc = bundle
+        elseif acc isa WignerJet && bundle isa WignerJet
+            mval = moyal_star(acc, bundle; order=Val(O))
+            prod_j = acc * bundle
+            acc = _rebuild_jet(
+                Val(O),
+                mval,
+                prod_j.dX,
+                prod_j.dp,
+                prod_j.d2XX,
+                prod_j.d2Xp,
+                prod_j.d2pp,
+                prod_j.signature,
+            )
+        else
+            acc = acc * bundle
+        end
+    end
+    return prefactor * acc
+end
+
+function _eval_term_kinematic(
+    term::CompiledTermOp, ext_vals, loop_vals, n_ext::Int, ::Type{CT}
+)::CT where {CT}
+    _is_trivial_kinematic(term.kinematic) && return one(CT)
+    basis_vals = [_basis_val_at(ext_vals, loop_vals, n_ext, i) for i in 1:term.n_basis]
+    return convert(CT, evaluate_kinematic_factor(term.kinematic, basis_vals))
+end
+
+@inline function _promote_plan_scalar_type(ext_vals, loop_vals, param_vals)
     T_base = Float64
     for v in ext_vals
         T_base = promote_type(T_base, _nested_scalar_type(typeof(v)))
@@ -417,101 +577,157 @@ function _eval_compiled_plan(plan::CompiledPlan, loop_vals, ext_vals, params)
     for v in param_vals
         T_base = promote_type(T_base, typeof(v))
     end
-    RT = float(real(T_base))
-    CT = Complex{RT}
-
-    val_R = zero(CT)
-    val_A = zero(CT)
-    val_K = zero(CT)
-    have_R = false
-    have_A = false
-    have_K = false
-
-    n_ext = length(ext_vals)
-    two_pi = 2 * convert(RT, pi)
-    for term in plan.terms
-        basis_vals = ntuple(term.n_basis) do i
-            i <= n_ext ? ext_vals[i] : loop_vals[i - n_ext]
-        end
-
-        cval = _eval_coeff_terms(term.coeff_terms, param_vals, CT)
-        iszero(cval) && continue
-        kval = if isempty(term.kinematic) ||
-            (length(term.kinematic) == 1 && isempty(first(first(term.kinematic))))
-            one(CT)
-        else
-            evaluate_kinematic_factor(term.kinematic, basis_vals)
-        end
-        iszero(kval) && continue
-        term_loops = term.n_basis - n_ext
-        term_measure = if plan.include_measure && term_loops > 0
-            inv(two_pi^(term_loops * plan.spatial_dim))
-        else
-            one(real(T_base))
-        end
-        prod_val = cval * kval * term_measure
-        for eop in term.edges
-            p_edge = _eval_linear_combo(eop.mom_coeffs, basis_vals)
-            gval = plan.propagator_eval(
-                eop.component, plan.families[eop.family_idx], p_edge
-            )
-            prod_val = prod_val * gval
-        end
-        if term.component === :R
-            val_R = have_R ? (val_R + prod_val) : prod_val
-            have_R = true
-        elseif term.component === :A
-            val_A = have_A ? (val_A + prod_val) : prod_val
-            have_A = true
-        elseif term.component === :K
-            val_K = have_K ? (val_K + prod_val) : prod_val
-            have_K = true
-        end
-    end
-
-    if plan.selected_component === :R
-        return val_R
-    elseif plan.selected_component === :A
-        return val_A
-    elseif plan.selected_component === :K
-        return val_K
-    end
-    return (; R=val_R, A=val_A, K=val_K)
+    return float(real(T_base))
 end
 
-function _unpack_loop_vector(u::AbstractVector, n_loops::Int, spatial_dim::Int)
-    expected = n_loops * spatial_dim
-    length(u) == expected || throw(
+function _extract_param_vals(plan::CompiledPlan, params)
+    isempty(plan.param_vars) && return Float64[]
+    return [_lookup_param(params, s) for s in plan.param_vars]
+end
+
+function _extract_param_vals_from_vec(
+    plan::CompiledPlan{GF,SD}, p::AbstractVector{T}
+) where {GF,SD,T}
+    n_p = length(plan.param_vars)
+    n_p == 0 && return Float64[]
+    offset = length(plan.ext_vars) * SD
+    out = Vector{T}(undef, n_p)
+    @inbounds for i in 1:n_p
+        out[i] = p[offset + i]
+    end
+    return out
+end
+
+function _eval_compiled_plan_core(
+    plan::CompiledPlan{GF,SD,SC,O,SMode}, loop_vals, ext_vals, param_vals
+) where {GF,SD,SC,O,SMode}
+    RT = _promote_plan_scalar_type(ext_vals, loop_vals, param_vals)
+    CT = Complex{RT}
+    n_ext = length(ext_vals)
+    two_pi = 2 * convert(RT, pi)
+
+    if SMode
+        acc = zero(CT)
+        have_acc = false
+        for term in plan.terms
+            cval = _eval_coeff_terms(term.coeff_terms, param_vals, CT)
+            iszero(cval) && continue
+            kval = _eval_term_kinematic(term, ext_vals, loop_vals, n_ext, CT)
+            iszero(kval) && continue
+            term_loops = term.n_basis - n_ext
+            term_measure = if plan.include_measure && term_loops > 0
+                inv(two_pi^(term_loops * SD))
+            else
+                one(RT)
+            end
+            pref = cval * kval * term_measure
+            prod_val = _combine_wigner_edges(
+                term.edges, plan, ext_vals, loop_vals, n_ext, pref
+            )
+            if !have_acc
+                acc = prod_val
+                have_acc = true
+            else
+                acc = acc + prod_val
+            end
+        end
+        return acc
+    else
+        val_R = zero(CT)
+        val_A = zero(CT)
+        val_K = zero(CT)
+        have_R = false
+        have_A = false
+        have_K = false
+        for term in plan.terms
+            cval = _eval_coeff_terms(term.coeff_terms, param_vals, CT)
+            iszero(cval) && continue
+            kval = _eval_term_kinematic(term, ext_vals, loop_vals, n_ext, CT)
+            iszero(kval) && continue
+            term_loops = term.n_basis - n_ext
+            term_measure = if plan.include_measure && term_loops > 0
+                inv(two_pi^(term_loops * SD))
+            else
+                one(RT)
+            end
+            pref = cval * kval * term_measure
+            prod_val = _combine_wigner_edges(
+                term.edges, plan, ext_vals, loop_vals, n_ext, pref
+            )
+            if term.component === :R
+                val_R = have_R ? (val_R + prod_val) : prod_val
+                have_R = true
+            elseif term.component === :A
+                val_A = have_A ? (val_A + prod_val) : prod_val
+                have_A = true
+            elseif term.component === :K
+                val_K = have_K ? (val_K + prod_val) : prod_val
+                have_K = true
+            end
+        end
+        return (; R=val_R, A=val_A, K=val_K)
+    end
+end
+
+function _eval_compiled_plan(plan::CompiledPlan, loop_vals, ext_vals, params)
+    param_vals = _extract_param_vals(plan, params)
+    return _eval_compiled_plan_core(plan, loop_vals, ext_vals, param_vals)
+end
+
+@inline function _unpack_loop_vector(u::AbstractVector{T}, n_loops::Int, ::Val{1}) where {T}
+    length(u) == n_loops || throw(
         DimensionMismatch(
-            "expected loop vector u of length $expected ($n_loops loops × dim $spatial_dim), got $(length(u))",
+            "expected loop vector u of length $n_loops ($n_loops loops × dim 1), got $(length(u))",
         ),
     )
-    if spatial_dim == 1
-        return [u[i] for i in 1:n_loops]
+    return u
+end
+
+function _unpack_loop_vector(u::AbstractVector{T}, n_loops::Int, ::Val{SD}) where {T,SD}
+    expected = n_loops * SD
+    length(u) == expected || throw(
+        DimensionMismatch(
+            "expected loop vector u of length $expected ($n_loops loops × dim $SD), got $(length(u))",
+        ),
+    )
+    out = Vector{NTuple{SD,T}}(undef, n_loops)
+    @inbounds for i in 1:n_loops
+        base = (i - 1) * SD
+        out[i] = ntuple(d -> u[base + d], Val(SD))
     end
-    return [ntuple(d -> u[(i - 1) * spatial_dim + d], spatial_dim) for i in 1:n_loops]
+    return out
+end
+
+@inline function _unpack_ext_vector(p::AbstractVector{T}, n_ext::Int, ::Val{1}) where {T}
+    out = Vector{T}(undef, n_ext)
+    @inbounds for i in 1:n_ext
+        out[i] = p[i]
+    end
+    return out
+end
+
+function _unpack_ext_vector(p::AbstractVector{T}, n_ext::Int, ::Val{SD}) where {T,SD}
+    out = Vector{NTuple{SD,T}}(undef, n_ext)
+    @inbounds for i in 1:n_ext
+        base = (i - 1) * SD
+        out[i] = ntuple(d -> p[base + d], Val(SD))
+    end
+    return out
 end
 
 # Integrals.jl-ready positional call: `plan(u::AbstractVector, p)`
-function (plan::CompiledPlan)(u::AbstractVector, p=NamedTuple())
-    loop_vals = _unpack_loop_vector(u, length(plan.loop_vars), plan.spatial_dim)
-    ext_vals = if p isa AbstractVector
-        n_ext = length(plan.ext_vars)
-        n_ext_coords = n_ext * plan.spatial_dim
-        ext_list = if plan.spatial_dim == 1
-            [p[i] for i in 1:n_ext]
-        else
-            [ntuple(d -> p[(i - 1) * plan.spatial_dim + d], plan.spatial_dim) for i in 1:n_ext]
-        end
-        param_dict = Dict{Symbol,eltype(p)}()
-        for (idx, s) in enumerate(plan.param_vars)
-            param_dict[s] = p[n_ext_coords + idx]
-        end
-        return _eval_compiled_plan(plan, loop_vals, ext_list, param_dict)
-    else
-        [_lookup_param(p, s) for s in plan.ext_vars]
-    end
-    return _eval_compiled_plan(plan, loop_vals, ext_vals, p)
+function (plan::CompiledPlan{GF,SD})(u::AbstractVector, p::AbstractVector) where {GF,SD}
+    loop_vals = _unpack_loop_vector(u, length(plan.loop_vars), Val(SD))
+    ext_vals = _unpack_ext_vector(p, length(plan.ext_vars), Val(SD))
+    param_vals = _extract_param_vals_from_vec(plan, p)
+    return _eval_compiled_plan_core(plan, loop_vals, ext_vals, param_vals)
+end
+
+function (plan::CompiledPlan{GF,SD})(u::AbstractVector, p=NamedTuple()) where {GF,SD}
+    loop_vals = _unpack_loop_vector(u, length(plan.loop_vars), Val(SD))
+    ext_vals = [_lookup_param(p, s) for s in plan.ext_vars]
+    param_vals = _extract_param_vals(plan, p)
+    return _eval_compiled_plan_core(plan, loop_vals, ext_vals, param_vals)
 end
 
 # Interactive keyword call: `plan(; k=..., q=..., g=...)`
@@ -519,20 +735,81 @@ function (plan::CompiledPlan)(; kwargs...)
     kw = NamedTuple(kwargs)
     ext_vals = [_lookup_param(kw, s) for s in plan.ext_vars]
     loop_vals = [_lookup_param(kw, s) for s in plan.loop_vars]
-    return _eval_compiled_plan(plan, loop_vals, ext_vals, kw)
+    param_vals = _extract_param_vals(plan, kw)
+    return _eval_compiled_plan_core(plan, loop_vals, ext_vals, param_vals)
 end
 
 #########################
-#  Tier 2: `CompiledCollision` (SciML ODE-Ready)
+#  Tier 2: `CompiledCollision` (SciML ODE-Ready, Multi-Species, Zero Dynamic Dispatch)
 #########################
 
-struct _CompiledCollisionTerm{S<:Statistics}
+struct _CompiledDispAtom
+    fam_idx::Int
+    momentum::LinearMomentum
+    coeff::Int
+end
+
+struct _CompiledSupport
+    shells::Vector{Vector{_CompiledDispAtom}}
+    pvs::Vector{Vector{_CompiledDispAtom}}
+end
+
+struct _CompiledOccMono
+    fam_idxs::Vector{Int}
+    momenta::Vector{LinearMomentum}
+    coeff::ComplexRationals
+end
+
+struct _CompiledCollisionTerm
     parameter::ParameterMonomial
     n_basis::Int
     ext_idx::Int
-    polynomial::OccupationPolynomial{ComplexRationals,S}
-    support::FrequencySupport{S}
+    monomials::Vector{_CompiledOccMono}
+    support::_CompiledSupport
     kinematic::MomentumPolynomial{ComplexRationals}
+    has_kin::Bool
+end
+
+struct _SingleSpeciesDispersion{F}
+    f::F
+end
+@inline (d::_SingleSpeciesDispersion)(_fam_idx::Int, p) = d.f(p)
+
+struct _MultiSpeciesDispersion{FT<:Tuple}
+    funcs::FT
+end
+@inline function (d::_MultiSpeciesDispersion)(fam_idx::Int, p)
+    # Concrete small-tuple dispatch without runtime boxing
+    fs = d.funcs
+    n = length(fs)
+    fam_idx == 1 && return fs[1](p)
+    n >= 2 && fam_idx == 2 && return fs[2](p)
+    n >= 3 && fam_idx == 3 && return fs[3](p)
+    n >= 4 && fam_idx == 4 && return fs[4](p)
+    return fs[fam_idx](p)
+end
+
+function _wrap_collision_dispersion(dispersion, families::Vector{FieldFamily{Mixed}})
+    if dispersion isa NamedTuple || dispersion isa AbstractDict
+        ftup = ntuple(length(families)) do i
+            f = families[i]
+            if dispersion isa NamedTuple
+                haskey(dispersion, f.name) ||
+                    throw(KeyError("dispersion NamedTuple is missing species :$(f.name)"))
+                getproperty(dispersion, f.name)
+            else
+                if haskey(dispersion, f)
+                    dispersion[f]
+                elseif haskey(dispersion, f.name)
+                    dispersion[f.name]
+                else
+                    throw(KeyError("dispersion Dict is missing species $(f.name)"))
+                end
+            end
+        end
+        return _MultiSpeciesDispersion(ftup)
+    end
+    return _SingleSpeciesDispersion(dispersion)
 end
 
 """
@@ -541,65 +818,173 @@ end
 Concrete, AD-safe, SciML-compatible compiled Boltzmann collision operator on a discrete
 [`MomentumGrid`](@ref).
 
-Supports both:
+Supports both single-species (`u::AbstractVector`) and multi-species
+(`u::NamedTuple` / `u::Dict` keyed by species name or `FieldFamily`) kinetics:
 - In-place SciML ODE RHS: `rhs!(du, u, p, t)`
 - Out-of-place functional evaluation: `du = rhs(u, p)` (100% `ForwardDiff`-compatible!).
 """
-struct CompiledCollision{D,T<:Real,S<:Statistics,FDisp,P}
+struct CompiledCollision{D,T<:Real,S<:Statistics,FDisp,P,NF}
     grid::MomentumGrid{D,T}
+    grid_bounds::NTuple{D,Tuple{T,T}}
     dispersion::FDisp
-    terms::Vector{_CompiledCollisionTerm{S}}
+    terms::Vector{_CompiledCollisionTerm}
+    families::Vector{FieldFamily{Mixed}}
+    family_names::NTuple{NF,Symbol}
     default_params::P
     delta_width::T
     measure_factor::T
 end
 
+function _compute_grid_bounds(grid::MomentumGrid{D,T}) where {D,T}
+    pts = grid.points
+    return ntuple(Val(D)) do k
+        lo = pts[1][k]
+        hi = pts[1][k]
+        @inbounds for i in 2:length(pts)
+            v = pts[i][k]
+            v < lo && (lo = v)
+            v > hi && (hi = v)
+        end
+        return (lo, hi)
+    end
+end
+
+@inline _to_mixed_family(f::FieldFamily{Mixed})::FieldFamily{Mixed} = f
+@inline function _to_mixed_family(
+    f::FieldFamily{S}
+)::FieldFamily{Mixed} where {S<:Statistics}
+    return FieldFamily{Mixed}(
+        f.name, f.indices, f.stats, f.self_conjugate, f.charge, f.kind
+    )
+end
+
 """
-    compile(K::CollisionKernel; backend=:plan, grid::MomentumGrid, dispersion, params=NamedTuple(), width=0.05) -> CompiledCollision
+    compile(K::CollisionKernel; grid::MomentumGrid, dispersion, params=NamedTuple(), width=0.05) -> CompiledCollision
 
 Compile a symbolic [`CollisionKernel`](@ref) onto a discrete `MomentumGrid` into a SciML
 ODE-compatible callable `(du, u, p, t)` and `(u, p)`.
+
+For multi-species kernels (e.g. Hubbard spin-up/down or Bose-Fermi mixtures), pass
+`dispersion` as a `NamedTuple`/`Dict` (e.g. `(cu = p -> p^2/2, cd = p -> p^2/4)`) or a
+shared function `p -> ε`, and evaluate with per-species occupations `u = (cu=u_up, cd=u_dn)`.
 """
 function compile(
     K::CollisionKernel{C,S};
     backend::Symbol=:plan,
     grid::MomentumGrid{D,T},
-    dispersion::FDisp,
+    dispersion,
     params::P=NamedTuple(),
     width::Real=0.05,
     measure_factor::Union{Nothing,Real}=nothing,
-) where {C<:Number,S<:Statistics,D,T<:Real,FDisp,P}
+) where {C<:Number,S<:Statistics,D,T<:Real,P}
     backend === :plan || throw(
         ArgumentError("unsupported compile backend :$backend; supported backend is :plan"),
     )
-    mf = measure_factor === nothing ? inv((2 * convert(T, pi))^D) : convert(T, measure_factor)
-    compiled = _CompiledCollisionTerm{S}[]
+    mf = if measure_factor === nothing
+        inv((2 * convert(T, pi))^D)
+    else
+        convert(T, measure_factor)
+    end
+
+    # Collect all distinct species appearing in occupations and dispersions
+    families = FieldFamily{Mixed}[]
+    fam_index = Dict{FieldFamily{Mixed},Int}()
+    function _reg_fam!(f::FieldFamily)::Int
+        fm = _to_mixed_family(f)
+        if haskey(fam_index, fm)
+            return fam_index[fm]
+        end
+        push!(families, fm)
+        idx = length(families)
+        fam_index[fm] = idx
+        return idx
+    end
+    _reg_fam!(target_family(K))
+
+    for (sec, poly) in K.terms
+        supp = frequency_support(sec)
+        for sh in supp.shells
+            for (atom, _) in sh.energy
+                _reg_fam!(atom.family)
+            end
+        end
+        for pv in supp.principal_values
+            for (atom, _) in pv.energy
+                _reg_fam!(atom.family)
+            end
+        end
+        for (mono, _) in poly
+            for atom in mono
+                _reg_fam!(atom.family)
+            end
+        end
+    end
+
+    compiled = _CompiledCollisionTerm[]
     for (sec, poly) in K.terms
         basis = momentum_basis(sec)
         ext_idx = _external_basis_index(basis, external_wigner_momentum(sec))
-        cr_terms = Pair{OccupationMonomial{S},ComplexRationals}[
-            m => convert(ComplexRationals, v) for (m, v) in poly
-        ]
+        supp = frequency_support(sec)
+        c_shells = Vector{Vector{_CompiledDispAtom}}(undef, length(supp.shells))
+        for (si, sh) in enumerate(supp.shells)
+            c_shells[si] = _CompiledDispAtom[
+                _CompiledDispAtom(_reg_fam!(atom.family), atom.momentum, Int(c)) for
+                (atom, c) in sh.energy
+            ]
+        end
+        c_pvs = Vector{Vector{_CompiledDispAtom}}(undef, length(supp.principal_values))
+        for (pi_idx, pv) in enumerate(supp.principal_values)
+            c_pvs[pi_idx] = _CompiledDispAtom[
+                _CompiledDispAtom(_reg_fam!(atom.family), atom.momentum, Int(c)) for
+                (atom, c) in pv.energy
+            ]
+        end
+        monos = _CompiledOccMono[]
+        sizehint!(monos, length(poly))
+        for (mono, v) in poly
+            fidxs = Int[_reg_fam!(atom.family) for atom in mono]
+            moms = LinearMomentum[atom.momentum for atom in mono]
+            push!(monos, _CompiledOccMono(fidxs, moms, convert(ComplexRationals, v)))
+        end
+        kin = kinematic_factor(sec)
+        has_kin = !_is_trivial_kinematic(kin)
         push!(
             compiled,
-            _CompiledCollisionTerm{S}(
+            _CompiledCollisionTerm(
                 parameters(sec),
                 length(basis),
                 ext_idx,
-                OccupationPolynomial{ComplexRationals,S}(cr_terms),
-                frequency_support(sec),
-                kinematic_factor(sec),
+                monos,
+                _CompiledSupport(c_shells, c_pvs),
+                kin,
+                has_kin,
             ),
         )
     end
-    return CompiledCollision{D,T,S,FDisp,P}(
-        grid, dispersion, compiled, params, convert(T, width), mf
+
+    disp_wrapped = _wrap_collision_dispersion(dispersion, families)
+    nf = length(families)
+    fnames = ntuple(i -> families[i].name, nf)
+    bounds = _compute_grid_bounds(grid)
+    return CompiledCollision{D,T,S,typeof(disp_wrapped),P,nf}(
+        grid,
+        bounds,
+        disp_wrapped,
+        compiled,
+        families,
+        fnames,
+        params,
+        convert(T, width),
+        mf,
     )
 end
 
-function _eval_param_monomial(pm::ParameterMonomial, params)
-    acc = 1
-    for pw in pm.powers
+@inline function _eval_param_monomial(pm::ParameterMonomial, params)
+    isempty(pm.powers) && return 1.0
+    p1 = pm.powers[1]
+    acc = _lookup_param(params, p1.name)^p1.exponent
+    @inbounds for i in 2:length(pm.powers)
+        pw = pm.powers[i]
         v = _lookup_param(params, pw.name)
         acc = acc * (v^pw.exponent)
     end
@@ -607,7 +992,9 @@ function _eval_param_monomial(pm::ParameterMonomial, params)
 end
 
 # Interpolated, zero-outside-domain momentum lookup (never clamps out-of-range momenta to boundary!).
-function _eval_grid_occupation(grid::MomentumGrid{1,T}, u::AbstractVector, p) where {T}
+@inline function _eval_grid_occupation(
+    grid::MomentumGrid{1,T}, u::AbstractVector, p
+) where {T}
     pts = grid.points
     n = length(pts)
     x = p isa Tuple ? p[1] : p
@@ -615,13 +1002,11 @@ function _eval_grid_occupation(grid::MomentumGrid{1,T}, u::AbstractVector, p) wh
     x1 = pts[1][1]
     xn = pts[n][1]
     if x < x1 || x > xn
-        # Zero outside grid domain preserves exact particle-number and energy conservation!
         return zero(eltype(u))
     end
-    # Binary search on sorted 1D grid (with linear interpolation)
     lo = 1
     hi = n
-    while hi - lo > 1
+    @inbounds while hi - lo > 1
         mid = (lo + hi) >>> 1
         if pts[mid][1] <= x
             lo = mid
@@ -629,24 +1014,26 @@ function _eval_grid_occupation(grid::MomentumGrid{1,T}, u::AbstractVector, p) wh
             hi = mid
         end
     end
-    xlo = pts[lo][1]
-    xhi = pts[hi][1]
+    @inbounds xlo = pts[lo][1]
+    @inbounds xhi = pts[hi][1]
     if xhi == xlo
-        return u[lo]
+        return @inbounds u[lo]
     end
     t = (x - xlo) / (xhi - xlo)
-    return (one(t) - t) * u[lo] + t * u[hi]
+    return @inbounds (one(t) - t) * u[lo] + t * u[hi]
 end
 
-function _eval_grid_occupation(grid::MomentumGrid{D,T}, u::AbstractVector, p) where {D,T}
+@inline function _eval_grid_occupation(
+    grid::MomentumGrid{D,T}, u::AbstractVector, p
+) where {D,T}
     pts = grid.points
     best_i = 1
-    best_d = typemax(Float64)
+    best_d = typemax(T)
     @inbounds for i in eachindex(pts)
-        d = 0.0
+        d = zero(T)
         pt = pts[i]
         for k in 1:D
-            diff = Float64(p[k]) - Float64(pt[k])
+            diff = convert(T, real(p[k])) - pt[k]
             d += diff * diff
         end
         if d < best_d
@@ -654,25 +1041,35 @@ function _eval_grid_occupation(grid::MomentumGrid{D,T}, u::AbstractVector, p) wh
             best_i = i
         end
     end
-    return u[best_i]
+    return @inbounds u[best_i]
 end
 
-function _eval_energy_support(support::FrequencySupport, dispersion, basis_moms, η::Real)
-    acc = one(η)
-    for shell in support.shells
-        ΔE = zero(η)
-        for (atom, c) in shell.energy
+@inline function _eval_species_occ(grid::MomentumGrid, u_vecs::Tuple, fam_idx::Int, p)
+    n = length(u_vecs)
+    fam_idx == 1 && return _eval_grid_occupation(grid, u_vecs[1], p)
+    n >= 2 && fam_idx == 2 && return _eval_grid_occupation(grid, u_vecs[2], p)
+    n >= 3 && fam_idx == 3 && return _eval_grid_occupation(grid, u_vecs[3], p)
+    n >= 4 && fam_idx == 4 && return _eval_grid_occupation(grid, u_vecs[4], p)
+    return _eval_grid_occupation(grid, u_vecs[fam_idx], p)
+end
+
+@inline function _eval_compiled_support(
+    support::_CompiledSupport, dispersion, basis_moms, η::T
+) where {T<:Real}
+    acc = one(T)
+    @inbounds for sh in support.shells
+        ΔE = zero(T)
+        for atom in sh
             p = evaluate_linear_momentum(atom.momentum, basis_moms)
-            ΔE = ΔE + convert(typeof(η), c) * dispersion(p)
+            ΔE = ΔE + atom.coeff * convert(T, dispersion(atom.fam_idx, p))
         end
-        # EnergyShell represents 2π δ(ΔE): regularized Lorentzian 2η / (ΔE^2 + η^2) integrates to 2π!
         acc = acc * (2 * η / (ΔE * ΔE + η * η))
     end
-    for pv in support.principal_values
-        ΔE = zero(η)
-        for (atom, c) in pv.energy
+    @inbounds for pv in support.pvs
+        ΔE = zero(T)
+        for atom in pv
             p = evaluate_linear_momentum(atom.momentum, basis_moms)
-            ΔE = ΔE + convert(typeof(η), c) * dispersion(p)
+            ΔE = ΔE + atom.coeff * convert(T, dispersion(atom.fam_idx, p))
         end
         acc = acc * (ΔE / (ΔE * ΔE + η * η))
     end
@@ -680,27 +1077,23 @@ function _eval_energy_support(support::FrequencySupport, dispersion, basis_moms,
 end
 
 @inline function _coeff_for_du(::Type{ET}, cr::ComplexRationals) where {ET<:Real}
-    return real(convert(Complex{ET}, cr))
+    return convert(ET, real(cr))
 end
 @inline function _coeff_for_du(::Type{ET}, cr::ComplexRationals) where {ET<:Complex}
     return convert(ET, cr)
 end
 
-function _in_grid_domain(grid::MomentumGrid{1,T}, p)::Bool where {T}
-    pts = grid.points
+@inline function _in_grid_bounds(bounds::NTuple{1,Tuple{T,T}}, p)::Bool where {T}
     x = p isa Tuple ? p[1] : p
-    x1 = pts[1][1]
-    xn = pts[end][1]
-    tol = max(convert(T, 1e-12), convert(T, 1e-12) * abs(xn - x1))
-    return (x1 - tol) <= x <= (xn + tol)
+    lo, hi = bounds[1]
+    tol = max(convert(T, 1e-12), convert(T, 1e-12) * abs(hi - lo))
+    return (lo - tol) <= x <= (hi + tol)
 end
 
-function _in_grid_domain(grid::MomentumGrid{D,T}, p)::Bool where {D,T}
-    pts = grid.points
-    for k in 1:D
-        lo = minimum(pt -> pt[k], pts)
-        hi = maximum(pt -> pt[k], pts)
-        tol = max(convert(T, 1e-12), convert(T, 1e-12) * abs(hi - lo))
+@inline function _in_grid_bounds(bounds::Tuple, p)::Bool
+    @inbounds for k in eachindex(bounds)
+        lo, hi = bounds[k]
+        tol = max(oftype(lo, 1e-12), oftype(lo, 1e-12) * abs(hi - lo))
         pk = p[k]
         if pk < lo - tol || pk > hi + tol
             return false
@@ -709,116 +1102,317 @@ function _in_grid_domain(grid::MomentumGrid{D,T}, p)::Bool where {D,T}
     return true
 end
 
-function _all_term_momenta_in_grid(
-    grid::MomentumGrid, support::FrequencySupport, poly::OccupationPolynomial, basis_moms
+function _all_compiled_momenta_in_grid(
+    bounds::Tuple, term::_CompiledCollisionTerm, basis_moms
 )::Bool
-    for shell in support.shells
-        for (atom, _) in shell.energy
+    @inbounds for sh in term.support.shells
+        for atom in sh
             p_a = evaluate_linear_momentum(atom.momentum, basis_moms)
-            _in_grid_domain(grid, p_a) || return false
+            _in_grid_bounds(bounds, p_a) || return false
         end
     end
-    for pv in support.principal_values
-        for (atom, _) in pv.energy
+    @inbounds for pv in term.support.pvs
+        for atom in pv
             p_a = evaluate_linear_momentum(atom.momentum, basis_moms)
-            _in_grid_domain(grid, p_a) || return false
+            _in_grid_bounds(bounds, p_a) || return false
         end
     end
-    for (mono, _) in poly
-        for atom in mono
-            p_a = evaluate_linear_momentum(atom.momentum, basis_moms)
-            _in_grid_domain(grid, p_a) || return false
+    @inbounds for mono in term.monomials
+        for mom in mono.momenta
+            p_a = evaluate_linear_momentum(mom, basis_moms)
+            _in_grid_bounds(bounds, p_a) || return false
         end
     end
     return true
 end
 
-function _eval_collision_at_ext!(
-    du::AbstractVector, u::AbstractVector, c::CompiledCollision{D,T}, params
-) where {D,T}
-    npts = length(c.grid)
-    length(u) == npts && length(du) == npts ||
-        throw(DimensionMismatch("state vector length must match MomentumGrid length $npts"))
-    ET = eltype(du)
-    fill!(du, zero(ET))
+@inline function _grid_pt(pts::Vector{NTuple{1,T}}, i::Int) where {T}
+    return @inbounds pts[i][1]
+end
+@inline function _grid_pt(pts::Vector, i::Int)
+    return @inbounds pts[i]
+end
+
+@inline function _accum_collision_point(
+    c::CompiledCollision{D,T},
+    term::_CompiledCollisionTerm,
+    u_vecs::Tuple,
+    basis_moms,
+    w_pref,
+    ::Type{ET},
+)::ET where {D,T,ET}
+    _all_compiled_momenta_in_grid(c.grid_bounds, term, basis_moms) || return zero(ET)
+    sup = _eval_compiled_support(term.support, c.dispersion, basis_moms, c.delta_width)
+    kval = if term.has_kin
+        convert(ET, real(evaluate_kinematic_factor(term.kinematic, basis_moms)))
+    else
+        one(ET)
+    end
+    base = w_pref * sup * kval
+    acc = zero(ET)
+    @inbounds for mono in term.monomials
+        tval = base * _coeff_for_du(ET, mono.coeff)
+        for j in eachindex(mono.momenta)
+            p_a = evaluate_linear_momentum(mono.momenta[j], basis_moms)
+            tval = tval * _eval_species_occ(c.grid, u_vecs, mono.fam_idxs[j], p_a)
+        end
+        acc = acc + tval
+    end
+    return acc
+end
+
+@inline function _build_basis_moms_1(ext_idx::Int, p_ext, p1)
+    return ext_idx == 1 ? (p_ext, p1) : (p1, p_ext)
+end
+
+@inline function _build_basis_moms_2(ext_idx::Int, p_ext, p1, p2)
+    return if ext_idx == 1
+        (p_ext, p1, p2)
+    else
+        (ext_idx == 2 ? (p1, p_ext, p2) : (p1, p2, p_ext))
+    end
+end
+
+@inline function _build_basis_moms_3(ext_idx::Int, p_ext, p1, p2, p3)
+    return if ext_idx == 1
+        (p_ext, p1, p2, p3)
+    else
+        (
+            if ext_idx == 2
+                (p1, p_ext, p2, p3)
+            else
+                (ext_idx == 3 ? (p1, p2, p_ext, p3) : (p1, p2, p3, p_ext))
+            end
+        )
+    end
+end
+
+function _eval_collision_generic_rec!(
+    slot::Int,
+    n_basis::Int,
+    eidx::Int,
+    w_acc,
+    basis_moms::AbstractVector,
+    pts::Vector{NTuple{D,T}},
+    wts::Vector{T},
+    mf::T,
+    c::CompiledCollision{D,T},
+    term::_CompiledCollisionTerm,
+    u_vecs::Tuple,
+    ::Type{ET},
+)::ET where {D,T,ET}
+    if slot > n_basis
+        return _accum_collision_point(c, term, u_vecs, basis_moms, w_acc, ET)
+    end
+    if slot == eidx
+        return _eval_collision_generic_rec!(
+            slot + 1, n_basis, eidx, w_acc, basis_moms, pts, wts, mf, c, term, u_vecs, ET
+        )
+    end
+    acc = zero(ET)
+    @inbounds for i in eachindex(pts)
+        basis_moms[slot] = _grid_pt(pts, i)
+        acc += _eval_collision_generic_rec!(
+            slot + 1,
+            n_basis,
+            eidx,
+            w_acc * (wts[i] * mf),
+            basis_moms,
+            pts,
+            wts,
+            mf,
+            c,
+            term,
+            u_vecs,
+            ET,
+        )
+    end
+    return acc
+end
+
+function _eval_collision_term_generic!(
+    du::AbstractVector{ET},
+    u_vecs::Tuple,
+    c::CompiledCollision{D,T},
+    term::_CompiledCollisionTerm,
+    pval,
+) where {D,T,ET}
     pts = c.grid.points
     wts = c.grid.weights
     mf = c.measure_factor
-
-    for term in c.terms
-        pval = _eval_param_monomial(term.parameter, params)
-        iszero(pval) && continue
-        n_loops = term.n_basis - 1
-        has_kin = !(
-            isempty(term.kinematic) ||
-            (length(term.kinematic) == 1 && isempty(first(first(term.kinematic))))
+    eidx = term.ext_idx
+    BM = D == 1 ? T : NTuple{D,T}
+    basis_moms = Vector{BM}(undef, term.n_basis)
+    @inbounds for ext_i in eachindex(pts)
+        basis_moms[eidx] = _grid_pt(pts, ext_i)
+        du[ext_i] += _eval_collision_generic_rec!(
+            1, term.n_basis, eidx, pval, basis_moms, pts, wts, mf, c, term, u_vecs, ET
         )
-        for ext_i in 1:npts
-            p_ext = D == 1 ? pts[ext_i][1] : pts[ext_i]
-            acc_ext = zero(ET)
-            if n_loops == 0
-                basis_moms = (p_ext,)
-                _all_term_momenta_in_grid(c.grid, term.support, term.polynomial, basis_moms) ||
-                    continue
-                sup = _eval_energy_support(
-                    term.support, c.dispersion, basis_moms, c.delta_width
-                )
-                kval = has_kin ? evaluate_kinematic_factor(term.kinematic, basis_moms) : one(ET)
-                for (mono, coeff_cr) in term.polynomial
-                    tval = pval * sup * kval * _coeff_for_du(ET, coeff_cr)
-                    for atom in mono
-                        p_a = evaluate_linear_momentum(atom.momentum, basis_moms)
-                        tval = tval * _eval_grid_occupation(c.grid, u, p_a)
-                    end
-                    acc_ext = acc_ext + tval
+    end
+    return du
+end
+
+function _eval_collision_term!(
+    du::AbstractVector{ET},
+    u_vecs::Tuple,
+    c::CompiledCollision{D,T},
+    term::_CompiledCollisionTerm,
+    pval,
+) where {D,T,ET}
+    npts = length(c.grid)
+    pts = c.grid.points
+    wts = c.grid.weights
+    mf = c.measure_factor
+    n_loops = term.n_basis - 1
+    eidx = term.ext_idx
+
+    if n_loops == 0
+        @inbounds for ext_i in 1:npts
+            p_ext = _grid_pt(pts, ext_i)
+            du[ext_i] += _accum_collision_point(c, term, u_vecs, (p_ext,), pval, ET)
+        end
+    elseif n_loops == 1
+        @inbounds for ext_i in 1:npts
+            p_ext = _grid_pt(pts, ext_i)
+            acc = zero(ET)
+            for i1 in 1:npts
+                p1 = _grid_pt(pts, i1)
+                w1 = (wts[i1] * mf) * pval
+                bm = _build_basis_moms_1(eidx, p_ext, p1)
+                acc += _accum_collision_point(c, term, u_vecs, bm, w1, ET)
+            end
+            du[ext_i] += acc
+        end
+    elseif n_loops == 2
+        @inbounds for ext_i in 1:npts
+            p_ext = _grid_pt(pts, ext_i)
+            acc = zero(ET)
+            for i1 in 1:npts
+                p1 = _grid_pt(pts, i1)
+                w1 = (wts[i1] * mf) * pval
+                for i2 in 1:npts
+                    p2 = _grid_pt(pts, i2)
+                    w12 = w1 * (wts[i2] * mf)
+                    bm = _build_basis_moms_2(eidx, p_ext, p1, p2)
+                    acc += _accum_collision_point(c, term, u_vecs, bm, w12, ET)
                 end
-            else
-                for loop_tup in Iterators.product(ntuple(_ -> 1:npts, n_loops)...)
-                    w_loop = one(T)
-                    basis_moms = ntuple(term.n_basis) do slot
-                        if slot == term.ext_idx
-                            p_ext
-                        else
-                            lslot = slot < term.ext_idx ? slot : slot - 1
-                            idx = loop_tup[lslot]
-                            D == 1 ? pts[idx][1] : pts[idx]
-                        end
-                    end
-                    _all_term_momenta_in_grid(
-                        c.grid, term.support, term.polynomial, basis_moms
-                    ) || continue
-                    for idx in loop_tup
-                        w_loop *= wts[idx] * mf
-                    end
-                    sup = _eval_energy_support(
-                        term.support, c.dispersion, basis_moms, c.delta_width
-                    )
-                    kval = has_kin ? evaluate_kinematic_factor(term.kinematic, basis_moms) : one(ET)
-                    for (mono, coeff_cr) in term.polynomial
-                        tval = w_loop * pval * sup * kval * _coeff_for_du(ET, coeff_cr)
-                        for atom in mono
-                            p_a = evaluate_linear_momentum(atom.momentum, basis_moms)
-                            tval = tval * _eval_grid_occupation(c.grid, u, p_a)
-                        end
-                        acc_ext = acc_ext + tval
+            end
+            du[ext_i] += acc
+        end
+    elseif n_loops == 3
+        @inbounds for ext_i in 1:npts
+            p_ext = _grid_pt(pts, ext_i)
+            acc = zero(ET)
+            for i1 in 1:npts
+                p1 = _grid_pt(pts, i1)
+                w1 = (wts[i1] * mf) * pval
+                for i2 in 1:npts
+                    p2 = _grid_pt(pts, i2)
+                    w12 = w1 * (wts[i2] * mf)
+                    for i3 in 1:npts
+                        p3 = _grid_pt(pts, i3)
+                        w123 = w12 * (wts[i3] * mf)
+                        bm = _build_basis_moms_3(eidx, p_ext, p1, p2, p3)
+                        acc += _accum_collision_point(c, term, u_vecs, bm, w123, ET)
                     end
                 end
             end
-            du[ext_i] = du[ext_i] + acc_ext
+            du[ext_i] += acc
         end
+    else
+        _eval_collision_term_generic!(du, u_vecs, c, term, pval)
+    end
+    return du
+end
+
+@inline function _resolve_collision_state(
+    c::CompiledCollision{D,T,S,FDisp,P,1}, u::AbstractVector
+) where {D,T,S,FDisp,P}
+    length(u) == length(c.grid) || throw(
+        DimensionMismatch(
+            "state vector length must match MomentumGrid length $(length(c.grid))"
+        ),
+    )
+    return (u,)
+end
+
+function _resolve_collision_state(
+    c::CompiledCollision{D,T,S,FDisp,P,NF}, u::AbstractVector
+) where {D,T,S,FDisp,P,NF}
+    fstr = join(string.(c.family_names), ", ")
+    return throw(
+        ArgumentError(
+            "multi-species CompiledCollision involves species ($fstr); pass per-species occupations as a NamedTuple (e.g. `($(c.family_names[1])=u1, $(c.family_names[2])=u2)`) or Dict instead of a single vector",
+        ),
+    )
+end
+
+function _resolve_collision_state(
+    c::CompiledCollision{D,T,S,FDisp,P,NF}, u::NamedTuple
+) where {D,T,S,FDisp,P,NF}
+    npts = length(c.grid)
+    return ntuple(Val(NF)) do i
+        sym = c.family_names[i]
+        haskey(u, sym) || throw(KeyError("occupation NamedTuple is missing species :$sym"))
+        v = getproperty(u, sym)
+        length(v) == npts || throw(
+            DimensionMismatch(
+                "occupation vector for :$sym has length $(length(v)), expected $npts"
+            ),
+        )
+        return v
+    end
+end
+
+function _resolve_collision_state(
+    c::CompiledCollision{D,T,S,FDisp,P,NF}, u::AbstractDict
+) where {D,T,S,FDisp,P,NF}
+    npts = length(c.grid)
+    return ntuple(Val(NF)) do i
+        fam = c.families[i]
+        v = if haskey(u, fam)
+            u[fam]
+        elseif haskey(u, fam.name)
+            u[fam.name]
+        else
+            throw(KeyError("occupation Dict is missing species $(fam.name)"))
+        end
+        length(v) == npts || throw(
+            DimensionMismatch(
+                "occupation vector for $(fam.name) has length $(length(v)), expected $npts",
+            ),
+        )
+        return v
+    end
+end
+
+function _eval_collision_at_ext!(
+    du::AbstractVector{ET}, u_vecs::Tuple, c::CompiledCollision, params
+) where {ET}
+    length(du) == length(c.grid) || throw(
+        DimensionMismatch(
+            "output vector length must match MomentumGrid length $(length(c.grid))"
+        ),
+    )
+    fill!(du, zero(ET))
+    for term in c.terms
+        pval = _eval_param_monomial(term.parameter, params)
+        iszero(pval) && continue
+        _eval_collision_term!(du, u_vecs, c, term, pval)
     end
     return du
 end
 
 # SciML ODE in-place RHS: `(du, u, p, t)`
-function (c::CompiledCollision)(du::AbstractVector, u::AbstractVector, p, _t)
-    return _eval_collision_at_ext!(du, u, c, p)
+function (c::CompiledCollision)(du::AbstractVector, u, p, _t)
+    u_vecs = _resolve_collision_state(c, u)
+    return _eval_collision_at_ext!(du, u_vecs, c, p)
 end
 
 # Out-of-place AD-safe evaluation: `(u, p)`
-function (c::CompiledCollision)(u::AbstractVector, p=c.default_params)
-    # Infer promoted output element type (supports ForwardDiff.Dual in u OR p!)
-    ET = eltype(u)
+function (c::CompiledCollision)(u, p=c.default_params)
+    u_vecs = _resolve_collision_state(c, u)
+    ET = promote_type(map(eltype, u_vecs)...)
     if p isa NamedTuple
         for v in values(p)
             v isa Number && (ET = promote_type(ET, typeof(v)))
@@ -828,32 +1422,72 @@ function (c::CompiledCollision)(u::AbstractVector, p=c.default_params)
             v isa Number && (ET = promote_type(ET, typeof(v)))
         end
     end
-    du = Vector{ET}(undef, length(u))
-    return _eval_collision_at_ext!(du, u, c, p)
+    du = Vector{ET}(undef, length(c.grid))
+    return _eval_collision_at_ext!(du, u_vecs, c, p)
 end
 
 #########################
 #  `emit_code`: Pure-String Julia Code Emitter
 #########################
 
+function _emit_kinematic_expr(
+    kin::MomentumPolynomial{ComplexRationals}, basis_syms::Vector{Symbol}
+)::String
+    _is_trivial_kinematic(kin) && return ""
+    tparts = String[]
+    for (mono, coeff_cr) in kin
+        iszero(coeff_cr) && continue
+        c_val = ComplexF64(coeff_cr)
+        factors = String[iszero(imag(c_val)) ? string(real(c_val)) : "($c_val)"]
+        for comp in mono
+            mparts = String[]
+            for (bi, coeff_r) in enumerate(comp.momentum)
+                iszero(coeff_r) && continue
+                bs = string(basis_syms[bi])
+                if coeff_r == 1
+                    push!(mparts, bs)
+                elseif coeff_r == -1
+                    push!(mparts, "(-$bs)")
+                else
+                    push!(mparts, "($(float(coeff_r)) * $bs)")
+                end
+            end
+            m_str = isempty(mparts) ? "0.0" : "(" * join(mparts, " + ") * ")"
+            push!(factors, m_str)
+        end
+        push!(tparts, join(factors, " * "))
+    end
+    isempty(tparts) && return "0.0"
+    return "(" * join(tparts, " + ") * ")"
+end
+
 """
     emit_code(expr; lang=:julia) -> String
 
 Emit clean, self-contained standalone Julia source code evaluating a `CompiledPlan`
-or momentum-space `DiagramExpr{MomentumRep, SelfEnergyRole}`.
+or momentum-space `DiagramExpr` (preserving all derivative kinematic factors and
+supporting both 2-point `(R, A, K)` and general N-point roles).
 """
-function emit_code(plan::CompiledPlan; lang::Symbol=:julia)::String
+function emit_code(
+    plan::CompiledPlan{GF,SD,SC,O,SMode};
+    lang::Symbol=:julia,
+    fn_name::Symbol=:eval_self_energy,
+)::String where {GF,SD,SC,O,SMode}
     lang === :julia || throw(
         ArgumentError("unsupported emit_code language :$lang; only :julia is supported")
     )
     io = IOBuffer()
     args = vcat(plan.ext_vars, plan.loop_vars, plan.param_vars)
     arg_str = join(string.(args), ", ")
-    println(io, "function eval_self_energy(G, ", arg_str, ")")
+    println(io, "function ", fn_name, "(G, ", arg_str, ")")
     println(io, "    # Auto-generated by KeldyshContraction.emit_code")
-    println(io, "    val_R = 0.0 + 0.0im")
-    println(io, "    val_A = 0.0 + 0.0im")
-    println(io, "    val_K = 0.0 + 0.0im")
+    if SMode
+        println(io, "    val = 0.0 + 0.0im")
+    else
+        println(io, "    val_R = 0.0 + 0.0im")
+        println(io, "    val_A = 0.0 + 0.0im")
+        println(io, "    val_K = 0.0 + 0.0im")
+    end
     basis_syms = vcat(plan.ext_vars, plan.loop_vars)
     n_ext = length(plan.ext_vars)
     multi_fam = length(plan.families) > 1
@@ -870,9 +1504,11 @@ function emit_code(plan::CompiledPlan; lang::Symbol=:julia)::String
         end
         c_expr = isempty(cparts) ? "0.0" : join(cparts, " + ")
         efactors = String["($c_expr)"]
+        kin_str = _emit_kinematic_expr(term.kinematic, basis_syms)
+        isempty(kin_str) || push!(efactors, kin_str)
         term_loops = term.n_basis - n_ext
         if plan.include_measure && term_loops > 0
-            push!(efactors, "((2 * pi)^(-$(term_loops * plan.spatial_dim)))")
+            push!(efactors, "((2 * pi)^(-$(term_loops * SD)))")
         end
         for eop in term.edges
             mparts = String[]
@@ -895,17 +1531,20 @@ function emit_code(plan::CompiledPlan; lang::Symbol=:julia)::String
                 push!(efactors, "G.$(eop.component)($m_expr)")
             end
         end
-        target_acc =
-            term.component === :R ? "val_R" : (term.component === :A ? "val_A" : "val_K")
         println(io, "    t$ti = ", join(efactors, " * "))
-        println(io, "    $target_acc += t$ti")
+        if SMode
+            println(io, "    val += t$ti")
+        else
+            target_acc = if term.component === :R
+                "val_R"
+            else
+                (term.component === :A ? "val_A" : "val_K")
+            end
+            println(io, "    $target_acc += t$ti")
+        end
     end
-    if plan.selected_component === :R
-        println(io, "    return val_R")
-    elseif plan.selected_component === :A
-        println(io, "    return val_A")
-    elseif plan.selected_component === :K
-        println(io, "    return val_K")
+    if SMode
+        println(io, "    return val")
     else
         println(io, "    return (; R=val_R, A=val_A, K=val_K)")
     end
@@ -913,42 +1552,49 @@ function emit_code(plan::CompiledPlan; lang::Symbol=:julia)::String
     return String(take!(io))
 end
 
-function emit_code(Σ::DiagramExpr{MomentumRep,SelfEnergyRole}; lang::Symbol=:julia)::String
+function emit_code(
+    Σ::DiagramExpr{MomentumRep,Role}; lang::Symbol=:julia
+)::String where {Role<:AbstractDiagramRole}
     dummy = (R=identity, A=identity, K=identity)
     return emit_code(compile(Σ; G=dummy); lang=lang)
 end
 
 #########################
-#  Tier 3: `compile_contour` (1-Time HF + 2-Time Smooth ContourBlock Self-Energy)
+#  Tier 3: `compile(::DiagramExpr, ::ContourGrid)` (1-Time HF + 2-Time Smooth, Multi-Species)
 #########################
 
 struct _ContourHFDiagram
-    n_self_loops::Int
+    loop_fam_idxs::Vector{Int}
     coeff_terms::Vector{CompiledCoeffTerm}
     is_fermion::Bool
 end
 
 struct _ContourTwoTimeDiagram
-    n_forward::Int    # edges from site s_out -> s_in
-    n_backward::Int   # edges from site s_in -> s_out
+    fwd_fam_idxs::Vector{Int}
+    bwd_fam_idxs::Vector{Int}
     coeff_terms::Vector{CompiledCoeffTerm}
 end
 
 """
     CompiledContourSelfEnergy
 
-Concrete compiled two-time contour self-energy evaluator splitting singular 1-time
-Hartree-Fock potentials `Σ^HF(t)` from smooth 2-time correlation self-energies
-`Σ^corr(z, z')` (as a [`ContourBlock`](@ref)).
+Concrete two-time contour self-energy evaluator on a [`ContourGrid`](@ref) (supporting
+both [`KeldyshContour`](@ref) and [`KonstantinovPerelContour`](@ref), single-species and
+multi-species models).
 
-Callable as:
-- Out-of-place: `(hf, corr) = Σ_fn(G::ContourBlock; params=...)`
-- In-place: `Σ_fn!(out_hf, out_corr::ContourBlock, G::ContourBlock; params=...)`
+Callable in two forms:
+- Out-of-place: `Σ_fn(G; params=...) -> (; hf, corr)`
+- In-place: `Σ_fn(out_hf, out_corr, G; params=...)`
+
+For multi-species models (e.g. spin-polarized Hubbard), pass `G` as a `NamedTuple` or
+`Dict` keyed by species name or `FieldFamily` (e.g. `(cu=G_up, cd=G_dn)`). Passing a single
+`ContourBlock` evaluates the species-symmetric case.
 """
 struct CompiledContourSelfEnergy{C<:AbstractContour,T<:Real,P}
     grid::ContourGrid{C,T}
     hf_diagrams::Vector{_ContourHFDiagram}
     corr_diagrams::Vector{_ContourTwoTimeDiagram}
+    families::Vector{FieldFamily{Mixed}}
     param_vars::Vector{Symbol}
     default_params::P
 end
@@ -957,7 +1603,17 @@ function _extract_compiled_coeff_terms(
     w::WeightExpr, param_index::Dict{Symbol,Int}, scale::ExactNum
 )::Vector{CompiledCoeffTerm}
     out = CompiledCoeffTerm[]
-    for (_fk, c) in w.terms
+    for (fk, c) in w.terms
+        if !isempty(fk.kernels) ||
+            !isempty(fk.tensors) ||
+            !isempty(fk.cfields) ||
+            !isempty(fk.mom_monomial)
+            throw(
+                ArgumentError(
+                    "compile(::DiagramExpr, ::ContourGrid) only supports local scalar interactions without uncontracted kernels, tensors, background c-fields, or derivative momenta",
+                ),
+            )
+        end
         scaled = c * scale
         for mono in ExactCoefficients.poly_terms(scaled)
             vars = ExactCoefficients.variables(mono)
@@ -967,7 +1623,7 @@ function _extract_compiled_coeff_terms(
                 e = ExactCoefficients.max_exponent(mono, v)
                 isone(denominator(e)) || throw(
                     ArgumentError(
-                        "compile_contour requires integer parameter powers, got $e"
+                        "compile(::DiagramExpr, ::ContourGrid) requires integer parameter powers, got $e",
                     ),
                 )
                 ei = Int(numerator(e))
@@ -981,7 +1637,7 @@ function _extract_compiled_coeff_terms(
 end
 
 """
-    compile_contour(Σ::DiagramExpr{Rep, SelfEnergyRole}, grid::ContourGrid; params=NamedTuple()) -> CompiledContourSelfEnergy
+    compile(Σ::DiagramExpr{Rep, SelfEnergyRole}, grid::ContourGrid; params=NamedTuple()) -> CompiledContourSelfEnergy
 
 Compile a symbolic self-energy `DiagramExpr` into a two-time contour evaluator on `grid`
 (supporting both [`KeldyshContour`](@ref) and [`KonstantinovPerelContour`](@ref)).
@@ -993,9 +1649,23 @@ callable `Σ_fn(G; params=...) -> (; hf, corr)` ready for Kadanoff-Baym time-ste
 function compile(
     Σ::DiagramExpr{Rep,SelfEnergyRole}, grid::ContourGrid{C,T}; params::P=NamedTuple()
 ) where {Rep<:AbstractDiagramRep,C<:AbstractContour,T<:Real,P}
-    # Convert to exact ContourPM (+, -) basis via change_basis so all RAK/LO/AsymmetricRAK
-    # weights are combined deterministically with zero guesswork!
     Σ_pm = change_basis(Σ, ContourPM())
+
+    families = FieldFamily{Mixed}[]
+    fam_index = Dict{FieldFamily{Mixed},Int}()
+    function _reg_cfam!(f::FieldFamily)::Int
+        fm = _to_mixed_family(f)
+        if haskey(fam_index, fm)
+            return fam_index[fm]
+        end
+        push!(families, fm)
+        idx = length(families)
+        fam_index[fm] = idx
+        return idx
+    end
+    for f in Σ_pm.families
+        _reg_cfam!(f)
+    end
 
     param_syms = Symbol[]
     param_index = Dict{Symbol,Int}()
@@ -1015,10 +1685,8 @@ function compile(
         param_index[s] = i
     end
 
-    # Sum exact contour weights deterministically by (n_self_loops, is_ferm) for 1-site HF
-    # and by (n_forward, n_backward) for 2-site smooth correlation self-energies.
-    hf_weights = Dict{Tuple{Int,Bool},WeightExpr}()
-    corr_weights = Dict{Tuple{Int,Int},WeightExpr}()
+    hf_weights = Dict{Tuple{Vector{Int},Bool},WeightExpr}()
+    corr_weights = Dict{Tuple{Vector{Int},Vector{Int}},WeightExpr}()
 
     for (key, w) in Σ_pm.terms
         iszero(w) && continue
@@ -1030,40 +1698,33 @@ function compile(
         is_ferm = is_fermionic(g.legs[1].field.family)
 
         if Int(g.n_sites) == 1 && s_out == s_in
-            # 1-site HF tadpole: read from Σ^T (`(+, +)` contour component)
             comp === :T || continue
-            n_loops = length(g.edges)
-            # In ContourPM, each equal-time G^T(t, t) = G^<(t, t) for normal-ordered density:
-            # G^<(t, t) = i ξ n(t), so n_loops factors of G^< already equal (i ξ)^n_loops * n^n_loops.
-            # Keep exact contour weight directly on (G^<)^n_loops!
-            hk = (n_loops, is_ferm)
+            loop_fams = sort!(Int[_reg_cfam!(e.src_field.family) for e in g.edges])
+            hk = (loop_fams, is_ferm)
             hf_weights[hk] = get(hf_weights, hk, zero(WeightExpr)) + w
         elseif Int(g.n_sites) == 2 && s_out != s_in
-            # 2-site correlation self-energy: read exact contour weight from Σ^< (`(+, -)` legs)!
-            # In Σ^<(t_1, t_2) (s_out on +, s_in on -):
-            # - forward edge (s_out -> s_in) is G^<(t_1, t_2)
-            # - backward edge (s_in -> s_out) is G^>(t_2, t_1)
             comp === :lesser || continue
-            nf = 0
-            nb = 0
+            fwd_fams = Int[]
+            bwd_fams = Int[]
             for e in g.edges
+                fi = _reg_cfam!(e.src_field.family)
                 if e.src_site == s_out && e.dst_site == s_in
-                    nf += 1
+                    push!(fwd_fams, fi)
                 elseif e.src_site == s_in && e.dst_site == s_out
-                    nb += 1
+                    push!(bwd_fams, fi)
                 else
                     throw(
                         ArgumentError(
-                            "compile(::DiagramExpr, ::ContourGrid) does not support 2-site self-loop mixed diagrams"
+                            "compile(::DiagramExpr, ::ContourGrid) does not support 2-site self-loop mixed diagrams",
                         ),
                     )
                 end
             end
+            sort!(fwd_fams)
+            sort!(bwd_fams)
             # In ContourPM, contravariant Σ_pm = τ_3 Σ_Langreth τ_3 (τ_3 = diag(+1, -1)),
             # so the (+, -) component equals -Σ^< (whereas diagonal (+, +) is +Σ^T).
-            # Negate w to obtain the exact Langreth correlation self-energy Σ^<(t_1, t_2)
-            # with causal Im Σ^R(ω) <= 0!
-            ck = (nf, nb)
+            ck = (fwd_fams, bwd_fams)
             corr_weights[ck] = get(corr_weights, ck, zero(WeightExpr)) - w
         elseif Int(g.n_sites) > 2
             throw(
@@ -1090,20 +1751,48 @@ function compile(
         push!(corr_list, _ContourTwoTimeDiagram(ck[1], ck[2], cterms))
     end
 
-    return CompiledContourSelfEnergy{C,T,P}(grid, hf_list, corr_list, param_syms, params)
+    return CompiledContourSelfEnergy{C,T,P}(
+        grid, hf_list, corr_list, families, param_syms, params
+    )
 end
 
-function compile_contour(
-    Σ::DiagramExpr{Rep,SelfEnergyRole}, grid::ContourGrid{C,T}; params::P=NamedTuple()
-) where {Rep<:AbstractDiagramRep,C<:AbstractContour,T<:Real,P}
-    return compile(Σ, grid; params=params)
+function _resolve_contour_blocks(
+    fn::CompiledContourSelfEnergy{C}, G::ContourBlock{C,S}
+)::Vector{ContourBlock{C,S}} where {C<:AbstractContour,S<:Statistics}
+    return fill(G, max(1, length(fn.families)))
+end
+
+function _resolve_contour_blocks(
+    fn::CompiledContourSelfEnergy{C}, G::NamedTuple
+) where {C<:AbstractContour}
+    out = ContourBlock{C}[]
+    for f in fn.families
+        sym = f.name
+        haskey(G, sym) || throw(KeyError("ContourBlock NamedTuple missing species :$sym"))
+        push!(out, getproperty(G, sym))
+    end
+    return out
+end
+
+function _resolve_contour_blocks(
+    fn::CompiledContourSelfEnergy{C}, G::AbstractDict
+) where {C<:AbstractContour}
+    return [
+        if haskey(G, f)
+            G[f]
+        elseif haskey(G, f.name)
+            G[f.name]
+        else
+            throw(KeyError("ContourBlock Dict missing species $(f.name)"))
+        end for f in fn.families
+    ]
 end
 
 function _eval_contour_self_energy!(
     hf::AbstractVector,
     out_corr::ContourBlock{C,S},
     fn::CompiledContourSelfEnergy{C,T},
-    G::ContourBlock{C,S},
+    G_blocks::Vector{<:ContourBlock{C}},
     params,
 ) where {C<:AbstractContour,T<:Real,S<:Statistics}
     pvals = if isempty(fn.param_vars)
@@ -1114,14 +1803,16 @@ function _eval_contour_self_energy!(
     CT = eltype(hf)
     nt = length(fn.grid.times)
 
-    # 1. Singular 1-time Hartree-Fock vector Σ^HF(t_i) = Σ c_hf * (G^<(t_i, t_i))^n_loops
+    # 1. Singular 1-time Hartree-Fock vector Σ^HF(t_i)
     fill!(hf, zero(CT))
-    GL = G.storage.lesser
-    GG = G.storage.greater
     for d in fn.hf_diagrams
         cval = _eval_coeff_terms(d.coeff_terms, pvals, CT)
         @inbounds for i in 1:nt
-            hf[i] += cval * (GL[i, i]^d.n_self_loops)
+            prod_v = cval
+            for fi in d.loop_fam_idxs
+                prod_v *= G_blocks[fi].storage.lesser[i, i]
+            end
+            hf[i] += prod_v
         end
     end
 
@@ -1137,8 +1828,18 @@ function _eval_contour_self_energy!(
     for d in fn.corr_diagrams
         cval = _eval_coeff_terms(d.coeff_terms, pvals, CT)
         @inbounds for j in 1:nt, i in 1:nt
-            ΣL[i, j] += cval * (GL[i, j]^d.n_forward) * (GG[j, i]^d.n_backward)
-            ΣG[i, j] += cval * (GG[i, j]^d.n_forward) * (GL[j, i]^d.n_backward)
+            vL = cval
+            vG = cval
+            for fi in d.fwd_fam_idxs
+                vL *= G_blocks[fi].storage.lesser[i, j]
+                vG *= G_blocks[fi].storage.greater[i, j]
+            end
+            for fi in d.bwd_fam_idxs
+                vL *= G_blocks[fi].storage.greater[j, i]
+                vG *= G_blocks[fi].storage.lesser[j, i]
+            end
+            ΣL[i, j] += vL
+            ΣG[i, j] += vG
         end
     end
     @inbounds for j in 1:nt, i in 1:nt
@@ -1155,34 +1856,47 @@ function _eval_contour_self_energy!(
 
     if C <: KonstantinovPerelContour
         nτ = length(fn.grid.taus)
-        GM = G.storage.matsubara
-        Grm = G.storage.right_mixing
-        Glm = G.storage.left_mixing
         ΣM = out_corr.storage.matsubara
         Σrm = out_corr.storage.right_mixing
         Σlm = out_corr.storage.left_mixing
         fill!(ΣM, zero(CT))
         fill!(Σrm, zero(CT))
         fill!(Σlm, zero(CT))
-        ξ = S === Fermion ? -one(CT) : one(CT)
-        jump = GM[1, 1] - ξ * GM[nτ, 1]
+        jumps = Vector{CT}(undef, length(G_blocks))
+        for fi in eachindex(G_blocks)
+            GM_f = G_blocks[fi].storage.matsubara
+            ξ_f = statistics(G_blocks[fi]) === Fermion ? -one(CT) : one(CT)
+            jumps[fi] = GM_f[1, 1] - ξ_f * GM_f[nτ, 1]
+        end
         for d in fn.corr_diagrams
             cval = _eval_coeff_terms(d.coeff_terms, pvals, CT)
-            # Stefanucci-van Leeuwen convention: G^M = -i G_C, Σ^M = -i Σ_C
-            # => Σ^M = c_C * i^(nf + nb - 1) * (G^M)^nf * (G^M)^nb (exact KMS!).
-            m_phase = im^(d.n_forward + d.n_backward - 1)
-            cval_m = cval * m_phase
+            n_tot = length(d.fwd_fam_idxs) + length(d.bwd_fam_idxs)
+            cval_m = cval * (im^(n_tot - 1))
             @inbounds for j in 1:nτ, i in 1:nτ
-                g_fwd = GM[i, j]
-                # Exact Matsubara discontinuity G^M(0^-) = G^M(0^+) - jump on diagonal τ_i = τ_j
-                # (for canonical unit-weight G, jump = -1 => G^M(0^-) = G^M(0^+) + 1)
-                # so Σ^M[i, i] = Σ^M(0^+) obeys exact KMS Σ^M(0^+) = -i Σ^>(0, 0).
-                g_bwd = i == j ? (GM[i, i] - jump) : GM[j, i]
-                ΣM[i, j] += cval_m * (g_fwd^d.n_forward) * (g_bwd^d.n_backward)
+                vM = cval_m
+                for fi in d.fwd_fam_idxs
+                    vM *= G_blocks[fi].storage.matsubara[i, j]
+                end
+                for fi in d.bwd_fam_idxs
+                    GM_f = G_blocks[fi].storage.matsubara
+                    g_bwd = i == j ? (GM_f[i, i] - jumps[fi]) : GM_f[j, i]
+                    vM *= g_bwd
+                end
+                ΣM[i, j] += vM
             end
             @inbounds for k in 1:nτ, i in 1:nt
-                Σrm[i, k] += cval * (Grm[i, k]^d.n_forward) * (Glm[k, i]^d.n_backward)
-                Σlm[k, i] += cval * (Glm[k, i]^d.n_forward) * (Grm[i, k]^d.n_backward)
+                vrm = cval
+                vlm = cval
+                for fi in d.fwd_fam_idxs
+                    vrm *= G_blocks[fi].storage.right_mixing[i, k]
+                    vlm *= G_blocks[fi].storage.left_mixing[k, i]
+                end
+                for fi in d.bwd_fam_idxs
+                    vrm *= G_blocks[fi].storage.left_mixing[k, i]
+                    vlm *= G_blocks[fi].storage.right_mixing[i, k]
+                end
+                Σrm[i, k] += vrm
+                Σlm[k, i] += vlm
             end
         end
     end
@@ -1190,16 +1904,19 @@ function _eval_contour_self_energy!(
 end
 
 function _eval_contour_self_energy(
-    fn::CompiledContourSelfEnergy{C,T}, G::ContourBlock{C,S}, params
-) where {C<:AbstractContour,T<:Real,S<:Statistics}
-    ET = eltype(G.storage.retarded)
+    fn::CompiledContourSelfEnergy{C,T}, G, params
+) where {C<:AbstractContour,T<:Real}
+    G_blocks = _resolve_contour_blocks(fn, G)
+    G0 = G_blocks[1]
+    S = statistics(G0)
+    ET = promote_type([eltype(gb.storage.retarded) for gb in G_blocks]...)
     CT = Complex{float(real(ET))}
     nt = length(fn.grid.times)
     hf = Vector{CT}(undef, nt)
     out_corr = if C <: KonstantinovPerelContour
         nτ = length(fn.grid.taus)
         ContourBlock(
-            G.contour,
+            G0.contour,
             S;
             retarded=Matrix{CT}(undef, nt, nt),
             advanced=Matrix{CT}(undef, nt, nt),
@@ -1211,7 +1928,7 @@ function _eval_contour_self_energy(
         )
     else
         ContourBlock(
-            G.contour,
+            G0.contour,
             S;
             retarded=Matrix{CT}(undef, nt, nt),
             advanced=Matrix{CT}(undef, nt, nt),
@@ -1219,17 +1936,15 @@ function _eval_contour_self_energy(
             greater=Matrix{CT}(undef, nt, nt),
         )
     end
-    return _eval_contour_self_energy!(hf, out_corr, fn, G, params)
+    return _eval_contour_self_energy!(hf, out_corr, fn, G_blocks, params)
 end
 
-function (fn::CompiledContourSelfEnergy)(G::ContourBlock; params=fn.default_params)
+function (fn::CompiledContourSelfEnergy)(G; params=fn.default_params)
     return _eval_contour_self_energy(fn, G, params)
 end
 function (fn::CompiledContourSelfEnergy)(
-    out_hf::AbstractVector,
-    out_corr::ContourBlock,
-    G::ContourBlock;
-    params=fn.default_params,
+    out_hf::AbstractVector, out_corr::ContourBlock, G; params=fn.default_params
 )
-    return _eval_contour_self_energy!(out_hf, out_corr, fn, G, params)
+    G_blocks = _resolve_contour_blocks(fn, G)
+    return _eval_contour_self_energy!(out_hf, out_corr, fn, G_blocks, params)
 end

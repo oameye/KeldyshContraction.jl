@@ -102,7 +102,7 @@ struct QExpr <: AbstractWeightedSum{FieldMonomial}
     end
 end
 
-function QExpr(contour::ContourMeta=DEFAULT_CONTOUR_META)
+function QExpr(contour::ContourMeta=DEFAULT_CONTOUR_META)::QExpr
     return QExpr(Pair{FieldMonomial,WeightExpr}[], contour)
 end
 
@@ -151,10 +151,11 @@ qexpr(te::TensorExpr)::QExpr = qexpr(WeightExpr(te))
 
 Base.convert(::Type{QExpr}, x::Union{Coeff,WeightExpr})::QExpr = qexpr(x)
 
-Base.zero(::Type{QExpr}) = QExpr()
-Base.zero(e::QExpr) = QExpr(e.contour)
-Base.one(::Type{QExpr}) = qexpr(one(Coeff))
-function Base.one(e::QExpr)
+Base.zero(::Type{QExpr})::QExpr =
+    QExpr(Pair{FieldMonomial,WeightExpr}[], DEFAULT_CONTOUR_META)
+Base.zero(e::QExpr)::QExpr = QExpr(Pair{FieldMonomial,WeightExpr}[], e.contour)
+Base.one(::Type{QExpr})::QExpr = qexpr(one(Coeff))
+function Base.one(e::QExpr)::QExpr
     return QExpr(
         Pair{FieldMonomial,WeightExpr}[EMPTY_FIELD_MONOMIAL => one(WeightExpr)], e.contour
     )
@@ -242,14 +243,7 @@ Base.:+(a::_QExprPure, b::_QExprPure) = _add_qexpr(qexpr(a), qexpr(b))
 Base.:-(a::_QExprPure, b::_QExprPure) = _add_qexpr(qexpr(a), _neg_qexpr(qexpr(b)))
 Base.:*(a::_QExprPure, b::_QExprPure) = _mul_qexpr(qexpr(a), qexpr(b))
 
-for Other in (
-    Number,
-    Coeff,
-    SymbolicUtils.BasicSymbolic,
-    AbstractTensor,
-    TensorExpr,
-    Field,
-)
+for Other in (Number, Coeff, SymbolicUtils.BasicSymbolic, AbstractTensor, TensorExpr, Field)
     @eval begin
         Base.:+(a::_QExprPure, b::$Other) = _add_qexpr(qexpr(a), qexpr(b))
         Base.:+(a::$Other, b::_QExprPure) = _add_qexpr(qexpr(a), qexpr(b))
@@ -776,13 +770,24 @@ function substitute(expr::_SubstitutableQExpr, rules::Pair...)::QExpr
                             is_local_coord(lhs.coord) &&
                             isempty(lhs.deriv) &&
                             isempty(lhs.indexed_derivs) &&
-                            lhs.orientation === Orientation.Unbarred &&
-                            cf.orientation === Orientation.Barred
+                            (
+                                lhs.orientation === cf.orientation || (
+                                    lhs.orientation === Orientation.Unbarred &&
+                                    cf.orientation === Orientation.Barred
+                                )
+                            )
+                            decor_orient =
+                                if lhs.orientation === Orientation.Unbarred &&
+                                    cf.orientation === Orientation.Barred
+                                    Orientation.Barred
+                                else
+                                    Orientation.Unbarred
+                                end
                             term_acc = _mul_qexpr(
                                 term_acc,
                                 _apply_atom_decorators(
                                     qexpr(rhs),
-                                    Orientation.Barred,
+                                    decor_orient,
                                     UNBRANCHED_BRANCH,
                                     cf.indices,
                                     cf.coord,
@@ -961,6 +966,29 @@ function shift(
     return split_action(shift(a.S_bg + a.S_lin + a.S0 + a.S_int, rules...))
 end
 
+function simplify(a::Action)::Action
+    return Action(
+        a.contour, simplify(a.S_bg), simplify(a.S_lin), simplify(a.S0), simplify(a.S_int)
+    )
+end
+
+function contract_tensors(a::Action; kwargs...)::Action
+    return Action(
+        a.contour,
+        contract_tensors(a.S_bg; kwargs...),
+        contract_tensors(a.S_lin; kwargs...),
+        contract_tensors(a.S0; kwargs...),
+        contract_tensors(a.S_int; kwargs...),
+    )
+end
+
+coeff(a::Action, key) = coeff(a.S_bg + a.S_lin + a.S0 + a.S_int, key)
+Base.diff(a::Action, target) = diff(a.S_bg + a.S_lin + a.S0 + a.S_int, target)
+differentiate(a::Action, target) = diff(a, target)
+function rewrite(a::Action, rule)::Action
+    return split_action(rewrite(a.S_bg + a.S_lin + a.S0 + a.S_int, rule))
+end
+
 sector(expr::QExpr, degree::Int)::QExpr = fluctuation_sector(expr, degree)
 function sector(a::Action, degree::Int)::QExpr
     return fluctuation_sector(a.S_bg + a.S_lin + a.S0 + a.S_int, degree)
@@ -974,6 +1002,14 @@ function Base.isequal(a::Action, b::Action)
            isequal(a.S_int, b.S_int)
 end
 Base.:(==)(a::Action, b::Action) = isequal(a, b)
+function Base.hash(a::Action, h::UInt)
+    h = hash(Action, h)
+    h = hash(a.contour, h)
+    h = hash(a.S_bg, h)
+    h = hash(a.S_lin, h)
+    h = hash(a.S0, h)
+    return hash(a.S_int, h)
+end
 
 function Base.show(io::IO, a::Action)
     write(
@@ -1001,27 +1037,51 @@ end
 
 function Base.diff(expr::QExpr, target::CFieldAtom)::QExpr
     raw = Pair{FieldMonomial,WeightExpr}[]
+    unindexed_target = isempty(target.indices)
     for (mono, w) in expr.terms
         w_raw = Pair{FactorKey,Coeff}[]
         for (fk, c) in w.terms
-            cnt = count(cf -> isequal(cf, target), fk.cfields)
-            cnt == 0 && continue
-            rem = CFieldAtom[]
-            removed = false
-            for cf in fk.cfields
-                if !removed && isequal(cf, target)
-                    removed = true
+            for (ci, cf) in enumerate(fk.cfields)
+                exact_match = isequal(cf, target)
+                indexed_match =
+                    !exact_match &&
+                    unindexed_target &&
+                    !isempty(cf.indices) &&
+                    isequal(cf.family, target.family) &&
+                    cf.orientation === target.orientation &&
+                    isequal(cf.branch, target.branch) &&
+                    isequal(cf.coord, target.coord) &&
+                    isequal(cf.deriv, target.deriv) &&
+                    isequal(cf.indexed_derivs, target.indexed_derivs)
+                (exact_match || indexed_match) || continue
+                rem = CFieldAtom[fk.cfields[j] for j in eachindex(fk.cfields) if j != ci]
+                if indexed_match
+                    n_idx = length(cf.indices)
+                    ext_idxs = SymIndex[
+                        SymIndex(
+                            n_idx == 1 ? :e1 : Symbol(:e1_, r),
+                            cf.indices[r].space,
+                            EXTERNAL_COPY_ID,
+                        ) for r in 1:n_idx
+                    ]
+                    new_ts = copy(fk.tensors)
+                    for r in 1:n_idx
+                        push!(new_ts, to_tensor_atom(Delta(cf.indices[r], ext_idxs[r])))
+                    end
+                    sort!(new_ts)
+                    nfk = FactorKey(rem, fk.kernels, new_ts, fk.mom_monomial)
+                    push!(w_raw, nfk => c)
                 else
-                    push!(rem, cf)
+                    nfk = FactorKey(rem, fk.kernels, fk.tensors, fk.mom_monomial)
+                    push!(w_raw, nfk => c)
                 end
             end
-            nfk = FactorKey(rem, fk.kernels, fk.tensors, fk.mom_monomial)
-            push!(w_raw, nfk => (c * cnt))
         end
         nw = WeightExpr(w_raw)
         iszero(nw) || push!(raw, mono => nw)
     end
-    return QExpr(raw, expr.contour)
+    res = QExpr(raw, expr.contour)
+    return unindexed_target ? contract_tensors(res) : res
 end
 
 function Base.diff(expr::QExpr, target::FieldAtom)::QExpr
@@ -1072,7 +1132,7 @@ differentiate(expr::QExpr, target) = diff(expr, target)
 const δ = differentiate
 
 """
-    one_point_eom(S_shifted::QExpr, φ::CFieldFamily)
+    one_point_eom(S_shifted::Union{QExpr,Action}, φ::Union{CFieldFamily,CFieldAtom})
 
 Extract the tree-level Gross-Pitaevskii / one-point equation of motion by varying
 `S_shifted` with respect to `bar(φ[Quantum])` and setting `φ[Quantum] => 0` and all
@@ -1081,7 +1141,24 @@ fluctuation fields to zero.
 function one_point_eom(S_shifted::QExpr, φ::CFieldFamily)::QExpr
     tree = fluctuation_sector(S_shifted, 0)
     varied = diff(tree, bar(φ[Quantum]))
+    if iszero(varied)
+        varied = diff(tree, φ[Quantum])
+    end
     return substitute(varied, φ[Quantum] => 0, bar(φ[Quantum]) => 0)
+end
+
+function one_point_eom(S_shifted::QExpr, φ::CFieldAtom)::QExpr
+    tree = fluctuation_sector(S_shifted, 0)
+    q_target = is_unbranched(φ.branch) ? bar(φ.family[Quantum]) : bar(φ)
+    varied = diff(tree, q_target)
+    if iszero(varied) && is_unbranched(φ.branch)
+        varied = diff(tree, φ.family[Quantum])
+    end
+    return substitute(varied, φ.family[Quantum] => 0, bar(φ.family[Quantum]) => 0)
+end
+
+function one_point_eom(A::Action, φ::Union{CFieldFamily,CFieldAtom})::QExpr
+    return one_point_eom(A.S_bg, φ)
 end
 
 #########################
@@ -1111,29 +1188,9 @@ function TermInterface.iscall(e::QExpr)::Bool
     return false
 end
 
-function TermInterface.operation(e::QExpr)
-    length(e) > 1 && return (+)
-    mono, w = e.terms[1]
-    fk, c = w.terms[1]
-    n_factors =
-        (isone(c) ? 0 : 1) +
-        length(fk.cfields) +
-        length(fk.kernels) +
-        length(fk.tensors) +
-        length(mono.fields)
-    if n_factors == 1
-        if length(mono.fields) == 1 && TermInterface.iscall(mono.fields[1])
-            return TermInterface.operation(mono.fields[1])
-        elseif length(fk.tensors) == 1 && TermInterface.iscall(fk.tensors[1])
-            return TermInterface.operation(fk.tensors[1])
-        end
-    end
-    return (*)
-end
-
-function TermInterface.arguments(e::QExpr)
+function TermInterface.arguments(e::QExpr)::Vector{Any}
     if length(e) > 1
-        out = QExpr[]
+        out = Any[]
         for (mono, w) in e.terms
             for (fk, c) in w.terms
                 push!(
@@ -1156,9 +1213,9 @@ function TermInterface.arguments(e::QExpr)
         length(mono.fields)
     if n_factors == 1
         if length(mono.fields) == 1 && TermInterface.iscall(mono.fields[1])
-            return TermInterface.arguments(mono.fields[1])
+            return Any[x for x in TermInterface.arguments(mono.fields[1])]
         elseif length(fk.tensors) == 1 && TermInterface.iscall(fk.tensors[1])
-            return TermInterface.arguments(fk.tensors[1])
+            return Any[x for x in TermInterface.arguments(fk.tensors[1])]
         end
     end
     out = Any[]
@@ -1216,7 +1273,9 @@ function _postwalk_rewrite(x, rule)
         end
         if changed
             meta = x isa QExpr ? x.contour : nothing
-            x = TermInterface.maketerm(typeof(x), TermInterface.operation(x), new_args, meta)
+            x = TermInterface.maketerm(
+                typeof(x), TermInterface.operation(x), new_args, meta
+            )
         end
     end
     y = rule(x)
@@ -1229,8 +1288,13 @@ end
 Apply a `SymbolicUtils.@rule` (or any callable returning a replacement or `nothing`) in
 bottom-up postorder across a `QExpr`, `WeightExpr`, or legacy `QField` via `TermInterface` v2.
 """
-function rewrite(expr::Union{QExpr,WeightExpr}, rule)
-    return _postwalk_rewrite(expr, rule)
+function rewrite(expr::QExpr, rule)::QExpr
+    res = _postwalk_rewrite(expr, rule)
+    return res isa QExpr ? res : qexpr(res)
+end
+function rewrite(expr::WeightExpr, rule)::WeightExpr
+    res = _postwalk_rewrite(expr, rule)
+    return res isa WeightExpr ? res : WeightExpr(res)
 end
 rewrite(expr::QField, rule) = rewrite(qexpr(expr), rule)
 

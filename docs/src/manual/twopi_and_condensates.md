@@ -33,6 +33,8 @@ S = keldysh_action(-(g // 2) * bar(ϕ)^2 * ϕ^2)
 ```@docs
 twopi_action
 bethe_salpeter
+NambuSelfEnergy
+nambu_self_energy
 δ
 G
 F

@@ -76,10 +76,7 @@ eom
 # self-energy:
 
 S_beliaev = substitute(
-    sector(S_shifted, 3),
-    φ[Quantum] => 0,
-    φ[Classical] => 1,
-    bar(φ[Classical]) => 1,
+    sector(S_shifted, 3), φ[Quantum] => 0, φ[Classical] => 1, bar(φ[Classical]) => 1
 )
 Γ2_beliaev = twopi_action(S_beliaev, 2; anomalous=true)
 self_energy(Γ2_beliaev, G(ψ))

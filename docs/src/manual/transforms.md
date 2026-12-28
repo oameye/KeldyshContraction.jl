@@ -31,6 +31,7 @@ length(Σ1_w0)
 ```@docs
 fourier_transform
 wigner_transform
+WignerRep
 ward_reduce
 ```
 

@@ -384,7 +384,11 @@ Built-in contours: [`KeldyshContour`](@ref) and [`KonstantinovPerelContour`](@re
 """
 abstract type AbstractContour end
 
-"""Two-branch real-time Schwinger-Keldysh contour (`t_0 -> -∞`, no vertical Matsubara track)."""
+"""
+    KeldyshContour()
+
+Two-branch real-time Schwinger-Keldysh contour (`t_0 -> -∞`, no vertical Matsubara track).
+"""
 struct KeldyshContour <: AbstractContour end
 
 """
@@ -440,15 +444,28 @@ function contour_order(c::AbstractContour, b1::BranchId, b2::BranchId)::Int
     return i1 < i2 ? -1 : 1
 end
 
-# 4. is_imaginary(c, b)
+"""
+    is_imaginary(c::AbstractContour, b::BranchId) -> Bool
+
+Return `true` if contour branch `b` lies on the imaginary-time (Matsubara) segment of `c`.
+"""
 is_imaginary(::AbstractContour, b::BranchId)::Bool = is_imaginary_branch(b)
 
-# 5. default_basis(c)
+"""
+    default_basis(c::AbstractContour) -> AbstractContourBasis
+
+Return the default rotation basis associated with contour `c`.
+"""
 default_basis(::AbstractContour) = DefaultBasis()
 default_basis(::KeldyshContour) = DefaultBasis()
 default_basis(::KonstantinovPerelContour) = DefaultBasis()
 
-# 6. block_components(c)
+"""
+    block_components(c::AbstractContour) -> Tuple{Vararg{Symbol}}
+
+Return the tuple of Keldysh/Matsubara component names stored in a [`ContourBlock`](@ref)
+for contour `c`.
+"""
 block_components(::KeldyshContour) = (:retarded, :advanced, :lesser, :greater)
 function block_components(::KonstantinovPerelContour)
     return (
@@ -473,10 +490,21 @@ struct ContourMeta
     n_folds::Int16
     has_imaginary::Bool
     norm::BasisNormalization
+    contour_β::Float64
+end
+
+function ContourMeta(
+    contour_tag::Symbol,
+    basis_tag::Symbol,
+    n_folds::Int16,
+    has_imaginary::Bool,
+    norm::BasisNormalization,
+)
+    return ContourMeta(contour_tag, basis_tag, n_folds, has_imaginary, norm, 0.0)
 end
 
 const DEFAULT_CONTOUR_META = ContourMeta(
-    :KeldyshContour, :DefaultBasis, Int16(1), false, UNIT_BASIS_NORMALIZATION
+    :KeldyshContour, :DefaultBasis, Int16(1), false, UNIT_BASIS_NORMALIZATION, 0.0
 )
 
 function contour_meta(
@@ -493,7 +521,8 @@ function contour_meta(
         is_imaginary(c, b) && (has_im = true)
     end
     norm = basis_normalization(c, basis; is_fermion, is_real)
-    return ContourMeta(nameof(typeof(c)), basis_tag(basis), max_fold, has_im, norm)
+    β_val = c isa KonstantinovPerelContour ? float(c.β) : 0.0
+    return ContourMeta(nameof(typeof(c)), basis_tag(basis), max_fold, has_im, norm, β_val)
 end
 
 Base.isequal(a::ContourMeta, b::ContourMeta)::Bool =
@@ -501,15 +530,20 @@ Base.isequal(a::ContourMeta, b::ContourMeta)::Bool =
     a.basis_tag === b.basis_tag &&
     a.n_folds == b.n_folds &&
     a.has_imaginary == b.has_imaginary &&
-    isequal(a.norm, b.norm)
+    isequal(a.norm, b.norm) &&
+    isequal(a.contour_β, b.contour_β)
 Base.:(==)(a::ContourMeta, b::ContourMeta) = isequal(a, b)
 function Base.hash(m::ContourMeta, h::UInt)
     return hash(
         ContourMeta,
         hash(
-            m.norm,
+            m.contour_β,
             hash(
-                m.has_imaginary, hash(m.n_folds, hash(m.basis_tag, hash(m.contour_tag, h)))
+                m.norm,
+                hash(
+                    m.has_imaginary,
+                    hash(m.n_folds, hash(m.basis_tag, hash(m.contour_tag, h))),
+                ),
             ),
         ),
     )

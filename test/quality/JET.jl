@@ -16,19 +16,32 @@ function cas_contour_workload()
     return KC.langreth_convolution_slice(G_f, G_f, grid, 6; order=4)
 end
 
-function cas_qexpr_workload()
-    @qfields ψ::Boson
-    @params g::Real
-    S = keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2)
-    return change_basis(S, AsymmetricRAK())
-end
-
-function cas_self_energy_workload()
+const _JET_PLAN = let
     @qfields ϕ::RealBoson
     @params λ::Real
     S = keldysh_action(-(λ / 24) * ϕ^4)
     Σ = self_energy(S, 1)
-    return matrix(Σ)
+    gf = (comp, fam, p) -> ComplexF64(1.0 / (p[1]^2 + 1.0))
+    compile(Σ; G=gf, component=:R)
+end
+
+function cas_compiled_plan_workload()
+    return _JET_PLAN([0.1], [0.2, 1.0])
+end
+
+const _JET_COLLISION, _JET_COLLISION_U, _JET_COLLISION_P = let
+    @qfields ψ::Boson
+    @params g::Real
+    S = keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2)
+    C = collision_kernel(S, 2)
+    grid = KC.MomentumGrid(collect(range(-2.0, 2.0; length=7)))
+    cc = compile(C; grid=grid, dispersion=k -> k^2, params=(g=0.5,), width=0.2)
+    u = [1.0 / (exp(k[1]^2 + 0.5) - 1.0) for k in grid.points]
+    (cc, u, (g=0.5,))
+end
+
+function cas_compiled_collision_workload()
+    return _JET_COLLISION(_JET_COLLISION_U, _JET_COLLISION_P)
 end
 
 @static if isempty(VERSION.prerelease)
@@ -44,5 +57,13 @@ end
 
     @testset "JET ContourGrid & Gregory workload" begin
         JET.@test_opt target_modules = (KeldyshContraction,) cas_contour_workload()
+    end
+
+    @testset "JET CompiledPlan hot-loop workload" begin
+        JET.@test_opt target_modules = (KeldyshContraction,) cas_compiled_plan_workload()
+    end
+
+    @testset "JET CompiledCollision hot-loop workload" begin
+        JET.@test_opt target_modules = (KeldyshContraction,) cas_compiled_collision_workload()
     end
 end

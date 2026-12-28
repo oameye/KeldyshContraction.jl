@@ -5,7 +5,12 @@
 # description of the compiler pass that produced it.
 
 function _show_stage_plain(io::IO, label::AbstractString, x)
-    print(io, label, " (order=", order(x), ", statistics=", statistics(x), ", parameter=")
+    st = if applicable(target_family, x)
+        is_bosonic(target_family(x)) ? :Boson : :Fermion
+    else
+        nameof(statistics(x))
+    end
+    print(io, label, " (order=", order(x), ", statistics=", st, ", parameter=")
     show(io, parameters(x))
     print(io, ")")
     return nothing
@@ -58,7 +63,7 @@ function write_latex_number(io::IO, x::Complex)
 end
 
 function write_latex_symbol(io::IO, symbol::Symbol)
-    write(io, get(_GREEK_LATEX, symbol, string(symbol)))
+    write(io, _emit_symbol(LatexMath(), symbol))
     return nothing
 end
 
@@ -508,6 +513,20 @@ end
 function Base.show(io::IO, ::MIME"text/plain", collision::SpectralDispersiveCollision)
     _show_stage_plain(io, "Spectral/dispersive collision", collision)
     write(io, "\n  I_coll(k) = ", _spectral_dispersive_string(collision, false))
+    return nothing
+end
+
+function Base.show(io::IO, C::CollisionKernel)
+    print(
+        io,
+        "CollisionKernel(order=",
+        order(C),
+        ", target=",
+        name(target_family(C)),
+        ", sectors=",
+        length(C),
+        ")",
+    )
     return nothing
 end
 

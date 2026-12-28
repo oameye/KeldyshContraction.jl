@@ -31,7 +31,7 @@ using KeldyshContraction: FundamentalSpace
 # rotation for ``\varphi`` and keeps exact ``\sqrt{2}`` and ``\sqrt{N}`` factors throughout:
 
 @dims N
-@indices σ :: FundamentalSpace(N)
+@indices σ::FundamentalSpace(N)
 @params g
 @qfields ψ::Fermion φ::RealBoson
 
@@ -51,20 +51,14 @@ S_yuk = keldysh_action(-(g / sqrt(N)) * φ * bar(ψ[σ]) * ψ[σ])
 # ``\mathcal{O}(N^0)`` with the fermionic loop minus sign:
 
 Π_φ = self_energy(Γ2, G(φ))
-(
-    phonon_diagrams=length(Π_φ),
-    sample_weight=first(values(Π_φ.terms)),
-)
+(phonon_diagrams=length(Π_φ), sample_weight=first(values(Π_φ.terms)))
 
 # Differentiating the exact same vacuum functional with respect to the electron propagator
 # ``G(\psi)`` opens the fermion loop, leaving the Migdal electron self-energy ``\Sigma_\psi``
 # suppressed at ``\mathcal{O}(N^{-1})``:
 
 Σ_ψ = self_energy(Γ2, G(ψ))
-(
-    electron_diagrams=length(Σ_ψ),
-    sample_weight=first(values(Σ_ψ.terms)),
-)
+(electron_diagrams=length(Σ_ψ), sample_weight=first(values(Σ_ψ.terms)))
 
 # Notice the two central physical signatures emerging automatically from the single vacuum
 # functional `Γ2`:

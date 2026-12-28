@@ -167,12 +167,24 @@ function _canonicalize_edge_direction(e::PropagatorEdge)::PropagatorEdge
         if !isequal(e.src_field, e.dst_field)
             if isless(e.dst_field, e.src_field)
                 return PropagatorEdge(
-                    e.dst_site, e.src_site, e.dst_field, e.src_field, e.spec, e.edge_id
+                    e.dst_site,
+                    e.src_site,
+                    e.dst_field,
+                    e.src_field,
+                    e.spec,
+                    e.edge_id,
+                    e.index_spaces,
                 )
             end
         elseif e.dst_site < e.src_site
             return PropagatorEdge(
-                e.dst_site, e.src_site, e.dst_field, e.src_field, e.spec, e.edge_id
+                e.dst_site,
+                e.src_site,
+                e.dst_field,
+                e.src_field,
+                e.spec,
+                e.edge_id,
+                e.index_spaces,
             )
         end
     elseif e.src_field.family.self_conjugate &&
@@ -192,7 +204,13 @@ function _canonicalize_edge_direction(e::PropagatorEdge)::PropagatorEdge
             e.spec.is_static,
         )
         return PropagatorEdge(
-            e.dst_site, e.src_site, e.dst_field, e.src_field, rspec, e.edge_id
+            e.dst_site,
+            e.src_site,
+            e.dst_field,
+            e.src_field,
+            rspec,
+            e.edge_id,
+            e.index_spaces,
         )
     end
     return e
@@ -219,6 +237,7 @@ function _apply_site_perm(
             e.dst_field,
             e.spec,
             UInt16(0),
+            e.index_spaces,
         )
         new_edges[i] = _canonicalize_edge_direction(ne)
     end
@@ -227,7 +246,13 @@ function _apply_site_perm(
     for i in eachindex(new_edges)
         e = new_edges[i]
         new_edges[i] = PropagatorEdge(
-            e.src_site, e.dst_site, e.src_field, e.dst_field, e.spec, UInt16(i)
+            e.src_site,
+            e.dst_site,
+            e.src_field,
+            e.dst_field,
+            e.spec,
+            UInt16(i),
+            e.index_spaces,
         )
     end
     topo = Int[]
@@ -319,7 +344,8 @@ function _canonicalize_graph_with_perm(
         vcolors[s] = searchsortedfirst(uniq_site_sigs, site_sigs[s])
     end
     @inbounds for i in 1:n_edges
-        vcolors[n_sites + i] = n_site_colors + searchsortedfirst(uniq_edge_keys, edge_keys[i])
+        vcolors[n_sites + i] =
+            n_site_colors + searchsortedfirst(uniq_edge_keys, edge_keys[i])
     end
 
     g_edges = Pair{Int,Int}[]
@@ -409,7 +435,11 @@ end
 
 @inline function _signed_cfield_charge(cf::CFieldAtom)::Int
     cf.family.real && return 0
-    return cf.orientation === Orientation.Unbarred ? Int(cf.family.charge) : -Int(cf.family.charge)
+    return if cf.orientation === Orientation.Unbarred
+        Int(cf.family.charge)
+    else
+        -Int(cf.family.charge)
+    end
 end
 
 function _extract_vertex_templates(
@@ -595,7 +625,7 @@ function _parse_external_op(op, leg_id::Int, copy_id::Int)::Vector{_ExternalOpSi
             end
         end
         return out
-    elseif op isa QField
+    elseif op isa Union{QField,FieldFamily}
         return _parse_external_op(qexpr(op), leg_id, copy_id)
     else
         throw(
@@ -706,10 +736,7 @@ end
 end
 
 function _pair_causal_arc(
-    la::_WickLeg,
-    lb::_WickLeg,
-    spec::PropagatorLineSpec,
-    eq_class::Vector{Int},
+    la::_WickLeg, lb::_WickLeg, spec::PropagatorLineSpec, eq_class::Vector{Int}
 )::Tuple{Int,Int,Bool}
     # Returns (cu, cv, is_ok):
     # - is_ok == false means equal-time causal violation (prune immediately)
@@ -899,7 +926,9 @@ function _contract_site_tensors(
     te = TensorExpr(Pair{Vector{TensorAtom},DimPoly}[all_ts => one(DimPoly)])
     contracted = contract_tensors(te)
     # Build IndexSkeleton recording the non-trivial matrix chain
-    vts = TensorAtom[t for t in vertex_tensors if t.species !== :delta]
+    vts = TensorAtom[
+        t for t in vertex_tensors if t.species !== :Delta && t.species !== :delta
+    ]
     ets = TensorAtom[t for t in edge_tensors if t.species === :edge_prop]
     # Free indices are those with copy_id == EXTERNAL_COPY_ID
     free_idxs = SymIndex[]
@@ -922,7 +951,7 @@ function _resolve_contour_and_basis(S::QExpr, contour_kw, basis_kw)
     c = if contour_kw !== nothing
         contour_kw
     elseif S.contour.contour_tag === :KonstantinovPerelContour
-        KonstantinovPerelContour(1.0)
+        KonstantinovPerelContour(S.contour.contour_β > 0 ? S.contour.contour_β : 1.0)
     else
         KeldyshContour()
     end
@@ -1314,7 +1343,15 @@ function _accumulate_order_correlator!(
                     end
                     orient_sign *= sgn
                     eid = UInt16(length(fixed_edges) + k)
-                    push!(edges_vec, PropagatorEdge(src, dst, sf, df, spec, eid))
+                    espaces = if isempty(si)
+                        EMPTY_SYM_INDICES
+                    else
+                        SymIndex[
+                            SymIndex(Symbol(:_s, r), si[r].space, UInt16(0)) for
+                            r in eachindex(si)
+                        ]
+                    end
+                    push!(edges_vec, PropagatorEdge(src, dst, sf, df, spec, eid, espaces))
                     et = edge_index_tensor(propagators, sf, df, si, di, eid)
                     append!(edge_tensors, et)
                 end
@@ -1419,207 +1456,316 @@ function _accumulate_amputated!(
     eq_class = _equal_time_classes(n_sites, fixed_edges)
     prune_causal = physical && n_sites <= 128
 
-    function _assign_ext(k::Int, ext_mult::Int)
-        if k > n_ext
-            # Collect remaining bulk legs to contract internally
-            rem_legs = _WickLeg[]
-            sizehint!(rem_legs, n_bulk - n_ext)
-            for b in 1:n_bulk
-                used_bulk[b] || push!(rem_legs, bulk_legs[b])
+    _accumulate_amputated_rec!(
+        1,
+        1,
+        acc,
+        ext_ops,
+        bulk_legs,
+        fixed_edges,
+        O,
+        n_sites,
+        base_coeff,
+        all_cfields,
+        all_kernels,
+        all_mom,
+        all_tensors,
+        connected,
+        onepi,
+        twopi,
+        skeleton,
+        physical,
+        propagators,
+        contour,
+        basis,
+        edge_role,
+        role_flag,
+        n_ext,
+        n_bulk,
+        n_int_pairs,
+        cand_lists,
+        chosen_ext,
+        used_bulk,
+        bulk_slot_groups,
+        eq_class,
+        prune_causal,
+    )
+    return nothing
+end
+
+function _accumulate_amputated_rec!(
+    k::Int,
+    ext_mult::Int,
+    acc::Dict{DiagramKey{CoordinateRep},WeightExpr},
+    ext_ops::Vector{_ExternalOpSite},
+    bulk_legs::Vector{_WickLeg},
+    fixed_edges::Vector{PropagatorEdge},
+    O::Int,
+    n_sites::Int,
+    base_coeff::Coeff,
+    all_cfields::Vector{CFieldAtom},
+    all_kernels::Vector{KernelAtom},
+    all_mom::MomentumMonomial,
+    all_tensors::Vector{TensorAtom},
+    connected::Bool,
+    onepi::Bool,
+    twopi::Bool,
+    skeleton::Bool,
+    physical::Bool,
+    propagators::AbstractPropagatorRule,
+    contour::AbstractContour,
+    basis::AbstractContourBasis,
+    edge_role::LineRole.T,
+    role_flag::UInt8,
+    n_ext::Int,
+    n_bulk::Int,
+    n_int_pairs::Int,
+    cand_lists::Vector{Vector{Int}},
+    chosen_ext::Vector{Int},
+    used_bulk::Vector{Bool},
+    bulk_slot_groups::Vector{Int},
+    eq_class::Vector{Int},
+    prune_causal::Bool,
+)
+    if k > n_ext
+        # Collect remaining bulk legs to contract internally
+        rem_legs = _WickLeg[]
+        sizehint!(rem_legs, n_bulk - n_ext)
+        for b in 1:n_bulk
+            used_bulk[b] || push!(rem_legs, bulk_legs[b])
+        end
+        # Build external graph legs + Delta contractions tying bulk slot indices to external leg indices.
+        # When the user called `self_energy(S_ON, n)` without explicit external indices,
+        # synthesize canonical external leg indices (`e1`, `e2`, ...) so internal dummy
+        # indices contract cleanly against the open external legs instead of leaking!
+        ext_graph_legs = Vector{ExternalLeg}(undef, n_ext)
+        ext_delta_tensors = TensorAtom[]
+        for m in 1:n_ext
+            bl = bulk_legs[chosen_ext[m]]
+            eo_slot = ext_ops[m].slots[1]
+            leg_idxs = if !isempty(eo_slot.indices)
+                copy(eo_slot.indices)
+            elseif !isempty(bl.indices)
+                n_bi = length(bl.indices)
+                SymIndex[
+                    SymIndex(
+                        n_bi == 1 ? Symbol(:e, m) : Symbol(:e, m, :_, r),
+                        bl.indices[r].space,
+                        EXTERNAL_COPY_ID,
+                    ) for r in 1:n_bi
+                ]
+            else
+                EMPTY_SYM_INDICES
             end
-            # Build external graph legs + Delta contractions tying bulk slot indices to external leg indices
-            ext_graph_legs = Vector{ExternalLeg}(undef, n_ext)
-            ext_delta_tensors = TensorAtom[]
-            for m in 1:n_ext
-                bl = bulk_legs[chosen_ext[m]]
-                eo_slot = ext_ops[m].slots[1]
-                ext_graph_legs[m] = ExternalLeg(
-                    UInt16(m), bl.site, bl.field, copy(eo_slot.indices)
-                )
-                if !isempty(bl.indices) && !isempty(eo_slot.indices)
-                    for r in eachindex(bl.indices)
-                        push!(
-                            ext_delta_tensors,
-                            to_tensor_atom(Delta(bl.indices[r], eo_slot.indices[r])),
-                        )
-                    end
+            ext_graph_legs[m] = ExternalLeg(UInt16(m), bl.site, bl.field, leg_idxs)
+            if !isempty(bl.indices) && !isempty(leg_idxs)
+                for r in eachindex(bl.indices)
+                    push!(
+                        ext_delta_tensors, to_tensor_atom(Delta(bl.indices[r], leg_idxs[r]))
+                    )
                 end
             end
+        end
 
-            # Compute Grassmann sign of pulling chosen_ext slots to the front in order 1..n_ext
-            ext_pull_sign = 1
-            perm_pos = Int[]
-            for m in 1:n_ext
-                b = chosen_ext[m]
-                bulk_legs[b].field.family.stats === FieldStatistics.Fermionic &&
-                    push!(perm_pos, b)
-            end
-            for b in 1:n_bulk
-                (
-                    !used_bulk[b] &&
-                    bulk_legs[b].field.family.stats === FieldStatistics.Fermionic
-                ) && push!(perm_pos, b)
-            end
-            inv_cnt = 0
-            for i in eachindex(perm_pos), j in (i + 1):length(perm_pos)
-                perm_pos[i] > perm_pos[j] && (inv_cnt += 1)
-            end
-            isodd(inv_cnt) && (ext_pull_sign = -1)
+        # Compute Grassmann sign of pulling chosen_ext slots to the front in order 1..n_ext
+        perm_pos = Int[]
+        for m in 1:n_ext
+            b = chosen_ext[m]
+            bulk_legs[b].field.family.stats === FieldStatistics.Fermionic &&
+                push!(perm_pos, b)
+        end
+        for b in 1:n_bulk
+            (
+                !used_bulk[b] &&
+                bulk_legs[b].field.family.stats === FieldStatistics.Fermionic
+            ) && push!(perm_pos, b)
+        end
+        inv_cnt = 0
+        for i in eachindex(perm_pos), j in (i + 1):length(perm_pos)
+            perm_pos[i] > perm_pos[j] && (inv_cnt += 1)
+        end
+        ext_pull_sign = isodd(inv_cnt) ? -1 : 1
 
-            # Match remaining internal legs with online causal pruning & bosonic slot collapsing
-            n_rem = length(rem_legs)
-            rem_slot_groups = _build_bosonic_slot_groups(rem_legs)
-            partners = Vector{Vector{Tuple{Int,Int,Int}}}(undef, n_rem)
-            for i in 1:n_rem
-                pi = Tuple{Int,Int,Int}[]
-                li = rem_legs[i]
-                for j in 1:n_rem
-                    i == j && continue
-                    lj = rem_legs[j]
-                    if can_contract(propagators, li.field, lj.field)
-                        f_a, f_b =
-                            if !li.field.family.self_conjugate &&
-                                li.field.orientation === Orientation.Barred &&
-                                lj.field.orientation === Orientation.Unbarred
-                                (lj.field, li.field)
-                            else
-                                (li.field, lj.field)
-                            end
-                        spec = propagator_spec(
-                            propagators, f_a, f_b, contour, basis; role=edge_role
-                        )
-                        if !physical || _is_edge_physical(spec)
-                            cu, cv, ok = _pair_causal_arc(li, lj, spec, eq_class)
-                            if !physical || ok
-                                push!(pi, (j, cu, cv))
-                            end
+        # Match remaining internal legs with online causal pruning & bosonic slot collapsing
+        n_rem = length(rem_legs)
+        rem_slot_groups = _build_bosonic_slot_groups(rem_legs)
+        partners = Vector{Vector{Tuple{Int,Int,Int}}}(undef, n_rem)
+        for i in 1:n_rem
+            pi = Tuple{Int,Int,Int}[]
+            li = rem_legs[i]
+            for j in 1:n_rem
+                i == j && continue
+                lj = rem_legs[j]
+                if can_contract(propagators, li.field, lj.field)
+                    f_a, f_b =
+                        if !li.field.family.self_conjugate &&
+                            li.field.orientation === Orientation.Barred &&
+                            lj.field.orientation === Orientation.Unbarred
+                            (lj.field, li.field)
+                        else
+                            (li.field, lj.field)
+                        end
+                    spec = propagator_spec(
+                        propagators, f_a, f_b, contour, basis; role=edge_role
+                    )
+                    if !physical || _is_edge_physical(spec)
+                        cu, cv, ok = _pair_causal_arc(li, lj, spec, eq_class)
+                        if !physical || ok
+                            push!(pi, (j, cu, cv))
                         end
                     end
                 end
-                isempty(pi) && return nothing
-                partners[i] = pi
             end
+            isempty(pi) && return nothing
+            partners[i] = pi
+        end
 
-            used_rem = fill(false, n_rem)
-            pairs = Vector{Tuple{Int,Int}}(undef, n_int_pairs)
-            adj = zeros(UInt128, n_sites)
-            if prune_causal && !_seed_fixed_causal_adj!(adj, fixed_edges)
-                return nothing
-            end
-            # Amputated phase:
-            # - SelfEnergyRole (G = G0 + G0 Σ G0): (-i) * (-1) * i^n_int = +i * i^n_int
-            # - VertexRole (i Γ^{(N)} = sum of amputated diagrams): (-i) * i^n_int
-            amp_pref =
-                role_flag == UInt8(3) ? Coeff(ComplexRationals(0, -1)) :
-                Coeff(ComplexRationals(0, 1))
-            amp_phase = amp_pref * Coeff(ComplexRationals(0, 1)^n_int_pairs)
-
-            _foreach_wick_matching_pruned!(
-                partners,
-                rem_slot_groups,
-                used_rem,
-                pairs,
-                adj,
-                prune_causal,
-                1,
-                n_int_pairs,
-                1,
-                ext_mult,
-            ) do matched, mult
-                edges_vec = copy(fixed_edges)
-                edge_tensors = copy(ext_delta_tensors)
-                orient_sign = 1
-                for (ei, (a, b)) in enumerate(matched)
-                    la, lb = rem_legs[a], rem_legs[b]
-                    src, dst, sf, df, si, di, spec, sgn = _normalize_edge_endpoints(
-                        la, lb, propagators, contour, basis, edge_role
-                    )
-                    if physical && !_is_edge_physical(spec)
-                        return nothing
-                    end
-                    orient_sign *= sgn
-                    eid = UInt16(length(fixed_edges) + ei)
-                    push!(edges_vec, PropagatorEdge(src, dst, sf, df, spec, eid))
-                    append!(
-                        edge_tensors, edge_index_tensor(propagators, sf, df, si, di, eid)
-                    )
-                end
-
-                if physical && !prune_causal && _has_causal_cycle(n_sites, edges_vec)
-                    return nothing
-                end
-                if connected && !_is_graph_connected(n_sites, edges_vec)
-                    return nothing
-                end
-                if onepi && !_is_graph_onepi(n_sites, ext_graph_legs, edges_vec)
-                    return nothing
-                end
-                if twopi && !_is_graph_twopi(n_sites, ext_graph_legs, edges_vec)
-                    return nothing
-                end
-                if skeleton &&
-                    !is_skeleton(FeynmanGraph(O, n_sites, ext_graph_legs, edges_vec))
-                    return nothing
-                end
-
-                gsign =
-                    ext_pull_sign *
-                    _matching_grassmann_sign(rem_legs, matched) *
-                    orient_sign
-                t_weight, skel = _contract_site_tensors(all_tensors, edge_tensors)
-                iszero(t_weight) && return nothing
-
-                base_fk = FactorKey(all_cfields, all_kernels, TensorAtom[], all_mom)
-                base_w = WeightExpr(base_fk, base_coeff * amp_phase * Coeff(gsign * mult))
-                full_w = base_w * t_weight
-                iszero(full_w) && return nothing
-
-                g = canonicalize_graph(O, n_sites, ext_graph_legs, edges_vec, skel)
-                dk = DiagramKey{CoordinateRep}(g)
-                if haskey(acc, dk)
-                    merged = acc[dk] + full_w
-                    if iszero(merged)
-                        delete!(acc, dk)
-                    else
-                        acc[dk] = merged
-                    end
-                else
-                    acc[dk] = full_w
-                end
-            end
+        used_rem = fill(false, n_rem)
+        pairs = Vector{Tuple{Int,Int}}(undef, n_int_pairs)
+        adj = zeros(UInt128, n_sites)
+        if prune_causal && !_seed_fixed_causal_adj!(adj, fixed_edges)
             return nothing
         end
-        clist = cand_lists[k]
-        nc = length(clist)
-        for idx in 1:nc
-            b = clist[idx]
-            used_bulk[b] && continue
-            gb = bulk_slot_groups[b]
-            seen_earlier = false
-            for prev in 1:(idx - 1)
-                bp = clist[prev]
-                if !used_bulk[bp] && bulk_slot_groups[bp] == gb
-                    seen_earlier = true
-                    break
+        # Amputated phase:
+        # - SelfEnergyRole (G = G0 + G0 Σ G0): (-i) * (-1) * i^n_int = +i * i^n_int
+        # - VertexRole (i Γ^{(N)} = sum of amputated diagrams): (-i) * i^n_int
+        amp_pref = if role_flag == UInt8(3)
+            Coeff(ComplexRationals(0, -1))
+        else
+            Coeff(ComplexRationals(0, 1))
+        end
+        amp_phase = amp_pref * Coeff(ComplexRationals(0, 1)^n_int_pairs)
+
+        _foreach_wick_matching_pruned!(
+            partners,
+            rem_slot_groups,
+            used_rem,
+            pairs,
+            adj,
+            prune_causal,
+            1,
+            n_int_pairs,
+            1,
+            ext_mult,
+        ) do matched, mult
+            edges_vec = copy(fixed_edges)
+            edge_tensors = copy(ext_delta_tensors)
+            orient_sign = 1
+            for (ei, (a, b)) in enumerate(matched)
+                la, lb = rem_legs[a], rem_legs[b]
+                src, dst, sf, df, si, di, spec, sgn = _normalize_edge_endpoints(
+                    la, lb, propagators, contour, basis, edge_role
+                )
+                if physical && !_is_edge_physical(spec)
+                    return nothing
                 end
+                orient_sign *= sgn
+                eid = UInt16(length(fixed_edges) + ei)
+                push!(edges_vec, PropagatorEdge(src, dst, sf, df, spec, eid, si))
+                append!(edge_tensors, edge_index_tensor(propagators, sf, df, si, di, eid))
             end
-            seen_earlier && continue
-            cnt = 1
-            for nxt in (idx + 1):nc
-                bn = clist[nxt]
-                if !used_bulk[bn] && bulk_slot_groups[bn] == gb
-                    cnt += 1
+
+            if physical && !prune_causal && _has_causal_cycle(n_sites, edges_vec)
+                return nothing
+            end
+            if connected && !_is_graph_connected(n_sites, edges_vec)
+                return nothing
+            end
+            if onepi && !_is_graph_onepi(n_sites, ext_graph_legs, edges_vec)
+                return nothing
+            end
+            if twopi && !_is_graph_twopi(n_sites, ext_graph_legs, edges_vec)
+                return nothing
+            end
+            if skeleton && !is_skeleton(FeynmanGraph(O, n_sites, ext_graph_legs, edges_vec))
+                return nothing
+            end
+
+            gsign =
+                ext_pull_sign * _matching_grassmann_sign(rem_legs, matched) * orient_sign
+            t_weight, skel = _contract_site_tensors(all_tensors, edge_tensors)
+            iszero(t_weight) && return nothing
+
+            base_fk = FactorKey(all_cfields, all_kernels, TensorAtom[], all_mom)
+            base_w = WeightExpr(base_fk, base_coeff * amp_phase * Coeff(gsign * mult))
+            full_w = base_w * t_weight
+            iszero(full_w) && return nothing
+
+            g = canonicalize_graph(O, n_sites, ext_graph_legs, edges_vec, skel)
+            dk = DiagramKey{CoordinateRep}(g)
+            if haskey(acc, dk)
+                merged = acc[dk] + full_w
+                if iszero(merged)
+                    delete!(acc, dk)
+                else
+                    acc[dk] = merged
                 end
+            else
+                acc[dk] = full_w
             end
-            used_bulk[b] = true
-            chosen_ext[k] = b
-            _assign_ext(k + 1, ext_mult * cnt)
-            used_bulk[b] = false
         end
         return nothing
     end
-
-    _assign_ext(1, 1)
+    clist = cand_lists[k]
+    nc = length(clist)
+    for idx in 1:nc
+        b = clist[idx]
+        used_bulk[b] && continue
+        gb = bulk_slot_groups[b]
+        seen_earlier = false
+        for prev in 1:(idx - 1)
+            bp = clist[prev]
+            if !used_bulk[bp] && bulk_slot_groups[bp] == gb
+                seen_earlier = true
+                break
+            end
+        end
+        seen_earlier && continue
+        cnt = 1
+        for nxt in (idx + 1):nc
+            bn = clist[nxt]
+            if !used_bulk[bn] && bulk_slot_groups[bn] == gb
+                cnt += 1
+            end
+        end
+        used_bulk[b] = true
+        chosen_ext[k] = b
+        _accumulate_amputated_rec!(
+            k + 1,
+            ext_mult * cnt,
+            acc,
+            ext_ops,
+            bulk_legs,
+            fixed_edges,
+            O,
+            n_sites,
+            base_coeff,
+            all_cfields,
+            all_kernels,
+            all_mom,
+            all_tensors,
+            connected,
+            onepi,
+            twopi,
+            skeleton,
+            physical,
+            propagators,
+            contour,
+            basis,
+            edge_role,
+            role_flag,
+            n_ext,
+            n_bulk,
+            n_int_pairs,
+            cand_lists,
+            chosen_ext,
+            used_bulk,
+            bulk_slot_groups,
+            eq_class,
+            prune_causal,
+        )
+        used_bulk[b] = false
+    end
     return nothing
 end
 
@@ -1640,6 +1786,16 @@ function bubble(
 )::DiagramExpr{MomentumRep,SelfEnergyRole}
     channel in (:ph, :pp) ||
         throw(ArgumentError("bubble channel must be :ph or :pp, got :$channel"))
+    if op1 isa PropagatorHandle && op2 isa PropagatorHandle
+        return bubble(
+            op1.family1,
+            op2.family1;
+            channel=channel,
+            propagators=propagators,
+            contour=contour,
+            basis=basis,
+        )
+    end
     if op1 isa FieldFamily && op2 isa FieldFamily
         # Build physical retarded density/pair bilinears ⟨O_c O_q⟩ on the rotated contour
         # (⟨O_q O_q⟩ vanishes identically by Keldysh causality!).
@@ -1712,7 +1868,7 @@ end
 
 function _contour_from_meta(cm::ContourMeta)::AbstractContour
     if cm.contour_tag === :KonstantinovPerelContour
-        return KonstantinovPerelContour(1.0)
+        return KonstantinovPerelContour(cm.contour_β > 0 ? cm.contour_β : 1.0)
     else
         return KeldyshContour()
     end
@@ -1750,12 +1906,16 @@ function _branch_to_basis_idx(b::BranchId)::Int
     elseif b.kind === BranchKind.Contour
         return b.slot > 0 ? 1 : 2
     end
-    throw(
-        ArgumentError("change_basis on DiagramExpr requires Contour or Rotated branch, got $b")
+    return throw(
+        ArgumentError(
+            "change_basis on DiagramExpr requires Contour or Rotated branch, got $b"
+        ),
     )
 end
 
-function _basis_idx_to_branch(idx::Int, fold::Int16, dst_basis::AbstractContourBasis)::BranchId
+function _basis_idx_to_branch(
+    idx::Int, fold::Int16, dst_basis::AbstractContourBasis
+)::BranchId
     if dst_basis isa ContourPM
         return BranchId(BranchKind.Contour, fold, idx == 1 ? Int8(1) : Int8(-1))
     end
@@ -1882,7 +2042,9 @@ function change_basis(
                     e.dst_field.deriv,
                     e.dst_field.indexed_derivs,
                 )
-                comp, causal, is_sym = _classify_keldysh_component(nsf, ndf, c_obj, dst_basis)
+                comp, causal, is_sym = _classify_keldysh_component(
+                    nsf, ndf, c_obj, dst_basis
+                )
                 nspec = PropagatorLineSpec(
                     e.spec.name,
                     e.spec.role,
@@ -1898,7 +2060,15 @@ function change_basis(
                 push!(
                     eopts,
                     (
-                        PropagatorEdge(e.src_site, e.dst_site, nsf, ndf, nspec, e.edge_id),
+                        PropagatorEdge(
+                            e.src_site,
+                            e.dst_site,
+                            nsf,
+                            ndf,
+                            nspec,
+                            e.edge_id,
+                            e.index_spaces,
+                        ),
                         c12,
                     ),
                 )
@@ -1908,6 +2078,7 @@ function change_basis(
 
         leg_iter = n_legs == 0 ? [()] : Iterators.product(leg_choices...)
         edge_iter = n_edges == 0 ? [()] : Iterators.product(edge_choices...)
+        prune_rotated_physical = d.is_physical && !(dst_basis isa ContourPM)
         for lc in leg_iter
             c_leg = one(Coeff)
             new_legs = Vector{ExternalLeg}(undef, n_legs)
@@ -1926,6 +2097,22 @@ function change_basis(
                 new_legs[li] = ExternalLeg(ol.leg_id, ol.site, nf, ol.indices)
             end
             iszero(c_leg) && continue
+            if prune_rotated_physical &&
+                Role <: SelfEnergyRole &&
+                n_legs == 2 &&
+                _two_point_component(
+                    FeynmanGraph(
+                        Int(g.n_vertices),
+                        Int(g.n_sites),
+                        new_legs,
+                        PropagatorEdge[],
+                        EMPTY_INDEX_SKELETON,
+                        Int[],
+                    ),
+                    SelfEnergyRole,
+                ) === :formal
+                continue
+            end
             for ec in edge_iter
                 c_edge = one(Coeff)
                 new_edges = Vector{PropagatorEdge}(undef, n_edges)
@@ -1936,6 +2123,9 @@ function change_basis(
                 end
                 c_tot = c_leg * c_edge
                 iszero(c_tot) && continue
+                if prune_rotated_physical && _has_causal_cycle(Int(g.n_sites), new_edges)
+                    continue
+                end
                 ng = canonicalize_graph(
                     Int(g.n_vertices), Int(g.n_sites), new_legs, new_edges, g.skeleton
                 )

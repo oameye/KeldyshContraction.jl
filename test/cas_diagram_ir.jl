@@ -177,10 +177,7 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
         # 3-point amputated vertex with background condensate A_ext
         S_3pt = keldysh_action(-g_k * (A_ext * bar(b)^2 * b + conj(A_ext) * bar(b) * b^2))
         V3 = effective_vertex(
-            S_3pt,
-            (bar(b[Quantum]), b[Classical], b[Classical]),
-            1;
-            check_charge=false,
+            S_3pt, (bar(b[Quantum]), b[Classical], b[Classical]), 1; check_charge=false
         )
         @test V3 isa KC.DiagramExpr{KC.MomentumRep,KC.VertexRole}
         @test !isempty(V3)

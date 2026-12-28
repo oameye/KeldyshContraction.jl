@@ -39,7 +39,13 @@ effective_vertex
 bubble
 AbstractPropagatorRule
 PropagatorRule
+can_contract
 propagator_spec
+edge_index_tensor
+FieldSpec
+PropagatorLineSpec
+LineRole
+CausalDirection
 ```
 
 ## Dyson resummation, skeleton expansion, and rendering
