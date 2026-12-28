@@ -266,6 +266,16 @@ basis_tag(::MajoranaRAK)::Symbol = :MajoranaRAK
 basis_tag(::ContourPM)::Symbol = :ContourPM
 basis_tag(b::AbstractContourBasis)::Symbol = nameof(typeof(b))
 
+function basis_from_tag(tag::Symbol)::AbstractContourBasis
+    tag === :DefaultBasis && return DefaultBasis()
+    tag === :SymmetricRAK && return SymmetricRAK()
+    tag === :AsymmetricRAK && return AsymmetricRAK()
+    tag === :LarkinOvchinnikov && return LarkinOvchinnikov()
+    tag === :MajoranaRAK && return MajoranaRAK()
+    tag === :ContourPM && return ContourPM()
+    return DefaultBasis()
+end
+
 # Convention:
 # Vector order for Rotated slots is ALWAYS [slot=1, slot=2]:
 # - For Boson: slot=1 is Quantum (q), slot=2 is Classical (c)

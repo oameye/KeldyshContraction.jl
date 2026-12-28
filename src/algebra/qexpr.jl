@@ -1222,6 +1222,26 @@ function TermInterface.iscall(e::QExpr)::Bool
     return false
 end
 
+function TermInterface.operation(e::QExpr)
+    length(e) > 1 && return (+)
+    mono, w = e.terms[1]
+    fk, c = w.terms[1]
+    n_factors =
+        (isone(c) ? 0 : 1) +
+        length(fk.cfields) +
+        length(fk.kernels) +
+        length(fk.tensors) +
+        length(mono.fields)
+    if n_factors == 1
+        if length(mono.fields) == 1 && TermInterface.iscall(mono.fields[1])
+            return TermInterface.operation(mono.fields[1])
+        elseif length(fk.tensors) == 1 && TermInterface.iscall(fk.tensors[1])
+            return TermInterface.operation(fk.tensors[1])
+        end
+    end
+    return (*)
+end
+
 function TermInterface.arguments(e::QExpr)::Vector{Any}
     if length(e) > 1
         out = Any[]

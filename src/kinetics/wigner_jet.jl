@@ -819,7 +819,7 @@ end
 function Base.:^(a::WignerJet, n::Integer)
     n < 0 && return inv(a)^(-n)
     # Promote to the product type (`one(a) * a`) so n == 0, n == 1, and n >= 2 all
-    # share one concrete WignerJet return type (type-stable under DispatchDoctor!).
+    # share one concrete WignerJet return type.
     acc = one(a) * one(a)
     n == 0 && return acc
     base = one(a) * a

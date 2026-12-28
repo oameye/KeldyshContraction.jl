@@ -14,6 +14,59 @@ function evaluate(d::DiagramExpr{CoordinateRep}, args...; kwargs...)
     )
 end
 
+"""
+    evaluate(d::DiagramExpr{MomentumRep}, momenta; G, params=NamedTuple())
+    evaluate(d::DiagramExpr{WignerRep{O}}, momenta; G, params=NamedTuple())
+
+Evaluate a momentum-space or Wigner-space [`DiagramExpr`](@ref) at numeric `momenta` using
+explicit propagator evaluators `G`.
+
+Pass `G` as a callable `(comp::Symbol, family, p) -> val` or a `NamedTuple`
+`(R=..., A=..., K=...)`. For `WignerRep{1}` and `WignerRep{2}`, passing a
+[`WignerJet`](@ref)-returning evaluator performs genuine [`moyal_star`](@ref) gradient
+expansion across site-separated edges. Calling `evaluate(d, momenta)` without `G=...` throws
+`ArgumentError`; for repeated quadrature or AD, use [`compile`](@ref).
+"""
+function evaluate(d::DiagramExpr{MomentumRep}, momenta; G=nothing, params=NamedTuple())
+    G === nothing && throw(
+        ArgumentError(
+            "evaluate(::DiagramExpr, momenta) requires explicit propagator functions via keyword `G=...` (or use `compile(Σ; G=...)`)",
+        ),
+    )
+    plan = compile(d; G=G, component=:all)
+    n_ext = length(plan.ext_vars)
+    n_loop = length(plan.loop_vars)
+    length(momenta) == n_ext + n_loop || throw(
+        DimensionMismatch(
+            "expected $(n_ext + n_loop) momentum arguments ($(n_ext) external + $(n_loop) loop), got $(length(momenta))",
+        ),
+    )
+    ext_vals = ntuple(i -> momenta[i], n_ext)
+    loop_vals = [momenta[n_ext + i] for i in 1:n_loop]
+    return _eval_compiled_plan(plan, loop_vals, ext_vals, params)
+end
+
+function evaluate(
+    d::DiagramExpr{WignerRep{O},Role}, momenta; G=nothing, params=NamedTuple()
+) where {O,Role<:AbstractDiagramRole}
+    G === nothing && throw(
+        ArgumentError(
+            "evaluate(::DiagramExpr, momenta) requires explicit propagator functions via keyword `G=...` (or use `compile(Σ; G=...)`)",
+        ),
+    )
+    plan = compile(d; G=G, component=:all)
+    n_ext = length(plan.ext_vars)
+    n_loop = length(plan.loop_vars)
+    length(momenta) == n_ext + n_loop || throw(
+        DimensionMismatch(
+            "expected $(n_ext + n_loop) momentum arguments ($(n_ext) external + $(n_loop) loop), got $(length(momenta))",
+        ),
+    )
+    ext_vals = ntuple(i -> momenta[i], n_ext)
+    loop_vals = [momenta[n_ext + i] for i in 1:n_loop]
+    return _eval_compiled_plan(plan, loop_vals, ext_vals, params)
+end
+
 #########################
 #  Tier 1: `CompiledPlan` for `DiagramExpr{MomentumRep|WignerRep{O}, Role}`
 #########################
@@ -205,9 +258,262 @@ function _order_wigner_bundles(g::FeynmanGraph)::Vector{Vector{Int}}
     return bundles
 end
 
-# Note: `compile(::DiagramExpr; ...)` and `_compile_diagram_plan` live in
-# `src/algebra/dynamic_bridges.jl` because they lift runtime symbolic variable tuples
-# into compile-time type parameters of `CompiledPlan`. All hot callables stay `@stable`.
+"""
+    compile(d::DiagramExpr{MomentumRep, Role}; G, component=:all, spatial_dim=1, include_measure=false) -> CompiledPlan
+    compile(d::DiagramExpr{WignerRep{O}, Role}; G, component=:all, spatial_dim=1, include_measure=false) -> CompiledPlan
+
+Compile a momentum-space or Wigner-space `DiagramExpr` (any diagram role) into a concrete,
+AD-safe `CompiledPlan`.
+
+For `WignerRep{1}` and `WignerRep{2}`, edges connecting distinct site pairs are combined via
+[`moyal_star`](@ref) when `G` returns [`WignerJet`](@ref) values, preserving genuine
+first- and second-order gradient expansion terms.
+"""
+function compile(
+    Σ::DiagramExpr{WignerRep{O},Role};
+    G,
+    component::Symbol=:all,
+    backend::Symbol=:plan,
+    spatial_dim::Int=1,
+    include_measure::Bool=false,
+) where {O,Role<:AbstractDiagramRole}
+    return _compile_diagram_plan(
+        Σ, Val(O), G, component, backend, spatial_dim, include_measure
+    )
+end
+
+function compile(
+    Σ::DiagramExpr{MomentumRep,Role};
+    G,
+    component::Symbol=:all,
+    backend::Symbol=:plan,
+    spatial_dim::Int=1,
+    include_measure::Bool=false,
+) where {Role<:AbstractDiagramRole}
+    return _compile_diagram_plan(
+        Σ, Val(0), G, component, backend, spatial_dim, include_measure
+    )
+end
+
+function _compile_diagram_plan(
+    Σ::DiagramExpr{Rep,Role},
+    ::Val{O},
+    G,
+    component::Symbol,
+    backend::Symbol,
+    spatial_dim::Int,
+    include_measure::Bool,
+) where {Rep<:AbstractDiagramRep,Role<:AbstractDiagramRole,O}
+    backend === :plan || throw(
+        ArgumentError("unsupported compile backend :$backend; supported backend is :plan"),
+    )
+    spatial_dim >= 1 || throw(ArgumentError("spatial_dim must be >= 1"))
+    norm_comp = _normalize_compile_component(component)
+    norm_comp in _VALID_COMPILE_COMPONENTS || throw(
+        ArgumentError(
+            "component must be one of $(_VALID_COMPILE_COMPONENTS), got :$component"
+        ),
+    )
+
+    families = FieldFamily{Mixed}[]
+    fam_index = Dict{FieldFamily{Mixed},Int}()
+    for f in Σ.families
+        if !haskey(fam_index, f)
+            push!(families, f)
+            fam_index[f] = length(families)
+        end
+    end
+
+    ext_syms = Symbol[]
+    loop_syms = Symbol[]
+    param_syms = Symbol[]
+    param_index = Dict{Symbol,Int}()
+
+    for (key, w) in Σ.terms
+        iszero(w) && continue
+        flow = key.momentum
+        n_ext = Int(flow.n_external)
+        if isempty(ext_syms) && n_ext > 0
+            for i in 1:n_ext
+                lbl = if i <= length(flow.basis_labels)
+                    flow.basis_labels[i]
+                else
+                    _basis_var_symbol(flow.basis[i])
+                end
+                push!(ext_syms, lbl)
+            end
+        end
+        n_loop = Int(flow.n_loops)
+        while length(loop_syms) < n_loop
+            idx = length(loop_syms) + 1
+            pos = n_ext + idx
+            lbl = if pos <= length(flow.basis_labels)
+                flow.basis_labels[pos]
+            elseif pos <= length(flow.basis)
+                _basis_var_symbol(flow.basis[pos])
+            else
+                Symbol(:l, idx)
+            end
+            push!(loop_syms, lbl)
+        end
+        for e in key.graph.edges
+            if !haskey(fam_index, e.src_field.family)
+                push!(families, e.src_field.family)
+                fam_index[e.src_field.family] = length(families)
+            end
+        end
+        for (_, c) in w.terms
+            for v in ExactCoefficients.variables(c)
+                s = Symbol(string(v))
+                if !haskey(param_index, s)
+                    push!(param_syms, s)
+                    param_index[s] = length(param_syms)
+                end
+            end
+        end
+    end
+    sort!(param_syms)
+    for (i, s) in enumerate(param_syms)
+        param_index[s] = i
+    end
+
+    compiled_terms = CompiledTermOp[]
+    terms_R = CompiledTermOp[]
+    terms_A = CompiledTermOp[]
+    terms_K = CompiledTermOp[]
+    is_two_point_role = (Role <: SelfEnergyRole || Role <: PropagatorRole)
+    has_non_rak_comp = false
+
+    for (key, w) in Σ.terms
+        iszero(w) && continue
+        g = key.graph
+        flow = key.momentum
+        comp = if length(g.legs) == 2 && is_two_point_role
+            _two_point_component(g, Role)
+        else
+            :all
+        end
+        if norm_comp !== :all && comp !== norm_comp
+            continue
+        end
+        if !(comp === :R || comp === :A || comp === :K)
+            has_non_rak_comp = true
+        end
+        ext_scale = if Role <: SelfEnergyRole && !isempty(g.legs)
+            _ext_self_energy_scale(_family_basis_norm(Σ.contour, g.legs[1].field.family), comp)
+        elseif Role <: PropagatorRole && !isempty(g.legs)
+            inv(_edge_basis_scale(_family_basis_norm(Σ.contour, g.legs[1].field.family), comp))
+        else
+            one(ExactNum)
+        end
+        edge_ops = CompiledEdgeOp[]
+        edge_scale = one(ExactNum)
+        n_ext_flow = Int(flow.n_external)
+        for (i, e) in enumerate(g.edges)
+            ecomp = e.spec.component
+            enorm = _family_basis_norm(Σ.contour, e.src_field.family)
+            edge_scale = edge_scale * _edge_basis_scale(enorm, ecomp)
+            mom = flow.edge_flows[i].spatial
+            coeffs = Rational{Int}[Rational{Int}(mom[j]) for j in 1:length(mom)]
+            spair = minmax(e.src_site, e.dst_site)
+            ecoeff = (n_ext_flow > 0 && !isempty(coeffs)) ? float(coeffs[1]) : 0.0
+            push!(
+                edge_ops,
+                CompiledEdgeOp(
+                    fam_index[e.src_field.family],
+                    ecomp,
+                    coeffs,
+                    e.spec.is_static,
+                    spair,
+                    ecoeff,
+                ),
+            )
+        end
+        wbundles = O == 0 ? Vector{Int}[] : _order_wigner_bundles(g)
+
+        kin_groups = Dict{MomentumMonomial,Vector{CompiledCoeffTerm}}()
+        for (fk, c) in w.terms
+            iszero(c) && continue
+            isempty(fk.kernels) || throw(
+                ArgumentError(
+                    "CompiledPlan cannot silently drop KernelAtom $(fk.kernels[1])"
+                ),
+            )
+            isempty(fk.tensors) || throw(
+                ArgumentError(
+                    "CompiledPlan cannot silently drop uncontracted TensorAtom $(fk.tensors[1])",
+                ),
+            )
+            isempty(fk.cfields) || throw(
+                ArgumentError(
+                    "CompiledPlan cannot silently drop CFieldAtom $(fk.cfields[1]); substitute or evaluate background fields first",
+                ),
+            )
+            scaled = c * ext_scale * edge_scale
+            cterms = get!(kin_groups, fk.mom_monomial, CompiledCoeffTerm[])
+            for mono in ExactCoefficients.poly_terms(scaled)
+                vars = ExactCoefficients.variables(mono)
+                pp = Tuple{Int,Int}[]
+                prod_vars = one(ExactNum)
+                for v in vars
+                    e = last(ExactCoefficients.order_bounds(mono, v))
+                    isone(denominator(e)) || throw(
+                        ArgumentError(
+                            "CompiledPlan requires integer parameter powers, got $e"
+                        ),
+                    )
+                    ei = Int(numerator(e))
+                    push!(pp, (param_index[Symbol(string(v))], ei))
+                    prod_vars = prod_vars * (ExactNum(v)^ei)
+                end
+                scalar_part = mono / prod_vars
+                push!(cterms, CompiledCoeffTerm(scalar_part, pp))
+            end
+        end
+        for (mm, cterms) in kin_groups
+            isempty(cterms) && continue
+            top = CompiledTermOp(
+                comp,
+                edge_ops,
+                wbundles,
+                cterms,
+                MomentumPolynomial(mm, one(ComplexRationals)),
+                length(flow.basis),
+            )
+            push!(compiled_terms, top)
+            if comp === :R
+                push!(terms_R, top)
+            elseif comp === :A
+                push!(terms_A, top)
+            elseif comp === :K
+                push!(terms_K, top)
+            end
+        end
+    end
+
+    scalar_mode = (norm_comp !== :all) || !is_two_point_role || has_non_rak_comp
+    is_empty = isempty(compiled_terms)
+    ek = Tuple(ext_syms)
+    lk = Tuple(loop_syms)
+    pk = Tuple(param_syms)
+    g_eval = _wrap_propagator_eval(G)
+    return CompiledPlan{
+        typeof(g_eval),spatial_dim,norm_comp,O,scalar_mode,ek,lk,pk,is_empty
+    }(
+        compiled_terms,
+        terms_R,
+        terms_A,
+        terms_K,
+        families,
+        ext_syms,
+        loop_syms,
+        param_syms,
+        g_eval,
+        spatial_dim,
+        include_measure,
+        norm_comp,
+    )
+end
 
 @inline function _lookup_param(params::NamedTuple, sym::Symbol)
     haskey(params, sym) && return getproperty(params, sym)
@@ -1036,9 +1342,169 @@ end
     )
 end
 
-# Note: `compile(::CollisionKernel; ...)` lives in `src/algebra/dynamic_bridges.jl`
-# because it lifts runtime species/parameter names into compile-time type parameters of
-# `CompiledCollision`. All hot callables remain inside `@stable`.
+"""
+    compile(K::CollisionKernel; grid::MomentumGrid, dispersion, params=NamedTuple(), width=0.05) -> CompiledCollision
+
+Compile a symbolic [`CollisionKernel`](@ref) onto a discrete `MomentumGrid` into a SciML
+ODE-compatible callable `(du, u, p, t)` and `(u, p)`.
+
+For multi-species kernels (e.g. Hubbard spin-up/down or Bose-Fermi mixtures), pass
+`dispersion` as a `NamedTuple`/`Dict` (e.g. `(cu = p -> p^2/2, cd = p -> p^2/4)`) or a
+shared function `p -> ε`, and evaluate with per-species occupations `u = (cu=u_up, cd=u_dn)`.
+"""
+function compile(
+    K::CollisionKernel{C,S};
+    backend::Symbol=:plan,
+    grid::MomentumGrid{D,T},
+    dispersion,
+    params::P=NamedTuple(),
+    width::Real=0.05,
+    measure_factor::Union{Nothing,Real}=nothing,
+) where {C<:Number,S<:Statistics,D,T<:Real,P}
+    backend === :plan || throw(
+        ArgumentError("unsupported compile backend :$backend; supported backend is :plan"),
+    )
+    mf = if measure_factor === nothing
+        inv((2 * convert(T, pi))^D)
+    else
+        convert(T, measure_factor)
+    end
+    WT = float(promote_type(T, typeof(width)))
+    w_val = convert(WT, width)
+
+    families = FieldFamily{Mixed}[]
+    fam_index = Dict{FieldFamily{Mixed},Int}()
+    function _reg_fam!(f::FieldFamily)::Int
+        fm = _to_mixed_family(f)
+        if haskey(fam_index, fm)
+            return fam_index[fm]
+        end
+        push!(families, fm)
+        idx = length(families)
+        fam_index[fm] = idx
+        return idx
+    end
+    _reg_fam!(target_family(K))
+
+    param_syms = Symbol[]
+    param_index = Dict{Symbol,Int}()
+    for (sec, poly) in K.terms
+        for pw in parameters(sec).powers
+            if !haskey(param_index, pw.name)
+                push!(param_syms, pw.name)
+                param_index[pw.name] = length(param_syms)
+            end
+        end
+        supp = frequency_support(sec)
+        for sh in supp.shells
+            for (atom, _) in sh.energy
+                _reg_fam!(atom.family)
+            end
+        end
+        for pv in supp.principal_values
+            for (atom, _) in pv.energy
+                _reg_fam!(atom.family)
+            end
+        end
+        for (mono, _) in poly
+            for atom in mono
+                _reg_fam!(atom.family)
+            end
+        end
+    end
+    sort!(param_syms)
+    for (i, s) in enumerate(param_syms)
+        param_index[s] = i
+    end
+
+    compiled = _CompiledCollisionTerm[]
+    for (sec, poly) in K.terms
+        basis = momentum_basis(sec)
+        ext_idx = _external_basis_index(basis, external_wigner_momentum(sec))
+        supp = frequency_support(sec)
+        c_shells = Vector{Vector{_CompiledDispAtom}}(undef, length(supp.shells))
+        for (si, sh) in enumerate(supp.shells)
+            c_shells[si] = _CompiledDispAtom[
+                _CompiledDispAtom(_reg_fam!(atom.family), atom.momentum, Int(c)) for
+                (atom, c) in sh.energy
+            ]
+        end
+        c_pvs = Vector{Vector{_CompiledDispAtom}}(undef, length(supp.principal_values))
+        for (pi_idx, pv) in enumerate(supp.principal_values)
+            c_pvs[pi_idx] = _CompiledDispAtom[
+                _CompiledDispAtom(_reg_fam!(atom.family), atom.momentum, Int(c)) for
+                (atom, c) in pv.energy
+            ]
+        end
+        monos = _CompiledOccMono[]
+        sizehint!(monos, length(poly))
+        for (mono, v) in poly
+            fidxs = Int[_reg_fam!(atom.family) for atom in mono]
+            moms = LinearMomentum[atom.momentum for atom in mono]
+            push!(monos, _CompiledOccMono(fidxs, moms, convert(ComplexRationals, v)))
+        end
+        kin = kinematic_factor(sec)
+        has_kin = !_is_trivial_kinematic(kin)
+        pm = parameters(sec)
+        pp = Tuple{Int,Int}[(param_index[pw.name], Int(pw.exponent)) for pw in pm.powers]
+        push!(
+            compiled,
+            _CompiledCollisionTerm(
+                pm,
+                pp,
+                length(basis),
+                ext_idx,
+                monos,
+                _CompiledSupport(c_shells, c_pvs),
+                kin,
+                has_kin,
+            ),
+        )
+    end
+
+    disp_wrapped = _wrap_collision_dispersion(dispersion, families)
+    fnames = Symbol[f.name for f in families]
+    fn_tup = Tuple(fnames)
+    pk_tup = Tuple(param_syms)
+    bounds = _compute_grid_bounds(grid)
+    lookup = _build_grid_lookup(grid)
+    return CompiledCollision{D,T,WT,S,typeof(disp_wrapped),P,fn_tup,pk_tup}(
+        grid,
+        lookup,
+        bounds,
+        disp_wrapped,
+        compiled,
+        families,
+        fnames,
+        param_syms,
+        params,
+        w_val,
+        mf,
+    )
+end
+
+function _wrap_collision_dispersion(dispersion, families::Vector{FieldFamily{Mixed}})
+    if dispersion isa NamedTuple || dispersion isa AbstractDict
+        ftup = ntuple(length(families)) do i
+            f = families[i]
+            if dispersion isa NamedTuple
+                haskey(dispersion, f.name) ||
+                    throw(KeyError("dispersion NamedTuple is missing species :$(f.name)"))
+                getproperty(dispersion, f.name)
+            else
+                if haskey(dispersion, f)
+                    dispersion[f]
+                elseif haskey(dispersion, f.name)
+                    dispersion[f.name]
+                else
+                    throw(KeyError("dispersion Dict is missing species $(f.name)"))
+                end
+            end
+        end
+        return _MultiSpeciesDispersion(ftup)
+    end
+    return _SingleSpeciesDispersion(dispersion)
+end
 
 @inline function _eval_collision_param(
     pp::Vector{Tuple{Int,Int}}, pvals, ::Type{ET}

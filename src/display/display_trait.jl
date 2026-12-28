@@ -2610,6 +2610,61 @@ function write_typst(
     return nothing
 end
 
+"""
+    render(x, format::Symbol=:plain; kwargs...) -> Rendered{format}
+    render(io::IO, x, format::Symbol=:plain; kwargs...) -> Nothing
+
+Render any Keldysh CAS object to `:plain`, `:latex`, `:typst`, `:svg`, `:tikz`, or `:dot`.
+
+Returns a `Rendered` `AbstractString` wrapper with native rich `MIME` display in notebooks.
+"""
+function render(
+    x,
+    format::Symbol=:plain;
+    standalone::Bool=false,
+    component::Symbol=:all,
+    caption::String="",
+    boson_style::String="boson",
+    graph_name::String="FeynmanDiagram",
+    width::Int=360,
+    height::Int=220,
+    columns::Int=2,
+)
+    if format === :plain
+        return Rendered{:plain}(sprint(show, MIME"text/plain"(), x))
+    elseif format === :latex
+        return Rendered{:latex}(latex_string(x))
+    elseif format === :typst
+        return Rendered{:typst}(typst_string(x))
+    elseif format === :tikz
+        (x isa DiagramExpr || x isa DisplayDocument) || throw(
+            ArgumentError(
+                "render format :tikz is only supported for DiagramExpr (got $(typeof(x))); use :plain, :latex, or :typst",
+            ),
+        )
+        return Rendered{:tikz}(to_tikz(x; standalone, component, caption, boson_style))
+    elseif format === :dot
+        (x isa DiagramExpr || x isa DisplayDocument) || throw(
+            ArgumentError(
+                "render format :dot is only supported for DiagramExpr (got $(typeof(x))); use :plain, :latex, or :typst",
+            ),
+        )
+        return Rendered{:dot}(to_dot(x; graph_name, component, caption))
+    elseif format === :svg
+        (x isa DiagramExpr || x isa DisplayDocument) || throw(
+            ArgumentError(
+                "render format :svg is only supported for DiagramExpr (got $(typeof(x))); use :plain, :latex, or :typst",
+            ),
+        )
+        return Rendered{:svg}(to_svg(x; width, height, columns, component, caption))
+    end
+    return throw(
+        ArgumentError(
+            "unknown render format :$format; expected :plain, :latex, :typst, :tikz, :dot, or :svg",
+        ),
+    )
+end
+
 function render(
     io::IO,
     x::Symbol;
