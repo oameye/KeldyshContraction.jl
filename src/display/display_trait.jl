@@ -703,7 +703,7 @@ function _sector_label_from_weight(w::WeightExpr)::String
             isempty(vs) && continue
             parts = String[]
             for v in sort!(collect(vs); by=string)
-                e = ExactCoefficients.max_exponent(mono, v)
+                e = last(ExactCoefficients.order_bounds(mono, v))
                 s = string(v)
                 if e == 1
                     push!(parts, s)

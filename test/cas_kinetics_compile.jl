@@ -411,7 +411,7 @@ end
         @test isapprox(J_ad, J_fd; rtol=1e-7, atol=1e-10)
 
         # 2D and 3D CompiledPlan + ForwardDiff.gradient + :retarded alias
-        G_nd = (comp, _fam, p) -> begin
+        G_multi = (comp, _fam, p) -> begin
             r2 = sum(abs2, p)
             if comp === :R
                 return inv(r2 + 0.5 + 0.2im)
@@ -421,8 +421,8 @@ end
                 return -0.4im / ((r2 + 0.5)^2 + 0.04)
             end
         end
-        plan_2d = compile(Σ; G=G_nd, component=:retarded, spatial_dim=2)
-        plan_2d_R = compile(Σ; G=G_nd, component=:R, spatial_dim=2)
+        plan_2d = compile(Σ; G=G_multi, component=:retarded, spatial_dim=2)
+        plan_2d_R = compile(Σ; G=G_multi, component=:R, spatial_dim=2)
         @test isapprox(
             plan_2d([0.3, -0.2], (q=(0.5, 0.1), g=1.2)),
             plan_2d_R([0.3, -0.2], (q=(0.5, 0.1), g=1.2));
@@ -436,7 +436,7 @@ end
         ]
         @test isapprox(g_2d_ad, g_2d_fd; rtol=1e-7)
 
-        plan_3d = compile(Σ; G=G_nd, component=:R, spatial_dim=3)
+        plan_3d = compile(Σ; G=G_multi, component=:R, spatial_dim=3)
         f_3d(u) = real(plan_3d(u, (q=(0.2, -0.1, 0.4), g=1.2)))
         g_3d_ad = ForwardDiff.gradient(f_3d, [0.1, -0.3, 0.2])
         g_3d_fd = [

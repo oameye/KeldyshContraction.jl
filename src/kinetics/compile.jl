@@ -1676,7 +1676,7 @@ function emit_code(
     for (ti, term) in enumerate(plan.terms)
         cparts = String[]
         for ct in term.coeff_terms
-            s = string(ExactCoefficients.scalar_value(ComplexF64, ct.scalar))
+            s = string(ExactCoefficients.evaluate(ComplexF64, ct.scalar))
             factors = String["($s)"]
             for (pidx, pow) in ct.param_powers
                 pname = string(plan.param_vars[pidx])
@@ -1802,7 +1802,7 @@ function _extract_compiled_coeff_terms(
             pp = Tuple{Int,Int}[]
             prod_vars = one(ExactNum)
             for v in vars
-                e = ExactCoefficients.max_exponent(mono, v)
+                e = last(ExactCoefficients.order_bounds(mono, v))
                 isone(denominator(e)) || throw(
                     ArgumentError(
                         "compile(::DiagramExpr, ::ContourGrid) requires integer parameter powers, got $e",

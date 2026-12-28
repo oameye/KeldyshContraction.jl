@@ -486,7 +486,7 @@ function _compile_diagram_plan(
                 pp = Tuple{Int,Int}[]
                 prod_vars = one(ExactNum)
                 for v in vars
-                    e = ExactCoefficients.max_exponent(mono, v)
+                    e = last(ExactCoefficients.order_bounds(mono, v))
                     isone(denominator(e)) || throw(
                         ArgumentError(
                             "CompiledPlan requires integer parameter powers, got $e"

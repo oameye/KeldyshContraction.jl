@@ -441,7 +441,7 @@ function _parse_momentum_shift(
                 ),
             )
             v = only(vs)
-            e = ExactCoefficients.max_exponent(term, v)
+            e = last(ExactCoefficients.order_bounds(term, v))
             e == 1 // 1 || throw(
                 ArgumentError("shift_momentum RHS must be linear in $v, got exponent $e"),
             )

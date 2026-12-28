@@ -9,7 +9,7 @@
 #########################
 
 function _eval_coeff(::Type{T}, c::ExactNum)::T where {T<:Number}
-    return ExactCoefficients.scalar_value(T, c)
+    return ExactCoefficients.evaluate(T, c)
 end
 
 #########################
@@ -174,7 +174,7 @@ function _split_coeff_for_lowering(
         dim_factor = one(Coeff)
         for v in vars
             s = Symbol(string(v))
-            e = ExactCoefficients.max_exponent(term, v)
+            e = last(ExactCoefficients.order_bounds(term, v))
             cv = Coeff(v)
             if !(s in dim_vars) && isone(denominator(e)) && e > 0
                 push!(powers, ParameterPower(s, Int(numerator(e))))

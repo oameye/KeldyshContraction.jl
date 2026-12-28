@@ -45,6 +45,13 @@ function to_complex_rational(c::Coeff)::ComplexRationals
     )
 end
 
+@inline function scalar_value(::Type{T}, c::Coeff)::T where {T<:Number}
+    return ExactCoefficients.evaluate(T, c)
+end
+@inline function scalar_value(::Type{T}, c::Coeff, env::AbstractDict)::T where {T<:Number}
+    return ExactCoefficients.evaluate(T, c, env)
+end
+
 @inline function to_complex_float(c::Coeff)::ComplexF64
     return scalar_value(ComplexF64, c)
 end
@@ -152,7 +159,7 @@ end
 function large_n_order(c::Coeff; dim::Union{Nothing,Symbol,Coeff}=nothing)::Rational{Int}
     iszero(c) && return Rational{Int}(typemin(Int32))
     sym = _resolve_large_n_dim(c, dim)
-    return ExactCoefficients.max_exponent(c, dim_var(sym))
+    return last(ExactCoefficients.order_bounds(c, dim_var(sym)))
 end
 
 function truncate_large_n(
@@ -160,7 +167,7 @@ function truncate_large_n(
 )::Coeff
     iszero(c) && return c
     sym = _resolve_large_n_dim(c, dim)
-    return ExactCoefficients.truncate_exponent(c, dim_var(sym); min=min_power)
+    return ExactCoefficients.truncate_order(c, dim_var(sym); min=min_power)
 end
 
 function evaluate_dim(c::Coeff, subs::AbstractDict{Symbol,T}) where {T<:Real}

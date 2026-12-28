@@ -436,7 +436,7 @@ end
 function series(w::WeightExpr, p, max_order::Integer)::WeightExpr
     kept = Pair{FactorKey,Coeff}[]
     for (fk, c) in w.terms
-        tc = ExactCoefficients.truncate_exponent(c, p; max=max_order)
+        tc = ExactCoefficients.truncate_order(c, p; max=max_order)
         iszero(tc) || push!(kept, fk => tc)
     end
     return WeightExpr(kept)
@@ -445,7 +445,7 @@ end
 function series(w::WeightExpr, p, orders::UnitRange{<:Integer})::WeightExpr
     kept = Pair{FactorKey,Coeff}[]
     for (fk, c) in w.terms
-        tc = ExactCoefficients.truncate_exponent(c, p; min=first(orders), max=last(orders))
+        tc = ExactCoefficients.truncate_order(c, p; min=first(orders), max=last(orders))
         iszero(tc) || push!(kept, fk => tc)
     end
     return WeightExpr(kept)
