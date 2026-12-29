@@ -7,7 +7,7 @@
 
 using KeldyshContraction
 using KeldyshContraction:
-    KonstantinovPerelContour, langreth_convolution_slice, moyal_star, thermal_propagator
+    G, KonstantinovPerelContour, langreth_convolution_slice, moyal_star, thermal_propagator
 
 let
     @qfields ϕ::RealBoson ψ::Boson
