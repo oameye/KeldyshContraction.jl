@@ -1229,8 +1229,34 @@ Pass `signature` (for example `(1, -1, -1, -1)`) for Minkowski metric contractio
 
 See also [`WignerJet`](@ref), [`kadanoff_baym_lhs`](@ref).
 """
-function moyal_star(A::WignerJet, B::WignerJet; order::Val=Val(1), signature=nothing)
-    return _moyal_star_product(A, B, order, signature)
+function moyal_star(
+    A::WignerJet, B::WignerJet; order::Union{Val,Integer}=Val(1), signature=nothing
+)
+    ord = order isa Val ? order : Val(Int(order))
+    return _moyal_star_product(A, B, ord, signature)
+end
+
+"""
+    moyal_star_jet(A::WignerJet{2}, B::WignerJet{2}; signature=nothing) -> WignerJet{1}
+
+Composable Moyal star product returning a [`WignerJet{1}`](@ref) carrying BOTH the
+first-order star product value ``(A \\star B) = A B + \\frac{i}{2}\\{A, B\\}_P`` AND its
+exact first phase-space derivatives ``\\partial_X (A \\star B)`` and
+``\\partial_p (A \\star B)`` computed from the 2nd-order jets `A`, `B`.
+
+Enables direct composition `moyal_star(moyal_star_jet(A, B), C)` for associative
+multi-factor Wigner-Moyal calculations.
+"""
+function moyal_star_jet(
+    A::WignerJet{2,V1,G1,H1,Sig1}, B::WignerJet{2,V2,G2,H2,Sig2}; signature=nothing
+) where {V1,G1,H1,Sig1,V2,G2,H2,Sig2}
+    sig = _resolve_effective_signature(A, B, signature)
+    dX0 = _jet_add(_jet_lmul(A.value, B.dX), _jet_rmul(A.dX, B.value))
+    dp0 = _jet_add(_jet_lmul(A.value, B.dp), _jet_rmul(A.dp, B.value))
+    prod1 = _rebuild_jet(
+        Val(1), A.value * B.value, dX0, dp0, nothing, nothing, nothing, sig
+    )
+    return prod1 + _moyal_bracket_jet1(A, B, sig)
 end
 
 """

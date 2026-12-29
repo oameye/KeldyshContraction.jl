@@ -1858,6 +1858,9 @@ struct CompiledCollision{D,T<:Real,W<:Real,S<:Statistics,FDisp,P,FN,PK,LM}
 end
 
 function _compute_grid_bounds(grid::MomentumGrid{D,T}) where {D,T}
+    if grid.periodic
+        return ntuple(_ -> (-convert(T, Inf), convert(T, Inf)), Val(D))
+    end
     pts = grid.points
     return ntuple(Val(D)) do k
         lo = pts[1][k]
@@ -2158,17 +2161,40 @@ end
     end
 end
 
-# Interpolated, zero-outside-domain momentum lookup (never clamps out-of-range momenta to boundary!).
+@inline function _wrap_periodic_coord(x::T, ax::Vector{T}, step::T)::T where {T<:Real}
+    lo = @inbounds ax[1]
+    hi = @inbounds ax[end]
+    L = (hi - lo) + step
+    L > zero(T) || return lo
+    return mod(x - lo, L) + lo
+end
+
+# Interpolated, zero-outside-domain momentum lookup (or exact Brillouin-zone wrap when grid.periodic == true).
 @inline function _eval_grid_occupation(
     grid::MomentumGrid{1,T}, lookup::_GridLookup{1,T}, u::AbstractVector, p
 ) where {T}
     pts = grid.points
     n = length(pts)
-    x = p isa Tuple ? p[1] : p
-    n == 1 && return isapprox(x, pts[1][1]; atol=1e-12) ? (@inbounds u[1]) : zero(eltype(u))
+    x_raw = p isa Tuple ? p[1] : p
+    x = convert(T, real(x_raw))
+    n == 1 && return if (grid.periodic || isapprox(x, pts[1][1]; atol=1e-12))
+        (@inbounds u[1])
+    else
+        zero(eltype(u))
+    end
     @inbounds x1 = pts[1][1]
     @inbounds xn = pts[n][1]
-    if x < x1 || x > xn
+    if grid.periodic
+        step = lookup.is_uniform[1] ? inv(lookup.inv_steps[1]) : (pts[2][1] - pts[1][1])
+        L = (xn - x1) + step
+        if L > zero(T)
+            x = mod(x - x1, L) + x1
+            if x >= xn
+                t = (x - xn) / step
+                return @inbounds (one(t) - t) * u[n] + t * u[1]
+            end
+        end
+    elseif x < x1 || x > xn
         return zero(eltype(u))
     end
     @inbounds if T <: AbstractFloat && lookup.is_uniform[1]
@@ -2211,12 +2237,23 @@ end
 ) where {D,T}
     if lookup.is_structured
         idxs = ntuple(Val(D)) do k
+            xk = convert(T, real(p[k]))
+            if grid.periodic && length(lookup.axes[k]) >= 2
+                if lookup.is_uniform[k]
+                    nk_ax = length(lookup.axes[k])
+                    return mod(
+                        round(Int, (xk - lookup.origins[k]) * lookup.inv_steps[k]), nk_ax
+                    ) + 1
+                end
+                step_k = lookup.axes[k][2] - lookup.axes[k][1]
+                xk = _wrap_periodic_coord(xk, lookup.axes[k], step_k)
+            end
             return _nearest_axis_index(
                 lookup.axes[k],
                 lookup.is_uniform[k],
                 lookup.origins[k],
                 lookup.inv_steps[k],
-                convert(T, real(p[k])),
+                xk,
             )
         end
         return @inbounds u[lookup.linear_map[idxs...]]
@@ -4353,4 +4390,386 @@ function (fn::CompiledContourSelfEnergy)(
     out_hf::AbstractVector, out_corr::ContourBlock, G; params=fn.default_params
 )
     return _eval_contour_self_energy_dispatch!(out_hf, out_corr, fn, G, params)
+end
+
+#########################
+#  Compiled Non-Local V(q)/D(q) Collision & Finite-Width Lorentzian Collision
+#########################
+
+"""
+    CompiledNonlocalCollision
+
+Concrete, AD-safe compiled evaluator for a [`NonlocalCollisionKernel`](@ref) carrying
+momentum-dependent static potentials `V(q)` or quenched disorder form factors `D_imp(q)`.
+"""
+struct CompiledNonlocalCollision{C<:Number,D,T<:Real,WT<:Real,S<:Statistics,FDisp,FK,P}
+    grid::MomentumGrid{D,T}
+    lookup::_GridLookup{D,T}
+    bounds::NTuple{D,Tuple{T,T}}
+    dispersion::FDisp
+    kernel_eval::FK
+    terms::Vector{NonlocalCollisionTerm{C,S}}
+    families::Vector{FieldFamily{S}}
+    default_params::P
+    width::WT
+    measure_factor::T
+end
+
+function Base.show(io::IO, c::CompiledNonlocalCollision)
+    print(
+        io,
+        "CompiledNonlocalCollision(grid_points=",
+        length(c.grid),
+        ", terms=",
+        length(c.terms),
+        ")",
+    )
+    return nothing
+end
+
+function _eval_nonlocal_kernel_map(kmap, kname::Symbol, q)
+    if kmap isa Function
+        return kmap(q)
+    elseif kmap isa NamedTuple
+        haskey(kmap, kname) ||
+            throw(KeyError("missing non-local kernel evaluator :$kname in V/D map"))
+        return getfield(kmap, kname)(q)
+    elseif kmap isa AbstractDict
+        haskey(kmap, kname) ||
+            throw(KeyError("missing non-local kernel evaluator :$kname in V/D map"))
+        return kmap[kname](q)
+    end
+    return throw(
+        ArgumentError(
+            "non-local kernel evaluator must be a Function, NamedTuple, or Dict, got $(typeof(kmap))",
+        ),
+    )
+end
+
+function _eval_lin_mom_point(
+    m::LinearMomentum, basis_pts::Vector{P}
+)::P where {P<:Tuple{Real,Vararg{Real}}}
+    D = fieldcount(P)
+    T = eltype(P)
+    return ntuple(Val(D)) do d
+        acc = zero(T)
+        @inbounds for j in 1:min(length(m), length(basis_pts))
+            c = m[j]
+            iszero(c) && continue
+            acc += convert(T, float(c)) * basis_pts[j][d]
+        end
+        return acc
+    end
+end
+
+function compile(
+    C_nl::NonlocalCollisionKernel{C,S};
+    grid::MomentumGrid{D,T},
+    dispersion,
+    V=nothing,
+    D_eval=nothing,
+    params::P=NamedTuple(),
+    width::Real=0.05,
+    measure_factor::Union{Nothing,Real}=nothing,
+) where {C<:Number,S<:Statistics,D,T<:Real,P}
+    k_eval = V !== nothing ? V : (D_eval !== nothing ? D_eval : (_q -> one(T)))
+    mf = measure_factor === nothing ? grid.measure_factor : convert(T, measure_factor)
+    WT = float(promote_type(T, typeof(width)))
+    fams = FieldFamily{S}[C_nl.target]
+    for term in C_nl.terms
+        for (mono, _) in term.polynomial
+            for atom in mono
+                any(f -> isequal(f, atom.family), fams) || push!(fams, atom.family)
+            end
+        end
+    end
+    disp_w = _wrap_collision_dispersion(dispersion, fams)
+    return CompiledNonlocalCollision{C,D,T,WT,S,typeof(disp_w),typeof(k_eval),P}(
+        grid,
+        _build_grid_lookup(grid),
+        _compute_grid_bounds(grid),
+        disp_w,
+        k_eval,
+        C_nl.terms,
+        fams,
+        params,
+        convert(WT, width),
+        mf,
+    )
+end
+
+@inline function _wrap_periodic_point(
+    grid::MomentumGrid{D,T}, lookup::_GridLookup{D,T}, p::NTuple{D,T}
+)::NTuple{D,T} where {D,T<:Real}
+    grid.periodic || return p
+    return ntuple(Val(D)) do k
+        if lookup.is_structured && length(lookup.axes[k]) >= 2
+            step_k = if lookup.is_uniform[k]
+                inv(lookup.inv_steps[k])
+            else
+                (lookup.axes[k][2] - lookup.axes[k][1])
+            end
+            return _wrap_periodic_coord(p[k], lookup.axes[k], step_k)
+        elseif D == 1 && length(grid.points) >= 2
+            step1 = grid.points[2][1] - grid.points[1][1]
+            x0 = grid.points[1][1]
+            L = (grid.points[end][1] - x0) + step1
+            return x0 + mod(p[1] - x0, L)
+        end
+        return p[k]
+    end
+end
+
+function (c::CompiledNonlocalCollision{C,D,T,WT,S})(
+    u::AbstractVector{ET}; params=c.default_params
+)::Vector{ET} where {C,D,T,WT,S,ET<:Number}
+    pts = c.grid.points
+    wts = c.grid.weights
+    nk = length(pts)
+    length(u) == nk || throw(DimensionMismatch("expected occupation vector of length $nk"))
+    out = zeros(ET, nk)
+    w_val = c.width
+
+    for term in c.terms
+        sec = term.sector
+        nb = length(momentum_basis(sec))
+        nloops = nb - 1
+        ext_idx = _external_basis_index(momentum_basis(sec), external_wigner_momentum(sec))
+        pm = parameters(sec)
+        pscale = if isempty(pm.powers)
+            one(ET)
+        else
+            convert(ET, eval_param_monomial_for_projection(pm, params))
+        end
+        supp = frequency_support(sec)
+        kin = kinematic_factor(sec)
+        has_kin = !_is_trivial_kinematic(kin)
+        mf_pow = convert(ET, c.measure_factor^nloops)
+        basis_pts = Vector{NTuple{D,T}}(undef, nb)
+
+        function _loop_eval!(k_idx::Int, depth::Int, w_prod::T)
+            if depth > nloops
+                # Evaluate non-local kernel product ∏ V(q_i)
+                k_prod = one(ET)
+                for kf in term.kernels
+                    q_pt = _wrap_periodic_point(
+                        c.grid, c.lookup, _eval_lin_mom_point(kf.momentum, basis_pts)
+                    )
+                    q_arg = D == 1 ? q_pt[1] : q_pt
+                    k_prod =
+                        k_prod * convert(
+                            ET, _eval_nonlocal_kernel_map(c.kernel_eval, kf.name, q_arg)
+                        )
+                end
+                # Evaluate frequency support: EnergyShell carries 2π δ(Δε) ≈ 2w / (Δε² + w²)
+                supp_w = one(WT)
+                for sh in supp.shells
+                    de = zero(WT)
+                    for (da, coeff_e) in sh.energy
+                        p_a = _wrap_periodic_point(
+                            c.grid, c.lookup, _eval_lin_mom_point(da.momentum, basis_pts)
+                        )
+                        p_arg = D == 1 ? p_a[1] : p_a
+                        ep = eval_disp_point(c.dispersion, p_arg, WT)
+                        de += convert(WT, float(coeff_e)) * ep
+                    end
+                    supp_w *= (2 * w_val) / (de * de + w_val * w_val)
+                end
+                for pv in supp.principal_values
+                    de = zero(WT)
+                    for (da, coeff_e) in pv.energy
+                        p_a = _wrap_periodic_point(
+                            c.grid, c.lookup, _eval_lin_mom_point(da.momentum, basis_pts)
+                        )
+                        p_arg = D == 1 ? p_a[1] : p_a
+                        ep = eval_disp_point(c.dispersion, p_arg, WT)
+                        de += convert(WT, float(coeff_e)) * ep
+                    end
+                    supp_w *= de / (de * de + w_val * w_val)
+                end
+                iszero(supp_w) && return nothing
+                kin_val = if has_kin
+                    bmoms = D == 1 ? [pt[1] for pt in basis_pts] : basis_pts
+                    _eval_collision_kinematic(kin, bmoms, ET)
+                else
+                    one(ET)
+                end
+                # Evaluate occupation polynomial
+                poly_val = zero(ET)
+                for (mono, mc) in term.polynomial
+                    mp = ET <: Real ? convert(ET, real(mc)) : convert(ET, mc)
+                    for atom in mono
+                        p_a = _eval_lin_mom_point(atom.momentum, basis_pts)
+                        occ = _eval_grid_occupation(c.grid, c.lookup, u, p_a)
+                        mp = mp * convert(ET, occ)
+                    end
+                    poly_val = poly_val + mp
+                end
+                out[k_idx] +=
+                    pscale *
+                    mf_pow *
+                    convert(ET, w_prod) *
+                    k_prod *
+                    kin_val *
+                    convert(ET, supp_w) *
+                    poly_val
+                return nothing
+            end
+            slot = depth < ext_idx ? depth : (depth + 1)
+            for qi in 1:nk
+                basis_pts[slot] = pts[qi]
+                _loop_eval!(k_idx, depth + 1, w_prod * wts[qi])
+            end
+            return nothing
+        end
+
+        for k_idx in 1:nk
+            basis_pts[ext_idx] = pts[k_idx]
+            _loop_eval!(k_idx, 1, one(T))
+        end
+    end
+    return out
+end
+
+"""
+    CompiledFiniteWidthCollision
+
+Concrete, AD-safe compiled evaluator for a finite-width [`Lorentzian`](@ref) collision
+kernel (`FiniteWidthFrequencyCollision` or `MultiSectorFiniteWidthCollision`).
+"""
+struct CompiledFiniteWidthCollision{D,T<:Real,M,P,EV}
+    grid::MomentumGrid{D,T}
+    lookup::_GridLookup{D,T}
+    model::M
+    default_params::P
+    evaluated::EV
+    measure_factor::T
+end
+
+function Base.show(io::IO, c::CompiledFiniteWidthCollision)
+    print(io, "CompiledFiniteWidthCollision(grid_points=", length(c.grid), ")")
+    return nothing
+end
+
+function compile(
+    fw::FiniteWidthFrequencyCollision;
+    grid::MomentumGrid{D,T},
+    model::Lorentzian,
+    params::P=NamedTuple(),
+    ω::Union{Nothing,Real}=nothing,
+    measure_factor::Union{Nothing,Real}=nothing,
+) where {D,T<:Real,P}
+    ev = evaluate(fw, model; ω=ω)
+    mf = measure_factor === nothing ? grid.measure_factor : convert(T, measure_factor)
+    return CompiledFiniteWidthCollision{D,T,typeof(model),P,typeof(ev)}(
+        grid, _build_grid_lookup(grid), model, params, ev, mf
+    )
+end
+
+function compile(
+    mfw::MultiSectorFiniteWidthCollision;
+    grid::MomentumGrid{D,T},
+    model::Lorentzian,
+    params::P=NamedTuple(),
+    ω::Union{Nothing,Real}=nothing,
+    measure_factor::Union{Nothing,Real}=nothing,
+) where {D,T<:Real,P}
+    evs = evaluate(mfw, model; ω=ω)
+    mf = measure_factor === nothing ? grid.measure_factor : convert(T, measure_factor)
+    return CompiledFiniteWidthCollision{D,T,typeof(model),P,typeof(evs)}(
+        grid, _build_grid_lookup(grid), model, params, evs, mf
+    )
+end
+
+function _eval_fw_evaluated_sector!(
+    out::Vector{ET},
+    ev,
+    grid::MomentumGrid{D,T},
+    lookup::_GridLookup{D,T},
+    u::AbstractVector{ET},
+    pscale::ET,
+    mf::T,
+) where {D,T,ET<:Number}
+    pts = grid.points
+    wts = grid.weights
+    nk = length(pts)
+    # Sum offset and distribution_coefficient resolved terms evaluated at each k on grid,
+    # applying the exact occupation-projection factor `C_n = (σ_S / 2) * I_package`!
+    for (expr_obj, is_dist) in ((ev.offset, false), (ev.distribution_coefficient, true))
+        for (term, wval) in expr_obj.resolved
+            basis = momentum_basis(term.source)
+            nb = length(basis)
+            nloops = nb - 1
+            ext_idx = _external_basis_index(basis, external_wigner_momentum(term.source))
+            mf_pow = convert(ET, mf^nloops)
+            σ_target = is_fermionic(term.target) ? -one(ET) : one(ET)
+            half_sigma = σ_target / convert(ET, 2)
+            val_c = half_sigma * (ET <: Real ? convert(ET, real(wval)) : convert(ET, wval))
+            basis_pts = Vector{NTuple{D,T}}(undef, nb)
+            # Extract statistical weight atoms from source kinetic monomial
+            stat_atoms = kinetic_lines(term.source.carrier)
+
+            function _loop_fw!(k_idx::Int, depth::Int, w_prod::T)
+                if depth > nloops
+                    prod_f = one(ET)
+                    for ln in stat_atoms
+                        if ln.statistical === DistributionWeight
+                            p_a = _eval_lin_mom_point(ln.momentum, basis_pts)
+                            n_a = _eval_grid_occupation(grid, lookup, u, p_a)
+                            σ = is_fermionic(ln.family) ? -one(ET) : one(ET)
+                            prod_f = prod_f * (one(ET) + 2 * σ * convert(ET, n_a))
+                        end
+                    end
+                    if is_dist
+                        n_k = convert(ET, u[k_idx])
+                        prod_f = prod_f * (one(ET) + 2 * σ_target * n_k)
+                    end
+                    out[k_idx] += pscale * mf_pow * convert(ET, w_prod) * val_c * prod_f
+                    return nothing
+                end
+                slot = depth < ext_idx ? depth : (depth + 1)
+                for qi in 1:nk
+                    basis_pts[slot] = pts[qi]
+                    _loop_fw!(k_idx, depth + 1, w_prod * wts[qi])
+                end
+                return nothing
+            end
+
+            for k_idx in 1:nk
+                basis_pts[ext_idx] = pts[k_idx]
+                _loop_fw!(k_idx, 1, one(T))
+            end
+        end
+    end
+    return nothing
+end
+
+function (c::CompiledFiniteWidthCollision{D,T})(
+    u::AbstractVector{ET}; params=c.default_params
+)::Vector{ET} where {D,T,ET<:Number}
+    nk = length(c.grid)
+    length(u) == nk || throw(DimensionMismatch("expected occupation vector of length $nk"))
+    out = zeros(ET, nk)
+    lookup = c.lookup
+    if c.evaluated isa AbstractDict
+        for (pm, ev) in c.evaluated
+            pscale = if isempty(pm.powers)
+                one(ET)
+            else
+                convert(ET, eval_param_monomial_for_projection(pm, params))
+            end
+            _eval_fw_evaluated_sector!(out, ev, c.grid, lookup, u, pscale, c.measure_factor)
+        end
+    else
+        pm = parameters(c.evaluated)
+        pscale = if isempty(pm.powers)
+            one(ET)
+        else
+            convert(ET, eval_param_monomial_for_projection(pm, params))
+        end
+        _eval_fw_evaluated_sector!(
+            out, c.evaluated, c.grid, lookup, u, pscale, c.measure_factor
+        )
+    end
+    return out
 end

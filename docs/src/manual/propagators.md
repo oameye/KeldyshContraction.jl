@@ -68,7 +68,10 @@ G_res = dyson_resum(Propagator(ϕ), Σ1)
 
 ```@docs
 ResummedPropagator
+NambuResummedPropagator
+BetheSalpeterResummation
 dyson_resum
+bethe_salpeter_resum
 dyson_expand
 expand_skeleton
 component

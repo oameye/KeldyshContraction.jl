@@ -479,10 +479,24 @@ function _lorentzian_line_data(
 )::LorentzianSpectralData{T} where {T<:Real}
     return LorentzianSpectralData{T}(m.energy, m.width, m.weight)
 end
+function _eval_lorentzian_param(fn, line)
+    fn isa Number && return fn
+    if line isa SpectralLineIdentity
+        if applicable(fn, line.family, line.momentum)
+            return fn(line.family, line.momentum)
+        end
+        # Try clean LinearMomentum first if a method explicitly accepts LinearMomentum
+        if hasmethod(fn, Tuple{LinearMomentum})
+            return fn(line.momentum)
+        end
+    end
+    return fn(line)
+end
+
 function _lorentzian_line_data(m::Lorentzian, line)
-    e = m.energy isa Number ? m.energy : m.energy(line)
-    g = m.width isa Number ? m.width : m.width(line)
-    z = m.weight isa Number ? m.weight : m.weight(line)
+    e = _eval_lorentzian_param(m.energy, line)
+    g = _eval_lorentzian_param(m.width, line)
+    z = _eval_lorentzian_param(m.weight, line)
     return LorentzianSpectralData(e, g, z)
 end
 

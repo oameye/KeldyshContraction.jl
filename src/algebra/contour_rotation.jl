@@ -833,3 +833,55 @@ function _normalize_nonpoly_qexpr(e::QExpr)::QExpr
     end
     return QExpr(out, e.contour)
 end
+
+"""
+    msr_action(drift, noise; field, response, regularization=:ito, time_axis=:t) -> QExpr
+
+Construct the Martin-Siggia-Rose-Janssen-De Dominicis (MSRJD) stochastic path-integral
+action for a Langevin equation ``\\partial_t \\phi = F[\\phi] + \\xi`` with noise
+correlator ``\\langle \\xi(x) \\xi(x') \\rangle = D \\delta(x - x')``:
+
+```math
+S_{\\mathrm{MSR}}[\\phi, \\tilde\\phi]
+  = \\int \\Bigl[ \\tilde\\phi \\bigl( \\partial_t \\phi - F[\\phi] \\bigr)
+                 + \\frac{i}{2} \\tilde\\phi \\, D \\, \\tilde\\phi \\Bigr]
+    + S_{\\mathrm{Jac}}.
+```
+
+- `field`: classical stochastic field (e.g. `ϕ[Classical]` or `FieldFamily` of kind `MSRField` / `RealBoson`).
+- `response`: response field (e.g. `ϕ[Quantum]` or a separate response `FieldFamily`).
+- `regularization`: `:ito` (default, zero Jacobian) or `:stratonovich` (adds the exact
+  Stratonovich Jacobian term `+(i/2) * diff(drift, field)` under the `e^{i S}` convention).
+"""
+function msr_action(
+    drift, noise; field, response, regularization::Symbol=:ito, time_axis::Symbol=:t
+)::QExpr
+    regularization in (:ito, :stratonovich) || throw(
+        ArgumentError(
+            "msr_action regularization must be :ito or :stratonovich, got :$regularization",
+        ),
+    )
+    phi_expr = field isa FieldFamily ? qexpr(field[Classical]) : qexpr(field)
+    resp_expr = response isa FieldFamily ? qexpr(response[Quantum]) : qexpr(response)
+    drift_expr = qexpr(drift)
+    noise_expr = qexpr(noise)
+    S =
+        resp_expr * (partial(phi_expr, time_axis) - drift_expr) +
+        ComplexRationals(0, 1 // 2) * resp_expr * noise_expr * resp_expr
+    if regularization === :stratonovich
+        phi_target = if field isa FieldFamily
+            field[Classical]
+        elseif field isa FieldAtom
+            field
+        else
+            throw(
+                ArgumentError(
+                    "Stratonovich regularization requires `field` to be a FieldFamily or FieldAtom",
+                ),
+            )
+        end
+        jac = diff(drift_expr, phi_target)
+        S = S + ComplexRationals(0, 1 // 2) * jac
+    end
+    return QExpr(S.terms, contour_meta(KeldyshContour(), SymmetricRAK()))
+end

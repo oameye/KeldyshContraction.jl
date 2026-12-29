@@ -371,16 +371,18 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
         @test maximum(abs, du_neq) > 1e-6
     end
 
-    @testset "Bubble 5 Channels 100% :R, O(N) Bethe-Salpeter Cross-Channel Tensor & Keldysh QED Ward" begin
-        # 1. All 5 bubble channels return 100% :R components
+    @testset "Bubble 5 Channels Full (:R, :A, :K), O(N) Bethe-Salpeter Cross-Channel Tensor & Keldysh QED Ward" begin
+        # 1. All 5 bubble channels return full physical (:R, :A, :K) Keldysh components
         @qfields cu::Fermion cd::Fermion ψ_b::Boson
         for (f1, f2, ch) in
             ((cu, cu, :ph), (cu, cu, :pp), (cu, cd, :pp), (ψ_b, ψ_b, :ph), (ψ_b, ψ_b, :pp))
             Π_ch = bubble(f1, f2; channel=ch)
             @test !isempty(Π_ch)
-            @test Π_ch == Π_ch[:R]
-            @test isempty(Π_ch[:A])
-            @test isempty(Π_ch[:K])
+            @test !isempty(Π_ch[:R])
+            @test !isempty(Π_ch[:A])
+            @test !isempty(Π_ch[:K])
+            @test Π_ch == Π_ch[:R] + Π_ch[:A] + Π_ch[:K]
+            @test check_causality(Π_ch).passed
         end
 
         # 2. O(N) bethe_salpeter(twopi_action(S_ON, 1), G(ϕ), G(ϕ)):

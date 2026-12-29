@@ -326,7 +326,8 @@ function _diagram_expr_to_kinetic_sectors(
         end
 
         n_edges = length(g.edges)
-        lines = Vector{KineticLine{Mixed}}(undef, n_edges)
+        lines = KineticLine{Mixed}[]
+        sizehint!(lines, n_edges)
         keldysh_count = Int8(0)
         edge_scale = one(ExactNum)
         flip_sign = Int8(1)
@@ -334,13 +335,122 @@ function _diagram_expr_to_kinetic_sectors(
         leg2_site = g.legs[2].site
         @inbounds for i in 1:n_edges
             e = g.edges[i]
-            if e.spec.role === LineRole.Disorder ||
-                e.spec.role === LineRole.Kernel ||
+            if e.spec.role === LineRole.Disorder
+                # Static quenched disorder line (ω_q = 0, no distribution function):
+                # contributes a static momentum-transfer factor without entering frequency reduction.
+                continue
+            end
+            if e.spec.role === LineRole.Kernel && !e.spec.is_static
+                # Dynamic colored-bath kernel D^R, D^A, D^K from `influence_action`:
+                # lower as a bosonic bath line carrying its own thermal/bath occupation n_D(q).
+                bath_fam = FieldFamily{Mixed}(
+                    e.spec.name,
+                    FieldIndices(),
+                    FieldStatistics.Bosonic,
+                    true,
+                    0,
+                    FieldKindTag.RealBoson,
+                )
+                b_out = Position(Int(e.src_site))
+                b_in = Position(Int(e.dst_site))
+                bmom = flow.edge_flows[i].spatial
+                bcomp = e.spec.component
+                if bcomp === :K
+                    if leg1_site != leg2_site &&
+                        e.src_site == leg2_site &&
+                        e.dst_site == leg1_site
+                        push!(
+                            lines,
+                            KineticLine{Mixed}(
+                                bath_fam,
+                                b_in,
+                                b_out,
+                                Int8(0),
+                                -bmom,
+                                KineticSpectral,
+                                DistributionWeight,
+                            ),
+                        )
+                    else
+                        push!(
+                            lines,
+                            KineticLine{Mixed}(
+                                bath_fam,
+                                b_out,
+                                b_in,
+                                Int8(0),
+                                bmom,
+                                KineticSpectral,
+                                DistributionWeight,
+                            ),
+                        )
+                    end
+                    keldysh_count += Int8(1)
+                elseif bcomp === :R
+                    if leg1_site != leg2_site &&
+                        e.src_site == leg2_site &&
+                        e.dst_site == leg1_site
+                        push!(
+                            lines,
+                            KineticLine{Mixed}(
+                                bath_fam,
+                                b_in,
+                                b_out,
+                                Int8(0),
+                                -bmom,
+                                KineticAdvanced,
+                                NoStatisticalWeight,
+                            ),
+                        )
+                    else
+                        push!(
+                            lines,
+                            KineticLine{Mixed}(
+                                bath_fam,
+                                b_out,
+                                b_in,
+                                Int8(0),
+                                bmom,
+                                KineticRetarded,
+                                NoStatisticalWeight,
+                            ),
+                        )
+                    end
+                elseif bcomp === :A
+                    push!(
+                        lines,
+                        KineticLine{Mixed}(
+                            bath_fam,
+                            b_out,
+                            b_in,
+                            Int8(0),
+                            bmom,
+                            KineticAdvanced,
+                            NoStatisticalWeight,
+                        ),
+                    )
+                else
+                    push!(
+                        lines,
+                        KineticLine{Mixed}(
+                            bath_fam,
+                            b_out,
+                            b_in,
+                            Int8(0),
+                            bmom,
+                            KineticSpectral,
+                            NoStatisticalWeight,
+                        ),
+                    )
+                end
+                continue
+            end
+            if e.spec.role === LineRole.Kernel ||
                 e.spec.role === LineRole.Resummed ||
                 e.spec.is_static
                 throw(
                     ArgumentError(
-                        "homogeneous quasiparticle kinetic lowering does not support $(e.spec.role) / static edge $(e.spec.name); use `compile(Σ; G=...)` for general kernel/disorder/resummed diagrams",
+                        "homogeneous quasiparticle kinetic lowering does not support $(e.spec.role) / static edge $(e.spec.name); use `compile(Σ; G=...)` or `collision_kernel(Σ)` for static non-local V(q) / resummed diagrams",
                     ),
                 )
             end
@@ -356,14 +466,14 @@ function _diagram_expr_to_kinetic_sectors(
                 e.src_field.orientation === e.dst_field.orientation
                 throw(
                     ArgumentError(
-                        "homogeneous normal-state quasiparticle collision_kernel does not support anomalous propagator edge $(e.spec.name) (`F`/`Fbar`); Bogoliubov/Nambu kinetics is not yet lowered automatically",
+                        "homogeneous normal-state quasiparticle collision_kernel does not support anomalous propagator edge $(e.spec.name) (`F`/`Fbar`); use `nambu_self_energy` or `compile(Σ; G=..., F=..., Fbar=...)`",
                     ),
                 )
             end
             line, is_k, fsgn, eff_comp = _diagram_edge_to_kinetic_line(
                 e, flow.edge_flows[i].spatial, comp, leg1_site, leg2_site
             )
-            lines[i] = line
+            push!(lines, line)
             keldysh_count += is_k
             flip_sign *= fsgn
             enorm = _family_basis_norm(Σ.contour, e.src_field.family)
@@ -785,18 +895,111 @@ function _compile_collision_sectors(
     return reduce_frequencies(spectral_dispersive(off_shell_collision(sectors[1])))
 end
 
+"""
+    MultiSectorFiniteWidthCollision{C,S,G,Ctx}
+
+Multi-coupling finite-width collision container holding one
+[`FiniteWidthFrequencyCollision`](@ref) per coupling sector `ParameterMonomial`.
+Supports `sector(mfw, m)`, `mfw[m]`, `evaluate(mfw, model; ω=...)`, `linearize`, and
+`compile`.
+"""
+struct MultiSectorFiniteWidthCollision{C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
+    sectors::Dict{ParameterMonomial,FiniteWidthFrequencyCollision{C,S,G,Ctx}}
+    order::Int
+    target::FieldFamily{S}
+end
+
+Base.length(m::MultiSectorFiniteWidthCollision) = length(m.sectors)
+Base.isempty(m::MultiSectorFiniteWidthCollision) = isempty(m.sectors)
+target_family(m::MultiSectorFiniteWidthCollision) = m.target
+function sector(m::MultiSectorFiniteWidthCollision, mono)
+    pm = _target_param_monomial(mono)
+    haskey(m.sectors, pm) || throw(KeyError(pm))
+    return m.sectors[pm]
+end
+Base.getindex(m::MultiSectorFiniteWidthCollision, mono) = sector(m, mono)
+function Base.show(io::IO, m::MultiSectorFiniteWidthCollision)
+    print(
+        io,
+        "MultiSectorFiniteWidthCollision(order=",
+        m.order,
+        ", target=",
+        name(m.target),
+        ", sectors=",
+        length(m.sectors),
+        ")",
+    )
+    return nothing
+end
+
+function evaluate(
+    mfw::MultiSectorFiniteWidthCollision, model::Lorentzian; ω::Union{Nothing,Real}=nothing
+)
+    out = Dict{ParameterMonomial,Any}()
+    for (pm, fw) in mfw.sectors
+        # Skip zero / purely dispersive sectors with no resolved spectral lines (e.g. 1-loop Hartree)
+        has_lines =
+            any(
+                t -> finite_width_reduction_kind(first(t)) !== FiniteWidthUnsupported,
+                fw.offset.terms,
+            ) || any(
+                t -> finite_width_reduction_kind(first(t)) !== FiniteWidthUnsupported,
+                fw.distribution_coefficient.terms,
+            )
+        has_lines || continue
+        try
+            out[pm] = evaluate(fw, model; ω=ω)
+        catch e
+            e isa ArgumentError && occursin("no resolved spectral lines", e.msg) && continue
+            rethrow()
+        end
+    end
+    return out
+end
+
+function linearize(
+    mfw::MultiSectorFiniteWidthCollision,
+    model::Lorentzian,
+    bg;
+    response=nothing,
+    ω::Union{Nothing,Real}=nothing,
+)
+    out = Dict{ParameterMonomial,Any}()
+    for (pm, fw) in mfw.sectors
+        try
+            out[pm] = linearize(fw, model, bg; response=response, ω=ω)
+        catch e
+            e isa ArgumentError && occursin("no resolved spectral lines", e.msg) && continue
+            rethrow()
+        end
+    end
+    return out
+end
+
 function _compile_collision_sectors(
     sectors::Vector{KineticSelfEnergy{ComplexRationals,Mixed,0,HomogeneousWignerContext}},
     ::_FiniteWidthSpectralArg,
     ::Val{:error},
 )
-    length(sectors) == 1 || throw(
-        ArgumentError(
-            "multi-coupling DiagramExpr collision compilation currently supports quasiparticle kernels (pinch=:error or :regular); select a single sector via Σ[g^2] for finite-width or pinch=:all",
-        ),
-    )
-    return finite_width_frequency_collision(
-        spectral_dispersive(off_shell_collision(sectors[1]))
+    if length(sectors) == 1
+        return finite_width_frequency_collision(
+            spectral_dispersive(off_shell_collision(sectors[1]))
+        )
+    end
+    out = Dict{
+        ParameterMonomial,
+        FiniteWidthFrequencyCollision{ComplexRationals,Mixed,0,HomogeneousWignerContext},
+    }()
+    max_ord = 0
+    for kse in sectors
+        fw = finite_width_frequency_collision(spectral_dispersive(off_shell_collision(kse)))
+        out[parameters(kse)] = fw
+        max_ord = max(max_ord, order(kse))
+    end
+    return MultiSectorFiniteWidthCollision{
+        ComplexRationals,Mixed,0,HomogeneousWignerContext
+    }(
+        out, max_ord, target_family(sectors[1])
     )
 end
 
@@ -832,9 +1035,315 @@ function _compile_collision_sectors(
     return throw(ArgumentError("unsupported spectral argument $(spectral)"))
 end
 
+"""
+    NonlocalKernelFactor(name, momentum)
+
+Momentum-dependent static interaction or disorder form factor `name(momentum)` carried by a
+[`NonlocalCollisionKernel`](@ref) term.
+"""
+struct NonlocalKernelFactor
+    name::Symbol
+    momentum::LinearMomentum
+end
+
+function Base.isequal(a::NonlocalKernelFactor, b::NonlocalKernelFactor)::Bool
+    return a.name === b.name && isequal(a.momentum, b.momentum)
+end
+Base.:(==)(a::NonlocalKernelFactor, b::NonlocalKernelFactor) = isequal(a, b)
+function Base.hash(x::NonlocalKernelFactor, h::UInt)
+    return hash(NonlocalKernelFactor, hash(x.momentum, hash(x.name, h)))
+end
+function Base.isless(a::NonlocalKernelFactor, b::NonlocalKernelFactor)::Bool
+    a.name === b.name || return isless(a.name, b.name)
+    return _vec_isless(a.momentum.coefficients, b.momentum.coefficients)
+end
+
+"""
+    NonlocalCollisionTerm{C,S}
+
+One frequency-reduced non-local collision term combining a [`CollisionKernelSector`](@ref),
+a sorted list of static momentum-transfer form factors (`V(q)` / `D_imp(q)`), and an
+`OccupationPolynomial`.
+"""
+struct NonlocalCollisionTerm{C<:Number,S<:Statistics}
+    sector::CollisionKernelSector{S}
+    kernels::Vector{NonlocalKernelFactor}
+    polynomial::OccupationPolynomial{C,S}
+end
+
+"""
+    NonlocalCollisionKernel{C,S}
+
+Collision kernel retaining explicit momentum-dependent static interaction form factors
+`V(q)` (or momentum-dependent quenched disorder `D_imp(q)`). Compiles cleanly via
+`compile(C_nl; grid, dispersion, V=..., D=..., params=...)`.
+"""
+struct NonlocalCollisionKernel{C<:Number,S<:Statistics}
+    terms::Vector{NonlocalCollisionTerm{C,S}}
+    order::Int
+    target::FieldFamily{S}
+end
+
+Base.isempty(C::NonlocalCollisionKernel) = isempty(C.terms)
+Base.length(C::NonlocalCollisionKernel) = length(C.terms)
+target_family(C::NonlocalCollisionKernel) = C.target
+
+function Base.show(io::IO, C::NonlocalCollisionKernel)
+    print(
+        io,
+        "NonlocalCollisionKernel(order=",
+        C.order,
+        ", target=",
+        name(C.target),
+        ", terms=",
+        length(C.terms),
+        ")",
+    )
+    return nothing
+end
+
+function _has_static_nonlocal_kernel_edges(Σ::DiagramExpr)::Bool
+    for (key, w) in Σ.terms
+        iszero(w) && continue
+        for e in key.graph.edges
+            if e.spec.role === LineRole.Kernel && e.spec.is_static
+                return true
+            end
+        end
+    end
+    return false
+end
+
+function _canonicalize_nonlocal_momentum(m::LinearMomentum)::LinearMomentum
+    for c in m.coefficients
+        iszero(c) && continue
+        return c < 0 ? -m : m
+    end
+    return m
+end
+
+function _lower_nonlocal_collision_kernel(
+    Σ::DiagramExpr{WignerRep{0},SelfEnergyRole}, pinch::Val
+)::NonlocalCollisionKernel{ComplexRationals,Mixed}
+    ctx = HomogeneousWignerContext()
+    dim_vars = Set{Symbol}()
+    # Group by (ParameterMonomial, sorted static kernel factors) so every distinct V(q1)*V(q2)
+    # channel reduces its dynamical matter lines cleanly via reduce_frequencies!
+    GroupKey = Tuple{ParameterMonomial,Vector{NonlocalKernelFactor}}
+    grouped = Dict{
+        GroupKey,
+        Tuple{
+            KineticExpression{ComplexRationals,Mixed,0,HomogeneousWignerContext},
+            KineticExpression{ComplexRationals,Mixed,0,HomogeneousWignerContext},
+            KineticExpression{ComplexRationals,Mixed,0,HomogeneousWignerContext},
+            Int,
+        },
+    }()
+    target_fam = nothing
+    max_vord = 0
+
+    for (key, w) in Σ.terms
+        iszero(w) && continue
+        g = key.graph
+        flow = key.momentum
+        length(g.legs) == 2 || continue
+        comp = _two_point_component(g, SelfEnergyRole)
+        (comp === :K || comp === :R || comp === :A) || continue
+        leg_fam = g.legs[1].field.family
+        target_fam === nothing && (target_fam = leg_fam)
+        lines = KineticLine{Mixed}[]
+        kfactors = NonlocalKernelFactor[]
+        keldysh_count = Int8(0)
+        edge_scale = one(ExactNum)
+        flip_sign = Int8(1)
+        leg1_site = g.legs[1].site
+        leg2_site = g.legs[2].site
+        for (i, e) in enumerate(g.edges)
+            if (e.spec.role === LineRole.Kernel || e.spec.role === LineRole.Disorder) &&
+                e.spec.is_static
+                kmom = if e.spec.is_symmetric
+                    _canonicalize_nonlocal_momentum(flow.edge_flows[i].spatial)
+                else
+                    flow.edge_flows[i].spatial
+                end
+                push!(kfactors, NonlocalKernelFactor(e.spec.name, kmom))
+                continue
+            end
+            line, is_k, fsgn, eff_comp = _diagram_edge_to_kinetic_line(
+                e, flow.edge_flows[i].spatial, comp, leg1_site, leg2_site
+            )
+            push!(lines, line)
+            keldysh_count += is_k
+            flip_sign *= fsgn
+            enorm = _family_basis_norm(Σ.contour, e.src_field.family)
+            edge_scale = edge_scale * _edge_basis_scale(enorm, eff_comp)
+        end
+        stable_sort!(kfactors)
+        ext_norm = _family_basis_norm(Σ.contour, leg_fam)
+        ext_scale = _ext_self_energy_scale(ext_norm, comp)
+        phase = (-im)^Int(keldysh_count) * Int(flip_sign)
+        vord = Int(g.n_vertices)
+        max_vord = max(max_vord, vord)
+
+        for (fkey, coeff_val) in w.terms
+            iszero(coeff_val) && continue
+            kterm = KineticTerm{Mixed}(
+                KineticMonomial(lines),
+                g.topology,
+                flow.basis,
+                flow.basis[1],
+                MomentumPolynomial(fkey.mom_monomial, one(ComplexRationals)),
+            )
+            scaled = coeff_val * ext_scale * edge_scale * exact_scalar(phase)
+            pieces = _split_coeff_for_lowering(scaled, fkey.cfields, dim_vars)
+            for (scalar_part, pm, _) in pieces
+                is_rational_scalar(scalar_part) || continue
+                num_val = to_complex_rational(scalar_part)
+                iszero(num_val) && continue
+                gk = (pm, kfactors)
+                if !haskey(grouped, gk)
+                    grouped[gk] = (
+                        KineticExpression{ComplexRationals,Mixed,0,HomogeneousWignerContext}(
+                            ctx
+                        ),
+                        KineticExpression{ComplexRationals,Mixed,0,HomogeneousWignerContext}(
+                            ctx
+                        ),
+                        KineticExpression{ComplexRationals,Mixed,0,HomogeneousWignerContext}(
+                            ctx
+                        ),
+                        vord,
+                    )
+                end
+                eR, eA, eK, prev_ord = grouped[gk]
+                if comp === :R
+                    push!(eR, kterm, num_val)
+                elseif comp === :A
+                    push!(eA, kterm, num_val)
+                else
+                    push!(eK, kterm, num_val)
+                end
+                if vord > prev_ord
+                    grouped[gk] = (eR, eA, eK, vord)
+                end
+            end
+        end
+    end
+    target_fam === nothing &&
+        throw(ArgumentError("cannot build NonlocalCollisionKernel from empty SelfEnergy"))
+
+    nl_terms = NonlocalCollisionTerm{ComplexRationals,Mixed}[]
+    for ((pm, kfactors), (eR, eA, eK, vord)) in grouped
+        kse = KineticSelfEnergy(eK, eR, eA, vord, pm, target_fam, ctx)
+        red = reduce_frequencies(spectral_dispersive(off_shell_collision(kse)))
+        if pinch === Val(:error) && !isempty(red.blocked)
+            throw(
+                ArgumentError(
+                    "non-local collision kernel encountered unresolved causal-frequency pinches; pass `pinch=:regular` to keep regular sectors",
+                ),
+            )
+        end
+        occ = reduce_occupations(red)
+        for (rsec, poly) in occ.terms
+            iszero(poly) && continue
+            csec = CollisionKernelSector{Mixed}(
+                rsec.parameter,
+                rsec.basis,
+                rsec.external_momentum,
+                rsec.kinematic,
+                rsec.support,
+            )
+            push!(
+                nl_terms,
+                NonlocalCollisionTerm{ComplexRationals,Mixed}(csec, kfactors, poly),
+            )
+        end
+    end
+    return NonlocalCollisionKernel{ComplexRationals,Mixed}(nl_terms, max_vord, target_fam)
+end
+
+function _has_elastic_disorder_only(Σ::DiagramExpr)::Bool
+    has_dis = false
+    for (key, w) in Σ.terms
+        iszero(w) && continue
+        for e in key.graph.edges
+            if e.spec.role === LineRole.Disorder
+                has_dis = true
+            elseif e.spec.role === LineRole.Kernel
+                return false
+            end
+        end
+    end
+    return has_dis
+end
+
+function _lower_elastic_disorder_collision_kernel(
+    Σ::DiagramExpr{WignerRep{0},SelfEnergyRole}
+)::CollisionKernel{ComplexRationals,Mixed,0,HomogeneousWignerContext}
+    # For elastic quenched disorder (ω_D = 0), every dynamical matter line in a 1-loop Born
+    # rainbow carries the external frequency ω_k (not a loop frequency), producing an exact
+    # elastic energy-conservation shell δ(ε(k) - ε(p)) with collision factor ∝ [n(p) - n(k)].
+    sectors = _diagram_expr_to_kinetic_sectors(Σ)
+    isempty(sectors) &&
+        throw(ArgumentError("cannot build collision_kernel from empty SelfEnergy"))
+    ctx = HomogeneousWignerContext()
+    merged_terms = Dict{
+        CollisionKernelSector{Mixed},OccupationPolynomial{ComplexRationals,Mixed}
+    }()
+    max_ord = 0
+    target_fam = target_family(sectors[1])
+    for kse in sectors
+        max_ord = max(max_ord, order(kse))
+        red = reduce_frequencies(spectral_dispersive(off_shell_collision(kse)))
+        occ = reduce_occupations(red)
+        for (rsec, poly) in occ.terms
+            iszero(poly) && continue
+            supp = frequency_support(rsec)
+            if isempty(supp.shells)
+                # Attach exact elastic energy-conservation shell δ(ε(k) - ε(p)) between
+                # external momentum k and the scattered mode momentum p.
+                basis = momentum_basis(rsec)
+                ext_idx = _external_basis_index(basis, external_wigner_momentum(rsec))
+                k_mom = basis_momentum(basis, ext_idx)
+                atoms = _collect_polynomial_atoms(poly)
+                p_atom = findfirst(a -> !isequal(a.momentum, k_mom), atoms)
+                if p_atom !== nothing
+                    p_mom = atoms[p_atom].momentum
+                    ef = _canonical_energy_form(
+                        Pair{DispersionAtom{Mixed},EnergyCoefficient}[
+                            DispersionAtom{Mixed}(target_fam, k_mom) => 1 // 1,
+                            DispersionAtom{Mixed}(target_fam, p_mom) => -1 // 1,
+                        ],
+                        Int16(length(basis)),
+                    )
+                    eshell, _ = energy_shell(ef)
+                    supp = FrequencySupport(
+                        EnergyShell{Mixed}[eshell], supp.principal_values
+                    )
+                end
+            end
+            csec = CollisionKernelSector{Mixed}(
+                rsec.parameter, rsec.basis, rsec.external_momentum, rsec.kinematic, supp
+            )
+            merged_terms[csec] =
+                haskey(merged_terms, csec) ? (merged_terms[csec] + poly) : poly
+        end
+    end
+    pm_out = length(sectors) == 1 ? parameters(sectors[1]) : one(ParameterMonomial)
+    return CollisionKernel{ComplexRationals,Mixed,0,HomogeneousWignerContext}(
+        merged_terms, max_ord, target_fam, pm_out, ctx
+    )
+end
+
 function _collision_kernel_stable(
     Σ::DiagramExpr{WignerRep{0},SelfEnergyRole}, spectral, pinch::Val
 )
+    if spectral isa Quasiparticle && _has_static_nonlocal_kernel_edges(Σ)
+        return _lower_nonlocal_collision_kernel(Σ, pinch)
+    end
+    if spectral isa Quasiparticle && _has_elastic_disorder_only(Σ)
+        return _lower_elastic_disorder_collision_kernel(Σ)
+    end
     sectors = _diagram_expr_to_kinetic_sectors(Σ)
     isempty(sectors) &&
         throw(ArgumentError("cannot build collision_kernel from empty SelfEnergy"))
@@ -980,32 +1489,39 @@ end
 #########################
 
 """
-    MomentumGrid(points, weights; measure_factor=(2π)^(-D))
-    MomentumGrid(xs::AbstractVector; weights=nothing, measure_factor=(2π)^(-1))
+    MomentumGrid(points, weights; measure_factor=(2π)^(-D), periodic=false)
+    MomentumGrid(xs::AbstractVector; weights=nothing, measure_factor=(2π)^(-1), periodic=false)
+    MomentumGrid(:radial, ks::AbstractVector; dim=2)
 
-Concrete discrete `D`-dimensional momentum grid with quadrature weights and phase-space
-measure factor `(2π)^(-D)` for numerical collision compilation and Chapman-Enskog projection.
+Concrete discrete `D`-dimensional momentum grid with quadrature weights, phase-space
+measure factor `(2π)^(-D)`, and optional Brillouin-zone periodicity (`periodic=true`) for
+numerical collision compilation and Chapman-Enskog projection.
 """
 struct MomentumGrid{D,T<:Real}
     points::Vector{NTuple{D,T}}
     weights::Vector{T}
     measure_factor::T
+    periodic::Bool
 
     function MomentumGrid{D,T}(
         points::Vector{NTuple{D,T}},
         weights::Vector{T},
         measure_factor::T=inv((2 * convert(T, pi))^D),
+        periodic::Bool=false,
     ) where {D,T<:Real}
         length(points) == length(weights) || throw(
             DimensionMismatch("MomentumGrid points and weights must have equal length")
         )
         isempty(points) && throw(ArgumentError("MomentumGrid must be non-empty"))
-        return new{D,T}(points, weights, measure_factor)
+        return new{D,T}(points, weights, measure_factor, periodic)
     end
 end
 
 function MomentumGrid(
-    xs::AbstractVector{T}; weights=nothing, measure_factor::Union{Nothing,Real}=nothing
+    xs::AbstractVector{T};
+    weights=nothing,
+    measure_factor::Union{Nothing,Real}=nothing,
+    periodic::Bool=false,
 ) where {T<:Real}
     FT = float(T)
     n = length(xs)
@@ -1014,6 +1530,9 @@ function MomentumGrid(
     wts = if weights === nothing
         if n == 1
             FT[one(FT)]
+        elseif periodic
+            step = convert(FT, xs[2] - xs[1])
+            fill(step, n)
         else
             w = Vector{FT}(undef, n)
             w[1] = convert(FT, xs[2] - xs[1]) / 2
@@ -1027,13 +1546,14 @@ function MomentumGrid(
         FT[convert(FT, v) for v in weights]
     end
     mf = measure_factor === nothing ? inv(2 * convert(FT, pi)) : convert(FT, measure_factor)
-    return MomentumGrid{1,FT}(pts, wts, mf)
+    return MomentumGrid{1,FT}(pts, wts, mf, periodic)
 end
 
 function MomentumGrid(
     points::AbstractVector{P},
     weights::AbstractVector{W};
     measure_factor::Union{Nothing,Real}=nothing,
+    periodic::Bool=false,
 ) where {P<:Tuple{Real,Vararg{Real}},W<:Real}
     D = fieldcount(P)
     T = promote_type(fieldtypes(P)...)
@@ -1045,22 +1565,136 @@ function MomentumGrid(
     else
         convert(FT, measure_factor)
     end
-    return MomentumGrid{D,FT}(pts, wts, mf)
+    return MomentumGrid{D,FT}(pts, wts, mf, periodic)
 end
 
 function MomentumGrid(
     points::AbstractVector{P};
     weights::Union{Nothing,AbstractVector}=nothing,
     measure_factor::Union{Nothing,Real}=nothing,
+    periodic::Bool=false,
 ) where {P<:Tuple{Real,Vararg{Real}}}
     D = fieldcount(P)
     FT = float(promote_type(fieldtypes(P)...))
     wts =
         weights === nothing ? ones(FT, length(points)) : FT[convert(FT, v) for v in weights]
-    return MomentumGrid(points, wts; measure_factor=measure_factor)
+    return MomentumGrid(points, wts; measure_factor=measure_factor, periodic=periodic)
+end
+
+"""
+    radial_momentum_grid(ks::AbstractVector{<:Real}; dim::Int=2) -> MomentumGrid{1}
+
+Construct a conservative isotropic radial momentum grid in `dim ∈ (2, 3)` dimensions with
+exact spherical shell Jacobian weights `S_{d-1} k^{d-1} dk / (2π)^d` (`k dk / (2π)` in 2D,
+`k^2 dk / (2π^2)` in 3D) and `measure_factor = 1`.
+"""
+function radial_momentum_grid(ks::AbstractVector{T}; dim::Int=2) where {T<:Real}
+    dim in (2, 3) ||
+        throw(ArgumentError("radial_momentum_grid supports dim=2 or dim=3, got $dim"))
+    FT = float(T)
+    n = length(ks)
+    n >= 1 || throw(ArgumentError("radial_momentum_grid requires at least 1 point"))
+    dk = if n == 1
+        FT[one(FT)]
+    else
+        w = Vector{FT}(undef, n)
+        w[1] = convert(FT, ks[2] - ks[1]) / 2
+        for i in 2:(n - 1)
+            w[i] = convert(FT, ks[i + 1] - ks[i - 1]) / 2
+        end
+        w[n] = convert(FT, ks[n] - ks[n - 1]) / 2
+        w
+    end
+    pref = dim == 2 ? inv(2 * convert(FT, pi)) : inv(2 * convert(FT, pi)^2)
+    pts = NTuple{1,FT}[(convert(FT, k),) for k in ks]
+    wts = FT[pref * (convert(FT, ks[i])^(dim - 1)) * dk[i] for i in 1:n]
+    return MomentumGrid{1,FT}(pts, wts, one(FT), false)
+end
+
+function MomentumGrid(kind::Symbol, ks::AbstractVector{<:Real}; dim::Int=2)
+    kind === :radial ||
+        throw(ArgumentError("unknown MomentumGrid kind :$kind; expected :radial"))
+    return radial_momentum_grid(ks; dim=dim)
 end
 
 Base.length(g::MomentumGrid) = length(g.points)
+
+"""
+    project(C::CollisionKernel, bg, modes::Tuple{Vararg{Pair}};
+            grid::MomentumGrid, dispersion, params=NamedTuple(), width=0.05, value_type=Float64)
+
+Assemble the physical Chapman-Enskog Galerkin collision matrix
+`K_{ij} = ∫ dk w_k conj(φ_i(k)) * (δC/δn)[bg](φ_j)(k)` directly on `grid` with coupling
+parameters `params`, dispersion `dispersion`, and broadened energy-conservation width
+`width`. Conserved hydrodynamic invariants (e.g. `φ = 1`, `φ = ε(k)`) appear as exact zero
+rows up to quadrature accuracy (with right zero modes `n0(1 + σ n0) φ`).
+"""
+function project(
+    C::CollisionKernel,
+    bg,
+    modes::Tuple{Vararg{Pair}};
+    grid::MomentumGrid{D,QT},
+    dispersion,
+    params=NamedTuple(),
+    width::Real=0.05,
+    value_type::Type{V}=Float64,
+)::ProjectedCollisionMatrix where {D,QT<:Real,V<:Number}
+    isempty(modes) && throw(ArgumentError("Galerkin mode tuple must be non-empty"))
+    cc = compile(C; grid=grid, dispersion=dispersion, params=params, width=width)
+    pts = grid.points
+    wts = grid.weights
+    mf = grid.measure_factor
+    nk = length(pts)
+    m = length(modes)
+    T = float(promote_type(V, QT))
+    RT = real(T)
+
+    n0 = Vector{T}(undef, nk)
+    for i in 1:nk
+        p = D == 1 ? pts[i][1] : pts[i]
+        n0[i] = if bg isa Number
+            convert(T, bg)
+        elseif bg isa AbstractVector
+            convert(T, bg[i])
+        else
+            convert(T, bg(p))
+        end
+    end
+
+    phi = Matrix{T}(undef, nk, m)
+    for j in 1:m
+        fn = modes[j].second
+        for i in 1:nk
+            p = D == 1 ? pts[i][1] : pts[i]
+            phi[i, j] = convert(T, fn(p))
+        end
+    end
+
+    base_scale = max(one(RT), maximum(abs, n0))
+    mat = zeros(T, m, m)
+    n_plus = Vector{T}(undef, nk)
+    n_minus = Vector{T}(undef, nk)
+    for j in 1:m
+        phi_scale = max(one(RT), maximum(abs, @view phi[:, j]))
+        h = sqrt(eps(RT)) * base_scale / phi_scale
+        for i in 1:nk
+            n_plus[i] = n0[i] + h * phi[i, j]
+            n_minus[i] = n0[i] - h * phi[i, j]
+        end
+        c_plus = cc(n_plus)
+        c_minus = cc(n_minus)
+        for a in 1:m
+            acc = zero(T)
+            for i in 1:nk
+                dc_i = (c_plus[i] - c_minus[i]) / (2 * h)
+                acc += wts[i] * conj(phi[i, a]) * dc_i
+            end
+            mat[a, j] = mf * acc
+        end
+    end
+    labels = map(first, modes)
+    return ProjectedCollisionMatrix{T,typeof(labels),typeof(labels)}(labels, labels, mat)
+end
 
 function _project_with_grid(
     kernel::LinearizedCollisionIntegrandKernel,
@@ -1212,6 +1846,12 @@ Handles scalar RPA denominators `1 - V(q) Π^R(q, Ω) = 0` as well as matrix T-m
 Bethe-Salpeter resummations `det(I - K Π(Ω)) = 0`. Returns a vector of `CollectiveModePole`s
 sorted by frequency.
 """
+function collective_mode_poles(
+    B::BetheSalpeterResummation; kwargs...
+)::Vector{CollectiveModePole{Float64}}
+    return collective_mode_poles(B.resummed; kwargs...)
+end
+
 function collective_mode_poles(
     W::ResummedPropagator;
     denominator=nothing,

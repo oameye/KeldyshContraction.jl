@@ -3214,58 +3214,97 @@ function bubble(
         O1 = channel === :ph ? (bar(op1) * eff_op2) : (op1 * eff_op2)
         O2 = channel === :ph ? (bar(eff_op2) * op1) : (bar(eff_op2) * bar(op1))
 
-        if _is_pm_basis(basis)
-            q1 = at_branch(O1, Forward)
-            q2 = at_branch(O2, Forward)
-            leg1_br = Forward
-            leg2_br = Forward
-        else
-            # Retarded bubble Π^R(1, 2) = -i ⟨O_c(1) O_q(2)⟩_conn using exact basis rotation
-            # O_c = (O_+ + O_-)/√2, O_q = (O_+ - O_-)/√2, tagged with bosonic collective
-            # SelfEnergyRole legs (Quantum, Classical) => :R.
-            q1 = keldysh_rotate(
-                (at_branch(O1, Forward) + at_branch(O1, Backward)) * INV_SQRT2;
-                contour,
-                basis,
-            )
-            q2 = keldysh_rotate(
-                (at_branch(O2, Forward) - at_branch(O2, Backward)) * INV_SQRT2;
-                contour,
-                basis,
-            )
-            leg1_br = ROTATED_FIRST
-            leg2_br = ROTATED_SECOND
-        end
-        raw_coord = _correlator_impl(
-            SelfEnergyRole,
-            QExpr(contour_meta(contour, basis)),
-            (q1, q2),
-            0,
-            true,
-            false,
-            false,
-            false,
-            false,
-            true,
-            propagators,
-            contour,
-            basis,
-            Val(:coordinate),
-            true,
-        )
         m1 = promote_family(Mixed, op1)
         m2 = promote_family(Mixed, op2)
         out_fams = isequal(m1, m2) ? FieldFamily{Mixed}[m1] : FieldFamily{Mixed}[m1, m2]
         rename_pair = same_ferm_pp ? (promote_family(Mixed, eff_op2) => m1) : nothing
-        leg1_spec = FieldSpec(
-            chi_fam, channel === :ph ? Orientation.Unbarred : Orientation.Barred, leg1_br
-        )
-        leg2_spec = FieldSpec(chi_fam, Orientation.Unbarred, leg2_br)
         phase = Coeff(ComplexRationals(0, -1))
-        tagged = _retag_bubble_legs(
-            raw_coord, leg1_spec, leg2_spec, phase, out_fams, rename_pair
-        )
-        return fourier_transform(tagged)
+        leg1_orient = channel === :ph ? Orientation.Unbarred : Orientation.Barred
+
+        if _is_pm_basis(basis)
+            q1 = at_branch(O1, Forward)
+            q2 = at_branch(O2, Forward)
+            raw_coord = _correlator_impl(
+                SelfEnergyRole,
+                QExpr(contour_meta(contour, basis)),
+                (q1, q2),
+                0,
+                true,
+                false,
+                false,
+                false,
+                false,
+                true,
+                propagators,
+                contour,
+                basis,
+                Val(:coordinate),
+                true,
+            )
+            leg1_spec = FieldSpec(chi_fam, leg1_orient, Forward)
+            leg2_spec = FieldSpec(chi_fam, Orientation.Unbarred, Forward)
+            tagged = _retag_bubble_legs(
+                raw_coord, leg1_spec, leg2_spec, phase, out_fams, rename_pair
+            )
+            return fourier_transform(tagged)
+        else
+            # Full physical Keldysh RAK polarization / Cooper bubble (:R, :A, :K):
+            #   Π^R(1, 2) = -i ⟨O_c(1) O_q(2)⟩_conn  -> SelfEnergyRole legs (Quantum, Classical)
+            #   Π^A(1, 2) = -i ⟨O_q(1) O_c(2)⟩_conn  -> SelfEnergyRole legs (Classical, Quantum)
+            #   Π^K(1, 2) = -i ⟨O_c(1) O_c(2)⟩_conn  -> SelfEnergyRole legs (Quantum, Quantum)
+            O1_c = keldysh_rotate(
+                (at_branch(O1, Forward) + at_branch(O1, Backward)) * INV_SQRT2;
+                contour,
+                basis,
+            )
+            O1_q = keldysh_rotate(
+                (at_branch(O1, Forward) - at_branch(O1, Backward)) * INV_SQRT2;
+                contour,
+                basis,
+            )
+            O2_c = keldysh_rotate(
+                (at_branch(O2, Forward) + at_branch(O2, Backward)) * INV_SQRT2;
+                contour,
+                basis,
+            )
+            O2_q = keldysh_rotate(
+                (at_branch(O2, Forward) - at_branch(O2, Backward)) * INV_SQRT2;
+                contour,
+                basis,
+            )
+            comp_specs = (
+                (O1_c, O2_q, ROTATED_FIRST, ROTATED_SECOND),
+                (O1_q, O2_c, ROTATED_SECOND, ROTATED_FIRST),
+                (O1_c, O2_c, ROTATED_FIRST, ROTATED_FIRST),
+            )
+            acc = zero(DiagramExpr{CoordinateRep,SelfEnergyRole})
+            for (qa, qb, lb1, lb2) in comp_specs
+                raw_coord = _correlator_impl(
+                    SelfEnergyRole,
+                    QExpr(contour_meta(contour, basis)),
+                    (qa, qb),
+                    0,
+                    true,
+                    false,
+                    false,
+                    false,
+                    false,
+                    true,
+                    propagators,
+                    contour,
+                    basis,
+                    Val(:coordinate),
+                    true,
+                )
+                leg1_spec = FieldSpec(chi_fam, leg1_orient, lb1)
+                leg2_spec = FieldSpec(chi_fam, Orientation.Unbarred, lb2)
+                part = _retag_bubble_legs(
+                    raw_coord, leg1_spec, leg2_spec, phase, out_fams, rename_pair
+                )
+                acc = isempty(acc) ? part : (acc + part)
+            end
+            return fourier_transform(acc)
+        end
     end
     raw_coord = _correlator_impl(
         SelfEnergyRole,
