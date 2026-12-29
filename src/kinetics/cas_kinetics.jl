@@ -356,32 +356,66 @@ function _diagram_expr_to_kinetic_sectors(
                 bmom = flow.edge_flows[i].spatial
                 bcomp = e.spec.component
                 if bcomp === :K
-                    push!(
-                        lines,
-                        KineticLine{Mixed}(
-                            bath_fam,
-                            b_out,
-                            b_in,
-                            Int8(0),
-                            bmom,
-                            KineticSpectral,
-                            DistributionWeight,
-                        ),
-                    )
+                    if leg1_site != leg2_site &&
+                        e.src_site == leg2_site &&
+                        e.dst_site == leg1_site
+                        push!(
+                            lines,
+                            KineticLine{Mixed}(
+                                bath_fam,
+                                b_in,
+                                b_out,
+                                Int8(0),
+                                -bmom,
+                                KineticSpectral,
+                                DistributionWeight,
+                            ),
+                        )
+                    else
+                        push!(
+                            lines,
+                            KineticLine{Mixed}(
+                                bath_fam,
+                                b_out,
+                                b_in,
+                                Int8(0),
+                                bmom,
+                                KineticSpectral,
+                                DistributionWeight,
+                            ),
+                        )
+                    end
                     keldysh_count += Int8(1)
                 elseif bcomp === :R
-                    push!(
-                        lines,
-                        KineticLine{Mixed}(
-                            bath_fam,
-                            b_out,
-                            b_in,
-                            Int8(0),
-                            bmom,
-                            KineticRetarded,
-                            NoStatisticalWeight,
-                        ),
-                    )
+                    if leg1_site != leg2_site &&
+                        e.src_site == leg2_site &&
+                        e.dst_site == leg1_site
+                        push!(
+                            lines,
+                            KineticLine{Mixed}(
+                                bath_fam,
+                                b_in,
+                                b_out,
+                                Int8(0),
+                                -bmom,
+                                KineticAdvanced,
+                                NoStatisticalWeight,
+                            ),
+                        )
+                    else
+                        push!(
+                            lines,
+                            KineticLine{Mixed}(
+                                bath_fam,
+                                b_out,
+                                b_in,
+                                Int8(0),
+                                bmom,
+                                KineticRetarded,
+                                NoStatisticalWeight,
+                            ),
+                        )
+                    end
                 elseif bcomp === :A
                     push!(
                         lines,
@@ -416,7 +450,7 @@ function _diagram_expr_to_kinetic_sectors(
                 e.spec.is_static
                 throw(
                     ArgumentError(
-                        "homogeneous quasiparticle kinetic lowering does not support $(e.spec.role) / static edge $(e.spec.name); use `compile(Σ; G=...)` or `nonlocal_collision_kernel` for static non-local V(q) / resummed diagrams",
+                        "homogeneous quasiparticle kinetic lowering does not support $(e.spec.role) / static edge $(e.spec.name); use `compile(Σ; G=...)` or `collision_kernel(Σ)` for static non-local V(q) / resummed diagrams",
                     ),
                 )
             end
@@ -432,7 +466,7 @@ function _diagram_expr_to_kinetic_sectors(
                 e.src_field.orientation === e.dst_field.orientation
                 throw(
                     ArgumentError(
-                        "homogeneous normal-state quasiparticle collision_kernel does not support anomalous propagator edge $(e.spec.name) (`F`/`Fbar`); use `bogoliubov_kinetics` or `compile(Σ; G=..., F=..., Fbar=...)`",
+                        "homogeneous normal-state quasiparticle collision_kernel does not support anomalous propagator edge $(e.spec.name) (`F`/`Fbar`); use `nambu_self_energy` or `compile(Σ; G=..., F=..., Fbar=...)`",
                     ),
                 )
             end
@@ -1080,6 +1114,14 @@ function _has_static_nonlocal_kernel_edges(Σ::DiagramExpr)::Bool
     return false
 end
 
+function _canonicalize_nonlocal_momentum(m::LinearMomentum)::LinearMomentum
+    for c in m.coefficients
+        iszero(c) && continue
+        return c < 0 ? -m : m
+    end
+    return m
+end
+
 function _lower_nonlocal_collision_kernel(
     Σ::DiagramExpr{WignerRep{0},SelfEnergyRole}, pinch::Val
 )::NonlocalCollisionKernel{ComplexRationals,Mixed}
@@ -1119,9 +1161,12 @@ function _lower_nonlocal_collision_kernel(
         for (i, e) in enumerate(g.edges)
             if (e.spec.role === LineRole.Kernel || e.spec.role === LineRole.Disorder) &&
                 e.spec.is_static
-                push!(
-                    kfactors, NonlocalKernelFactor(e.spec.name, flow.edge_flows[i].spatial)
-                )
+                kmom = if e.spec.is_symmetric
+                    _canonicalize_nonlocal_momentum(flow.edge_flows[i].spatial)
+                else
+                    flow.edge_flows[i].spatial
+                end
+                push!(kfactors, NonlocalKernelFactor(e.spec.name, kmom))
                 continue
             end
             line, is_k, fsgn, eff_comp = _diagram_edge_to_kinetic_line(
@@ -1579,10 +1624,10 @@ Base.length(g::MomentumGrid) = length(g.points)
             grid::MomentumGrid, dispersion, params=NamedTuple(), width=0.05, value_type=Float64)
 
 Assemble the physical Chapman-Enskog Galerkin collision matrix
-`K_{ij} = ∫ dk w_k φ_i(k) * (δC/δn)[bg](φ_j)(k)` directly on `grid` with coupling
+`K_{ij} = ∫ dk w_k conj(φ_i(k)) * (δC/δn)[bg](φ_j)(k)` directly on `grid` with coupling
 parameters `params`, dispersion `dispersion`, and broadened energy-conservation width
-`width`. Conserved hydrodynamic zero modes (e.g. `φ = 1`, `φ = ε(k)`) appear as exact zero
-rows/columns up to quadrature accuracy.
+`width`. Conserved hydrodynamic invariants (e.g. `φ = 1`, `φ = ε(k)`) appear as exact zero
+rows up to quadrature accuracy (with right zero modes `n0(1 + σ n0) φ`).
 """
 function project(
     C::CollisionKernel,
@@ -1602,6 +1647,7 @@ function project(
     nk = length(pts)
     m = length(modes)
     T = float(promote_type(V, QT))
+    RT = real(T)
 
     n0 = Vector{T}(undef, nk)
     for i in 1:nk
@@ -1624,11 +1670,13 @@ function project(
         end
     end
 
-    h = sqrt(eps(T)) * max(one(T), maximum(abs, n0))
+    base_scale = max(one(RT), maximum(abs, n0))
     mat = zeros(T, m, m)
     n_plus = Vector{T}(undef, nk)
     n_minus = Vector{T}(undef, nk)
     for j in 1:m
+        phi_scale = max(one(RT), maximum(abs, @view phi[:, j]))
+        h = sqrt(eps(RT)) * base_scale / phi_scale
         for i in 1:nk
             n_plus[i] = n0[i] + h * phi[i, j]
             n_minus[i] = n0[i] - h * phi[i, j]

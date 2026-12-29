@@ -1570,7 +1570,7 @@ const vary = δ
 
 Complete 2PI condensate equation of motion combining the tree-level classical saddle
 `δS/δφ_q` (`tree::QExpr`) and the 2PI quantum-fluctuation source `δΓ₂/δφ_q`
-(`quantum::DiagramExpr{Rep, EffectiveActionRole}`).
+(`quantum::DiagramExpr{Rep, VertexRole}`).
 """
 struct OnePointEOM{Rep<:AbstractDiagramRep}
     tree::QExpr
@@ -1621,13 +1621,26 @@ function one_point_eom(
     physical::Bool=true,
 )::OnePointEOM{Rep} where {Rep<:AbstractDiagramRep}
     tree = one_point_eom(S, φ)
+    # Match `one_point_eom(S, φ)` orientation: for complex c-fields vary w.r.t. bar(φ_q)
+    # to obtain the EOM for φ; for real c-fields vary w.r.t. φ_q.
+    φ_fam = φ isa CFieldFamily ? φ : φ.family
+    φ_q_base = CFieldAtom(φ_fam; branch=ROTATED_FIRST)
     φ_q = if φ isa CFieldFamily
-        CFieldAtom(φ; branch=ROTATED_FIRST)
+        φ.real ? φ_q_base : bar(φ_q_base)
+    elseif is_unbranched(φ.branch)
+        at_branch(φ, ROTATED_FIRST)
     else
         φ
     end
     q_raw = δ(Γ2, φ_q; mode=mode)
-    q_part = physical ? physical_project(q_raw) : q_raw
+    q_part = if physical
+        qp = physical_project(q_raw)
+        # On the physical saddle-point branch, residual quantum condensate components vanish.
+        sub_rules = φ_fam.real ? (φ_q_base => 0,) : (φ_q_base => 0, bar(φ_q_base) => 0)
+        substitute(qp, sub_rules...)
+    else
+        q_raw
+    end
     return OnePointEOM{Rep}(tree, q_part)
 end
 
@@ -1656,19 +1669,42 @@ function contract_vacuum(
 )::DiagramExpr{Rep,EffectiveActionRole} where {Rep<:AbstractDiagramRep}
     out = Dict{DiagramKey{Rep},WeightExpr}()
     for (k, w) in Γ.terms
-        sk_w = _contract_diag_skeleton_weight(k.graph.skeleton)
+        sk = k.graph.skeleton
+        all_ts = TensorAtom[]
+        append!(all_ts, sk.vertex_tensors)
+        for t in sk.edge_tensors
+            if t.species === :diag_edge && length(t.indices) == 2
+                if t.name === :η
+                    push!(all_ts, to_tensor_atom(Metric(t.indices[1], t.indices[2])))
+                else
+                    push!(all_ts, to_tensor_atom(Delta(t.indices[1], t.indices[2])))
+                end
+            else
+                push!(all_ts, t)
+            end
+        end
+        sk_w = if isempty(all_ts)
+            one(WeightExpr)
+        else
+            WeightExpr(
+                contract_tensors(
+                    TensorExpr(Pair{Vector{TensorAtom},DimPoly}[all_ts => one(DimPoly)]);
+                    rules=rules,
+                ),
+            )
+        end
         total_w = contract_tensors(canonicalize_indices(w * sk_w); rules=rules)
         iszero(total_w) && continue
-        g_clean = FeynmanGraph(
-            k.graph.n_sites,
-            k.graph.n_vertices,
+        ng, csgn = canonicalize_graph_signed(
+            Int(k.graph.n_vertices),
+            Int(k.graph.n_sites),
             k.graph.legs,
             k.graph.edges,
             EMPTY_INDEX_SKELETON,
-            k.graph.topology,
         )
-        nk = DiagramKey{Rep}(g_clean, k.momentum)
-        merged = get(out, nk, zero(WeightExpr)) + total_w
+        nk = DiagramKey{Rep}(ng, k.momentum)
+        sw = csgn == Int8(1) ? total_w : -total_w
+        merged = get(out, nk, zero(WeightExpr)) + sw
         if iszero(merged)
             delete!(out, nk)
         else
@@ -1704,6 +1740,15 @@ function Base.isequal(
            isequal(a.contour, b.contour)
 end
 Base.:(==)(a::NambuResummedPropagator, b::NambuResummedPropagator) = isequal(a, b)
+function Base.hash(W::NambuResummedPropagator, h::UInt)
+    return hash(
+        NambuResummedPropagator,
+        hash(
+            W.contour,
+            hash(W.self_energy, hash(W.family2, hash(W.family1, hash(W.name, h)))),
+        ),
+    )
+end
 function Base.show(io::IO, W::NambuResummedPropagator{Rep}) where {Rep}
     print(
         io,
@@ -1736,22 +1781,19 @@ function matrix(W::NambuResummedPropagator)
     return matrix(W.self_energy)
 end
 
-function dyson_expand(
-    W::NambuResummedPropagator{MomentumRep}; max_order::Int=1
-)::NambuSelfEnergy{MomentumRep}
+function dyson_expand(W::NambuResummedPropagator{MomentumRep}; max_order::Int=1)
     max_order >= 0 || throw(ArgumentError("max_order must be non-negative, got $max_order"))
-    # Exact 2x2 Nambu Dyson expansion:
-    #   G^(1)_11 = G0_1 Σ_11 G0_1,  G^(1)_12 = G0_1 Δ G0_2,
-    #   G^(1)_21 = G0_2 Δbar G0_1,  G^(1)_22 = G0_2 Σ_22 G0_2.
+    # Exact 2x2 Nambu Dyson expansion keeping genuine PropagatorRole on all blocks and
+    # omitting bare G0 from off-diagonal anomalous blocks (`subtract_bare=true`):
     w11 = dyson_resum(G(W.family1), W.self_energy.normal; name=W.name)
     w22 = dyson_resum(G(W.family2), W.self_energy.normal_transpose; name=W.name)
     g11 = dyson_expand(w11; max_order=max_order)
     g22 = dyson_expand(w22; max_order=max_order)
-    # Build anomalous 1st-order Nambu off-diagonal blocks as SelfEnergyRole/PropagatorRole
-    # wrappers retaining exact anomalous self-energy entries
     g12 = if max_order >= 1
         dyson_expand(
-            dyson_resum(G(W.family1), W.self_energy.anomalous; name=W.name);
+            dyson_resum(
+                G(W.family1), W.self_energy.anomalous; name=W.name, subtract_bare=true
+            );
             max_order=max_order,
         )
     else
@@ -1759,17 +1801,18 @@ function dyson_expand(
     end
     g21 = if max_order >= 1
         dyson_expand(
-            dyson_resum(G(W.family2), W.self_energy.anomalous_bar; name=W.name);
+            dyson_resum(
+                G(W.family2),
+                W.self_energy.anomalous_bar;
+                name=W.name,
+                subtract_bare=true,
+            );
             max_order=max_order,
         )
     else
         zero(DiagramExpr{MomentumRep,PropagatorRole})
     end
-    to_se =
-        d -> DiagramExpr{MomentumRep,SelfEnergyRole}(
-            d.terms, d.is_physical, copy(d.families), d.contour, copy(d.resummed)
-        )
-    return NambuSelfEnergy{MomentumRep}(to_se(g11), to_se(g12), to_se(g21), to_se(g22))
+    return (normal=g11, anomalous=g12, anomalous_bar=g21, normal_transpose=g22)
 end
 
 #########################
@@ -1803,7 +1846,7 @@ Construct an equilibrium FDT propagator ansatz for `family` yielding symbolic
 `G^K = F_eq(ω) * (G^R - G^A)` with `F_eq(ω) = coth(β ω / 2)` (bosons) or
 `tanh(β ω / 2)` (fermions) when substituted into a momentum-space [`DiagramExpr`](@ref).
 """
-function fdt_ansatz(family; β, μ=0, dispersion=p -> p^2, Γ=0)
+function fdt_ansatz(family; β, μ=0, dispersion=p -> p^2, Γ=Symbolics.variable(:η))
     fam = _to_mixed_fam(family)
     return FDTAnsatz(fam, dispersion, β, μ, Γ)
 end
@@ -1940,12 +1983,20 @@ function wigner_gradient_expand(
     ord1 = Tuple{DiagramKey{WignerRep{1}},WeightExpr,Vector{Tuple{Int,Int}}}[]
     for (k, w) in weighted_pairs(d)
         iszero(w) && continue
-        edges_g = k.graph.edges
+        g = k.graph
+        # First-order Wigner gradient corrections arise strictly between edges with
+        # distinct midpoint coordinates (so 2-site sunsets have identically zero O(∂_X)
+        # Moyal correction because every propagator shares center (x_1 + x_2)/2!).
+        Int(g.n_sites) <= 2 && continue
+        edges_g = g.edges
         pairs_g = Tuple{Int,Int}[]
         for i in 1:length(edges_g)
-            edges_g[i].src_site == edges_g[i].dst_site && continue
+            u1, v1 = edges_g[i].src_site, edges_g[i].dst_site
+            p1 = (min(u1, v1), max(u1, v1))
             for j in (i + 1):length(edges_g)
-                edges_g[j].src_site == edges_g[j].dst_site && continue
+                u2, v2 = edges_g[j].src_site, edges_g[j].dst_site
+                p2 = (min(u2, v2), max(u2, v2))
+                p1 == p2 && continue
                 push!(pairs_g, (i, j))
             end
         end
@@ -2985,6 +3036,11 @@ function Base.isequal(a::BetheSalpeterResummation, b::BetheSalpeterResummation):
     return a.name === b.name && a.channel === b.channel && isequal(a.resummed, b.resummed)
 end
 Base.:(==)(a::BetheSalpeterResummation, b::BetheSalpeterResummation) = isequal(a, b)
+function Base.hash(B::BetheSalpeterResummation, h::UInt)
+    return hash(
+        BetheSalpeterResummation, hash(B.resummed, hash(B.channel, hash(B.name, h)))
+    )
+end
 function Base.show(io::IO, B::BetheSalpeterResummation)
     print(
         io,

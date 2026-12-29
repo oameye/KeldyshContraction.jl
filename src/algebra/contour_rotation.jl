@@ -843,7 +843,7 @@ correlator ``\\langle \\xi(x) \\xi(x') \\rangle = D \\delta(x - x')``:
 
 ```math
 S_{\\mathrm{MSR}}[\\phi, \\tilde\\phi]
-  = \\int \\Bigl[ \\tilde\\phi \\bigl( i \\partial_t \\phi - F[\\phi] \\bigr)
+  = \\int \\Bigl[ \\tilde\\phi \\bigl( \\partial_t \\phi - F[\\phi] \\bigr)
                  + \\frac{i}{2} \\tilde\\phi \\, D \\, \\tilde\\phi \\Bigr]
     + S_{\\mathrm{Jac}}.
 ```
@@ -851,7 +851,7 @@ S_{\\mathrm{MSR}}[\\phi, \\tilde\\phi]
 - `field`: classical stochastic field (e.g. `ϕ[Classical]` or `FieldFamily` of kind `MSRField` / `RealBoson`).
 - `response`: response field (e.g. `ϕ[Quantum]` or a separate response `FieldFamily`).
 - `regularization`: `:ito` (default, zero Jacobian) or `:stratonovich` (adds the exact
-  Stratonovich Jacobian term `-(i/2) * diff(drift, field)`).
+  Stratonovich Jacobian term `+(i/2) * diff(drift, field)` under the `e^{i S}` convention).
 """
 function msr_action(
     drift, noise; field, response, regularization::Symbol=:ito, time_axis::Symbol=:t
@@ -866,7 +866,7 @@ function msr_action(
     drift_expr = qexpr(drift)
     noise_expr = qexpr(noise)
     S =
-        resp_expr * (ComplexRationals(0, 1) * partial(phi_expr, time_axis) - drift_expr) +
+        resp_expr * (partial(phi_expr, time_axis) - drift_expr) +
         ComplexRationals(0, 1 // 2) * resp_expr * noise_expr * resp_expr
     if regularization === :stratonovich
         phi_target = if field isa FieldFamily
@@ -881,7 +881,7 @@ function msr_action(
             )
         end
         jac = diff(drift_expr, phi_target)
-        S = S - ComplexRationals(0, 1 // 2) * jac
+        S = S + ComplexRationals(0, 1 // 2) * jac
     end
     return QExpr(S.terms, contour_meta(KeldyshContour(), SymmetricRAK()))
 end

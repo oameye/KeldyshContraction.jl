@@ -50,6 +50,7 @@ import KeldyshContraction as KC
         Σ_bath = self_energy(S_bath, 1; target=ψ)
         C_bath = collision_kernel(Σ_bath)
         @test !isempty(C_bath)
+        @test check_detailed_balance(C_bath).passed
 
         # 2c. Non-local static potential V(x - y) -> NonlocalCollisionKernel & compile(..., V=q->...)
         S_v = keldysh_action(-g * V_stat(x - y) * bar(ψ(x)) * ψ(x) * bar(ψ(y)) * ψ(y))
@@ -70,6 +71,33 @@ import KeldyshContraction as KC
         du_nl = cc_nl(u_f)
         @test length(du_nl) == 5
         @test all(isfinite, du_nl)
+
+        # Constant V(q) == 1 must agree identically with local contact Boson collision kernel
+        @qfields φ_nl::Boson
+        S_v_b = keldysh_action(
+            -(g / 2) * V_stat(x - y) * bar(φ_nl(x)) * φ_nl(x) * bar(φ_nl(y)) * φ_nl(y)
+        )
+        C_nl_b = collision_kernel(self_energy(S_v_b, 2; target=φ_nl); pinch=:regular)
+        C_loc_b = collision_kernel(keldysh_action(-(g / 2) * bar(φ_nl)^2 * φ_nl^2), 2)
+        ks_cmp = collect(range(-pi, pi; length=9))[1:8]
+        grid_cmp = MomentumGrid(ks_cmp; periodic=true)
+        u_cmp = [0.3 + 0.2 * cos(k) + 0.1 * sin(2k) for k in ks_cmp]
+        cc_nl_const = compile(
+            C_nl_b;
+            grid=grid_cmp,
+            dispersion=k -> -2.0 * cos(k),
+            V=q -> 1.0,
+            params=(g=0.4,),
+            width=0.3,
+        )
+        cc_loc_cmp = compile(
+            C_loc_b;
+            grid=grid_cmp,
+            dispersion=k -> -2.0 * cos(k),
+            params=(g=0.4,),
+            width=0.3,
+        )
+        @test isapprox(cc_nl_const(u_cmp), cc_loc_cmp(u_cmp); rtol=1e-10, atol=1e-12)
     end
 
     @testset "3. Complete 2PI, BEC/Nambu Dyson, 1/N contract_vacuum, Full RAK bubble & 4-Point bethe_salpeter_resum" begin
@@ -105,6 +133,9 @@ import KeldyshContraction as KC
         W_nambu_exp = dyson_expand(W_nambu; max_order=1)
         @test !isempty(W_nambu_exp[:normal])
         @test !isempty(W_nambu_exp[:anomalous])
+        # Off-diagonal anomalous Nambu expansion must contain no bare 0-vertex propagator
+        @test all(((k, _),) -> k.graph.n_sites >= 1, W_nambu_exp[:anomalous].terms)
+        @test check_causality(W_nambu_exp[:normal]).passed
 
         # 3d. Full (:R, :A, :K) bubble + causality invariant
         Π_ph = bubble(c_up, c_up; channel=:ph)
@@ -149,7 +180,22 @@ import KeldyshContraction as KC
         @test length(du_fw) == 5
         @test all(isfinite, du_fw)
 
-        # Single-sector compile(::FiniteWidthFrequencyCollision)
+        # Single-sector compile(::FiniteWidthFrequencyCollision): exact one-body loss rates
+        grid_unit = MomentumGrid([0.0]; weights=[1.0], measure_factor=1.0)
+        # Boson L = ψ => γ: exact C_n = -γ n (σ_S = +1 -> -1.0 at γ=1, n=1)
+        fw_b1 = collision_kernel(lindblad_action(ψ => γ), 1; spectral=Lorentzian)
+        cfw_b1 = compile(
+            fw_b1; grid=grid_unit, model=Lorentzian(1.0, 0.25), params=(γ=1.0,)
+        )
+        @test isapprox(cfw_b1([1.0])[1], -1.0; rtol=1e-12)
+
+        # Fermion L = c => γ: exact C_n = -γ n (σ_S = -1 -> -0.5 at γ=0.5, n=1)
+        @qfields c_fw::Fermion
+        fw_f = collision_kernel(lindblad_action(c_fw => γ), 1; spectral=Lorentzian)
+        cfw_f = compile(fw_f; grid=grid_unit, model=Lorentzian(1.0, 0.25), params=(γ=0.5,))
+        @test isapprox(cfw_f([1.0])[1], -0.5; rtol=1e-12)
+
+        # Two-body bosonic loss compiles cleanly on multi-point grid
         fw1 = collision_kernel(lindblad_action(ψ^2 => γ), 1; spectral=Lorentzian)
         cfw1 = compile(fw1; grid=grid_fw, model=Lorentzian(1.0, 0.25), params=(γ=0.4,))
         @test all(isfinite, cfw1(fill(0.5, 5)))
@@ -182,7 +228,9 @@ import KeldyshContraction as KC
         S_ito = msr_action(drift, D_n; field=φ, response=φ, regularization=:ito)
         S_strat = msr_action(drift, D_n; field=φ, response=φ, regularization=:stratonovich)
         @test !iszero(S_ito)
+        @test KC.is_keldysh_real(S_ito)
         @test S_strat != S_ito
+        @test KC.is_keldysh_real(S_strat)
 
         # 5b. Composable moyal_star_jet: exact jet derivatives + associativity where O(ħ^2)=0
         A_fn(X, p) = X^2 + 0.5 * X * p + 0.3 * p^2
@@ -213,17 +261,73 @@ import KeldyshContraction as KC
             moyal_star(L1, moyal_star_jet(L2, L3); order=1);
             atol=1e-12,
         )
+        # 2D Minkowski signature (:minkowski -> (+1, -1)) matches moyal_star and satisfies associativity
+        M1 = WignerJet(
+            1.2,
+            (0.3, -0.4),
+            (0.5, 0.2),
+            zeros(2, 2),
+            zeros(2, 2),
+            zeros(2, 2);
+            signature=:minkowski,
+        )
+        M2 = WignerJet(
+            0.8,
+            (-0.2, 0.6),
+            (0.1, -0.7),
+            zeros(2, 2),
+            zeros(2, 2),
+            zeros(2, 2);
+            signature=:minkowski,
+        )
+        M3 = WignerJet(
+            -0.5,
+            (0.4, 0.3),
+            (-0.3, 0.5),
+            zeros(2, 2),
+            zeros(2, 2),
+            zeros(2, 2);
+            signature=:minkowski,
+        )
+        @test isapprox(
+            moyal_star_jet(M1, M2; signature=:minkowski).value,
+            moyal_star(M1, M2; order=1, signature=:minkowski);
+            atol=1e-12,
+        )
+        @test isapprox(
+            moyal_star(
+                moyal_star_jet(M1, M2; signature=:minkowski),
+                M3;
+                order=1,
+                signature=:minkowski,
+            ),
+            moyal_star(
+                M1,
+                moyal_star_jet(M2, M3; signature=:minkowski);
+                order=1,
+                signature=:minkowski,
+            );
+            atol=1e-12,
+        )
 
-        # 5c. Symbolic WignerRep{1} gradient expansion
+        # 5c. Symbolic WignerRep{1} gradient expansion:
+        # 2-site sunset has identically zero O(∂_X) Wigner gradient (translational invariance);
+        # 3-site 3rd-order self-energy produces non-trivial O(∂_X) gradient terms!
         @params g::Real
         @qfields ψ::Boson
         Σ2_w1 = wigner_transform(
             self_energy(keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2), 2); gradient_order=1
         )
-        wexp = KC.wigner_gradient_expand(Σ2_w1)
-        @test wexp isa KC.WignerGradientExpansion
-        @test length(wexp.order0) == length(Σ2_w1)
-        @test !isempty(wexp.order1)
+        wexp2 = KC.wigner_gradient_expand(Σ2_w1)
+        @test wexp2 isa KC.WignerGradientExpansion
+        @test length(wexp2.order0) == length(Σ2_w1)
+        @test isempty(wexp2.order1)
+
+        Σ3_w1 = wigner_transform(
+            self_energy(keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2), 3); gradient_order=1
+        )
+        wexp3 = KC.wigner_gradient_expand(Σ3_w1)
+        @test !isempty(wexp3.order1)
 
         # 5d. Analytic ansatz substitute(Σ, fdt_ansatz(...)) -> Symbolics.Num
         β_s = KC.Symbolics.variable(:β_s)

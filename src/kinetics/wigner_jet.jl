@@ -1250,62 +1250,13 @@ multi-factor Wigner-Moyal calculations.
 function moyal_star_jet(
     A::WignerJet{2,V1,G1,H1,Sig1}, B::WignerJet{2,V2,G2,H2,Sig2}; signature=nothing
 ) where {V1,G1,H1,Sig1,V2,G2,H2,Sig2}
-    sig = if signature !== nothing
-        signature
-    else
-        (A.signature !== nothing ? A.signature : B.signature)
-    end
-    # 0th + 1st order value: A * B + (i/2) * {A, B}_P
-    val = _moyal_star_product(A, B, Val(1), sig)
-    # Exact derivatives of (A * B + (i/2) * (dX_A * dp_B - dp_A * dX_B)) for scalar/matrix 1D jets:
-    if !(A.dX isa Tuple || A.dX isa AbstractVector)
-        sgn = sig === nothing ? 1 : sig[1]
-        dX_0 = A.dX * B.value + A.value * B.dX
-        dp_0 = A.dp * B.value + A.value * B.dp
-        dX_pb = (A.d2XX * B.dp + A.dX * B.d2Xp) - (A.d2Xp * B.dX + A.dp * B.d2XX)
-        dp_pb = (A.d2Xp * B.dp + A.dX * B.d2pp) - (A.d2pp * B.dX + A.dp * B.d2Xp)
-        dX_tot = dX_0 + (0.5im * sgn) * dX_pb
-        dp_tot = dp_0 + (0.5im * sgn) * dp_pb
-        return WignerJet(val, dX_tot, dp_tot; signature=sig)
-    end
-    # Multi-dimensional NTuple / Vector phase space (dX, dp are N-tuples/vectors, d2XX/d2Xp/d2pp are N x N matrices)
-    n = length(A.dX)
-    dX_out = [
-        begin
-            t0 = A.dX[k] * B.value + A.value * B.dX[k]
-            pb_k = zero(t0)
-            for j in 1:n
-                sj = sig === nothing ? 1 : sig[j]
-                pb_k =
-                    pb_k +
-                    sj * (
-                        (A.d2XX[k, j] * B.dp[j] + A.dX[j] * B.d2Xp[k, j]) -
-                        (A.d2Xp[j, k] * B.dX[j] + A.dp[j] * B.d2XX[k, j])
-                    )
-            end
-            t0 + 0.5im * pb_k
-        end for k in 1:n
-    ]
-    dp_out = [
-        begin
-            t0 = A.dp[k] * B.value + A.value * B.dp[k]
-            pb_k = zero(t0)
-            for j in 1:n
-                sj = sig === nothing ? 1 : sig[j]
-                pb_k =
-                    pb_k +
-                    sj * (
-                        (A.d2Xp[j, k] * B.dp[j] + A.dX[j] * B.d2pp[k, j]) -
-                        (A.d2pp[k, j] * B.dX[j] + A.dp[j] * B.d2Xp[j, k])
-                    )
-            end
-            t0 + 0.5im * pb_k
-        end for k in 1:n
-    ]
-    if A.dX isa Tuple
-        return WignerJet(val, Tuple(dX_out), Tuple(dp_out); signature=sig)
-    end
-    return WignerJet(val, dX_out, dp_out; signature=sig)
+    sig = _resolve_effective_signature(A, B, signature)
+    dX0 = _jet_add(_jet_lmul(A.value, B.dX), _jet_rmul(A.dX, B.value))
+    dp0 = _jet_add(_jet_lmul(A.value, B.dp), _jet_rmul(A.dp, B.value))
+    prod1 = _rebuild_jet(
+        Val(1), A.value * B.value, dX0, dp0, nothing, nothing, nothing, sig
+    )
+    return prod1 + _moyal_bracket_jet1(A, B, sig)
 end
 
 """
