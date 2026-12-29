@@ -458,12 +458,12 @@ Base.eltype(::Type{ContourBlock{C,S,Storage}}) where {C,S,Storage} = eltype(Stor
 @inline _as_block_storage(x) = x
 
 function _validate_keldysh_shapes(r, a, l, g)
-    if r isa AbstractMatrix
+    if r isa AbstractArray
         sr = size(r)
         if size(a) != sr || size(l) != sr || size(g) != sr
             throw(
                 DimensionMismatch(
-                    "real-time components must have identical matrix sizes; got retarded=$sr, advanced=$(size(a)), lesser=$(size(l)), greater=$(size(g))",
+                    "real-time components must have identical array sizes; got retarded=$sr, advanced=$(size(a)), lesser=$(size(l)), greater=$(size(g))",
                 ),
             )
         end
@@ -682,11 +682,47 @@ function component(
     for k in Names
         k === which && return getfield(G.storage.data, k)
     end
+    if which === :R && (:retarded in Names)
+        return getfield(G.storage.data, :retarded)
+    elseif which === :A && (:advanced in Names)
+        return getfield(G.storage.data, :advanced)
+    elseif which === :lt && (:lesser in Names)
+        return getfield(G.storage.data, :lesser)
+    elseif which === :gt && (:greater in Names)
+        return getfield(G.storage.data, :greater)
+    elseif (which === :K || which === :keldysh) && (:greater in Names) && (:lesser in Names)
+        return getfield(G.storage.data, :greater) + getfield(G.storage.data, :lesser)
+    end
     return throw(
         ArgumentError(
             "unknown $(typeof(G.contour)) component :$which; expected one of $Names"
         ),
     )
+end
+
+function component(
+    G::ContourBlock{OTOCContour,S,<:GenericContourStorage}, b1::BranchId, b2::BranchId
+) where {S}
+    (b1.kind === BranchKind.Contour && b2.kind === BranchKind.Contour) || throw(
+        ArgumentError("OTOCContour indexing requires Contour BranchId, got ($b1, $b2)")
+    )
+    if b1.fold == b2.fold
+        r = component(G, :retarded)
+        a = component(G, :advanced)
+        l = component(G, :lesser)
+        g = component(G, :greater)
+        if b1.slot > 0
+            return b2.slot > 0 ? (l + r) : l
+        else
+            return b2.slot > 0 ? g : (l - a)
+        end
+    end
+    wsym = if G.contour.n_folds == 2
+        Symbol(:wightman_, Int(b1.fold), Int(b2.fold))
+    else
+        Symbol(:wightman_, Int(b1.fold), :_, Int(b2.fold))
+    end
+    return component(G, wsym)
 end
 
 function component(
@@ -774,10 +810,10 @@ function restrict_contour(
     return ContourBlock(
         c,
         S;
-        retarded=G.storage.retarded,
-        advanced=G.storage.advanced,
-        lesser=G.storage.lesser,
-        greater=G.storage.greater,
+        retarded=component(G, :retarded),
+        advanced=component(G, :advanced),
+        lesser=component(G, :lesser),
+        greater=component(G, :greater),
     )
 end
 
@@ -839,6 +875,58 @@ function _infer_contour_dtau(c::KonstantinovPerelContour, m::AbstractMatrix)
 end
 _infer_contour_dtau(c::KonstantinovPerelContour, _m) = c.β
 
+# Dimension-aware contour block multiplication supporting:
+# - Scalar / 2D two-time Matrix (nt, nt): dt * (x * y)
+# - 3D lattice array (nk, nt, nt): pointwise in k, two-time matrix product in (t1, t2)
+# - 4D multi-orbital / Nambu array (norb, norb, nt, nt): matrix product over BOTH orbital and time
+@inline _contour_block_mul(x, y, step) = step * (x * y)
+
+function _contour_block_mul(
+    x::AbstractArray{T1,3}, y::AbstractArray{T2,3}, step
+) where {T1,T2}
+    nk, nt1, ns = size(x)
+    nk2, ns2, nt2 = size(y)
+    (nk == nk2 && ns == ns2) || throw(
+        DimensionMismatch(
+            "lattice 3D contour blocks incompatible: $(size(x)) vs $(size(y))"
+        ),
+    )
+    ET = promote_type(T1, T2, typeof(step))
+    out = Array{ET,3}(undef, nk, nt1, nt2)
+    h = convert(ET, step)
+    @inbounds for k in 1:nk, j in 1:nt2, i in 1:nt1
+        acc = zero(ET)
+        for s in 1:ns
+            acc += x[k, i, s] * y[k, s, j]
+        end
+        out[k, i, j] = h * acc
+    end
+    return out
+end
+
+function _contour_block_mul(
+    x::AbstractArray{T1,4}, y::AbstractArray{T2,4}, step
+) where {T1,T2}
+    no1, nm1, nt1, ns = size(x)
+    nm2, no2, ns2, nt2 = size(y)
+    (nm1 == nm2 && ns == ns2) || throw(
+        DimensionMismatch(
+            "multi-orbital 4D contour blocks incompatible: $(size(x)) vs $(size(y))"
+        ),
+    )
+    ET = promote_type(T1, T2, typeof(step))
+    out = Array{ET,4}(undef, no1, no2, nt1, nt2)
+    h = convert(ET, step)
+    @inbounds for j in 1:nt2, i in 1:nt1, b in 1:no2, a in 1:no1
+        acc = zero(ET)
+        for s in 1:ns, c in 1:nm1
+            acc += x[a, c, i, s] * y[c, b, s, j]
+        end
+        out[a, b, i, j] = h * acc
+    end
+    return out
+end
+
 function langreth_convolution(
     A::ContourBlock{KeldyshContour,S,<:KeldyshStorage},
     B::ContourBlock{KeldyshContour,S,<:KeldyshStorage};
@@ -846,7 +934,7 @@ function langreth_convolution(
     dtau=nothing,
     mixing_prefactor=-im,
 ) where {S<:Statistics}
-    real_mul = (x, y) -> dt * (x * y)
+    real_mul = (x, y) -> _contour_block_mul(x, y, dt)
     return langreth_product(A, B; real_mul, mixing_prefactor)
 end
 
@@ -859,9 +947,195 @@ function langreth_convolution(
 ) where {B1<:Real,B2<:Real,S<:Statistics}
     c = _promote_same_contour(A.contour, B.contour)
     step_tau = dtau === nothing ? _infer_contour_dtau(c, A.storage.matsubara) : dtau
-    real_mul = (x, y) -> dt * (x * y)
-    matsubara_mul = (x, y) -> step_tau * (x * y)
+    real_mul = (x, y) -> _contour_block_mul(x, y, dt)
+    matsubara_mul = (x, y) -> _contour_block_mul(x, y, step_tau)
     return langreth_product(A, B; real_mul, matsubara_mul, mixing_prefactor)
+end
+
+#########################
+#  Zero-Dependency Periodic FFT/DFT Lattice k-Convolution
+#########################
+
+@inline _is_pow2(n::Int)::Bool = n > 0 && (n & (n - 1)) == 0
+
+function _fft_radix2!(
+    buf::Vector{Complex{T}}, inverse::Bool
+)::Vector{Complex{T}} where {T<:AbstractFloat}
+    n = length(buf)
+    n <= 1 && return buf
+    # Bit-reversal permutation
+    j = 1
+    @inbounds for i in 1:n
+        if i < j
+            buf[i], buf[j] = buf[j], buf[i]
+        end
+        m = n >> 1
+        while m >= 1 && j > m
+            j -= m
+            m >>= 1
+        end
+        j += m
+    end
+    sgn = inverse ? one(T) : -one(T)
+    len = 2
+    while len <= n
+        half = len >> 1
+        ang = sgn * T(2π) / T(len)
+        wlen = Complex{T}(cos(ang), sin(ang))
+        @inbounds for start in 1:len:n
+            w = one(Complex{T})
+            for k in 0:(half - 1)
+                u = buf[start + k]
+                v = buf[start + k + half] * w
+                buf[start + k] = u + v
+                buf[start + k + half] = u - v
+                w *= wlen
+            end
+        end
+        len <<= 1
+    end
+    if inverse
+        inv_n = inv(T(n))
+        @inbounds for i in 1:n
+            buf[i] *= inv_n
+        end
+    end
+    return buf
+end
+
+function _dft_1d(x::AbstractVector{<:Number}, inverse::Bool)
+    n = length(x)
+    T = float(real(eltype(x)))
+    CT = Complex{T}
+    if _is_pow2(n)
+        buf = CT[convert(CT, v) for v in x]
+        return _fft_radix2!(buf, inverse)
+    end
+    out = Vector{CT}(undef, n)
+    sgn = inverse ? one(T) : -one(T)
+    scale = inverse ? inv(T(n)) : one(T)
+    @inbounds for k in 0:(n - 1)
+        acc = zero(CT)
+        for j in 0:(n - 1)
+            ang = sgn * T(2π) * T(k * j) / T(n)
+            acc += convert(CT, x[j + 1]) * Complex{T}(cos(ang), sin(ang))
+        end
+        out[k + 1] = scale * acc
+    end
+    return out
+end
+
+function _periodic_k_convolve_1d(
+    a::AbstractVector{T1},
+    b::AbstractVector{T2};
+    mode::Symbol=:self_energy,
+    normalize::Bool=true,
+) where {T1<:Number,T2<:Number}
+    nk = length(a)
+    length(b) == nk || throw(
+        DimensionMismatch(
+            "k_convolution requires equal lattice sizes: $nk != $(length(b))"
+        ),
+    )
+    nk == 0 && return Complex{float(real(promote_type(T1, T2)))}[]
+    fa = _dft_1d(a, false)
+    fb = if mode === :self_energy
+        _dft_1d(b, false)
+    elseif mode === :bubble
+        # Cross-correlation (1/nk) Σ_k a[k + q] b[k]: reverse periodic index b[-k mod nk]
+        b_rev = Vector{T2}(undef, nk)
+        @inbounds b_rev[1] = b[1]
+        @inbounds for i in 2:nk
+            b_rev[i] = b[nk - i + 2]
+        end
+        _dft_1d(b_rev, false)
+    else
+        throw(
+            ArgumentError(
+                "unknown k_convolution mode :$mode; expected :self_energy or :bubble"
+            ),
+        )
+    end
+    prod_f = fa .* fb
+    res = _dft_1d(prod_f, true)
+    if normalize
+        inv_nk = inv(float(real(eltype(res)))(nk))
+        @inbounds for i in 1:nk
+            res[i] *= inv_nk
+        end
+    end
+    return res
+end
+
+"""
+    k_convolution(A, B; mode=:self_energy, normalize=true)
+
+Compute the exact periodic Brillouin-zone momentum convolution via radix-2 FFT (with exact
+DFT fallback for non-power-of-two lattice sizes):
+
+- `mode = :self_energy`: `C[k] = (1/N_k) ∑_q A[q] B[k - q]` (periodic index arithmetic)
+- `mode = :bubble`: `C[q] = (1/N_k) ∑_k A[k + q] B[k]`
+
+Works on 1D momentum vectors `(N_k,)`, 3D lattice two-time arrays `(N_k, N_t, N_t)`, and
+lattice [`ContourBlock`](@ref)s (convolving all contour components in parallel).
+"""
+function k_convolution(
+    a::AbstractVector{<:Number},
+    b::AbstractVector{<:Number};
+    mode::Symbol=:self_energy,
+    normalize::Bool=true,
+)
+    return _periodic_k_convolve_1d(a, b; mode=mode, normalize=normalize)
+end
+
+function k_convolution(
+    A::AbstractArray{T1,3},
+    B::AbstractArray{T2,3};
+    mode::Symbol=:self_energy,
+    normalize::Bool=true,
+) where {T1<:Number,T2<:Number}
+    size(A) == size(B) || throw(
+        DimensionMismatch(
+            "3D k_convolution array sizes must match: $(size(A)) != $(size(B))"
+        ),
+    )
+    nk, nt1, nt2 = size(A)
+    CT = Complex{float(real(promote_type(T1, T2)))}
+    out = Array{CT,3}(undef, nk, nt1, nt2)
+    @inbounds for j in 1:nt2, i in 1:nt1
+        col = _periodic_k_convolve_1d(
+            view(A, :, i, j), view(B, :, i, j); mode=mode, normalize=normalize
+        )
+        for k in 1:nk
+            out[k, i, j] = col[k]
+        end
+    end
+    return out
+end
+
+function k_convolution(
+    A::ContourBlock{KeldyshContour,S,<:KeldyshStorage},
+    B::ContourBlock{KeldyshContour,S,<:KeldyshStorage};
+    mode::Symbol=:self_energy,
+    normalize::Bool=true,
+) where {S<:Statistics}
+    sa, sb = A.storage, B.storage
+    # Real-time lattice Keldysh bubble / self-energy component convolution:
+    # For mode=:self_energy (e.g. sunset / GW Σ^>(k) = G^>(q)*D^>(k-q)):
+    #   G^< * D^< -> less, G^> * D^> -> greater, R = θ(t1-t2)(> - <) = R*< + >*R + R*R ...
+    # On equal-time-pair (t1, t2) lattice arrays, perform componentwise periodic k-convolution
+    # for lesser/greater and exact Keldysh retarded/advanced projections:
+    c_l = k_convolution(sa.lesser, sb.lesser; mode=mode, normalize=normalize)
+    c_g = k_convolution(sa.greater, sb.greater; mode=mode, normalize=normalize)
+    c_r =
+        k_convolution(sa.retarded, sb.greater; mode=mode, normalize=normalize) +
+        k_convolution(sa.lesser, sb.retarded; mode=mode, normalize=normalize)
+    c_a =
+        k_convolution(sa.advanced, sb.lesser; mode=mode, normalize=normalize) +
+        k_convolution(sa.greater, sb.advanced; mode=mode, normalize=normalize)
+    return ContourBlock(
+        KeldyshContour(), S; retarded=c_r, advanced=c_a, lesser=c_l, greater=c_g
+    )
 end
 
 function Base.show(io::IO, G::ContourBlock{C,S}) where {C,S}

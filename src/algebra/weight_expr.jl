@@ -920,6 +920,18 @@ function contract_tensors(
     return rebuild_sum(x, out)
 end
 
+function contract_dirac_traces(
+    w::WeightExpr; rules::Tuple{Vararg{AbstractTensorRule}}=DEFAULT_TENSOR_RULES
+)::WeightExpr
+    return contract_tensors(w; rules=rules)
+end
+
+function contract_dirac_traces(
+    x::AbstractWeightedSum{K}; rules::Tuple{Vararg{AbstractTensorRule}}=DEFAULT_TENSOR_RULES
+) where {K}
+    return contract_tensors(x; rules=rules)
+end
+
 function canonicalize_indices(x::AbstractWeightedSum{K}) where {K}
     out = Pair{K,WeightExpr}[]
     for (k, w) in weighted_pairs(x)
@@ -934,6 +946,60 @@ function simplify(
 ) where {K}
     return canonicalize_indices(contract_tensors(x; rules))
 end
+
+#########################
+#  Curried `|>` Pipeline Combinators
+#########################
+
+struct ComponentSelector
+    which::Symbol
+end
+(sel::ComponentSelector)(x) = component(x, sel.which)
+
+"""
+    component(which::Symbol)
+
+Curried `|>` pipeline combinator returning `x -> component(x, which)` (e.g. `Σ |> component(:R)`).
+"""
+component(which::Symbol) = ComponentSelector(which)
+
+struct SectorSelector{M}
+    mono::M
+end
+(sel::SectorSelector)(x) = sector(x, sel.mono)
+
+"""
+    sector(mono)
+
+Curried `|>` pipeline combinator returning `x -> sector(x, mono)` (e.g. `C |> sector(g^2)`).
+"""
+sector(mono) = SectorSelector(mono)
+
+struct MomentumShifter{R<:Tuple{Vararg{Pair}}}
+    rules::R
+end
+(sh::MomentumShifter)(d) = shift_momentum(d, sh.rules...)
+
+"""
+    shift_momentum(rules::Pair{Symbol}...)
+
+Curried `|>` pipeline combinator returning `d -> shift_momentum(d, rules...)`
+(e.g. `Π |> shift_momentum(:l1 => :(l1 - q))`).
+"""
+shift_momentum(rules::Pair{Symbol}...) = MomentumShifter(rules)
+
+struct LargeNTruncator{O<:Real,D}
+    max_order::O
+    dim::D
+end
+(tr::LargeNTruncator)(x) = truncate_large_n(x, tr.max_order; dim=tr.dim)
+
+"""
+    truncate_large_n(max_order::Real; dim=nothing)
+
+Curried `|>` pipeline combinator returning `x -> truncate_large_n(x, max_order; dim=dim)`.
+"""
+truncate_large_n(max_order::Real; dim=nothing) = LargeNTruncator(max_order, dim)
 
 function _resolve_weighted_sum_dim(
     x::AbstractWeightedSum, dim::Union{Nothing,Symbol,Coeff}
@@ -977,4 +1043,44 @@ function large_n_order(
         o > best && (best = o)
     end
     return best
+end
+
+function truncate_large_n(
+    w::WeightExpr,
+    max_order::Union{Integer,Rational};
+    dim::Union{Nothing,Symbol,Coeff}=nothing,
+)::WeightExpr
+    sym = if dim isa Symbol
+        dim
+    elseif dim isa Coeff
+        _bare_dim_variable(dim, "dim argument")
+    else
+        vars = Symbol[]
+        for (_, p) in w.terms
+            for v in dim_variables(p)
+                v in vars || push!(vars, v)
+            end
+        end
+        isempty(vars) ? :N : only(vars)
+    end
+    out = Pair{FactorKey,Coeff}[]
+    for (fk, p) in w.terms
+        tp = truncate_large_n(p, max_order; dim=sym)
+        iszero(tp) || push!(out, fk => tp)
+    end
+    return WeightExpr(out)
+end
+
+function truncate_large_n(
+    x::AbstractWeightedSum{K},
+    max_order::Union{Integer,Rational};
+    dim::Union{Nothing,Symbol,Coeff}=nothing,
+) where {K}
+    sym = _resolve_weighted_sum_dim(x, dim)
+    out = Pair{K,WeightExpr}[]
+    for (k, w) in weighted_pairs(x)
+        tw = truncate_large_n(w, max_order; dim=sym)
+        iszero(tw) || push!(out, k => tw)
+    end
+    return rebuild_sum(x, out)
 end

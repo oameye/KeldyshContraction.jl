@@ -706,7 +706,8 @@ end
 Base.:-(a::DiagramExpr{Rep,Role}, b::DiagramExpr{Rep,Role}) where {Rep,Role} = a + (-b)
 
 function Base.:*(
-    s::Union{Number,Coeff,WeightExpr,AbstractTensor,TensorExpr}, d::DiagramExpr{Rep,Role}
+    s::Union{Number,Coeff,WeightExpr,AbstractTensor,TensorAtom,TensorExpr},
+    d::DiagramExpr{Rep,Role},
 ) where {Rep,Role}
     sw = s isa WeightExpr ? s : WeightExpr(s)
     iszero(sw) && return zero(d)
@@ -719,7 +720,11 @@ function Base.:*(
         out, d.is_physical, copy(d.families), d.contour, copy(d.resummed)
     )
 end
-Base.:*(d::DiagramExpr, s::Union{Number,Coeff,WeightExpr,AbstractTensor,TensorExpr}) = s * d
+function Base.:*(
+    d::DiagramExpr, s::Union{Number,Coeff,WeightExpr,AbstractTensor,TensorAtom,TensorExpr}
+)
+    return s * d
+end
 
 #########################
 #  Inspection, Indexing, Components & Diagram Predicates

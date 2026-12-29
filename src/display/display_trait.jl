@@ -62,6 +62,10 @@ function Base.show(io::IO, ::MIME"text/typst", r::Rendered{:typst})
     end
     return nothing
 end
+function Base.show(io::IO, ::MIME"text/typst", r::Rendered{:cetz})
+    write(io, r.content)
+    return nothing
+end
 
 #########################
 #  Unified ~80-LOC Display Projection Trait
@@ -818,11 +822,25 @@ function _sector_label_from_weight(w::WeightExpr)::String
 end
 
 function _emit_tensor_atom(fmt::AbstractMathFormat, t::TensorAtom)::String
+    if t.species === :DiracGamma && length(t.indices) == 3
+        mu = _emit_symbol(fmt, t.indices[1].name)
+        a = _emit_symbol(fmt, t.indices[2].name)
+        b = _emit_symbol(fmt, t.indices[3].name)
+        if fmt isa PlainMath
+            return string("γ(", mu, ",", a, ",", b, ")")
+        elseif fmt isa LatexMath
+            return string("\\gamma^{", mu, "}_{", a, " ", b, "}")
+        else
+            return string("gamma^(", mu, ")_(", a, " ", b, ")")
+        end
+    end
     idxs = join(
         [_emit_symbol(fmt, idx.name) for idx in t.indices], fmt isa PlainMath ? "," : " "
     )
     sp = if t.species === :Delta || t.species === :delta
         fmt isa PlainMath ? "δ" : (fmt isa LatexMath ? "\\delta" : "delta")
+    elseif t.species === :Metric
+        fmt isa PlainMath ? "η" : (fmt isa LatexMath ? "\\eta" : "eta")
     else
         _emit_symbol(fmt, t.species)
     end
@@ -2831,6 +2849,144 @@ function _ascii_tikz_comment(s::String)::String
     return String(take!(out))
 end
 
+function export_cetz(
+    doc::DisplayDocument;
+    standalone::Bool=false,
+    component::Symbol=:all,
+    caption::String="",
+    boson_style::String="boson",
+)::String
+    selected = _filter_doc_terms(doc, component)
+    io = IOBuffer()
+    if standalone
+        println(io, "#import \"@preview/cetz:0.3.4\"")
+        println(io)
+    end
+    if isempty(selected)
+        println(io, "#cetz.canvas({")
+        println(io, "  import cetz.draw: *")
+        isempty(caption) || println(io, "  // $(_ascii_tikz_comment(caption))")
+        println(io, "})")
+        return String(take!(io))
+    end
+    for (ti, t) in enumerate(selected)
+        ti > 1 && println(io)
+        println(io, "#cetz.canvas({")
+        println(io, "  import cetz.draw: *")
+        println(
+            io,
+            "  // Diagram [$(t.index)] ($(t.component)) sector $(_ascii_tikz_comment(t.sector_label))",
+        )
+        ns = max(1, t.n_sites)
+        coords = _planar_vertex_coords(ns, 0.0, 0.0, 1.5, 1.3; y_down=false)
+        wtyp = join([_emit_weight(TypstMath(), w) for w in t.weights], " + ")
+        if !isempty(wtyp)
+            println(io, "  content((-2.4, 1.85), anchor: \"west\", [\$$wtyp\$])")
+        end
+        for s in 1:t.n_sites
+            sx = round(coords[s][1]; digits=2)
+            sy = round(coords[s][2]; digits=2)
+            println(
+                io,
+                "  circle(($sx, $sy), radius: 0.07, fill: black, name: \"v$(t.index)_$s\")",
+            )
+        end
+        legs_per_site = Dict{Int,Int}()
+        for leg in t.legs
+            s = clamp(leg.site, 1, ns)
+            legs_per_site[s] = get(legs_per_site, s, 0) + 1
+        end
+        seen_per_site = Dict{Int,Int}()
+        for leg in t.legs
+            s = clamp(leg.site, 1, ns)
+            slot_i = get(seen_per_site, s, 0) + 1
+            seen_per_site[s] = slot_i
+            lsym = _emit_symbol(TypstMath(), Symbol(leg.label))
+            lbase = leg.is_barred ? _bar_math_symbol(TypstMath(), lsym) : lsym
+            bl = _format_branch_math(TypstMath(), leg.branch_label)
+            lmath = _append_math_subscript(TypstMath(), lbase, bl)
+            vx, vy = coords[s]
+            ex_raw, ey_raw = _planar_leg_endpoint(
+                vx, vy, 0.0, 0.0, slot_i, legs_per_site[s], ns, 1.4, 1.1; y_down=false
+            )
+            ex = round(ex_raw; digits=2)
+            ey = round(ey_raw; digits=2)
+            println(io, "  line(($ex, $ey), \"v$(t.index)_$s\", stroke: 0.9pt)")
+            println(io, "  content(($ex, $ey), padding: 0.15, [\$$lmath\$])")
+        end
+        pair_totals = Dict{Tuple{Int,Int},Int}()
+        for e in t.edges
+            e.src_site == e.dst_site && continue
+            pk = (min(e.src_site, e.dst_site), max(e.src_site, e.dst_site))
+            pair_totals[pk] = get(pair_totals, pk, 0) + 1
+        end
+        edge_counts = Dict{Tuple{Int,Int},Int}()
+        self_counts = Dict{Int,Int}()
+        for e in t.edges
+            stroke = if e.role === LineRole.Kernel
+                boson_style == "boson" ? "(dash: \"dashed\", thickness: 1pt)" : "1pt"
+            elseif e.role === LineRole.Disorder
+                "(dash: \"dotted\", thickness: 1pt)"
+            elseif e.role === LineRole.Full || e.role === LineRole.Resummed
+                "1.8pt"
+            else
+                "1pt"
+            end
+            elbl = _emit_edge(TypstMath(), e)
+            if e.src_site == e.dst_site
+                scnt = get(self_counts, e.src_site, 0)
+                self_counts[e.src_site] = scnt + 1
+                vx, vy = coords[clamp(e.src_site, 1, ns)]
+                rad = round(0.55 + 0.25 * scnt; digits=2)
+                cy = round(vy + (iseven(scnt) ? rad : -rad); digits=2)
+                ly = round(
+                    vy + (iseven(scnt) ? (2 * rad + 0.22) : -(2 * rad + 0.22)); digits=2
+                )
+                vxr = round(vx; digits=2)
+                println(io, "  circle(($vxr, $cy), radius: $rad, stroke: $stroke)")
+                println(io, "  content(($vxr, $ly), [\$$elbl\$])")
+            else
+                pair_key = (min(e.src_site, e.dst_site), max(e.src_site, e.dst_site))
+                cnt = get(edge_counts, pair_key, 0) + 1
+                edge_counts[pair_key] = cnt
+                m_tot = pair_totals[pair_key]
+                offset_step = m_tot <= 1 ? 0.0 : ((m_tot + 1) / 2.0 - cnt)
+                phys_dir = e.src_site < e.dst_site ? offset_step : -offset_step
+                ux, uy = coords[clamp(e.src_site, 1, ns)]
+                vx, vy = coords[clamp(e.dst_site, 1, ns)]
+                mx, my = 0.5 * (ux + vx), 0.5 * (uy + vy)
+                dx, dy = vx - ux, vy - uy
+                elen = hypot(dx, dy)
+                nx, ny = elen > 1e-9 ? (-dy / elen, dx / elen) : (0.0, 1.0)
+                if abs(phys_dir) < 1e-6
+                    println(
+                        io,
+                        "  line(\"v$(t.index)_$(e.src_site)\", \"v$(t.index)_$(e.dst_site)\", mark: (end: \">\"), stroke: $stroke)",
+                    )
+                    lx = round(mx + 0.22 * nx; digits=2)
+                    ly = round(my + 0.22 * ny; digits=2)
+                    println(io, "  content(($lx, $ly), [\$$elbl\$])")
+                else
+                    bulge = 0.85 * phys_dir
+                    cx = round(mx + bulge * nx; digits=2)
+                    cy = round(my + bulge * ny; digits=2)
+                    println(
+                        io,
+                        "  bezier(\"v$(t.index)_$(e.src_site)\", \"v$(t.index)_$(e.dst_site)\", ($cx, $cy), mark: (end: \">\"), stroke: $stroke)",
+                    )
+                    lx = round(mx + (0.65 * bulge + sign(phys_dir) * 0.24) * nx; digits=2)
+                    ly = round(my + (0.65 * bulge + sign(phys_dir) * 0.24) * ny; digits=2)
+                    println(io, "  content(($lx, $ly), [\$$elbl\$])")
+                end
+            end
+        end
+        (ti == 1 && !isempty(caption)) &&
+            println(io, "  // $(_ascii_tikz_comment(caption))")
+        println(io, "})")
+    end
+    return String(take!(io))
+end
+
 function export_tikz(
     doc::DisplayDocument;
     standalone::Bool=false,
@@ -3566,11 +3722,24 @@ end
 """
     render(x, format::Symbol=:plain; kwargs...) -> Rendered{format}
     render(io::IO, x, format::Symbol=:plain; kwargs...) -> Nothing
+    render(format::Symbol; kwargs...) -> Renderer
 
-Render any Keldysh CAS object to `:plain`, `:latex`, `:typst`, `:svg`, `:tikz`, or `:dot`.
+Render any Keldysh CAS object to `:plain`, `:latex`, `:typst`, `:cetz`, `:svg`, `:tikz`,
+or `:dot`. Calling `render(:latex)` (single `Symbol` argument) returns a curried `|>`
+combinator `x -> render(x, :latex; kwargs...)`.
 
 Returns a `Rendered` `AbstractString` wrapper with native rich `MIME` display in notebooks.
 """
+struct CurriedRenderer{KW<:NamedTuple}
+    format::Symbol
+    kwargs::KW
+end
+(r::CurriedRenderer)(x) = render(x, r.format; r.kwargs...)
+
+function render(format::Symbol; kwargs...)
+    return CurriedRenderer(format, NamedTuple(kwargs))
+end
+
 function render(
     x,
     format::Symbol=:plain;
@@ -3589,6 +3758,13 @@ function render(
         return Rendered{:latex}(latex_string(x))
     elseif format === :typst
         return Rendered{:typst}(typst_string(x))
+    elseif format === :cetz
+        (x isa DiagramExpr || x isa DisplayDocument) || throw(
+            ArgumentError(
+                "render format :cetz is only supported for DiagramExpr (got $(typeof(x))); use :plain, :latex, or :typst",
+            ),
+        )
+        return Rendered{:cetz}(to_cetz(x; standalone, component, caption, boson_style))
     elseif format === :tikz
         (x isa DiagramExpr || x isa DisplayDocument) || throw(
             ArgumentError(
@@ -3613,7 +3789,7 @@ function render(
     end
     return throw(
         ArgumentError(
-            "unknown render format :$format; expected :plain, :latex, :typst, :tikz, :dot, or :svg",
+            "unknown render format :$format; expected :plain, :latex, :typst, :cetz, :tikz, :dot, or :svg",
         ),
     )
 end
@@ -3700,6 +3876,25 @@ function to_svg(
     caption::String="",
 )::String
     return export_svg(project_display(d); width, height, columns, component, caption)
+end
+
+function to_cetz(
+    d::DisplayDocument;
+    standalone::Bool=false,
+    component::Symbol=:all,
+    caption::String="",
+    boson_style::String="boson",
+)::String
+    return export_cetz(d; standalone, component, caption, boson_style)
+end
+function to_cetz(
+    d::DiagramExpr;
+    standalone::Bool=false,
+    component::Symbol=:all,
+    caption::String="",
+    boson_style::String="boson",
+)::String
+    return export_cetz(project_display(d); standalone, component, caption, boson_style)
 end
 
 function to_tikz(

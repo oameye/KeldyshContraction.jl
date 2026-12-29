@@ -378,6 +378,8 @@ macro indices(args...)
                 return :(FundamentalSpace($(esc(arg1))))
             elseif fn === :Lorentz
                 return :(LorentzSpace($(esc(arg1))))
+            elseif fn === :Spinor
+                return :(SpinorSpace($(esc(arg1))))
             end
         end
         return esc(ex)
@@ -761,6 +763,40 @@ end
 Base.:(==)(a::Pauli, b::Pauli) = isequal(a, b)
 Base.hash(p::Pauli, h::UInt) = hash(Pauli, hash(p.col, hash(p.row, hash(p.axis, h))))
 Base.show(io::IO, p::Pauli) = show(io, to_tensor_atom(p))
+
+"""
+    DiracGamma(lorentz::SymIndex, row::SymIndex, col::SymIndex)
+
+Relativistic Dirac gamma matrix `γ(μ, α, β)` mapping a `d`-dimensional Lorentz vector index
+`μ` to two `d_s`-dimensional spinor indices `(α, β)` satisfying `{γ^μ, γ^ν} = 2 η^{μν} I`.
+"""
+struct DiracGamma <: AbstractTensor
+    lorentz::SymIndex
+    row::SymIndex
+    col::SymIndex
+
+    function DiracGamma(lorentz::SymIndex, row::SymIndex, col::SymIndex)
+        isequal(row.space, col.space) ||
+            throw(ArgumentError("DiracGamma spinor indices must share an IndexSpace"))
+        return new(lorentz, row, col)
+    end
+end
+
+tensor_species(::DiracGamma) = :DiracGamma
+tensor_name(::DiracGamma) = :γ
+tensor_indices(g::DiracGamma) = SymIndex[g.lorentz, g.row, g.col]
+relabel_indices(g::DiracGamma, f) = DiracGamma(f(g.lorentz), f(g.row), f(g.col))
+function to_tensor_atom(g::DiracGamma)::TensorAtom
+    return TensorAtom(:DiracGamma, :γ, SymIndex[g.lorentz, g.row, g.col])
+end
+function Base.isequal(a::DiracGamma, b::DiracGamma)
+    return isequal(a.lorentz, b.lorentz) && isequal(a.row, b.row) && isequal(a.col, b.col)
+end
+Base.:(==)(a::DiracGamma, b::DiracGamma) = isequal(a, b)
+function Base.hash(g::DiracGamma, h::UInt)
+    return hash(DiracGamma, hash(g.col, hash(g.row, hash(g.lorentz, h))))
+end
+Base.show(io::IO, g::DiracGamma) = show(io, to_tensor_atom(g))
 
 """
     SUNGenerator(gen::SymIndex, row::SymIndex, col::SymIndex)
@@ -1163,6 +1199,7 @@ struct MomContractRule <: AbstractTensorRule end
 struct PauliFierzRule <: AbstractTensorRule end
 struct SUNFierzRule <: AbstractTensorRule end
 struct PauliSpinRule <: AbstractTensorRule end
+struct DiracTraceRule <: AbstractTensorRule end
 struct EpsilonRule <: AbstractTensorRule end
 struct CustomHookRule <: AbstractTensorRule end
 
@@ -1178,6 +1215,7 @@ const DEFAULT_TENSOR_RULES = (
     PauliFierzRule(),
     SUNFierzRule(),
     PauliSpinRule(),
+    DiracTraceRule(),
     EpsilonRule(),
     CustomHookRule(),
 )
@@ -1671,11 +1709,196 @@ function apply_tensor_rule!(
     return false
 end
 
+function _dirac_metric_atom(mu::SymIndex, nu::SymIndex)::TensorAtom
+    if mu.space.metric === MetricKind.None
+        return to_tensor_atom(Delta(mu, nu))
+    end
+    return to_tensor_atom(Metric(mu, nu))
+end
+
+function _expand_dirac_even_trace!(
+    out::Vector{Tuple{Vector{TensorAtom},Int}},
+    lorentz_idxs::Vector{SymIndex},
+    acc::Vector{TensorAtom},
+    sgn::Int,
+)::Nothing
+    k = length(lorentz_idxs)
+    if k == 0
+        push!(out, (copy(acc), sgn))
+        return nothing
+    end
+    mu1 = lorentz_idxs[1]
+    for j in 2:k
+        pair_atom = _dirac_metric_atom(mu1, lorentz_idxs[j])
+        sub = Vector{SymIndex}(undef, k - 2)
+        pos = 0
+        for m in 2:k
+            m == j && continue
+            pos += 1
+            sub[pos] = lorentz_idxs[m]
+        end
+        push!(acc, pair_atom)
+        _expand_dirac_even_trace!(out, sub, acc, iseven(j) ? sgn : -sgn)
+        pop!(acc)
+    end
+    return nothing
+end
+
+function apply_tensor_rule!(
+    ::DiracTraceRule,
+    worklist::Vector{Tuple{Vector{TensorAtom},DimPoly}},
+    atoms::Vector{TensorAtom},
+    c::DimPoly,
+    ctx::ContractionContext,
+)::Bool
+    contracted = ctx.contracted
+    gamma_pos = Int[]
+    @inbounds for i in eachindex(atoms)
+        atoms[i].species === :DiracGamma && push!(gamma_pos, i)
+    end
+    isempty(gamma_pos) && return false
+
+    # 1. Single-gamma trace: γ^μ_{αα} = 0
+    for idx_pos in gamma_pos
+        g = atoms[idx_pos]
+        r, col = g.indices[2], g.indices[3]
+        if same_index_label(r, col) && _is_contracted_label(r, contracted)
+            return true
+        end
+    end
+
+    # 2. Adjacent Lorentz contraction γ^μ_{αβ} γ_{μ,βγ} = d * δ_{αγ}
+    for ia in gamma_pos
+        ga = atoms[ia]
+        mu1, a_row, a_col = ga.indices[1], ga.indices[2], ga.indices[3]
+        _is_contracted_label(mu1, contracted) || continue
+        _sym_index_count(mu1, atoms) == 2 || continue
+        for ib in gamma_pos
+            ib == ia && continue
+            gb = atoms[ib]
+            mu2, b_row, b_col = gb.indices[1], gb.indices[2], gb.indices[3]
+            (same_index_label(mu1, mu2) && can_contract(mu1, mu2)) || continue
+            # Check direct spinor adjacency: a_col == b_row (contracted with count 2)
+            if same_index_label(a_col, b_row) &&
+                _is_contracted_label(a_col, contracted) &&
+                _sym_index_count(a_col, atoms) == 2
+                d_dim = space_dim(mu1.space)
+                rem = atoms_without(atoms, ia, ib)
+                push!(rem, to_tensor_atom(Delta(a_row, b_col)))
+                push!(worklist, (rem, c * d_dim))
+                return true
+            end
+        end
+    end
+
+    # 3. One-intervening Lorentz contraction: γ^μ_{αβ} γ^ν_{βγ} γ_{μ,γδ} = (2 - d) γ^ν_{αδ}
+    if length(gamma_pos) >= 3
+        for ia in gamma_pos
+            ga = atoms[ia]
+            mu1, a_row, a_col = ga.indices[1], ga.indices[2], ga.indices[3]
+            _is_contracted_label(mu1, contracted) || continue
+            _sym_index_count(mu1, atoms) == 2 || continue
+            (
+                _is_contracted_label(a_col, contracted) &&
+                _sym_index_count(a_col, atoms) == 2
+            ) || continue
+            for ib in gamma_pos
+                ib == ia && continue
+                gb = atoms[ib]
+                nu, b_row, b_col = gb.indices[1], gb.indices[2], gb.indices[3]
+                same_index_label(a_col, b_row) || continue
+                (
+                    _is_contracted_label(b_col, contracted) &&
+                    _sym_index_count(b_col, atoms) == 2
+                ) || continue
+                for ic in gamma_pos
+                    (ic == ia || ic == ib) && continue
+                    gc = atoms[ic]
+                    mu2, c_row, c_col = gc.indices[1], gc.indices[2], gc.indices[3]
+                    same_index_label(b_col, c_row) || continue
+                    (same_index_label(mu1, mu2) && can_contract(mu1, mu2)) || continue
+                    d_dim = space_dim(mu1.space)
+                    coeff = DimPoly(2) - d_dim
+                    rem = TensorAtom[]
+                    sizehint!(rem, length(atoms) - 2)
+                    for k in eachindex(atoms)
+                        (k == ia || k == ib || k == ic) && continue
+                        push!(rem, atoms[k])
+                    end
+                    push!(rem, to_tensor_atom(DiracGamma(nu, a_row, c_col)))
+                    push!(worklist, (rem, c * coeff))
+                    return true
+                end
+            end
+        end
+    end
+
+    # 4. Closed spinor trace cycle: γ^{μ_1}_{α_1 α_2} ... γ^{μ_k}_{α_k α_1}
+    # Walk from each gamma following contracted spinor links (col -> next row).
+    for start_pos in gamma_pos
+        chain = Int[start_pos]
+        visited = Set{Int}(chain)
+        cur = start_pos
+        closed = false
+        while true
+            col_idx = atoms[cur].indices[3]
+            if !(
+                _is_contracted_label(col_idx, contracted) &&
+                _sym_index_count(col_idx, atoms) == 2
+            )
+                break
+            end
+            # Check if closes back to start_pos.row
+            if same_index_label(col_idx, atoms[start_pos].indices[2])
+                closed = true
+                break
+            end
+            next_pos = 0
+            for cand in gamma_pos
+                cand in visited && continue
+                if same_index_label(col_idx, atoms[cand].indices[2])
+                    next_pos = cand
+                    break
+                end
+            end
+            next_pos == 0 && break
+            push!(chain, next_pos)
+            push!(visited, next_pos)
+            cur = next_pos
+        end
+        closed || continue
+
+        k = length(chain)
+        if isodd(k)
+            # Odd trace of Dirac gammas vanishes identically in every dimension!
+            return true
+        end
+        # Even trace: Tr(γ^{μ_1} ... γ^{μ_k}) = d_s * Σ (-1)^π ∏ η^{μ_a μ_b}
+        ds_dim = space_dim(atoms[start_pos].indices[2].space)
+        lorentz_idxs = SymIndex[atoms[p].indices[1] for p in chain]
+        chain_set = Set{Int}(chain)
+        rem = TensorAtom[]
+        sizehint!(rem, length(atoms) - k)
+        for i in eachindex(atoms)
+            i in chain_set || push!(rem, atoms[i])
+        end
+        terms_out = Tuple{Vector{TensorAtom},Int}[]
+        _expand_dirac_even_trace!(terms_out, lorentz_idxs, TensorAtom[], 1)
+        for (metric_atoms, sgn) in terms_out
+            push!(worklist, (vcat(rem, metric_atoms), c * ds_dim * DimPoly(sgn)))
+        end
+        return true
+    end
+
+    return false
+end
+
 @inline function _is_builtin_tensor_species(sp::Symbol)::Bool
     return sp === :Delta ||
            sp === :Metric ||
            sp === :Epsilon ||
            sp === :Pauli ||
+           sp === :DiracGamma ||
            sp === :SUNGenerator ||
            sp === :MomVec ||
            sp === :MomDot ||
@@ -1853,6 +2076,20 @@ function contract_tensors(
         end
     end
     return TensorExpr(raw)
+end
+
+"""
+    contract_dirac_traces(expr; rules=DEFAULT_TENSOR_RULES)
+
+Evaluate `d`-dimensional Dirac Clifford algebra traces and contractions (`Tr(γ^{μ_1} … γ^{μ_k})`,
+`γ^μ γ_μ = d I`, `γ^μ γ^ν γ_μ = (2 - d) γ^ν`, odd traces = 0) on a [`TensorExpr`](@ref),
+[`AbstractTensor`](@ref), [`WeightExpr`](@ref), [`QExpr`](@ref), or [`DiagramExpr`](@ref).
+"""
+function contract_dirac_traces(
+    x::Union{AbstractTensor,TensorAtom,TensorExpr};
+    rules::Tuple{Vararg{AbstractTensorRule}}=DEFAULT_TENSOR_RULES,
+)::TensorExpr
+    return contract_tensors(x; rules=rules)
 end
 
 function _resolve_tensor_large_n_dim(

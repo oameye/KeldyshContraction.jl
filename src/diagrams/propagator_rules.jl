@@ -244,6 +244,32 @@ function _classify_keldysh_component(
                     end
                 end
             end
+        else
+            # Algebraic inter-fold RAK causal pruning on multi-fold (OTOC) contours:
+            # Since fold f1 != f2 is strictly ordered along the contour independently of the
+            # local (+/-) branch signs within each fold, every inter-fold contraction
+            # involving a quantum (`q`) component cancels identically (leaving only the
+            # classical-classical Wightman propagator `W_f{f1}_f{f2}`).
+            s1, s2 = b1.slot, b2.slot
+            is_cl_cl = if !is_fermion
+                s1 == Int8(2) && s2 == Int8(2)
+            elseif is_real || _is_majorana_basis(basis)
+                s1 == Int8(1) && s2 == Int8(1)
+            elseif f1.orientation === f2.orientation
+                if f1.orientation === Orientation.Unbarred
+                    s1 == Int8(1) && s2 == Int8(1)
+                else
+                    s1 == Int8(2) && s2 == Int8(2)
+                end
+            else
+                s1 == Int8(1) && s2 == Int8(2)
+            end
+            if is_cl_cl
+                lbl = Symbol(:W_f, Int(b1.fold), :_f, Int(b2.fold))
+                return (lbl, CausalDirection.NonCausal, false)
+            else
+                return (:formal, CausalDirection.NonCausal, false)
+            end
         end
     elseif b1.kind === BranchKind.Imaginary && b2.kind === BranchKind.Imaginary
         return (:M, CausalDirection.NonCausal, false)
