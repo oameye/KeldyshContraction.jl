@@ -97,6 +97,7 @@ const ComplexRationals = Complex{Rational{Int64}}
     include("nonlocal_vertex.jl")
     include("twopi_fourier_self_energy.jl")
     include("propagator_algebra/wigner.jl")
+    include("kinetics/wigner_jet.jl")
     include("composite_response.jl")
 
     # Kinetic IR, response-aware lowering, and strict-QP collision pipeline
@@ -156,6 +157,7 @@ const ComplexRationals = Complex{Rational{Int64}}
     include("algebra/contour_rotation.jl")
     include("algebra/lowering.jl")
     include("open_protocols.jl")
+    include("contours/contour_core.jl")
     include("show_methods/v02_show.jl")
 
     # Layer 3: Unified Diagram IR, General N-Point Wick Engine, Closed δ & Resummation
@@ -164,6 +166,10 @@ const ComplexRationals = Complex{Rational{Int64}}
     include("diagrams/momentum_routing.jl")
     include("diagrams/wick_engine.jl")
     include("diagrams/functional_calculus.jl")
+
+    # Layer 4: Unified Kinetics, Spectral Models, Quadrature & Two-Tier Compilation
+    include("kinetics/cas_kinetics.jl")
+    include("kinetics/compile.jl")
 end
 
 # Everyday interactive physics workflow.
@@ -291,6 +297,35 @@ export @qfields,
     linearize,
     project,
     filter_large_n,
+    compile,
+    compile_contour,
+    Quasiparticle,
+    Lorentzian,
+    MultiPole,
+    TabulatedSpectral,
+    SelfConsistentSpectral,
+    NumberMoment,
+    EnergyMoment,
+    MomentumGrid,
+    MomentumQuadrature,
+    collective_mode_poles,
+    WignerJet,
+    poisson_bracket,
+    moyal_star,
+    hermitian_part,
+    keldysh_ansatz,
+    kadanoff_baym_lhs,
+    ContourGrid,
+    ContourBlock,
+    thermal_propagator,
+    restrict_contour,
+    langreth_product,
+    langreth_convolution,
+    langreth_convolution_slice,
+    dilute_limit,
+    classical_limit,
+    regular_branch,
+    pinch_branch,
     DressedPropagator,
     SelfEnergy,
     TwoPIEffectiveAction,
@@ -315,11 +350,6 @@ public Regularisation,
     render,
     NambuSelfEnergy,
     fluctuation_sector,
-    # Open Wigner jet protocol
-    WignerJet,
-    poisson_bracket,
-    moyal_star,
-    kadanoff_baym_lhs,
     # Kinetic pipeline & open background / spectral protocols
     kinetic_expression,
     off_shell_collision,
@@ -327,18 +357,24 @@ public Regularisation,
     reduce_frequencies,
     reduce_occupations,
     quotient_momenta,
-    NumberMoment,
-    EnergyMoment,
     BackgroundStyle,
     PointwiseBackground,
     MomentumBackground,
     background_style,
     background_value,
     AbstractSpectralModel,
-    Lorentzian,
+    FrequencyIntegrationStyle,
+    ExactDeltaFrequency,
+    AnalyticPoleFrequency,
+    AnalyticCustomFrequency,
+    NumericQuadratureFrequency,
+    frequency_integration_style,
+    spectral_density,
+    spectral_poles,
+    spectral_support,
+    diagonalize_bands,
     resolved_only,
     CollectiveModePole,
-    collective_mode_poles,
     # Open contour & basis protocols
     ContourBranch,
     BranchKind,
@@ -358,11 +394,18 @@ public Regularisation,
     unbarred_rotation_matrix,
     barred_rotation_matrix,
     basis_normalization,
-    ContourBlock,
+    KeldyshStorage,
+    KPStorage,
+    OTOCStorage,
     contour,
-    restrict_contour,
-    langreth_product,
-    langreth_convolution,
+    # Compilation protocols
+    CompiledPlan,
+    CompiledCollision,
+    CompiledContourSelfEnergy,
+    ext_vars,
+    loop_vars,
+    param_vars,
+    emit_code,
     # Open field traits
     AbstractFieldKind,
     FieldKindTag,

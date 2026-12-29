@@ -414,22 +414,61 @@ using ExplicitImports
     all_concrete(KeldyshContraction.PropagatorHandle)
     all_concrete(KeldyshContraction.ResummedPropagator)
 
-    # v0.2 open protocols (PR 5)
+    # v0.2 open protocols & Phase 3 kinetics/contours/compilation
     all_concrete(KeldyshContraction.PointwiseBackground)
     all_concrete(KeldyshContraction.MomentumBackground)
+    all_concrete(KeldyshContraction.Quasiparticle)
     all_concrete(KeldyshContraction.Lorentzian{Float64,Float64,Float64})
+    all_concrete(KeldyshContraction.MultiPole{Float64,Float64,Matrix{ComplexF64}})
+    all_concrete(KeldyshContraction.TabulatedSpectral{Float64,Float64})
+    all_concrete(
+        KeldyshContraction.SelfConsistentSpectral{
+            KeldyshContraction.Lorentzian{Float64,Float64,Float64},typeof(identity)
+        },
+    )
+    all_concrete(KeldyshContraction.ExactDeltaFrequency)
+    all_concrete(KeldyshContraction.AnalyticPoleFrequency)
+    all_concrete(KeldyshContraction.AnalyticCustomFrequency)
+    all_concrete(KeldyshContraction.NumericQuadratureFrequency)
+    all_concrete(KeldyshContraction.MomentumGrid{1,Float64})
+    all_concrete(KeldyshContraction.MomentumQuadrature{1,Float64})
     all_concrete(KeldyshContraction.KeldyshContour)
     all_concrete(KeldyshContraction.KonstantinovPerelContour{Float64})
+    all_concrete(KeldyshContraction.KeldyshStorage{Matrix{ComplexF64}})
+    all_concrete(KeldyshContraction.KPStorage{Matrix{ComplexF64}})
+    all_concrete(KeldyshContraction.OTOCStorage{2,Matrix{ComplexF64}})
     all_concrete(
         KeldyshContraction.ContourBlock{
-            KeldyshContraction.KeldyshContour,KeldyshContraction.Fermion,Matrix{ComplexF64}
+            KeldyshContraction.KeldyshContour,
+            KeldyshContraction.Fermion,
+            KeldyshContraction.KeldyshStorage{Matrix{ComplexF64}},
         },
     )
     all_concrete(
         KeldyshContraction.ContourBlock{
             KeldyshContraction.KonstantinovPerelContour{Float64},
             KeldyshContraction.Fermion,
-            Matrix{ComplexF64},
+            KeldyshContraction.KPStorage{Matrix{ComplexF64}},
+        },
+    )
+    all_concrete(KeldyshContraction.ContourGrid{KeldyshContraction.KeldyshContour,Float64})
+    all_concrete(
+        KeldyshContraction.ContourGrid{
+            KeldyshContraction.KonstantinovPerelContour{Float64},Float64
+        },
+    )
+    all_concrete(KeldyshContraction.CompiledEdgeOp)
+    all_concrete(KeldyshContraction.CompiledCoeffTerm)
+    all_concrete(KeldyshContraction.CompiledTermOp)
+    all_concrete(KeldyshContraction.CompiledPlan{typeof(identity)})
+    all_concrete(
+        KeldyshContraction.CompiledCollision{
+            1,Float64,KeldyshContraction.Boson,typeof(identity),NamedTuple{(),Tuple{}}
+        },
+    )
+    all_concrete(
+        KeldyshContraction.CompiledContourSelfEnergy{
+            KeldyshContraction.KeldyshContour,Float64,NamedTuple{(),Tuple{}}
         },
     )
 end
