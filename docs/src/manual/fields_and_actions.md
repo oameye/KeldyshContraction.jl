@@ -79,6 +79,8 @@ L_nl = -(g // 2) * V(x - y) * bar(c(x)) * bar(c(y)) * c(y) * c(x)
 
 ```@docs
 partial
+covariant_partial
+keldysh_op
 Regularization
 @params
 @cfields
@@ -88,6 +90,8 @@ QExpr
 Action
 substitute
 coeff
+map_coefficients
+series
 sector
 rewrite
 to_contour_basis

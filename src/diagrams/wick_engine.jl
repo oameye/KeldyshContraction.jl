@@ -1600,6 +1600,20 @@ function _correlator_impl(
     return _finalize_diagram_rep(coord_expr, representation)
 end
 
+function _resolve_anomalous_propagators(
+    propagators::AbstractPropagatorRule, anomalous::Bool
+)::AbstractPropagatorRule
+    anomalous || return propagators
+    if propagators isa PropagatorRule
+        return propagators | AnomalousPropagatorRule()
+    end
+    return throw(
+        ArgumentError(
+            "Cannot combine a custom AbstractPropagatorRule with anomalous=true; handle anomalous contractions inside the custom rule.",
+        ),
+    )
+end
+
 """
     correlator(S::QExpr, ops, order;
                connected=true, amputated=false, onepi=false, twopi=false,
@@ -1619,20 +1633,6 @@ Supports:
 - Composable [`PropagatorRule`](@ref) (anomalous BEC/BCS, non-diagonal matrix propagators, mixing)
 - Any external [`AbstractContour`](@ref) (e.g. [`KonstantinovPerelContour`](@ref) or custom contours).
 """
-function _resolve_anomalous_propagators(
-    propagators::AbstractPropagatorRule, anomalous::Bool
-)::AbstractPropagatorRule
-    anomalous || return propagators
-    if propagators isa PropagatorRule
-        return propagators | AnomalousPropagatorRule()
-    end
-    return throw(
-        ArgumentError(
-            "Cannot combine a custom AbstractPropagatorRule with anomalous=true; handle anomalous contractions inside the custom rule.",
-        ),
-    )
-end
-
 function correlator(
     S::QExpr,
     ops,

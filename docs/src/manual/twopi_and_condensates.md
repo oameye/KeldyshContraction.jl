@@ -39,7 +39,9 @@ nambu_self_energy
 δ
 vary
 Propagator
+G
 Anomalous
+F
 AnomalousBar
 physical_project
 ```

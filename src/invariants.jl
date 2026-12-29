@@ -533,16 +533,6 @@ function _solve_shell_energies(
     return E
 end
 
-"""
-    check_detailed_balance(C::CollisionKernel; β=1.0, μ=nothing, atol=1e-10) -> InvariantCheckResult
-
-Verify exact thermal detailed balance `C[n_eq] == 0` on every sector of a
-[`CollisionKernel`](@ref).
-
-Solves each sector's exact `δ(Δε)` energy-conservation shells in rational arithmetic to
-obtain on-shell mode energies, evaluates the thermal Bose-Einstein / Fermi-Dirac equilibrium
-distribution `n_eq(E) = 1 / (exp(β * (E - μ)) - σ)`, and checks that every sector vanishes.
-"""
 function _symmetrize_sector_poly(
     sec::CollisionKernelSector{S}, poly::OccupationPolynomial{T,S}
 )::OccupationPolynomial{ComplexF64,S} where {T<:Number,S<:Statistics}
@@ -577,6 +567,16 @@ function _symmetrize_sector_poly(
     return OccupationPolynomial{ComplexF64,S}(pairs_out)
 end
 
+"""
+    check_detailed_balance(C::CollisionKernel; β=1.0, μ=nothing, atol=1e-10) -> InvariantCheckResult
+
+Verify exact thermal detailed balance `C[n_eq] == 0` on every sector of a
+[`CollisionKernel`](@ref).
+
+Solves each sector's exact `δ(Δε)` energy-conservation shells in rational arithmetic to
+obtain on-shell mode energies, evaluates the thermal Bose-Einstein / Fermi-Dirac equilibrium
+distribution `n_eq(E) = 1 / (exp(β * (E - μ)) - σ)`, and checks that every sector vanishes.
+"""
 function check_detailed_balance(
     C::CollisionKernel{T,S}; β::Real=1.0, μ::Union{Nothing,Real}=nothing, atol::Real=1e-10
 )::InvariantCheckResult where {T<:Number,S<:Statistics}
