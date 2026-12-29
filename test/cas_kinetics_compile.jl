@@ -448,7 +448,9 @@ end
 
         # CompiledCollision ForwardDiff w.r.t. dispersion mass and Lorentzian width + 2D grid
         C_el = collision_kernel(Sg, 2)
-        @test !iszero(project(C_el, KC.NumberMoment()))
+        @test iszero(project(C_el, KC.NumberMoment()))
+        @test iszero(project(C_el, KC.EnergyMoment()))
+        @test !iszero(project(C_loss, KC.NumberMoment()))
         @test iszero(project(C_el - C_el, KC.NumberMoment()))
         @test iszero(project(collision_kernel(Sg, 1), KC.NumberMoment()))
         grid_1d = MomentumGrid(collect(range(-1.5, 1.5; length=7)))

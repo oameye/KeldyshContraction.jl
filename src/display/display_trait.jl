@@ -63,6 +63,17 @@ struct DisplayWeight
     kernels::Vector{KernelAtom}
     cfields::Vector{CFieldAtom}
     tensors::Vector{TensorAtom}
+    mom_monomial::MomentumMonomial
+    basis_labels::Vector{Symbol}
+end
+
+function DisplayWeight(
+    coeff::ExactNum,
+    kernels::Vector{KernelAtom},
+    cfields::Vector{CFieldAtom},
+    tensors::Vector{TensorAtom},
+)
+    return DisplayWeight(coeff, kernels, cfields, tensors, MomentumMonomial(), Symbol[])
 end
 
 struct DisplayExternalLeg
@@ -72,12 +83,22 @@ struct DisplayExternalLeg
     branch_label::String
     fold::Int
     is_barred::Bool
+    reg::Regularization.T
 end
 
 function DisplayExternalLeg(
     leg_id::Int, site::Int, label::String, branch_label::String, fold::Int
 )
-    return DisplayExternalLeg(leg_id, site, label, branch_label, fold, false)
+    return DisplayExternalLeg(
+        leg_id, site, label, branch_label, fold, false, Regularization.Zero
+    )
+end
+function DisplayExternalLeg(
+    leg_id::Int, site::Int, label::String, branch_label::String, fold::Int, is_barred::Bool
+)
+    return DisplayExternalLeg(
+        leg_id, site, label, branch_label, fold, is_barred, Regularization.Zero
+    )
 end
 
 struct DisplayEdge
@@ -90,6 +111,8 @@ struct DisplayEdge
     is_static::Bool
     fold::Int
     family_label::String
+    src_reg::Regularization.T
+    dst_reg::Regularization.T
 end
 
 function DisplayEdge(
@@ -103,7 +126,42 @@ function DisplayEdge(
     fold::Int,
 )
     return DisplayEdge(
-        src_site, dst_site, name, component, role, momentum_label, is_static, fold, ""
+        src_site,
+        dst_site,
+        name,
+        component,
+        role,
+        momentum_label,
+        is_static,
+        fold,
+        "",
+        Regularization.Zero,
+        Regularization.Zero,
+    )
+end
+function DisplayEdge(
+    src_site::Int,
+    dst_site::Int,
+    name::Symbol,
+    component::Symbol,
+    role::LineRole.T,
+    momentum_label::String,
+    is_static::Bool,
+    fold::Int,
+    family_label::String,
+)
+    return DisplayEdge(
+        src_site,
+        dst_site,
+        name,
+        component,
+        role,
+        momentum_label,
+        is_static,
+        fold,
+        family_label,
+        Regularization.Zero,
+        Regularization.Zero,
     )
 end
 
@@ -806,9 +864,53 @@ function _format_momentum_math(fmt::AbstractMathFormat, ml::String)::String
     return replace(ml, r"\b([A-Za-z])(\d+)\b" => s"\1_\2")
 end
 
+function format_reg_tag(fmt::AbstractMathFormat, reg::Regularization.T)::String
+    reg === Regularization.Zero && return ""
+    if fmt isa PlainMath
+        return reg === Regularization.Plus ? "⁺" : "⁻"
+    elseif fmt isa LatexMath
+        return reg === Regularization.Plus ? "^{+}" : "^{-}"
+    else
+        return reg === Regularization.Plus ? "^(+)" : "^(-)"
+    end
+end
+
+function format_edge_reg_tag(
+    fmt::AbstractMathFormat, src_reg::Regularization.T, dst_reg::Regularization.T
+)::String
+    src_reg === Regularization.Zero && dst_reg === Regularization.Zero && return ""
+    s1 = if src_reg === Regularization.Plus
+        "+"
+    else
+        (src_reg === Regularization.Minus ? "-" : "0")
+    end
+    s2 = if dst_reg === Regularization.Plus
+        "+"
+    else
+        (dst_reg === Regularization.Minus ? "-" : "0")
+    end
+    tag = if src_reg === dst_reg
+        s1
+    elseif dst_reg === Regularization.Zero
+        s1
+    elseif src_reg === Regularization.Zero
+        s2
+    else
+        string(s1, ",", s2)
+    end
+    if fmt isa PlainMath
+        return string("[", tag, "]")
+    elseif fmt isa LatexMath
+        return string("_{[", tag, "]}")
+    else
+        return string("_([", tag, "])")
+    end
+end
+
 function _emit_edge(fmt::AbstractMathFormat, e::DisplayEdge)::String
     nm = _format_edge_name(fmt, e.name, e.family_label)
     cp = e.component === :static ? "" : _emit_component(fmt, e.component)
+    reg_tag = format_edge_reg_tag(fmt, e.src_reg, e.dst_reg)
     arg = if isempty(e.momentum_label)
         "($(e.src_site),$(e.dst_site))"
     else
@@ -820,18 +922,18 @@ function _emit_edge(fmt::AbstractMathFormat, e::DisplayEdge)::String
         ""
     end
     if fmt isa PlainMath
-        return string(nm, cp, arg, fold_tag)
+        return string(nm, cp, reg_tag, arg, fold_tag)
     elseif fmt isa LatexMath
         return if isempty(cp)
-            string(nm, arg, fold_tag)
+            string(nm, reg_tag, arg, fold_tag)
         else
-            string(nm, "^{", cp, "}", arg, fold_tag)
+            string(nm, "^{", cp, "}", reg_tag, arg, fold_tag)
         end
     else
         return if isempty(cp)
-            string(nm, arg, fold_tag)
+            string(nm, reg_tag, arg, fold_tag)
         else
-            string(nm, "^(", cp, ")", arg, fold_tag)
+            string(nm, "^(", cp, ")", reg_tag, arg, fold_tag)
         end
     end
 end
@@ -1598,16 +1700,113 @@ function _emit_field_atom_math(fmt::Union{LatexMath,TypstMath}, fa::FieldAtom)::
     return isempty(dp) ? base : string(dp, " ", base)
 end
 
+function needs_additive_parens(s::String)::Bool
+    isempty(s) && return false
+    depth = 0
+    started = false
+    for c in s
+        if c == '(' || c == '{' || c == '['
+            depth += 1
+        elseif c == ')' || c == '}' || c == ']'
+            depth = max(0, depth - 1)
+        elseif depth == 0 && started && (c == '+' || c == '-')
+            return true
+        end
+        if !isspace(c)
+            started = true
+        end
+    end
+    return false
+end
+
+function emit_momentum_monomial(
+    fmt::AbstractMathFormat, mono::MomentumMonomial, basis_labels::Vector{Symbol}
+)::Vector{String}
+    isempty(mono) && return String[]
+    out = String[]
+    i = 1
+    n = length(mono.factors)
+    while i <= n
+        mc = mono.factors[i]
+        pow = 1
+        while i + pow <= n && isequal(mono.factors[i + pow], mc)
+            pow += 1
+        end
+        i += pow
+        p_raw = if isempty(basis_labels)
+            string(mc.momentum)
+        else
+            format_linear_momentum_with_labels(mc.momentum, basis_labels)
+        end
+        p_str = _format_momentum_math(fmt, p_raw)
+        is_sum = needs_additive_parens(p_raw)
+        ax = string(mc.axis)
+        base = if fmt isa PlainMath
+            is_sum ? "($p_str)_$ax" : "$(p_str)_$ax"
+        elseif fmt isa LatexMath
+            is_sum ? "($p_str)_{$ax}" : "$(p_str)_{$ax}"
+        else
+            is_sum ? "($p_str)_($ax)" : "$(p_str)_($ax)"
+        end
+        if pow > 1
+            if fmt isa LatexMath
+                push!(out, string(base, "^{", pow, "}"))
+            elseif fmt isa TypstMath
+                push!(out, string(base, "^(", pow, ")"))
+            else
+                push!(out, string(base, "^", pow))
+            end
+        else
+            push!(out, base)
+        end
+    end
+    return out
+end
+
+function format_linear_momentum_with_labels(
+    lm::LinearMomentum, labels::Vector{Symbol}
+)::String
+    parts = String[]
+    for (idx, c) in enumerate(lm.coefficients)
+        iszero(c) && continue
+        lbl = idx <= length(labels) ? string(labels[idx]) : "p$idx"
+        if isempty(parts)
+            if c == 1
+                push!(parts, lbl)
+            elseif c == -1
+                push!(parts, "-$lbl")
+            else
+                push!(parts, "$(c)*$lbl")
+            end
+        else
+            if c == 1
+                push!(parts, "+ $lbl")
+            elseif c == -1
+                push!(parts, "- $lbl")
+            elseif c > 0
+                push!(parts, "+ $(c)*$lbl")
+            else
+                push!(parts, "- $(-c)*$lbl")
+            end
+        end
+    end
+    return isempty(parts) ? "0" : join(parts, " ")
+end
+
 function _emit_weight(fmt::AbstractMathFormat, w::DisplayWeight)::String
     c_str = _emit_coeff(fmt, w.coeff)
     parts = String[]
-    has_other = !isempty(w.kernels) || !isempty(w.cfields) || !isempty(w.tensors)
+    has_other =
+        !isempty(w.kernels) ||
+        !isempty(w.cfields) ||
+        !isempty(w.tensors) ||
+        !isempty(w.mom_monomial)
     if has_other && c_str == "1"
-        # Omit unit scalar factor before kernels/cfields/tensors
+        # Omit unit scalar factor before kernels/cfields/tensors/momenta
     elseif has_other && c_str == "-1"
         # Prefix minus onto the first factor below
     else
-        push!(parts, c_str)
+        push!(parts, has_other && needs_additive_parens(c_str) ? "($c_str)" : c_str)
     end
     for k in w.kernels
         arg_str = join([_emit_coord_expr_math(fmt, a) for a in k.args], ", ")
@@ -1634,6 +1833,7 @@ function _emit_weight(fmt::AbstractMathFormat, w::DisplayWeight)::String
     for t in w.tensors
         push!(parts, _emit_tensor_atom(fmt, t))
     end
+    append!(parts, emit_momentum_monomial(fmt, w.mom_monomial, w.basis_labels))
     sep = if fmt isa LatexMath
         " \\, "
     elseif fmt isa TypstMath
@@ -1698,7 +1898,17 @@ function project_display(
         dweights = DisplayWeight[]
         for (fk, c) in w.terms
             iszero(c) && continue
-            push!(dweights, DisplayWeight(c, fk.kernels, fk.cfields, fk.tensors))
+            push!(
+                dweights,
+                DisplayWeight(
+                    c,
+                    fk.kernels,
+                    fk.cfields,
+                    fk.tensors,
+                    fk.mom_monomial,
+                    flow.basis_labels,
+                ),
+            )
         end
 
         dlegs = DisplayExternalLeg[]
@@ -1709,7 +1919,13 @@ function project_display(
             push!(
                 dlegs,
                 DisplayExternalLeg(
-                    Int(l.leg_id), Int(l.site), lbl, bl, Int(l.field.branch.fold), is_bar
+                    Int(l.leg_id),
+                    Int(l.site),
+                    lbl,
+                    bl,
+                    Int(l.field.branch.fold),
+                    is_bar,
+                    l.field.reg,
                 ),
             )
         end
@@ -1739,6 +1955,8 @@ function project_display(
                     e.spec.is_static,
                     fl,
                     flbl,
+                    e.src_field.reg,
+                    e.dst_field.reg,
                 ),
             )
         end

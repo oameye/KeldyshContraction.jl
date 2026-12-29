@@ -577,6 +577,20 @@ function _is_scalar_sub_rhs(v)::Bool
     return v isa Coeff || v isa Number || v isa SymbolicUtils.BasicSymbolic
 end
 
+function _validate_weight_sub_rule(lhs, rhs)::Bool
+    if (
+        lhs isa Coeff ||
+        lhs isa Num ||
+        lhs isa SymbolicUtils.BasicSymbolic ||
+        lhs isa Symbol
+    ) && _is_scalar_sub_rhs(rhs)
+        return true
+    elseif lhs isa CFieldAtom || lhs isa CFieldFamily || lhs isa Kernel
+        return true
+    end
+    return false
+end
+
 function substitute(w::WeightExpr, rules::Pair...)::WeightExpr
     isempty(rules) && return w
     scalar_pairs = Pair{Any,Any}[]
@@ -588,6 +602,12 @@ function substitute(w::WeightExpr, rules::Pair...)::WeightExpr
             lhs isa Symbol
         ) && _is_scalar_sub_rhs(rhs)
             push!(scalar_pairs, (lhs isa Symbol ? dim_var(lhs) : lhs) => rhs)
+        elseif !_validate_weight_sub_rule(lhs, rhs)
+            throw(
+                ArgumentError(
+                    "unsupported substitution rule `$(lhs) => $(rhs)` for WeightExpr"
+                ),
+            )
         end
     end
     acc = zero(WeightExpr)

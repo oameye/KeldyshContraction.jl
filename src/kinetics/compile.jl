@@ -73,13 +73,33 @@ end
 
 """Compiled single propagator edge evaluation instruction."""
 struct CompiledEdgeOp
+    role::LineRole.T
+    name::Symbol
+    is_anomalous::Bool
     family_idx::Int
+    dst_family_idx::Int
     component::Symbol
     mom_coeffs::Vector{Rational{Int}}
     mom_coeffs_f64::Vector{Float64}
+    freq_coeffs::Vector{Rational{Int}}
+    freq_coeffs_f64::Vector{Float64}
+    has_distinct_freq::Bool
     is_static::Bool
     site_pair::Tuple{UInt16,UInt16}
     ext_coeff::Float64
+end
+
+"""Concrete sentinel indicating no optional edge evaluator was supplied."""
+struct NoEdgeEvaluator end
+
+"""Concrete bundle of role-specific edge evaluators for `CompiledPlan`."""
+struct CompiledEdgeEvaluators{GF,FF,FBF,KF,DF,WF}
+    normal::GF
+    anomalous::FF
+    anomalous_bar::FBF
+    kernel::KF
+    disorder::DF
+    resummed::WF
 end
 
 """Pre-extracted parameter-monomial term inside a compiled diagram term."""
@@ -159,6 +179,46 @@ end
 
 @inline _wrap_propagator_eval(G::NamedTuple) = _NamedTuplePropagatorAdapter(G)
 @inline _wrap_propagator_eval(G) = G
+
+struct _NamedKeyEdgeAdapter{NT<:NamedTuple}
+    funcs::NT
+end
+
+@inline function _lookup_named_edge(::NamedTuple{()}, name::Symbol, comp::Symbol, p)
+    return throw(KeyError(name))
+end
+@inline function _lookup_named_edge(
+    nt::NamedTuple{Names}, name::Symbol, comp::Symbol, p
+) where {Names}
+    if Names[1] === name
+        entry = getfield(nt, 1)
+        if entry isa NamedTuple
+            return _NamedTuplePropagatorAdapter(entry)(comp, name, p)
+        else
+            return entry(p)
+        end
+    end
+    return _lookup_named_edge(
+        NamedTuple{Base.tail(Names)}(Base.tail(Tuple(nt))), name, comp, p
+    )
+end
+
+@inline function (a::_NamedKeyEdgeAdapter)(comp::Symbol, name::Symbol, p)
+    return _lookup_named_edge(a.funcs, name, comp, p)
+end
+
+const _COMPONENT_NT_KEYS = (
+    :R, :A, :K, :T, :Ttilde, :lesser, :greater, :M, :rm, :lm, :static
+)
+
+@inline _wrap_optional_edge_eval(ev::NoEdgeEvaluator) = ev
+@inline function _wrap_optional_edge_eval(ev::NamedTuple{Names}) where {Names}
+    if !isempty(Names) && all(k -> k in _COMPONENT_NT_KEYS, Names)
+        return _NamedTuplePropagatorAdapter(ev)
+    end
+    return _NamedKeyEdgeAdapter(ev)
+end
+@inline _wrap_optional_edge_eval(ev) = ev
 
 function _basis_var_symbol(v::MomentumVariable)::Symbol
     return Symbol(string(v))
@@ -282,26 +342,36 @@ first- and second-order gradient expansion terms.
 function compile(
     Σ::DiagramExpr{WignerRep{O},Role};
     G,
+    F=NoEdgeEvaluator(),
+    Fbar=NoEdgeEvaluator(),
+    K=NoEdgeEvaluator(),
+    D=NoEdgeEvaluator(),
+    W=NoEdgeEvaluator(),
     component::Symbol=:all,
     backend::Symbol=:plan,
     spatial_dim::Int=1,
     include_measure::Bool=false,
 ) where {O,Role<:AbstractDiagramRole}
     return _compile_diagram_plan(
-        Σ, Val(O), G, component, backend, spatial_dim, include_measure
+        Σ, Val(O), G, F, Fbar, K, D, W, component, backend, spatial_dim, include_measure
     )
 end
 
 function compile(
     Σ::DiagramExpr{MomentumRep,Role};
     G,
+    F=NoEdgeEvaluator(),
+    Fbar=NoEdgeEvaluator(),
+    K=NoEdgeEvaluator(),
+    D=NoEdgeEvaluator(),
+    W=NoEdgeEvaluator(),
     component::Symbol=:all,
     backend::Symbol=:plan,
     spatial_dim::Int=1,
     include_measure::Bool=false,
 ) where {Role<:AbstractDiagramRole}
     return _compile_diagram_plan(
-        Σ, Val(0), G, component, backend, spatial_dim, include_measure
+        Σ, Val(0), G, F, Fbar, K, D, W, component, backend, spatial_dim, include_measure
     )
 end
 
@@ -367,6 +437,10 @@ end
                 push!(families, e.src_field.family)
                 fam_index[e.src_field.family] = length(families)
             end
+            if !haskey(fam_index, e.dst_field.family)
+                push!(families, e.dst_field.family)
+                fam_index[e.dst_field.family] = length(families)
+            end
         end
         for (_, c) in w.terms
             for v in ExactScalars.variables(c)
@@ -420,17 +494,35 @@ end
             enorm = _family_basis_norm(Σ.contour, e.src_field.family)
             edge_scale = edge_scale * _edge_basis_scale(enorm, ecomp)
             mom = flow.edge_flows[i].spatial
+            fmom = flow.edge_flows[i].freq
             coeffs = Rational{Int}[Rational{Int}(mom[j]) for j in 1:length(mom)]
             coeffs_f64 = Float64[float(c) for c in coeffs]
+            fcoeffs = Rational{Int}[Rational{Int}(fmom[j]) for j in 1:length(fmom)]
+            fcoeffs_f64 = Float64[float(c) for c in fcoeffs]
+            distinct_freq = (coeffs != fcoeffs)
             spair = minmax(e.src_site, e.dst_site)
             ecoeff = (n_ext_flow > 0 && !isempty(coeffs)) ? float(coeffs[1]) : 0.0
+            is_anom =
+                (e.spec.role === LineRole.Bare || e.spec.role === LineRole.Full) && (
+                    e.spec.name === :F ||
+                    e.spec.name === :F0 ||
+                    e.spec.name === :Fbar ||
+                    e.spec.name === :F0bar
+                )
             push!(
                 edge_ops,
                 CompiledEdgeOp(
+                    e.spec.role,
+                    e.spec.name,
+                    is_anom,
                     fam_index[e.src_field.family],
+                    fam_index[e.dst_field.family],
                     ecomp,
                     coeffs,
                     coeffs_f64,
+                    fcoeffs,
+                    fcoeffs_f64,
+                    distinct_freq,
                     e.spec.is_static,
                     spair,
                     ecoeff,
@@ -522,10 +614,58 @@ end
     )
 end
 
+function validate_plan_evaluators(
+    compiled_terms::Vector{CompiledTermOp}, F, Fbar, K, D, W
+)::Nothing
+    for term in compiled_terms
+        for eop in term.edges
+            if eop.role === LineRole.Kernel
+                K isa NoEdgeEvaluator && throw(
+                    ArgumentError(
+                        "CompiledPlan contains kernel edge `$(eop.name)` ($(eop.component)); pass keyword `K=...`",
+                    ),
+                )
+            elseif eop.role === LineRole.Disorder
+                D isa NoEdgeEvaluator && throw(
+                    ArgumentError(
+                        "CompiledPlan contains quenched disorder edge `$(eop.name)`; pass keyword `D=...`",
+                    ),
+                )
+            elseif eop.role === LineRole.Resummed
+                W isa NoEdgeEvaluator && throw(
+                    ArgumentError(
+                        "CompiledPlan contains resummed line `$(eop.name)` ($(eop.component)); pass keyword `W=...`",
+                    ),
+                )
+            elseif eop.is_anomalous
+                if eop.name === :F || eop.name === :F0
+                    F isa NoEdgeEvaluator && throw(
+                        ArgumentError(
+                            "CompiledPlan contains anomalous propagator `$(eop.name)` ($(eop.component)); pass keyword `F=...`",
+                        ),
+                    )
+                else
+                    Fbar isa NoEdgeEvaluator && throw(
+                        ArgumentError(
+                            "CompiledPlan contains anomalous propagator `$(eop.name)` ($(eop.component)); pass keyword `Fbar=...`",
+                        ),
+                    )
+                end
+            end
+        end
+    end
+    return nothing
+end
+
 function _compile_diagram_plan(
     Σ::DiagramExpr{Rep,Role},
     ::Val{O},
     G,
+    F,
+    Fbar,
+    K,
+    D,
+    W,
     component::Symbol,
     backend::Symbol,
     spatial_dim::Int,
@@ -534,13 +674,29 @@ function _compile_diagram_plan(
     (compiled_terms, terms_R, terms_A, terms_K, families, ext_syms, loop_syms, param_syms, norm_comp, scalar_mode, is_empty) = _build_plan_ir(
         Σ, Val(O), component, backend, spatial_dim
     )
+    validate_plan_evaluators(compiled_terms, F, Fbar, K, D, W)
     ek = Tuple(ext_syms)
     lk = Tuple(loop_syms)
     pk = Tuple(param_syms)
     g_eval = _wrap_propagator_eval(G)
-    return CompiledPlan{
-        typeof(g_eval),spatial_dim,norm_comp,O,scalar_mode,ek,lk,pk,is_empty
-    }(
+    evals =
+        if F isa NoEdgeEvaluator &&
+            Fbar isa NoEdgeEvaluator &&
+            K isa NoEdgeEvaluator &&
+            D isa NoEdgeEvaluator &&
+            W isa NoEdgeEvaluator
+            g_eval
+        else
+            CompiledEdgeEvaluators(
+                g_eval,
+                _wrap_optional_edge_eval(F),
+                _wrap_optional_edge_eval(Fbar),
+                _wrap_optional_edge_eval(K),
+                _wrap_optional_edge_eval(D),
+                _wrap_optional_edge_eval(W),
+            )
+        end
+    return CompiledPlan{typeof(evals),spatial_dim,norm_comp,O,scalar_mode,ek,lk,pk,is_empty}(
         compiled_terms,
         terms_R,
         terms_A,
@@ -549,7 +705,7 @@ function _compile_diagram_plan(
         ext_syms,
         loop_syms,
         param_syms,
-        g_eval,
+        evals,
         spatial_dim,
         include_measure,
         norm_comp,
@@ -714,13 +870,87 @@ function _eval_linear_combo_split(
     return acc
 end
 
-@inline function eval_edge_momentum(
-    eop::CompiledEdgeOp, ext_vals, loop_vals, n_ext::Int, ::Type{RT}
-) where {RT<:Real}
-    if use_f64_fastpath(RT)
-        return _eval_linear_combo_split(eop.mom_coeffs_f64, ext_vals, loop_vals, n_ext, RT)
+@inline function combine_freq_spatial(p_freq, p_spatial, ::Val{SD}) where {SD}
+    return p_spatial
+end
+
+@inline function combine_freq_spatial(p_freq::Tuple, p_spatial::Tuple, ::Val{SD}) where {SD}
+    if length(p_spatial) == SD + 1 && !isempty(p_freq)
+        return (p_freq[1], Base.tail(p_spatial)...)
     end
-    return _eval_linear_combo_split(eop.mom_coeffs, ext_vals, loop_vals, n_ext, RT)
+    return p_spatial
+end
+
+@inline function combine_freq_spatial(
+    p_freq::AbstractVector{T}, p_spatial::AbstractVector{T}, ::Val{SD}
+) where {T,SD}
+    if length(p_spatial) == SD + 1
+        out = copy(p_spatial)
+        @inbounds out[1] = p_freq[1]
+        return out
+    end
+    return p_spatial
+end
+
+@inline function combine_freq_spatial(
+    p_freq::NamedTuple{Names}, p_spatial::NamedTuple{Names}, ::Val{SD}
+) where {Names,SD}
+    if haskey(p_spatial, :ω)
+        return merge(p_spatial, (; ω=p_freq.ω))
+    elseif haskey(p_spatial, :omega)
+        return merge(p_spatial, (; omega=p_freq.omega))
+    end
+    return p_spatial
+end
+
+@inline function eval_edge_momentum(
+    eop::CompiledEdgeOp, ext_vals, loop_vals, n_ext::Int, ::Type{RT}, ::Val{SD}=Val(1)
+) where {RT<:Real,SD}
+    p_spatial = if use_f64_fastpath(RT)
+        _eval_linear_combo_split(eop.mom_coeffs_f64, ext_vals, loop_vals, n_ext, RT)
+    else
+        _eval_linear_combo_split(eop.mom_coeffs, ext_vals, loop_vals, n_ext, RT)
+    end
+    if !eop.has_distinct_freq
+        return p_spatial
+    end
+    p_freq = if use_f64_fastpath(RT)
+        _eval_linear_combo_split(eop.freq_coeffs_f64, ext_vals, loop_vals, n_ext, RT)
+    else
+        _eval_linear_combo_split(eop.freq_coeffs, ext_vals, loop_vals, n_ext, RT)
+    end
+    return combine_freq_spatial(p_freq, p_spatial, Val(SD))
+end
+
+@inline function eval_compiled_edge(
+    prop_eval, eop::CompiledEdgeOp, families::Vector{FieldFamily{Mixed}}, p_edge
+)
+    return prop_eval(eop.component, @inbounds(families[eop.family_idx]), p_edge)
+end
+
+@inline function eval_compiled_edge(
+    evals::CompiledEdgeEvaluators,
+    eop::CompiledEdgeOp,
+    families::Vector{FieldFamily{Mixed}},
+    p_edge,
+)
+    if eop.role === LineRole.Kernel
+        return evals.kernel(eop.component, eop.name, p_edge)
+    elseif eop.role === LineRole.Disorder
+        return evals.disorder(eop.component, eop.name, p_edge)
+    elseif eop.role === LineRole.Resummed
+        return evals.resummed(eop.component, eop.name, p_edge)
+    elseif eop.is_anomalous
+        fpair = (
+            @inbounds(families[eop.family_idx]), @inbounds(families[eop.dst_family_idx])
+        )
+        if eop.name === :F || eop.name === :F0
+            return evals.anomalous(eop.component, fpair, p_edge)
+        else
+            return evals.anomalous_bar(eop.component, fpair, p_edge)
+        end
+    end
+    return evals.normal(eop.component, @inbounds(families[eop.family_idx]), p_edge)
 end
 
 function _eval_linear_combo_split(
@@ -788,17 +1018,18 @@ end
     loop_vals,
     n_ext::Int,
     ::Type{RT},
-) where {GF,RT<:Real}
+    ::Val{SD}=Val(1),
+) where {GF,RT<:Real,SD}
     e1 = @inbounds edges[b_idxs[1]]
-    p1 = eval_edge_momentum(e1, ext_vals, loop_vals, n_ext, RT)
+    p1 = eval_edge_momentum(e1, ext_vals, loop_vals, n_ext, RT, Val(SD))
     bundle = _pullback_edge_jet(
-        prop_eval(e1.component, @inbounds(families[e1.family_idx]), p1), e1.ext_coeff
+        eval_compiled_edge(prop_eval, e1, families, p1), e1.ext_coeff
     )
     @inbounds for k in 2:length(b_idxs)
         ek = edges[b_idxs[k]]
-        pk = eval_edge_momentum(ek, ext_vals, loop_vals, n_ext, RT)
+        pk = eval_edge_momentum(ek, ext_vals, loop_vals, n_ext, RT, Val(SD))
         gk = _pullback_edge_jet(
-            prop_eval(ek.component, families[ek.family_idx], pk), ek.ext_coeff
+            eval_compiled_edge(prop_eval, ek, families, pk), ek.ext_coeff
         )
         bundle = bundle * gk
     end
@@ -817,12 +1048,13 @@ end
     n_ext::Int,
     ::Type{RT},
     prefactor,
-) where {GF,RT<:Real}
+    ::Val{SD}=Val(1),
+) where {GF,RT<:Real,SD}
     j1 = _truncate_jet(b1, Val(1))
     length(bundles) == 1 && return prefactor * j1
     b2 = _truncate_jet(
         _eval_wigner_bundle(
-            bundles[2], edges, prop_eval, families, ext_vals, loop_vals, n_ext, RT
+            bundles[2], edges, prop_eval, families, ext_vals, loop_vals, n_ext, RT, Val(SD)
         ),
         Val(1),
     )
@@ -831,7 +1063,15 @@ end
     @inbounds for k in 3:length(bundles)
         bk = _truncate_jet(
             _eval_wigner_bundle(
-                bundles[k], edges, prop_eval, families, ext_vals, loop_vals, n_ext, RT
+                bundles[k],
+                edges,
+                prop_eval,
+                families,
+                ext_vals,
+                loop_vals,
+                n_ext,
+                RT,
+                Val(SD),
             ),
             Val(1),
         )
@@ -856,10 +1096,11 @@ end
     n_ext::Int,
     ::Type{RT},
     prefactor,
-) where {GF,RT<:Real}
+    ::Val{SD}=Val(1),
+) where {GF,RT<:Real,SD}
     length(bundles) == 1 && return prefactor * b1
     b2 = _eval_wigner_bundle(
-        bundles[2], edges, prop_eval, families, ext_vals, loop_vals, n_ext, RT
+        bundles[2], edges, prop_eval, families, ext_vals, loop_vals, n_ext, RT, Val(SD)
     )
     sig12 = _merge_signatures(b1.signature, b2.signature)
     v0 = b1 * b2
@@ -867,7 +1108,7 @@ end
     v2 = _moyal_second_order(b1, b2, sig12)
     @inbounds for k in 3:length(bundles)
         bk = _eval_wigner_bundle(
-            bundles[k], edges, prop_eval, families, ext_vals, loop_vals, n_ext, RT
+            bundles[k], edges, prop_eval, families, ext_vals, loop_vals, n_ext, RT, Val(SD)
         )
         sig = _merge_signatures(v0.signature, bk.signature)
         v2 =
@@ -902,11 +1143,12 @@ end
     n_ext::Int,
     ::Type{RT},
     prefactor,
-) where {O,GF,RT<:Real}
+    ::Val{SD}=Val(1),
+) where {O,GF,RT<:Real,SD}
     acc = b1
     @inbounds for k in 2:length(bundles)
         bk = _eval_wigner_bundle(
-            bundles[k], edges, prop_eval, families, ext_vals, loop_vals, n_ext, RT
+            bundles[k], edges, prop_eval, families, ext_vals, loop_vals, n_ext, RT, Val(SD)
         )
         acc = acc * bk
     end
@@ -924,12 +1166,13 @@ end
     n_ext::Int,
     prefactor,
     ::Type{RT},
-) where {GF,O,RT<:Real}
+    ::Val{SD}=Val(1),
+) where {GF,O,RT<:Real,SD}
     if O == 0
         prod_val = prefactor
         @inbounds for eop in edges
-            p_edge = eval_edge_momentum(eop, ext_vals, loop_vals, n_ext, RT)
-            gval = prop_eval(eop.component, families[eop.family_idx], p_edge)
+            p_edge = eval_edge_momentum(eop, ext_vals, loop_vals, n_ext, RT, Val(SD))
+            gval = eval_compiled_edge(prop_eval, eop, families, p_edge)
             prod_val = prod_val * gval
         end
         return prod_val
@@ -947,7 +1190,7 @@ end
     # 2. Sequential site-pair / vertex-tadpole bundles fold along the causal chain from
     #    external leg 1 to external leg 2 via exact graded Moyal star (associative at O=1,2).
     b1 = _eval_wigner_bundle(
-        bundles[1], edges, prop_eval, families, ext_vals, loop_vals, n_ext, RT
+        bundles[1], edges, prop_eval, families, ext_vals, loop_vals, n_ext, RT, Val(SD)
     )
     return _fold_wigner_bundles(
         Val(O),
@@ -961,6 +1204,7 @@ end
         n_ext,
         RT,
         prefactor,
+        Val(SD),
     )
 end
 
@@ -1077,6 +1321,7 @@ function _eval_single_term(
         n_ext,
         pref,
         RT,
+        Val(SD),
     )
 end
 
@@ -1718,6 +1963,11 @@ shared function `p -> ε`, and evaluate with per-species occupations `u = (cu=u_
                 end
             end
             cr = convert(ComplexRationals, v)
+            iszero(imag(cr)) || throw(
+                ArgumentError(
+                    "compile(::CollisionKernel) encountered a non-real collision rate coefficient ($cr); check for uncanceled imaginary PV/interference sectors or non-Hermitian couplings",
+                ),
+            )
             push!(monos, _CompiledOccMono(fidxs, moms, bslots, eidxs, cr, float(real(cr))))
         end
         extra1_only_fam == -1 && (extra1_only_fam = 0)
@@ -2192,7 +2442,15 @@ end
 @noinline function _eval_collision_kinematic(
     kinematic::MomentumPolynomial{ComplexRationals}, basis_moms, ::Type{ET}
 )::ET where {ET}
-    return convert(ET, real(evaluate_kinematic_factor(kinematic, basis_moms)))
+    kval = evaluate_kinematic_factor(kinematic, basis_moms)
+    if ET <: Real && !iszero(imag(kval))
+        throw(
+            ArgumentError(
+                "collision kernel kinematic factor evaluated to non-real value ($kval) for real occupation type $ET",
+            ),
+        )
+    end
+    return ET <: Real ? convert(ET, real(kval)) : convert(ET, kval)
 end
 
 function _eval_occ_monomials(
@@ -3178,6 +3436,22 @@ function emit_code(
     lang === :julia || throw(
         ArgumentError("unsupported emit_code language :$lang; only :julia is supported")
     )
+    O == 0 || throw(
+        ArgumentError(
+            "emit_code does not support WignerRep{$O} Moyal-star plans; evaluate the CompiledPlan directly or use WignerRep{0}",
+        ),
+    )
+    for term in plan.terms
+        for eop in term.edges
+            if eop.role !== LineRole.Bare || eop.is_anomalous || eop.has_distinct_freq
+                throw(
+                    ArgumentError(
+                        "emit_code currently supports only normal frequency-locked propagator edges; found edge role $(eop.role) (anomalous=$(eop.is_anomalous), distinct_freq=$(eop.has_distinct_freq)). Evaluate the CompiledPlan directly instead.",
+                    ),
+                )
+            end
+        end
+    end
     io = IOBuffer()
     args = vcat(plan.ext_vars, plan.loop_vars, plan.param_vars)
     arg_str = join(string.(args), ", ")
