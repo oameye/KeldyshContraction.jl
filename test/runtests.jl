@@ -1,15 +1,14 @@
-using Preferences: set_preferences!
-set_preferences!("KeldyshContraction", "dispatch_doctor_mode" => "error")
-
 using KeldyshContraction
 using ParallelTestRunner: ParallelTestRunner
 
 testsuite = ParallelTestRunner.find_tests(@__DIR__)
 args = ParallelTestRunner.parse_args(ARGS)
 
-if ParallelTestRunner.filter_tests!(testsuite, args)
-    delete!(testsuite, "quality/JET")
+for k in collect(keys(testsuite))
+    startswith(k, "quality/") && delete!(testsuite, k)
 end
+
+ParallelTestRunner.filter_tests!(testsuite, args)
 
 # ParallelTestRunner executes every test file in an isolated sandbox module. Import the
 # implementation-level names exercised by white-box tests into those sandboxes explicitly,

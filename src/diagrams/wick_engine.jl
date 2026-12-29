@@ -1508,6 +1508,61 @@ function _correlator_impl(
     return _finalize_diagram_rep(coord_expr, representation)
 end
 
+"""
+    correlator(S::QExpr, ops, order;
+               connected=true, amputated=false, onepi=false, twopi=false,
+               skeleton=false, physical=true, propagators=DefaultPropagatorRule(),
+               contour=nothing, basis=nothing, representation=:momentum,
+               check_charge=true, role=nothing)
+
+Unified general `N`-point Wick contraction engine producing a [`DiagramExpr`](@ref).
+
+Supports:
+- Arbitrary `N >= 0` external operators `ops` (empty `()` for vacuum 2PI, elementary fields,
+  branch-pinned `at_branch(φ, b)`, or composite `QExpr` currents `j_μ`)
+- `order::Int` or `order::AbstractUnitRange{Int}` (e.g. `1:2`)
+- Multi-coupling actions `S = S_g + S_γ` preserving every coupling sector (`g^2`, `gγ`, `γ^2`)
+- Two-site bilocal kernel vertices `V^{R,A,K}(x - y)`
+- [`QuenchedDisorder`](@ref) static impurity lines (`ω_q = 0`, spatial `q ≠ 0`)
+- Composable [`PropagatorRule`](@ref) (anomalous BEC/BCS, non-diagonal matrix propagators, mixing)
+- Any external [`AbstractContour`](@ref) (e.g. [`KonstantinovPerelContour`](@ref) or custom contours).
+"""
+function correlator(
+    S::QExpr,
+    ops,
+    order::Union{Int,AbstractUnitRange{Int}};
+    connected::Bool=true,
+    amputated::Bool=false,
+    onepi::Bool=false,
+    twopi::Bool=false,
+    skeleton::Bool=false,
+    physical::Bool=true,
+    propagators::AbstractPropagatorRule=DefaultPropagatorRule(),
+    contour=nothing,
+    basis=nothing,
+    representation::_DiagramRepArg=Val(:momentum),
+    check_charge::Bool=true,
+    role::Union{Type{<:AbstractDiagramRole},AbstractDiagramRole}=CorrelatorRole(),
+)
+    return _correlator_impl(
+        _role_type(role),
+        S,
+        ops,
+        order,
+        connected,
+        amputated,
+        onepi,
+        twopi,
+        skeleton,
+        physical,
+        propagators,
+        contour,
+        basis,
+        representation,
+        check_charge,
+    )
+end
+
 function _correlator_with_cb(
     ::Type{RoleT},
     S::QExpr,

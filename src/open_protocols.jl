@@ -311,11 +311,6 @@ function _project_galerkin_pairs(
     return project(kernel_or_response, labels, labels, closure_fn, functional_fn, V, V)
 end
 
-# Note: `project(..., ::Tuple{Vararg{Pair}}; ..., value_type::Type{V}=Float64)` wrappers
-# live in `src/algebra/dynamic_bridges.jl` because keyword `Type` arguments arrive as
-# `DataType` in DispatchDoctor's NamedTuple kwarg check. `_project_galerkin_pairs` and
-# `_project_with_grid` remain strictly checked inside `@stable`.
-
 ############################################################
 # 2. Open AbstractSpectralModel & Lorentzian
 ############################################################

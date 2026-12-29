@@ -801,6 +801,18 @@ end
 @inline field_kind_tag(a::FieldAtom) = a.kind
 @inline indexed_derivatives(a::FieldAtom) = a.indexed_derivs
 
+@inline function exchange_statistics(a::FieldAtom)
+    return a.stats === FieldStatistics.Fermionic ? GrassmannExchange() : CommutingExchange()
+end
+
+@inline causal_structure(a::FieldAtom) = causal_structure(a.traits)
+
+@inline function conjugation_structure(a::FieldAtom)
+    return a.real ? RealConjugation() : ComplexConjugation()
+end
+
+@inline kms_statistics(a::FieldAtom) = kms_statistics(a.traits)
+
 function reconstruct_atom(
     a::FieldAtom;
     orientation::Orientation.T=a.orientation,

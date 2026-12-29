@@ -545,6 +545,25 @@ end
     return ntuple(i -> _get_block_comp(kw, Val(Comps[i]), Comps), Val(n))
 end
 
+function ContourBlock(c::C, ::Type{S}; kwargs...) where {C<:AbstractContour,S<:Statistics}
+    comps = block_components(c)
+    kw = NamedTuple(kwargs)
+    for k in keys(kw)
+        k in comps || throw(
+            ArgumentError(
+                "unknown component :$k for contour $(typeof(c)); expected components $comps",
+            ),
+        )
+    end
+    raw = _extract_comp_tuple(kw, Val(comps))
+    T = promote_type(map(typeof, raw)...)
+    vals = map(v -> convert(T, v), raw)
+    N = length(comps)
+    return ContourBlock{C,S,GenericContourStorage{comps,T,N}}(
+        c, GenericContourStorage{comps,T,N}(NamedTuple{comps}(vals))
+    )
+end
+
 function Base.isequal(a::ContourBlock, b::ContourBlock)::Bool
     return statistics(a) === statistics(b) &&
            isequal(a.contour, b.contour) &&

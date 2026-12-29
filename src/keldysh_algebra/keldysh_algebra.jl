@@ -219,6 +219,82 @@ is_self_conjugate(f::FieldFamily) = f.self_conjugate
 """Return the U(1) charge carried by a field family (`0` for real/self-conjugate fields)."""
 field_charge(f::FieldFamily) = f.charge
 
+@inline function exchange_statistics(tag::FieldKindTag.T)
+    if tag === FieldKindTag.Fermion ||
+        tag === FieldKindTag.Majorana ||
+        tag === FieldKindTag.Ghost ||
+        tag === FieldKindTag.PopovFedotov
+        return GrassmannExchange()
+    end
+    return CommutingExchange()
+end
+
+@inline function exchange_statistics(f::FieldFamily)
+    return f.stats === FieldStatistics.Fermionic ? GrassmannExchange() : CommutingExchange()
+end
+
+@inline function causal_structure(tag::FieldKindTag.T)
+    tag === FieldKindTag.QuenchedDisorder && return StaticDisorderCausal()
+    return DynamicalCausal()
+end
+
+@inline function causal_structure(t::FieldTraitFlags)
+    if t.causal == CAUSAL_STATIC_DISORDER
+        return StaticDisorderCausal()
+    elseif t.causal == CAUSAL_INSTANTANEOUS
+        return InstantaneousCausal()
+    end
+    return DynamicalCausal()
+end
+
+@inline causal_structure(f::FieldFamily) = causal_structure(f.traits)
+
+@inline function conjugation_structure(tag::FieldKindTag.T)
+    if tag === FieldKindTag.RealBoson ||
+        tag === FieldKindTag.Majorana ||
+        tag === FieldKindTag.QuenchedDisorder ||
+        tag === FieldKindTag.MSR
+        return RealConjugation()
+    end
+    return ComplexConjugation()
+end
+
+@inline function conjugation_structure(f::FieldFamily)
+    return f.self_conjugate ? RealConjugation() : ComplexConjugation()
+end
+
+@inline function kms_statistics(tag::FieldKindTag.T)
+    if tag === FieldKindTag.Boson ||
+        tag === FieldKindTag.RealBoson ||
+        tag === FieldKindTag.Ghost
+        return PeriodicKMS()
+    elseif tag === FieldKindTag.Fermion || tag === FieldKindTag.Majorana
+        return AntiperiodicKMS()
+    elseif tag === FieldKindTag.PopovFedotov
+        return TwistedKMS(1 // 2)
+    elseif tag === FieldKindTag.MSR
+        return ClassicalFDT()
+    else
+        return NoKMS()
+    end
+end
+
+@inline function kms_statistics(t::FieldTraitFlags)
+    if t.kms == KMS_PERIODIC
+        return PeriodicKMS()
+    elseif t.kms == KMS_ANTIPERIODIC
+        return AntiperiodicKMS()
+    elseif t.kms == KMS_TWISTED
+        return TwistedKMS(t.kms_phase)
+    elseif t.kms == KMS_CLASSICAL_FDT
+        return ClassicalFDT()
+    else
+        return NoKMS()
+    end
+end
+
+@inline kms_statistics(f::FieldFamily) = kms_statistics(f.traits)
+
 function Base.isequal(a::FieldFamily{S}, b::FieldFamily{S}) where {S<:Statistics}
     return isequal(name(a), name(b)) &&
            isequal(field_indices(a), field_indices(b)) &&

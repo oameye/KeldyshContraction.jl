@@ -730,6 +730,140 @@ function _collision_kernel_stable(
     return _compile_collision_sectors(sectors, spectral, pinch)
 end
 
+function _normalize_pinch_policy(pinch::Symbol, resolved_only::Bool)
+    if resolved_only
+        return Val(:regular)
+    elseif pinch === :error
+        return Val(:error)
+    elseif pinch === :regular
+        return Val(:regular)
+    elseif pinch === :all
+        return Val(:all)
+    else
+        throw(
+            ArgumentError(
+                "unknown pinch policy :$pinch; expected :error, :regular, or :all"
+            ),
+        )
+    end
+end
+function _normalize_pinch_policy(pinch::Val, resolved_only::Bool)
+    return resolved_only ? Val(:regular) : pinch
+end
+
+function collision_kernel(
+    Σ::DiagramExpr{WignerRep{0},SelfEnergyRole};
+    spectral=Quasiparticle(),
+    pinch::Union{Symbol,Val}=Val(:error),
+    resolved_only::Bool=false,
+)
+    p = _normalize_pinch_policy(pinch, resolved_only)
+    return _collision_kernel_stable(Σ, spectral, p)
+end
+
+function collision_kernel(
+    Σ::DiagramExpr{WignerRep{O},SelfEnergyRole};
+    spectral=Quasiparticle(),
+    pinch::Union{Symbol,Val}=Val(:error),
+    resolved_only::Bool=false,
+) where {O}
+    return throw(
+        ArgumentError(
+            "collision_kernel extracts the local strict-quasiparticle collision integral at WignerRep{0}; got WignerRep{$O}. For gradient order $O >= 1, evaluate inhomogeneous diagrams via `compile(Σ; G=...)` with `WignerJet{$O}` propagators and `kadanoff_baym_lhs`.",
+        ),
+    )
+end
+
+function collision_kernel(
+    Σ::DiagramExpr{MomentumRep,SelfEnergyRole};
+    spectral=Quasiparticle(),
+    pinch::Union{Symbol,Val}=Val(:error),
+    resolved_only::Bool=false,
+)
+    return collision_kernel(
+        wigner_transform(Σ; gradient_order=Val(0));
+        spectral=spectral,
+        pinch=pinch,
+        resolved_only=resolved_only,
+    )
+end
+
+function collision_kernel(
+    Σ::DiagramExpr{CoordinateRep,SelfEnergyRole};
+    spectral=Quasiparticle(),
+    pinch::Union{Symbol,Val}=Val(:error),
+    resolved_only::Bool=false,
+)
+    return collision_kernel(fourier_transform(Σ); spectral, pinch, resolved_only)
+end
+
+"""
+    collision_kernel(S::QExpr, order; target=nothing, spectral=Quasiparticle(), pinch=:error)
+    collision_kernel(A::Action, order; target=nothing, spectral=Quasiparticle(), pinch=:error)
+    collision_kernel(Σ::DiagramExpr; spectral=Quasiparticle(), pinch=:error)
+
+Compile a perturbative action, [`DiagramExpr`](@ref) self-energy, or intermediate kinetic
+expression to a canonical strict-quasiparticle [`CollisionKernel`](@ref).
+
+Throws an error if genuine causal-frequency pinches or unresolved finite-Trotter states remain;
+pass `pinch=:regular` (or `resolved_only=true`) to discard unresolved branches explicitly,
+`pinch=:all` to retain both branches, or `spectral=Lorentzian` for finite-width evaluation.
+
+# Examples
+
+```jldoctest
+julia> @qfields ϕ::Boson; @params γ;
+
+julia> S = lindblad_action(ϕ^2, γ);
+
+julia> length(collision_kernel(S, 1))
+1
+```
+
+See also [`CollisionKernel`](@ref), [Quantum kinetic theory](@ref kinetics-theory).
+"""
+function collision_kernel(
+    S::QExpr,
+    order::Union{Int,AbstractUnitRange{Int}};
+    target=nothing,
+    spectral=Quasiparticle(),
+    pinch::Union{Symbol,Val}=Val(:error),
+    resolved_only::Bool=false,
+    propagators::AbstractPropagatorRule=DefaultPropagatorRule(),
+    contour=nothing,
+    basis=nothing,
+    check_charge::Bool=true,
+)
+    Σ = self_energy(
+        S,
+        order;
+        target,
+        propagators,
+        contour,
+        basis,
+        physical=true,
+        representation=Val(:momentum),
+        check_charge,
+    )
+    return collision_kernel(Σ; spectral, pinch, resolved_only)
+end
+
+function collision_kernel(
+    A::Action,
+    order::Union{Int,AbstractUnitRange{Int}};
+    target=nothing,
+    propagators::Union{Nothing,AbstractPropagatorRule}=nothing,
+    kwargs...,
+)
+    return collision_kernel(
+        A.S_int,
+        order;
+        target=_action_default_target(A, target),
+        propagators=_action_propagators(A, propagators),
+        kwargs...,
+    )
+end
+
 #########################
 #  MomentumGrid & Quadrature Projection
 #########################
@@ -880,8 +1014,39 @@ function _project_with_grid(
     return ProjectedCollisionMatrix{T,typeof(labels),typeof(labels)}(labels, labels, mat)
 end
 
-# Note: `project(::LinearizedCollisionIntegrandKernel, ::Tuple{Vararg{Pair}}; ...)`
-# lives in `src/algebra/dynamic_bridges.jl` and delegates directly to `_project_with_grid`.
+function project(
+    kernel::BackgroundLinearizedCollisionKernel,
+    modes::Tuple{Vararg{Pair}};
+    grid=nothing,
+    value_type::Type{V}=Float64,
+) where {V<:Number}
+    return _project_galerkin_pairs(kernel, modes, V)
+end
+
+function project(
+    response::FiniteWidthLinearization,
+    modes::Tuple{Vararg{Pair}};
+    grid=nothing,
+    value_type::Type{V}=Float64,
+) where {V<:Number}
+    return _project_galerkin_pairs(response, modes, V)
+end
+
+function project(
+    kernel::LinearizedCollisionIntegrandKernel,
+    modes::Tuple{Vararg{Pair}};
+    grid::Union{Nothing,MomentumGrid}=nothing,
+    quadrature::Union{Nothing,MomentumGrid}=nothing,
+    value_type::Type{V}=Float64,
+) where {V<:Number}
+    eff_grid = grid === nothing ? quadrature : grid
+    eff_grid === nothing && throw(
+        ArgumentError(
+            "Galerkin pair projection of a LinearizedCollisionIntegrandKernel requires `grid=MomentumGrid(...)`",
+        ),
+    )
+    return _project_with_grid(kernel, modes, eff_grid, V)
+end
 
 #########################
 #  Unified collective_mode_poles for ResummedPropagator
