@@ -12,10 +12,11 @@ formal derivation, see [Perturbation theory and 2PI](@ref perturbation-theory).
 
 Build closed two-particle-irreducible vacuum skeletons with [`twopi_action`](@ref) (pass
 `anomalous=true` or a custom [`PropagatorRule`](@ref) to include anomalous pairings).
-Differentiate directly with [`δ`](@ref) against propagator handles [`G`](@ref) and
-[`F`](@ref), project onto the physical Keldysh manifold with [`physical_project`](@ref), or
-call [`self_energy`](@ref) (including Nambu–Gor'kov pair targets `(ψ, ψ)` or `(c_up, c_dn)`)
-and [`bethe_salpeter`](@ref) directly.
+Differentiate directly with [`δ`](@ref) (or [`vary`](@ref)) against propagator handles
+[`Propagator`](@ref) and [`Anomalous`](@ref) (or bare field families), project onto the
+physical Keldysh manifold with [`physical_project`](@ref), or call [`self_energy`](@ref)
+(including Nambu-Gor'kov pair targets `(ψ, ψ)` or `(c_up, c_dn)`) and
+[`bethe_salpeter`](@ref) directly.
 
 ```@example twopi
 using KeldyshContraction
@@ -25,8 +26,8 @@ using KeldyshContraction
 S = keldysh_action(-(g // 2) * bar(ϕ)^2 * ϕ^2)
 
 Γ2 = twopi_action(S, 1:2)
-Σ_2pi = self_energy(Γ2, G(ϕ))
-Λ_bs = bethe_salpeter(Γ2, G(ϕ), G(ϕ))
+Σ_2pi = self_energy(Γ2, Propagator(ϕ))
+Λ_bs = bethe_salpeter(Γ2, Propagator(ϕ), Propagator(ϕ))
 (length(Σ_2pi), length(Λ_bs))
 ```
 
@@ -36,8 +37,12 @@ bethe_salpeter
 NambuSelfEnergy
 nambu_self_energy
 δ
+vary
+Propagator
 G
+Anomalous
 F
+AnomalousBar
 physical_project
 ```
 

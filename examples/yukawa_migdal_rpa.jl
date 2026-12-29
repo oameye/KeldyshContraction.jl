@@ -50,14 +50,14 @@ S_yuk = keldysh_action(-(g / sqrt(N)) * φ * bar(ψ[σ]) * ψ[σ])
 # ``(1/\sqrt{N})^2 = 1/N``, placing the RPA polarization bubble ``\Pi_\varphi`` at
 # ``\mathcal{O}(N^0)`` with the fermionic loop minus sign:
 
-Π_φ = self_energy(Γ2, G(φ))
+Π_φ = self_energy(Γ2, Propagator(φ))
 (phonon_diagrams=length(Π_φ), sample_weight=first(values(Π_φ.terms)))
 
 # Differentiating the exact same vacuum functional with respect to the electron propagator
 # ``G(\psi)`` opens the fermion loop, leaving the Migdal electron self-energy ``\Sigma_\psi``
 # suppressed at ``\mathcal{O}(N^{-1})``:
 
-Σ_ψ = self_energy(Γ2, G(ψ))
+Σ_ψ = self_energy(Γ2, Propagator(ψ))
 (electron_diagrams=length(Σ_ψ), sample_weight=first(values(Σ_ψ.terms)))
 
 # Notice the two central physical signatures emerging automatically from the single vacuum

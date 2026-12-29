@@ -341,7 +341,9 @@ first- and second-order gradient expansion terms.
 """
 function compile(
     Σ::DiagramExpr{WignerRep{O},Role};
-    G,
+    G=nothing,
+    grid=nothing,
+    params=NamedTuple(),
     F=NoEdgeEvaluator(),
     Fbar=NoEdgeEvaluator(),
     K=NoEdgeEvaluator(),
@@ -352,6 +354,19 @@ function compile(
     spatial_dim::Int=1,
     include_measure::Bool=false,
 ) where {O,Role<:AbstractDiagramRole}
+    if grid isa ContourGrid && G === nothing
+        Role === SelfEnergyRole || throw(
+            ArgumentError(
+                "ContourGrid compilation requires a SelfEnergyRole DiagramExpr, got $Role",
+            ),
+        )
+        return compile(Σ, grid; params=params)
+    end
+    G === nothing && throw(
+        ArgumentError(
+            "compile(::DiagramExpr) requires either `G=...` propagator evaluator or `grid::ContourGrid`",
+        ),
+    )
     return _compile_diagram_plan(
         Σ, Val(O), G, F, Fbar, K, D, W, component, backend, spatial_dim, include_measure
     )
@@ -359,7 +374,9 @@ end
 
 function compile(
     Σ::DiagramExpr{MomentumRep,Role};
-    G,
+    G=nothing,
+    grid=nothing,
+    params=NamedTuple(),
     F=NoEdgeEvaluator(),
     Fbar=NoEdgeEvaluator(),
     K=NoEdgeEvaluator(),
@@ -370,9 +387,28 @@ function compile(
     spatial_dim::Int=1,
     include_measure::Bool=false,
 ) where {Role<:AbstractDiagramRole}
+    if grid isa ContourGrid && G === nothing
+        Role === SelfEnergyRole || throw(
+            ArgumentError(
+                "ContourGrid compilation requires a SelfEnergyRole DiagramExpr, got $Role",
+            ),
+        )
+        return compile(Σ, grid; params=params)
+    end
+    G === nothing && throw(
+        ArgumentError(
+            "compile(::DiagramExpr) requires either `G=...` propagator evaluator or `grid::ContourGrid`",
+        ),
+    )
     return _compile_diagram_plan(
         Σ, Val(0), G, F, Fbar, K, D, W, component, backend, spatial_dim, include_measure
     )
+end
+
+function compile(
+    Σ::DiagramExpr{CoordinateRep,SelfEnergyRole}; grid::ContourGrid, params=NamedTuple()
+)
+    return compile(Σ, grid; params=params)
 end
 
 # Closure-independent IR builder for CompiledPlan so `compile(Σ; G=user_fn)` does not

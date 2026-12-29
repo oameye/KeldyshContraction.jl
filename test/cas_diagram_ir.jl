@@ -1,28 +1,6 @@
 using KeldyshContraction
 import KeldyshContraction as KC
-using KeldyshContraction:
-    LorentzSpace,
-    SpinorSpace,
-    up,
-    down,
-    Metric,
-    MomVec,
-    QuenchedDisorder,
-    bubble,
-    dyson_expand,
-    expand_skeleton,
-    ward_reduce,
-    component,
-    G0,
-    at_branch,
-    terms,
-    topologies,
-    edges,
-    vertex_order,
-    loop_order,
-    is_tadpole,
-    is_hartree,
-    is_fock
+using KeldyshContraction: MomVec, G, G0, F, One, Two, topologies
 using Test
 
 # External user-defined Dirac gamma tensor for QED 1-loop Ward identity stress test

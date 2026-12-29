@@ -935,6 +935,16 @@ function component(Σ::NambuSelfEnergy, which::Symbol)
         ),
     )
 end
+Base.getindex(Σ::NambuSelfEnergy, which::Symbol) = component(Σ, which)
+
+function map_coefficients(f, Σ::NambuSelfEnergy{Rep})::NambuSelfEnergy{Rep} where {Rep}
+    return NambuSelfEnergy{Rep}(
+        map_coefficients(f, Σ.normal),
+        map_coefficients(f, Σ.anomalous),
+        map_coefficients(f, Σ.anomalous_bar),
+        map_coefficients(f, Σ.normal_transpose),
+    )
+end
 
 function matrix(Σ::NambuSelfEnergy{Rep}) where {Rep}
     return DiagramExpr{Rep,SelfEnergyRole}[
@@ -1222,6 +1232,7 @@ function self_energy(
     order::Union{Int,AbstractUnitRange{Int}};
     target=nothing,
     propagators::AbstractPropagatorRule=DefaultPropagatorRule(),
+    anomalous::Bool=false,
     contour=nothing,
     basis=nothing,
     skeleton::Bool=false,
@@ -1230,11 +1241,12 @@ function self_energy(
     check_charge::Bool=true,
 )
     _validate_rep_arg(representation)
+    eff_props = _resolve_anomalous_propagators(propagators, anomalous)
     orders = order isa Int ? (order:order) : UnitRange{Int}(first(order), last(order))
     fam = _default_target_family(S, target)
     acc = _with_resolved_cb(S, contour, basis) do c_obj, b_obj
         return self_energy_normalized(
-            S, orders, fam, propagators, c_obj, b_obj, skeleton, physical, check_charge
+            S, orders, fam, eff_props, c_obj, b_obj, skeleton, physical, check_charge
         )
     end
     return _finalize_diagram_rep(acc, representation)
@@ -1252,6 +1264,7 @@ function propagator(
     order::Union{Int,AbstractUnitRange{Int}};
     target=nothing,
     propagators::AbstractPropagatorRule=DefaultPropagatorRule(),
+    anomalous::Bool=false,
     contour=nothing,
     basis=nothing,
     physical::Bool=true,
@@ -1259,6 +1272,7 @@ function propagator(
     check_charge::Bool=true,
 )
     _validate_rep_arg(representation)
+    eff_props = _resolve_anomalous_propagators(propagators, anomalous)
     fam = _default_target_family(S, target)
     pairs = _two_point_ext_pairs_for_action(fam, false, S, basis, contour)
     acc = zero(DiagramExpr{CoordinateRep,PropagatorRole})
@@ -1274,7 +1288,7 @@ function propagator(
             false,
             false,
             physical,
-            propagators,
+            eff_props,
             contour,
             basis,
             Val(:coordinate),
@@ -1382,9 +1396,10 @@ Compute the 1PI amputated N-point effective vertex `Γ^(N)` as a unified
 """
 function effective_vertex(
     S::QExpr,
-    ops::Tuple,
+    ops::Union{Tuple,AbstractVector},
     order::Union{Int,AbstractUnitRange{Int}};
     propagators::AbstractPropagatorRule=DefaultPropagatorRule(),
+    anomalous::Bool=false,
     contour=nothing,
     basis=nothing,
     skeleton::Bool=false,
@@ -1392,6 +1407,7 @@ function effective_vertex(
     representation::_DiagramRepArg=Val(:momentum),
     check_charge::Bool=true,
 )
+    eff_props = _resolve_anomalous_propagators(propagators, anomalous)
     return _correlator_impl(
         VertexRole,
         S,
@@ -1403,7 +1419,7 @@ function effective_vertex(
         false,
         skeleton,
         physical,
-        propagators,
+        eff_props,
         contour,
         basis,
         representation,
@@ -1532,7 +1548,7 @@ end
 
 function effective_vertex(
     A::Action,
-    ops::Tuple,
+    ops::Union{Tuple,AbstractVector},
     order::Union{Int,AbstractUnitRange{Int}};
     propagators::Union{Nothing,AbstractPropagatorRule}=nothing,
     kwargs...,
@@ -1541,6 +1557,9 @@ function effective_vertex(
         A.S_int, ops, order; propagators=_action_propagators(A, propagators), kwargs...
     )
 end
+
+"""ASCII alias for functional differentiation [`δ`](@ref)."""
+const vary = δ
 
 #########################
 #  ResummedPropagator (`dyson_resum`, `dyson_expand`)
@@ -1593,6 +1612,8 @@ end
 function _bare_line_from_arg(bare)::PropagatorLineSpec
     if bare isa PropagatorLineSpec
         return bare
+    elseif bare isa FieldFamily || bare isa Field || bare isa FieldAtom
+        return _bare_line_from_arg(G(bare))
     elseif bare isa PropagatorHandle
         return PropagatorLineSpec(
             bare.kind === HandleKind.Anomalous ? :F0 : :G0,
@@ -1622,7 +1643,7 @@ function _bare_line_from_arg(bare)::PropagatorLineSpec
     else
         throw(
             ArgumentError(
-                "expected PropagatorHandle, Kernel, Coeff, or PropagatorLineSpec as bare propagator, got $(typeof(bare))",
+                "expected FieldFamily, PropagatorHandle, Kernel, Coeff, or PropagatorLineSpec as bare propagator, got $(typeof(bare))",
             ),
         )
     end
@@ -1631,6 +1652,8 @@ end
 function bare_family_from_arg(bare, bare_spec::PropagatorLineSpec)::FieldFamily{Mixed}
     if bare isa PropagatorHandle
         return bare.family1
+    elseif bare isa FieldFamily || bare isa Field || bare isa FieldAtom
+        return _to_mixed_fam(bare)
     end
     return FieldFamily{Mixed}(
         bare_spec.name,
@@ -1641,6 +1664,11 @@ function bare_family_from_arg(bare, bare_spec::PropagatorLineSpec)::FieldFamily{
         FieldKindTag.RealBoson,
     )
 end
+
+function component(W::ResummedPropagator, which::Symbol)
+    return component(dyson_expand(W; max_order=1), which)
+end
+Base.getindex(W::ResummedPropagator, which::Symbol) = component(W, which)
 
 """
     dyson_resum(bare, Σ::DiagramExpr{MomentumRep, SelfEnergyRole};

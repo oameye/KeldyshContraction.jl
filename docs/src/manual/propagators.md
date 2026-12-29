@@ -62,7 +62,7 @@ with [`matrix`](@ref), and export any symbolic expression or diagram to plain te
 Typst, TikZ, Graphviz DOT, or standalone SVG with [`render`](@ref).
 
 ```@example propagators
-G_res = dyson_resum(G(ϕ), Σ1)
+G_res = dyson_resum(Propagator(ϕ), Σ1)
 (Σ1[:R], render(Σ1[:R], :latex))
 ```
 
@@ -74,4 +74,35 @@ expand_skeleton
 component
 matrix
 render
+terms
+weight
+edges
+loop_order
+vertex_order
+symmetry_factor
+is_tadpole
+is_hartree
+is_fock
+is_sunset
+is_skeleton
+group_by_topology
+momenta
+shift_momentum
+```
+
+## Automated physics invariant checks
+
+Verify Keldysh causality, thermal KMS boundary conditions, fluctuation-dissipation relations,
+detailed balance, and symbolic moment conservation on diagrams, contour blocks, and collision
+kernels using [`check_invariants`](@ref) or individual check predicates.
+
+```@docs
+InvariantCheckResult
+InvariantReport
+check_causality
+check_fdt
+check_kms
+check_detailed_balance
+check_conservation
+check_invariants
 ```

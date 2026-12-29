@@ -15,7 +15,9 @@ function _display_loop_transforms(basis::MomentumBasis, external::MomentumVariab
 
     transforms = LoopMomentumTransform[]
     slots = collect(1:nloops)
-    external_shifts = zeros(Int, nloops)
+    # For 1-loop integrals (e.g. Beliaev-Landau 1<->2 decay), include affine shifts
+    # q -> ±q + c*k (c ∈ {-1, 0, 1}) so shell stabilizers like q -> -k - q are captured.
+    shift_choices = nloops == 1 ? ((-1,), (0,), (1,)) : (Tuple(zeros(Int, nloops)),)
     for permutation in Combinatorics.permutations(slots)
         permutation_vector = Int[value for value in permutation]
         for mask in 0:((1 << nloops) - 1)
@@ -23,12 +25,14 @@ function _display_loop_transforms(basis::MomentumBasis, external::MomentumVariab
             for slot in 1:nloops
                 signs[slot] = iszero(mask & (1 << (slot - 1))) ? 1 : -1
             end
-            push!(
-                transforms,
-                loop_permutation_transform(
-                    basis, external, permutation_vector, signs, external_shifts
-                ),
-            )
+            for sh in shift_choices
+                push!(
+                    transforms,
+                    loop_permutation_transform(
+                        basis, external, permutation_vector, signs, Int[s for s in sh]
+                    ),
+                )
+            end
         end
     end
     return transforms
@@ -333,6 +337,13 @@ function _rank_one_display_candidate(
     return _term_string(coefficient * distribution_coefficient, factors, latex)
 end
 
+function _has_boltzmann_factors(s::String)::Bool
+    return occursin("(1+", s) ||
+           occursin("(1-", s) ||
+           occursin("\\left(1+", s) ||
+           occursin("\\left(1-", s)
+end
+
 function _compact_group_string(
     group::Vector{Pair{CollisionKernelSector{S},OccupationPolynomial{C,S}}},
     latex::Bool,
@@ -343,30 +354,46 @@ function _compact_group_string(
     support = frequency_support(sector)
     expanded = _physical_collision_string(group, latex)
 
-    # Preserve a compact exact expression already visible in the quotient gauge. This is
-    # essential for support-free one-loop kernels, where averaging over the full support
-    # stabilizer would erase the physically useful routed-momentum representative.
+    # Preserve a compact exact expression already visible in the quotient gauge when it
+    # either has no frequency support (1-loop local loss) or already exposes Boltzmann
+    # (1 ± n) factors. Otherwise reconstruct the coherent stabilizer gauge so 2->2 and 1<->2
+    # kernels factorize into textbook gain-minus-loss form.
     literal_support = all(pair -> frequency_support(first(pair)) == support, group)
+    direct = ""
     if literal_support
         rank_one, kinematic, distribution = _rank_one_kinematic(group)
         if rank_one
             direct = _rank_one_display_candidate(
                 sector, kinematic, distribution, support, latex
             )
-            _display_cost(direct) < _display_cost(expanded) && return direct
+            if (isempty(support.shells) || _has_boltzmann_factors(direct)) && (
+                _has_boltzmann_factors(direct) ||
+                _display_cost(direct) < _display_cost(expanded)
+            )
+                return direct
+            end
         end
     end
 
-    # The direct quotient gauge was not compact enough. Reconstruct a coherent gauge across the
-    # signed-permutation orbit and retry the same exact rank-one/factorization machinery.
+    # Reconstruct a coherent gauge across the signed-permutation/affine orbit and retry the
+    # exact rank-one/factorization machinery.
     rank_one, kinematic, distribution, aligned_support = _aligned_rank_one_kinematic(
         group, cache
     )
-    rank_one || return expanded
-    compact = _rank_one_display_candidate(
-        sector, kinematic, distribution, aligned_support, latex
-    )
-    return _display_cost(compact) < _display_cost(expanded) ? compact : expanded
+    if rank_one
+        compact = _rank_one_display_candidate(
+            sector, kinematic, distribution, aligned_support, latex
+        )
+        if _has_boltzmann_factors(compact) ||
+            _display_cost(compact) < _display_cost(expanded)
+            return compact
+        end
+    end
+    return if (!isempty(direct) && _display_cost(direct) < _display_cost(expanded))
+        direct
+    else
+        expanded
+    end
 end
 
 # Kernel sectors must be classified by support orbit before compaction. The generic display

@@ -792,14 +792,25 @@ function loop_order(g::FeynmanGraph)::Int
     n_comp = length(unique(_find(i) for i in 1:n_sites))
     return n_edges - n_sites + n_comp
 end
+function _single_diagram_graph(d::DiagramExpr, fn_name::AbstractString)::FeynmanGraph
+    length(d) == 1 || throw(
+        ArgumentError(
+            "$fn_name(::DiagramExpr) requires a single-term DiagramExpr (got $(length(d)) terms); index with d[i] or pass a term pair",
+        ),
+    )
+    return first(keys(d.terms)).graph
+end
+
 loop_order(k::DiagramKey{CoordinateRep}) = loop_order(k.graph)
 loop_order(k::DiagramKey) = Int(k.momentum.n_loops)
 loop_order(p::Pair{<:DiagramKey,WeightExpr}) = loop_order(p.first)
+loop_order(d::DiagramExpr) = loop_order(_single_diagram_graph(d, "loop_order"))
 
 """Number of interaction vertices in a diagram."""
 vertex_order(g::FeynmanGraph)::Int = Int(g.n_vertices)
 vertex_order(k::DiagramKey)::Int = Int(k.graph.n_vertices)
 vertex_order(p::Pair{<:DiagramKey,WeightExpr})::Int = Int(p.first.graph.n_vertices)
+vertex_order(d::DiagramExpr)::Int = vertex_order(_single_diagram_graph(d, "vertex_order"))
 
 """Return `true` if `g` contains a self-loop (`src_site == dst_site`) propagator edge."""
 function is_tadpole(g::FeynmanGraph)::Bool
@@ -807,6 +818,7 @@ function is_tadpole(g::FeynmanGraph)::Bool
 end
 is_tadpole(k::DiagramKey)::Bool = is_tadpole(k.graph)
 is_tadpole(p::Pair{<:DiagramKey,WeightExpr})::Bool = is_tadpole(p.first.graph)
+is_tadpole(d::DiagramExpr)::Bool = is_tadpole(_single_diagram_graph(d, "is_tadpole"))
 
 """Return `true` if `g` is a 1-loop Hartree (direct tadpole / bubble-attached) self-energy diagram."""
 function is_hartree(g::FeynmanGraph)::Bool
@@ -823,6 +835,7 @@ function is_hartree(g::FeynmanGraph)::Bool
 end
 is_hartree(k::DiagramKey)::Bool = is_hartree(k.graph)
 is_hartree(p::Pair{<:DiagramKey,WeightExpr})::Bool = is_hartree(p.first.graph)
+is_hartree(d::DiagramExpr)::Bool = is_hartree(_single_diagram_graph(d, "is_hartree"))
 
 """Return `true` if `g` is a 1-loop Fock (exchange) self-energy diagram."""
 function is_fock(g::FeynmanGraph)::Bool
@@ -839,6 +852,23 @@ function is_fock(g::FeynmanGraph)::Bool
 end
 is_fock(k::DiagramKey)::Bool = is_fock(k.graph)
 is_fock(p::Pair{<:DiagramKey,WeightExpr})::Bool = is_fock(p.first.graph)
+is_fock(d::DiagramExpr)::Bool = is_fock(_single_diagram_graph(d, "is_fock"))
+
+"""Return `true` if `g` is a 2-loop sunset (3-propagator bridge between 2 external sites) self-energy diagram."""
+function is_sunset(g::FeynmanGraph)::Bool
+    loop_order(g) == 2 || return false
+    length(g.legs) == 2 || return false
+    g.n_sites == UInt16(2) || return false
+    g.legs[1].site != g.legs[2].site || return false
+    is_tadpole(g) && return false
+    bridge_count = count(
+        e -> e.src_site != e.dst_site && e.spec.role !== LineRole.Kernel, g.edges
+    )
+    return bridge_count == 3
+end
+is_sunset(k::DiagramKey)::Bool = is_sunset(k.graph)
+is_sunset(p::Pair{<:DiagramKey,WeightExpr})::Bool = is_sunset(p.first.graph)
+is_sunset(d::DiagramExpr)::Bool = is_sunset(_single_diagram_graph(d, "is_sunset"))
 
 """Return `true` if `g` is a 2PI / skeleton diagram (no non-trivial 2-edge self-energy cut)."""
 function is_skeleton(g::FeynmanGraph)::Bool
@@ -885,6 +915,95 @@ function is_skeleton(g::FeynmanGraph)::Bool
 end
 is_skeleton(k::DiagramKey)::Bool = is_skeleton(k.graph)
 is_skeleton(p::Pair{<:DiagramKey,WeightExpr})::Bool = is_skeleton(p.first.graph)
+is_skeleton(d::DiagramExpr)::Bool = is_skeleton(_single_diagram_graph(d, "is_skeleton"))
+
+"""
+    group_by_topology(d::DiagramExpr{Rep, Role}) -> Vector{Pair{Vector{Int}, DiagramExpr{Rep, Role}}}
+
+Partition the terms of `d` by canonical graph topology signature (`key.graph.topology`),
+returning a deterministic vector of `topology => sub_diagram` pairs.
+"""
+function group_by_topology(
+    d::DiagramExpr{Rep,Role}
+)::Vector{Pair{Vector{Int},DiagramExpr{Rep,Role}}} where {Rep,Role}
+    buckets = Dict{Vector{Int},Dict{DiagramKey{Rep},WeightExpr}}()
+    order = Vector{Int}[]
+    for (k, w) in weighted_pairs(d)
+        top = k.graph.topology
+        if !haskey(buckets, top)
+            buckets[top] = Dict{DiagramKey{Rep},WeightExpr}()
+            push!(order, top)
+        end
+        buckets[top][k] = w
+    end
+    return Pair{Vector{Int},DiagramExpr{Rep,Role}}[
+        top => DiagramExpr{Rep,Role}(
+            buckets[top], d.is_physical, copy(d.families), d.contour, copy(d.resummed)
+        ) for top in order
+    ]
+end
+
+"""
+    symmetry_factor(x) -> Rational{Int}
+
+Compute the exact combinatorial symmetry factor `1 // |Aut(G)|` of a Feynman diagram
+(`FeynmanGraph`, `DiagramKey`, `Pair{<:DiagramKey,WeightExpr}`, or single-term
+`DiagramExpr`), accounting for parallel indistinguishable propagator edges, self-loops on
+symmetric lines, and internal vertex permutations fixing external legs.
+"""
+function symmetry_factor(g::FeynmanGraph)::Rational{Int}
+    n_sites = Int(g.n_sites)
+    n_sites == 0 && return 1 // 1
+    # Multiplicity of parallel indistinguishable edges & self-loop flips
+    edge_mult = Dict{Tuple{UInt16,UInt16,FieldSpec,FieldSpec,PropagatorLineSpec},Int}()
+    for e in g.edges
+        ek = (e.src_site, e.dst_site, e.src_field, e.dst_field, e.spec)
+        edge_mult[ek] = get(edge_mult, ek, 0) + 1
+    end
+    aut = 1
+    for (ek, m) in edge_mult
+        aut *= factorial(m)
+        src_s, dst_s, _, _, spec = ek
+        if src_s == dst_s && spec.is_symmetric
+            aut *= (1 << m)
+        end
+    end
+    # Internal site permutations fixing all external leg attachments and edge multisets
+    ext_sites = Set{UInt16}(l.site for l in g.legs)
+    free_sites = UInt16[UInt16(s) for s in 1:n_sites if !(UInt16(s) in ext_sites)]
+    if length(free_sites) >= 2 && length(free_sites) <= 7
+        # Count permutations of free internal sites preserving the edge multiset
+        perm_count = 0
+        for perm in Combinatorics.permutations(free_sites)
+            site_map = Dict{UInt16,UInt16}(
+                free_sites[i] => perm[i] for i in eachindex(free_sites)
+            )
+            mapped = Dict{Tuple{UInt16,UInt16,FieldSpec,FieldSpec,PropagatorLineSpec},Int}()
+            for (ek, m) in edge_mult
+                s1 = get(site_map, ek[1], ek[1])
+                s2 = get(site_map, ek[2], ek[2])
+                f1, f2 = ek[3], ek[4]
+                if ek[5].is_symmetric && s1 > s2
+                    s1, s2 = s2, s1
+                    f1, f2 = f2, f1
+                end
+                nk = (s1, s2, f1, f2, ek[5])
+                mapped[nk] = get(mapped, nk, 0) + m
+            end
+            if mapped == edge_mult
+                perm_count += 1
+            end
+        end
+        aut *= max(1, perm_count)
+    end
+    return 1 // aut
+end
+symmetry_factor(k::DiagramKey)::Rational{Int} = symmetry_factor(k.graph)
+symmetry_factor(p::Pair{<:DiagramKey,WeightExpr})::Rational{Int} =
+    symmetry_factor(p.first.graph)
+function symmetry_factor(d::DiagramExpr)::Rational{Int}
+    return symmetry_factor(_single_diagram_graph(d, "symmetry_factor"))
+end
 
 # Component classification for 2-point DiagramExpr (PropagatorRole / SelfEnergyRole / CorrelatorRole)
 function _normalize_component_symbol(comp::Symbol)::Symbol
@@ -1074,6 +1193,7 @@ function component(d::DiagramExpr{Rep,Role}, comp::Symbol) where {Rep,Role}
 end
 
 Base.getindex(d::DiagramExpr, comp::Symbol) = component(d, comp)
+Base.lastindex(d::DiagramExpr) = length(d)
 
 function Base.getindex(d::DiagramExpr{Rep,Role}, i::Int) where {Rep,Role}
     ps = weighted_pairs(d)
@@ -1085,6 +1205,52 @@ function Base.getindex(d::DiagramExpr{Rep,Role}, i::Int) where {Rep,Role}
         copy(d.families),
         d.contour,
         copy(d.resummed),
+    )
+end
+
+function Base.getindex(
+    d::DiagramExpr{Rep,Role}, r::AbstractUnitRange{<:Integer}
+) where {Rep,Role}
+    ps = weighted_pairs(d)
+    checkbounds(ps, r)
+    out = Dict{DiagramKey{Rep},WeightExpr}()
+    for i in r
+        k, w = ps[i]
+        out[k] = w
+    end
+    return DiagramExpr{Rep,Role}(
+        out, d.is_physical, copy(d.families), d.contour, copy(d.resummed)
+    )
+end
+
+function Base.getindex(
+    d::DiagramExpr{Rep,Role}, mask::AbstractVector{Bool}
+) where {Rep,Role}
+    ps = weighted_pairs(d)
+    length(mask) == length(ps) || throw(BoundsError(ps, mask))
+    out = Dict{DiagramKey{Rep},WeightExpr}()
+    for i in eachindex(ps)
+        mask[i] || continue
+        k, w = ps[i]
+        out[k] = w
+    end
+    return DiagramExpr{Rep,Role}(
+        out, d.is_physical, copy(d.families), d.contour, copy(d.resummed)
+    )
+end
+
+function Base.getindex(
+    d::DiagramExpr{Rep,Role}, idxs::AbstractVector{<:Integer}
+) where {Rep,Role}
+    ps = weighted_pairs(d)
+    checkbounds(ps, idxs)
+    out = Dict{DiagramKey{Rep},WeightExpr}()
+    for i in idxs
+        k, w = ps[i]
+        out[k] = haskey(out, k) ? (out[k] + w) : w
+    end
+    return DiagramExpr{Rep,Role}(
+        out, d.is_physical, copy(d.families), d.contour, copy(d.resummed)
     )
 end
 

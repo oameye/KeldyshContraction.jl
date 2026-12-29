@@ -1,7 +1,7 @@
 using Test
 using KeldyshContraction
 import KeldyshContraction as KC
-using KeldyshContraction: QuenchedDisorder, bubble
+using KeldyshContraction: G
 
 @testset "Phase 4: Unified Display Projection Trait, Shared Math/Graph Exporters & Rendered" begin
     @testset "Unified DisplayDocument & Plain/LaTeX/Typst/SVG/TikZ/DOT/HTML on DiagramExpr" begin

@@ -53,6 +53,7 @@ function component(collision::AffineCollision, which::Symbol)
         ),
     )
 end
+Base.getindex(collision::AffineCollision, which::Symbol) = component(collision, which)
 
 function component(response::FiniteWidthLinearization, which::Symbol)
     if which === :total
@@ -67,6 +68,9 @@ function component(response::FiniteWidthLinearization, which::Symbol)
             "unknown finite-width linearization component :$which; expected :total, :occupation, or :spectral",
         ),
     )
+end
+function Base.getindex(response::FiniteWidthLinearization, which::Symbol)
+    return component(response, which)
 end
 
 #########################
@@ -261,6 +265,11 @@ Galerkin matrix.
 """
 project(kernel::_MomentProjectablePublic, ::NumberMoment) = number_moment_projection(kernel)
 project(kernel::_MomentProjectablePublic, ::EnergyMoment) = energy_moment_projection(kernel)
+function project(kernel::_MomentProjectablePublic, which::Symbol)
+    which === :number && return number_moment_projection(kernel)
+    which === :energy && return energy_moment_projection(kernel)
+    return project_collision_moment(kernel, which)
+end
 function project(kernel::_MomentProjectablePublic, descriptor)
     return project_collision_moment(kernel, descriptor)
 end

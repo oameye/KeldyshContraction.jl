@@ -2,30 +2,7 @@ using Test
 using LinearAlgebra
 using KeldyshContraction
 import KeldyshContraction as KC
-using KeldyshContraction:
-    KonstantinovPerelContour,
-    LarkinOvchinnikov,
-    MajoranaRAK,
-    QuenchedDisorder,
-    MomentumGrid,
-    NumberMoment,
-    EnergyMoment,
-    dilute_limit,
-    classical_limit,
-    moyal_star,
-    kadanoff_baym_lhs,
-    thermal_propagator,
-    restrict_contour,
-    langreth_convolution,
-    collective_mode_poles,
-    expand_skeleton,
-    dyson_expand,
-    bubble,
-    component,
-    Orthogonal,
-    FundamentalSpace,
-    Delta,
-    SUNGenerator
+using KeldyshContraction: G, F, NumberMoment, EnergyMoment, dilute_limit, classical_limit
 
 @testset "Exact Physics Benchmarks on Unified Keldysh CAS" begin
     @testset "1. Real phi^4 Order-3 expand_skeleton & Majorana 2PI Functional Parity" begin

@@ -475,6 +475,91 @@ fourier_transform(d::DiagramExpr{MomentumRep,Role}) where {Role} = d
 #  shift_momentum on DiagramExpr{MomentumRep, Role}
 #########################
 
+function _try_parse_rational_literal(ex)::Union{Nothing,MomentumCoefficient}
+    ex isa Union{Integer,Rational} && return Rational{Int}(ex)
+    if ex isa Expr && ex.head === :call
+        op = ex.args[1]
+        if op === :- && length(ex.args) == 2
+            v = _try_parse_rational_literal(ex.args[2])
+            return v === nothing ? nothing : -v
+        elseif op === :+ && length(ex.args) == 2
+            return _try_parse_rational_literal(ex.args[2])
+        elseif (op === :// || op === :/) && length(ex.args) == 3
+            a = _try_parse_rational_literal(ex.args[2])
+            b = _try_parse_rational_literal(ex.args[3])
+            return (a !== nothing && b !== nothing && !iszero(b)) ? (a / b) : nothing
+        end
+    end
+    return nothing
+end
+
+function _accumulate_expr_momentum!(
+    coeffs::Vector{MomentumCoefficient},
+    ex,
+    labels::Vector{Symbol},
+    scale::MomentumCoefficient,
+)::Nothing
+    if ex isa Union{Integer,Rational} && iszero(ex)
+        return nothing
+    elseif ex isa Symbol
+        j = findfirst(==(ex), labels)
+        j === nothing && throw(
+            ArgumentError("unknown momentum symbol $ex in shift_momentum (basis: $labels)"),
+        )
+        coeffs[j] += scale
+        return nothing
+    elseif ex isa Expr && ex.head === :call
+        op = ex.args[1]
+        nargs = length(ex.args) - 1
+        if op === :+
+            for i in 2:length(ex.args)
+                _accumulate_expr_momentum!(coeffs, ex.args[i], labels, scale)
+            end
+            return nothing
+        elseif op === :-
+            if nargs == 1
+                _accumulate_expr_momentum!(coeffs, ex.args[2], labels, -scale)
+                return nothing
+            elseif nargs == 2
+                _accumulate_expr_momentum!(coeffs, ex.args[2], labels, scale)
+                _accumulate_expr_momentum!(coeffs, ex.args[3], labels, -scale)
+                return nothing
+            end
+        elseif op === :* && nargs >= 2
+            num_scale = one(MomentumCoefficient)
+            sym_term = nothing
+            for i in 2:length(ex.args)
+                rv = _try_parse_rational_literal(ex.args[i])
+                if rv !== nothing
+                    num_scale *= rv
+                elseif sym_term === nothing
+                    sym_term = ex.args[i]
+                else
+                    sym_term = nothing
+                    break
+                end
+            end
+            if sym_term !== nothing
+                _accumulate_expr_momentum!(coeffs, sym_term, labels, scale * num_scale)
+                return nothing
+            elseif iszero(num_scale)
+                return nothing
+            end
+        elseif (op === :/ || op === ://) && nargs == 2
+            b = _try_parse_rational_literal(ex.args[3])
+            if b !== nothing && !iszero(b)
+                _accumulate_expr_momentum!(coeffs, ex.args[2], labels, scale / b)
+                return nothing
+            end
+        end
+    end
+    return throw(
+        ArgumentError(
+            "shift_momentum RHS expression must be a linear rational combination of basis momenta $labels, got $ex",
+        ),
+    )
+end
+
 function _parse_momentum_shift(
     rule::Pair, labels::Vector{Symbol}
 )::Tuple{Int,Vector{MomentumCoefficient}}
@@ -505,6 +590,8 @@ function _parse_momentum_shift(
             ),
         )
         coeffs[j] = 1 // 1
+    elseif rhs isa Expr
+        _accumulate_expr_momentum!(coeffs, rhs, labels, 1 // 1)
     elseif rhs isa Coeff || rhs isa Num || rhs isa SymbolicUtils.BasicSymbolic
         c = Coeff(rhs)
         for term in ExactScalars.terms(c)
@@ -616,11 +703,32 @@ function _shift_weight_momenta(
 end
 
 """
+    momenta(d::DiagramExpr) -> Vector{Symbol}
+
+Return the ordered vector of distinct routed momentum basis labels (external and loop
+momenta, e.g. `[:q, :l1]`) appearing in `d`. Returns an empty vector for coordinate-space
+diagrams.
+"""
+function momenta(d::DiagramExpr{CoordinateRep})::Vector{Symbol}
+    return Symbol[]
+end
+function momenta(d::DiagramExpr)::Vector{Symbol}
+    labels = Symbol[]
+    for (k, _) in weighted_pairs(d)
+        for lbl in k.momentum.basis_labels
+            lbl in labels || push!(labels, lbl)
+        end
+    end
+    return labels
+end
+
+"""
     shift_momentum(d::DiagramExpr{MomentumRep, Role}, rule::Pair)
 
-Apply an exact affine momentum shift (e.g. `shift_momentum(Π, :l1 => Dict(:l1 => 1, :q => -1))`
-or `shift_momentum(Π, l1 => l1 - q)` with `@params l1 q`) across all routed propagator
-edges, derivative monomials, and momentum tensors of `d`, merging identical diagrams.
+Apply an exact affine momentum shift (e.g. `shift_momentum(Π, :l1 => :(l1 - q))`,
+`shift_momentum(Π, :l1 => Dict(:l1 => 1, :q => -1))`, or `shift_momentum(Π, l1 => l1 - q)`
+with `@params l1 q`) across all routed propagator edges, derivative monomials, and momentum
+tensors of `d`, merging identical diagrams.
 """
 function shift_momentum(
     d::DiagramExpr{MomentumRep,Role}, rule::Pair

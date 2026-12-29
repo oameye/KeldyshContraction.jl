@@ -1488,8 +1488,11 @@ end
     return nothing
 end
 function _validate_rep_arg(rep::Symbol)::Nothing
-    rep in (:coordinate, :momentum) ||
-        throw(ArgumentError("representation must be :coordinate or :momentum, got :$rep"))
+    rep in (:coordinate, :momentum, :wigner) || throw(
+        ArgumentError(
+            "representation must be :coordinate, :momentum, or :wigner, got :$rep"
+        ),
+    )
     return nothing
 end
 
@@ -1516,7 +1519,9 @@ end
 function _finalize_diagram_rep(
     coord_expr::DiagramExpr{CoordinateRep,Role}, rep::Symbol
 ) where {Role<:AbstractDiagramRole}
-    return rep === :momentum ? fourier_transform(coord_expr) : coord_expr
+    rep === :coordinate && return coord_expr
+    rep === :momentum && return fourier_transform(coord_expr)
+    return wigner_transform(fourier_transform(coord_expr))
 end
 
 function _cartesian_ext_ops(
@@ -1595,6 +1600,20 @@ function _correlator_impl(
     return _finalize_diagram_rep(coord_expr, representation)
 end
 
+function _resolve_anomalous_propagators(
+    propagators::AbstractPropagatorRule, anomalous::Bool
+)::AbstractPropagatorRule
+    anomalous || return propagators
+    if propagators isa PropagatorRule
+        return propagators | AnomalousPropagatorRule()
+    end
+    return throw(
+        ArgumentError(
+            "Cannot combine a custom AbstractPropagatorRule with anomalous=true; handle anomalous contractions inside the custom rule.",
+        ),
+    )
+end
+
 """
     correlator(S::QExpr, ops, order;
                connected=true, amputated=false, onepi=false, twopi=false,
@@ -1625,12 +1644,14 @@ function correlator(
     skeleton::Bool=false,
     physical::Bool=true,
     propagators::AbstractPropagatorRule=DefaultPropagatorRule(),
+    anomalous::Bool=false,
     contour=nothing,
     basis=nothing,
     representation::_DiagramRepArg=Val(:momentum),
     check_charge::Bool=true,
     role::Union{Type{<:AbstractDiagramRole},AbstractDiagramRole}=CorrelatorRole(),
 )
+    eff_props = _resolve_anomalous_propagators(propagators, anomalous)
     return _correlator_impl(
         _role_type(role),
         S,
@@ -1642,7 +1663,7 @@ function correlator(
         twopi,
         skeleton,
         physical,
-        propagators,
+        eff_props,
         contour,
         basis,
         representation,
@@ -3149,9 +3170,11 @@ function bubble(
     op2;
     channel::Symbol=:ph,
     propagators::AbstractPropagatorRule=DefaultPropagatorRule(),
+    anomalous::Bool=false,
     contour::AbstractContour=KeldyshContour(),
     basis::AbstractContourBasis=SymmetricRAK(),
 )::DiagramExpr{MomentumRep,SelfEnergyRole}
+    propagators = _resolve_anomalous_propagators(propagators, anomalous)
     channel in (:ph, :pp) ||
         throw(ArgumentError("bubble channel must be :ph or :pp, got :$channel"))
     if op1 isa PropagatorHandle && op2 isa PropagatorHandle
