@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: FieldFamily, Mixed
 import KeldyshContraction as KC
 
 function trotter_line(
@@ -62,7 +63,7 @@ end
     @test witness.frequency_index == 1
     @test witness.loop_basis_index == 2
     @test witness.loop_coefficient == 1
-    @test regularisation_shift(KC.trotter_frequency_line(state, witness)) == 1
+    @test regularization_shift(KC.trotter_frequency_line(state, witness)) == 1
     @test @inferred(KC.trotter_equal_time_factor(state, witness)) == -(1 // 2) * im
 end
 

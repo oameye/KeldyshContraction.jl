@@ -1,4 +1,5 @@
 using KeldyshContraction, Test
+using KeldyshContraction: FieldFamily, Mixed
 import KeldyshContraction as KC
 
 function full_rank_recursively_concrete(@nospecialize(T::Type), seen=Set{Type}())

@@ -8,9 +8,8 @@
 """
     AbstractPropagatorRule
 
-Open protocol governing which pairs of fields can contract, what `PropagatorLineSpec`
-their propagator edge receives, and what index tensor (diagonal `Delta` vs non-diagonal
-`EdgeTensor`) accompanies the edge.
+Open protocol governing which field pairs contract, what [`PropagatorLineSpec`](@ref) each
+edge receives, and what index tensor accompanies the edge.
 
 Custom subtypes implement:
 - `can_contract(rule, f1::FieldSpec, f2::FieldSpec)::Bool`
@@ -27,12 +26,14 @@ abstract type AbstractPropagatorRule end
     PropagatorRule(; anomalous=false, matrix=false, mixing=false,
                      anomalous_pairs=(), matrix_families=(), bare_action=nothing)
 
-Composable, concrete propagator-contraction rule supporting:
+Composable, concrete propagator-contraction rule for Wick contractions.
+
+Supports:
 - Normal Keldysh / contour propagators (default)
 - Anomalous propagators (`anomalous=true` for BEC `⟨ψψ⟩`, or `anomalous_pairs=[(ψ_up, ψ_dn)]`
-  for spin-singlet BCS!)
+  for spin-singlet BCS)
 - Matrix / non-diagonal propagators (`matrix=true` or `matrix_families=[ψ]` for Dirac spinor,
-  multi-band, spin-orbit, or gauge propagators emitting `EdgeTensor` instead of `Delta`)
+  multi-band, spin-orbit, or gauge propagators)
 - Cross-family mixing propagators (`mixing=true`)
 - Optional `bare_action` `S0::QExpr` metadata
 """
@@ -81,6 +82,25 @@ end
 MixingPropagatorRule() = PropagatorRule(; mixing=true)
 BareCorrelator(S0::QExpr) = PropagatorRule(; bare_action=S0)
 
+function Base.isequal(a::PropagatorRule, b::PropagatorRule)::Bool
+    return a.anomalous == b.anomalous &&
+           a.matrix == b.matrix &&
+           a.mixing == b.mixing &&
+           isequal(a.anomalous_pairs, b.anomalous_pairs) &&
+           isequal(a.matrix_families, b.matrix_families) &&
+           isequal(a.bare_action, b.bare_action)
+end
+Base.:(==)(a::PropagatorRule, b::PropagatorRule) = isequal(a, b)
+function Base.hash(r::PropagatorRule, h::UInt)
+    h = hash(PropagatorRule, h)
+    h = hash(r.anomalous, h)
+    h = hash(r.matrix, h)
+    h = hash(r.mixing, h)
+    h = hash(r.anomalous_pairs, h)
+    h = hash(r.matrix_families, h)
+    return hash(r.bare_action, h)
+end
+
 function Base.:|(a::PropagatorRule, b::PropagatorRule)::PropagatorRule
     ap = copy(a.anomalous_pairs)
     for p in b.anomalous_pairs
@@ -90,7 +110,7 @@ function Base.:|(a::PropagatorRule, b::PropagatorRule)::PropagatorRule
     for f in b.matrix_families
         f in mf || push!(mf, f)
     end
-    ba = isempty(b.bare_action) ? a.bare_action : b.bare_action
+    ba = iszero(b.bare_action) ? a.bare_action : b.bare_action
     return PropagatorRule(
         a.anomalous || b.anomalous, a.matrix || b.matrix, a.mixing || b.mixing, ap, mf, ba
     )
@@ -112,9 +132,20 @@ end
 function can_contract(rule::PropagatorRule, f1::FieldSpec, f2::FieldSpec)::Bool
     # Must match exchange statistics (no boson-fermion contraction)
     f1.family.stats === f2.family.stats || return false
-    # Quenched disorder only contracts with quenched disorder
-    (f1.family.kind === FieldKindTag.QuenchedDisorder) ==
-    (f2.family.kind === FieldKindTag.QuenchedDisorder) || return false
+    # Quenched disorder only contracts with quenched disorder, and is purely classical
+    # (V_imp^+ = V_imp^- => V_imp^q ≡ 0, so D^R = D^A = 0).
+    is_dis1 = f1.family.kind === FieldKindTag.QuenchedDisorder
+    is_dis2 = f2.family.kind === FieldKindTag.QuenchedDisorder
+    is_dis1 == is_dis2 || return false
+    if is_dis1
+        if f1.branch.kind === BranchKind.Rotated && f1.branch.slot != Int8(2)
+            return false
+        end
+        if f2.branch.kind === BranchKind.Rotated && f2.branch.slot != Int8(2)
+            return false
+        end
+        return isequal(f1.family, f2.family)
+    end
 
     same_fam = isequal(f1.family, f2.family)
     if f1.family.self_conjugate && f2.family.self_conjugate
@@ -137,19 +168,77 @@ function can_contract(rule::PropagatorRule, f1::FieldSpec, f2::FieldSpec)::Bool
 end
 
 function _classify_keldysh_component(
-    b1::BranchId, b2::BranchId, contour::AbstractContour, basis::AbstractContourBasis
+    f1::FieldSpec, f2::FieldSpec, contour::AbstractContour, basis::AbstractContourBasis
 )::Tuple{Symbol,CausalDirection.T,Bool}
+    b1, b2 = f1.branch, f2.branch
+    is_fermion = f1.family.stats === FieldStatistics.Fermionic
+    is_real = f1.family.self_conjugate && f2.family.self_conjugate
     if b1.kind === BranchKind.Rotated && b2.kind === BranchKind.Rotated
         if b1.fold == b2.fold
             s1, s2 = b1.slot, b2.slot
-            if s1 == Int8(2) && s2 == Int8(1)
-                return (:R, CausalDirection.Forward, false)
-            elseif s1 == Int8(1) && s2 == Int8(2)
-                return (:A, CausalDirection.Backward, false)
-            elseif s1 == Int8(2) && s2 == Int8(2)
-                return (:K, CausalDirection.NonCausal, true)
+            if !is_fermion
+                # Bosonic RAK: slot 1 = q, slot 2 = c.
+                # Only self-conjugate bosons have symmetric G^K(x,y) = G^K(y,x);
+                # complex bosons carry U(1) arrow src(Unbarred) -> dst(Barred).
+                if s1 == Int8(2) && s2 == Int8(1)
+                    return (:R, CausalDirection.Forward, false)
+                elseif s1 == Int8(1) && s2 == Int8(2)
+                    return (:A, CausalDirection.Backward, false)
+                elseif s1 == Int8(2) && s2 == Int8(2)
+                    return (:K, CausalDirection.NonCausal, is_real)
+                else
+                    return (:formal, CausalDirection.NonCausal, is_real)
+                end
+            elseif is_real || basis isa MajoranaRAK
+                # Majorana RAK: (1,1)=K, (1,2)=R, (2,1)=A, (2,2)=formal.
+                # Antisymmetric Grassmann G^K(y,x) = -G^K(x,y), so is_symmetric = false!
+                if s1 == Int8(1) && s2 == Int8(2)
+                    return (:R, CausalDirection.Forward, false)
+                elseif s1 == Int8(2) && s2 == Int8(1)
+                    return (:A, CausalDirection.Backward, false)
+                elseif s1 == Int8(1) && s2 == Int8(1)
+                    return (:K, CausalDirection.NonCausal, false)
+                else
+                    return (:formal, CausalDirection.NonCausal, false)
+                end
             else
-                return (:formal, CausalDirection.NonCausal, true)
+                # Larkin-Ovchinnikov complex fermions:
+                # Normal ⟨ψ ψ̄⟩ (Unbarred, Barred): (1,1)=R, (1,2)=K, (2,2)=A, (2,1)=formal.
+                # Anomalous F = ⟨ψ ψ⟩ (Unbarred, Unbarred): (1,2)=R, (2,1)=A, (1,1)=K, (2,2)=formal.
+                # Anomalous Fbar = ⟨ψ̄ ψ̄⟩ (Barred, Barred): (2,1)=R, (1,2)=A, (2,2)=K, (1,1)=formal.
+                if f1.orientation === f2.orientation
+                    if f1.orientation === Orientation.Unbarred
+                        if s1 == Int8(1) && s2 == Int8(2)
+                            return (:R, CausalDirection.Forward, false)
+                        elseif s1 == Int8(2) && s2 == Int8(1)
+                            return (:A, CausalDirection.Backward, false)
+                        elseif s1 == Int8(1) && s2 == Int8(1)
+                            return (:K, CausalDirection.NonCausal, false)
+                        else
+                            return (:formal, CausalDirection.NonCausal, false)
+                        end
+                    else
+                        if s1 == Int8(2) && s2 == Int8(1)
+                            return (:R, CausalDirection.Forward, false)
+                        elseif s1 == Int8(1) && s2 == Int8(2)
+                            return (:A, CausalDirection.Backward, false)
+                        elseif s1 == Int8(2) && s2 == Int8(2)
+                            return (:K, CausalDirection.NonCausal, false)
+                        else
+                            return (:formal, CausalDirection.NonCausal, false)
+                        end
+                    end
+                else
+                    if s1 == Int8(1) && s2 == Int8(1)
+                        return (:R, CausalDirection.Forward, false)
+                    elseif s1 == Int8(1) && s2 == Int8(2)
+                        return (:K, CausalDirection.NonCausal, false)
+                    elseif s1 == Int8(2) && s2 == Int8(2)
+                        return (:A, CausalDirection.Backward, false)
+                    else
+                        return (:formal, CausalDirection.NonCausal, false)
+                    end
+                end
             end
         end
     elseif b1.kind === BranchKind.Imaginary && b2.kind === BranchKind.Imaginary
@@ -158,18 +247,19 @@ function _classify_keldysh_component(
         comp = b1.kind === BranchKind.Imaginary ? :lm : :rm
         return (comp, CausalDirection.NonCausal, false)
     elseif b1.kind === BranchKind.Contour && b2.kind === BranchKind.Contour
-        ord = contour_order(contour, b1, b2)
         if b1.fold == b2.fold
             if b1.slot == Int8(1) && b2.slot == Int8(1)
-                return (:T, CausalDirection.NonCausal, false)
+                return (:T, CausalDirection.NonCausal, is_real && !is_fermion)
             elseif b1.slot == Int8(-1) && b2.slot == Int8(-1)
-                return (:Ttilde, CausalDirection.NonCausal, false)
+                return (:Ttilde, CausalDirection.NonCausal, is_real && !is_fermion)
             elseif b1.slot == Int8(1) && b2.slot == Int8(-1)
                 return (:lesser, CausalDirection.NonCausal, false)
             else
                 return (:greater, CausalDirection.NonCausal, false)
             end
         else
+            # Inter-fold contour propagators (e.g. OTOC) are Wightman functions:
+            # non-zero for both t1 > t2 and t1 < t2, so strictly NonCausal.
             lbl = Symbol(
                 :G_f,
                 Int(b1.fold),
@@ -178,17 +268,31 @@ function _classify_keldysh_component(
                 Int(b2.fold),
                 b2.slot > 0 ? :p : :m,
             )
-            causal = if ord == 0
-                CausalDirection.NonCausal
-            elseif ord < 0
-                CausalDirection.Forward
-            else
-                CausalDirection.Backward
-            end
-            return (lbl, causal, false)
+            return (lbl, CausalDirection.NonCausal, false)
         end
     end
     return (:G, CausalDirection.NonCausal, false)
+end
+
+"""
+    propagator_spec(rule::AbstractPropagatorRule, f1, f2, contour, basis; role=LineRole.Bare)
+    propagator_spec(rule::AbstractPropagatorRule, f1, f2, contour, basis, role)
+
+Return the [`PropagatorLineSpec`](@ref) describing the contraction of `f1` and `f2` under
+`rule` on `contour` in `basis`.
+
+Extend the 5-argument + keyword `role` method for custom subtypes of
+[`AbstractPropagatorRule`](@ref).
+"""
+function propagator_spec(
+    rule::AbstractPropagatorRule,
+    f1::FieldSpec,
+    f2::FieldSpec,
+    contour::AbstractContour,
+    basis::AbstractContourBasis,
+    role::LineRole.T,
+)::PropagatorLineSpec
+    return propagator_spec(rule, f1, f2, contour, basis; role=role)
 end
 
 function propagator_spec(
@@ -214,7 +318,7 @@ function propagator_spec(
     is_anomalous =
         !(f1.family.self_conjugate && f2.family.self_conjugate) &&
         f1.orientation === f2.orientation
-    comp, causal, is_sym = _classify_keldysh_component(f1.branch, f2.branch, contour, basis)
+    comp, causal, is_sym = _classify_keldysh_component(f1, f2, contour, basis)
     base_name = if is_anomalous
         if f1.orientation === Orientation.Unbarred
             role === LineRole.Full ? :F : :F0
@@ -235,10 +339,11 @@ end
 """
     edge_index_tensor(rule, f1, f2, idx1, idx2, edge_id) -> Vector{TensorAtom}
 
-Emit index tensors associated with a contracted propagator edge:
-- Diagonal families: Kronecker `Delta(i1, i2)` (or `Metric` for Lorentz indices)
-- Non-diagonal matrix families (`MatrixPropagatorRule`): `TensorAtom(:edge_prop, ...)`
-  so spinor/band/Lorentz matrix chains stay uncontracted and ordered along the loop!
+Emit index tensors associated with a contracted propagator edge.
+
+Diagonal families emit Kronecker [`Delta`](@ref) (or [`Metric`](@ref) for Lorentz indices),
+while non-diagonal matrix families emit `TensorAtom(:edge_prop, ...)` so matrix chains stay
+uncontracted and ordered along the loop.
 """
 function edge_index_tensor(
     rule::PropagatorRule,
@@ -258,7 +363,9 @@ function edge_index_tensor(
     out = TensorAtom[]
     for k in eachindex(idx1)
         i1, i2 = idx1[k], idx2[k]
-        if is_mat || i1.space.kind === MetricKind.Minkowski
+        if is_mat ||
+            i1.space.metric === MetricKind.MinkowskiMostlyMinus ||
+            i1.space.metric === MetricKind.MinkowskiMostlyPlus
             # Non-diagonal matrix propagator tensor S_0(edge_id)_{i1, i2}
             push!(
                 out,
@@ -282,7 +389,7 @@ end
 #  Propagator Handles for Functional Calculus (`G`, `G0`, `F`, `Fbar`)
 #########################
 
-"""Kind of propagator handle passed to `δ(Γ₂, handle)` or `dyson_resum(handle, Σ)`."""
+# Kind of propagator handle passed to δ(Γ₂, handle) or dyson_resum(handle, Σ).
 @enumx HandleKind::UInt8 begin
     Normal = 0
     BareNormal = 1
@@ -315,15 +422,43 @@ function _to_mixed_fam(x)::FieldFamily{Mixed}
     )
 end
 
+"""
+    G(f)
+    G(f1, f2)
+
+Construct a normal propagator handle ``G = -i\\langle f\\,\\bar{f}\\rangle`` (or off-diagonal
+``-i\\langle f_1\\,\\bar{f}_2\\rangle``).
+
+Used as a target for [`δ`](@ref), [`self_energy`](@ref), [`bethe_salpeter`](@ref), and
+[`dyson_resum`](@ref).
+"""
 G(f) = (m=_to_mixed_fam(f); PropagatorHandle(HandleKind.Normal, m, m))
 G(f1, f2) = PropagatorHandle(HandleKind.Normal, _to_mixed_fam(f1), _to_mixed_fam(f2))
 G0(f) = (m=_to_mixed_fam(f); PropagatorHandle(HandleKind.BareNormal, m, m))
 G0(f1, f2) = PropagatorHandle(HandleKind.BareNormal, _to_mixed_fam(f1), _to_mixed_fam(f2))
+"""
+    F(f)
+    F(f1, f2)
+
+Construct an anomalous propagator handle ``F = -i\\langle f\\,f\\rangle`` (or cross-species
+pairing ``-i\\langle f_1\\,f_2\\rangle``).
+
+Used for Nambu-Gor'kov 2PI functional differentiation with [`δ`](@ref) and
+[`self_energy`](@ref); use `bar(F(f))` for the conjugate ``\\bar{F}``.
+"""
 F(f) = (m=_to_mixed_fam(f); PropagatorHandle(HandleKind.Anomalous, m, m))
 F(f1, f2) = PropagatorHandle(HandleKind.Anomalous, _to_mixed_fam(f1), _to_mixed_fam(f2))
 Fbar(f) = (m=_to_mixed_fam(f); PropagatorHandle(HandleKind.AnomalousBar, m, m))
 function Fbar(f1, f2)
     return PropagatorHandle(HandleKind.AnomalousBar, _to_mixed_fam(f1), _to_mixed_fam(f2))
+end
+function bar(h::PropagatorHandle)::PropagatorHandle
+    if h.kind === HandleKind.Anomalous
+        return PropagatorHandle(HandleKind.AnomalousBar, h.family1, h.family2)
+    elseif h.kind === HandleKind.AnomalousBar
+        return PropagatorHandle(HandleKind.Anomalous, h.family1, h.family2)
+    end
+    return h
 end
 
 function Base.isequal(a::PropagatorHandle, b::PropagatorHandle)::Bool

@@ -1,5 +1,14 @@
 sort_tuple(t) = t[1] < t[2] ? t : (t[2], t[1])
 
+function _vec_isless(a::AbstractVector, b::AbstractVector)::Bool
+    na, nb = length(a), length(b)
+    na == nb || return na < nb
+    @inbounds for i in 1:na
+        isequal(a[i], b[i]) || return isless(a[i], b[i])
+    end
+    return false
+end
+
 """
     pairing(i,j)
 

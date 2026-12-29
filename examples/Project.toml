@@ -1,13 +1,13 @@
-name = "LossyTransport"
-
 [deps]
-FeynmanDiagram = "e424a512-dbd9-41ff-9883-094748823e72"
 KeldyshContraction = "da6be1f2-7f61-475e-9253-2fea1ca4beca"
-Latexify = "23fbe1c1-3f47-55db-b15f-69d7ec21a316"
+LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
 Literate = "98b081ad-f1c9-55d3-8b20-4c87d4299306"
-SymbolicUtils = "d1185830-fcd6-423d-90d6-eec64667417b"
+
+[sources]
+KeldyshContraction = {path = ".."}
 
 [compat]
-FeynmanDiagram = "1.0.2"
-KeldyshContraction = "0.1.0"
-SymbolicUtils = "3.26.1"
+KeldyshContraction = "0.1"
+LinearAlgebra = "1.10"
+Literate = "2"
+julia = "1.12"

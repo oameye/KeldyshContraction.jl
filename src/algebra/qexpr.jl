@@ -86,9 +86,11 @@ end
 """
     QExpr <: AbstractWeightedSum{FieldMonomial}
 
-Unified 0-parameter expression-first Keldysh algebra value. Holds a canonical merged-key
-sum of `FieldMonomial => WeightExpr` pairs alongside concrete [`ContourMeta`](@ref)
-provenance (contour geometry, active basis, and auto-derived normalization).
+Unified expression-first Keldysh algebra value holding a canonical sum of field monomials
+with exact weights and contour provenance.
+
+Carries `FieldMonomial => WeightExpr` pairs alongside `ContourMeta` (contour geometry,
+active basis, and auto-derived normalization).
 """
 struct QExpr <: AbstractWeightedSum{FieldMonomial}
     terms::Vector{Pair{FieldMonomial,WeightExpr}}
@@ -102,7 +104,7 @@ struct QExpr <: AbstractWeightedSum{FieldMonomial}
     end
 end
 
-function QExpr(contour::ContourMeta=DEFAULT_CONTOUR_META)
+function QExpr(contour::ContourMeta=DEFAULT_CONTOUR_META)::QExpr
     return QExpr(Pair{FieldMonomial,WeightExpr}[], contour)
 end
 
@@ -142,24 +144,6 @@ function qexpr(a::FieldAtom)::QExpr
 end
 qexpr(f::FieldFamily)::QExpr = qexpr(field_atom(f))
 qexpr(f::Field)::QExpr = qexpr(field_atom(f))
-function qexpr(q::QMul)::QExpr
-    iszero(q) && return QExpr()
-    fs = FieldAtom[field_atom(f) for f in q.args_nc]
-    return _make_qexpr_term(WeightExpr(to_cnum(q.arg_c)), fs)
-end
-function qexpr(q::QAdd)::QExpr
-    raw = Pair{FieldMonomial,WeightExpr}[]
-    sizehint!(raw, length(q.arguments))
-    for t in q.arguments
-        iszero(t) && continue
-        fs = FieldAtom[field_atom(f) for f in t.args_nc]
-        s, mono = _make_field_monomial(fs)
-        iszero(s) && continue
-        c = to_cnum(t.arg_c)
-        push!(raw, mono => WeightExpr(s == 1 ? c : -c))
-    end
-    return QExpr(raw)
-end
 qexpr(c::CFieldAtom)::QExpr = qexpr(WeightExpr(c))
 qexpr(c::CFieldFamily)::QExpr = qexpr(WeightExpr(c))
 qexpr(k::KernelAtom)::QExpr = qexpr(WeightExpr(k))
@@ -169,10 +153,11 @@ qexpr(te::TensorExpr)::QExpr = qexpr(WeightExpr(te))
 
 Base.convert(::Type{QExpr}, x::Union{Coeff,WeightExpr})::QExpr = qexpr(x)
 
-Base.zero(::Type{QExpr}) = QExpr()
-Base.zero(e::QExpr) = QExpr(e.contour)
-Base.one(::Type{QExpr}) = qexpr(one(Coeff))
-function Base.one(e::QExpr)
+Base.zero(::Type{QExpr})::QExpr =
+    QExpr(Pair{FieldMonomial,WeightExpr}[], DEFAULT_CONTOUR_META)
+Base.zero(e::QExpr)::QExpr = QExpr(Pair{FieldMonomial,WeightExpr}[], e.contour)
+Base.one(::Type{QExpr})::QExpr = qexpr(one(Coeff))
+function Base.one(e::QExpr)::QExpr
     return QExpr(
         Pair{FieldMonomial,WeightExpr}[EMPTY_FIELD_MONOMIAL => one(WeightExpr)], e.contour
     )
@@ -260,16 +245,7 @@ Base.:+(a::_QExprPure, b::_QExprPure) = _add_qexpr(qexpr(a), qexpr(b))
 Base.:-(a::_QExprPure, b::_QExprPure) = _add_qexpr(qexpr(a), _neg_qexpr(qexpr(b)))
 Base.:*(a::_QExprPure, b::_QExprPure) = _mul_qexpr(qexpr(a), qexpr(b))
 
-for Other in (
-    Number,
-    Coeff,
-    SymbolicUtils.BasicSymbolic,
-    AbstractTensor,
-    TensorExpr,
-    Field,
-    QMul,
-    QAdd,
-)
+for Other in (Number, Coeff, SymbolicUtils.BasicSymbolic, AbstractTensor, TensorExpr, Field)
     @eval begin
         Base.:+(a::_QExprPure, b::$Other) = _add_qexpr(qexpr(a), qexpr(b))
         Base.:+(a::$Other, b::_QExprPure) = _add_qexpr(qexpr(a), qexpr(b))
@@ -277,6 +253,25 @@ for Other in (
         Base.:-(a::$Other, b::_QExprPure) = _add_qexpr(qexpr(a), _neg_qexpr(qexpr(b)))
         Base.:*(a::_QExprPure, b::$Other) = _mul_qexpr(qexpr(a), qexpr(b))
         Base.:*(a::$Other, b::_QExprPure) = _mul_qexpr(qexpr(a), qexpr(b))
+    end
+end
+
+Base.:+(a::Field) = qexpr(a)
+Base.:-(a::Field) = _neg_qexpr(qexpr(a))
+Base.:+(a::Field, b::Field) = _add_qexpr(qexpr(a), qexpr(b))
+Base.:-(a::Field, b::Field) = _add_qexpr(qexpr(a), _neg_qexpr(qexpr(b)))
+Base.:*(a::Field, b::Field) = _mul_qexpr(qexpr(a), qexpr(b))
+Base.:^(a::Field, n::Integer) = _pow_qexpr(qexpr(a), n)
+Base.:/(a::Field, b::Number) = _mul_qexpr(qexpr(a), qexpr(inv(to_cnum(b))))
+Base.://(a::Field, b::Number) = a / b
+for Other in (Number, SymbolicUtils.BasicSymbolic)
+    @eval begin
+        Base.:*(a::Field, b::$Other) = _mul_qexpr(qexpr(a), qexpr(b))
+        Base.:*(a::$Other, b::Field) = _mul_qexpr(qexpr(a), qexpr(b))
+        Base.:+(a::Field, b::$Other) = _add_qexpr(qexpr(a), qexpr(b))
+        Base.:+(a::$Other, b::Field) = _add_qexpr(qexpr(a), qexpr(b))
+        Base.:-(a::Field, b::$Other) = _add_qexpr(qexpr(a), _neg_qexpr(qexpr(b)))
+        Base.:-(a::$Other, b::Field) = _add_qexpr(qexpr(a), _neg_qexpr(qexpr(b)))
     end
 end
 
@@ -622,7 +617,7 @@ function _apply_atom_decorators(
     branch::BranchId,
     indices::Vector{SymIndex},
     coord::CoordExpr,
-    reg::Regularisation.T,
+    reg::Regularization.T,
     deriv::DerivativeMultiIndex,
     indexed_derivs::Vector{SymIndex}=EMPTY_SYM_INDICES,
 )::QExpr
@@ -635,7 +630,7 @@ function _apply_atom_decorators(
                 branch=(is_unbranched(branch) ? fa.branch : branch),
                 indices=(isempty(indices) ? copy(fa.indices) : vcat(fa.indices, indices)),
                 coord=(is_local_coord(coord) ? fa.coord : coord),
-                reg=(reg === Regularisation.Zero ? fa.reg : reg),
+                reg=(reg === Regularization.Zero ? fa.reg : reg),
             ) for fa in mono.fields
         ]
         s, nmono = _make_field_monomial(new_fs)
@@ -777,17 +772,28 @@ function substitute(expr::_SubstitutableQExpr, rules::Pair...)::QExpr
                             is_local_coord(lhs.coord) &&
                             isempty(lhs.deriv) &&
                             isempty(lhs.indexed_derivs) &&
-                            lhs.orientation === Orientation.Unbarred &&
-                            cf.orientation === Orientation.Barred
+                            (
+                                lhs.orientation === cf.orientation || (
+                                    lhs.orientation === Orientation.Unbarred &&
+                                    cf.orientation === Orientation.Barred
+                                )
+                            )
+                            decor_orient =
+                                if lhs.orientation === Orientation.Unbarred &&
+                                    cf.orientation === Orientation.Barred
+                                    Orientation.Barred
+                                else
+                                    Orientation.Unbarred
+                                end
                             term_acc = _mul_qexpr(
                                 term_acc,
                                 _apply_atom_decorators(
                                     qexpr(rhs),
-                                    Orientation.Barred,
+                                    decor_orient,
                                     UNBRANCHED_BRANCH,
                                     cf.indices,
                                     cf.coord,
-                                    Regularisation.Zero,
+                                    Regularization.Zero,
                                     cf.deriv,
                                     cf.indexed_derivs,
                                 ),
@@ -803,7 +809,7 @@ function substitute(expr::_SubstitutableQExpr, rules::Pair...)::QExpr
                                     cf.branch,
                                     cf.indices,
                                     cf.coord,
-                                    Regularisation.Zero,
+                                    Regularization.Zero,
                                     cf.deriv,
                                     cf.indexed_derivs,
                                 ),
@@ -847,8 +853,8 @@ function substitute(expr::_SubstitutableQExpr, rules::Pair...)::QExpr
                             )
                             replaced = true
                             break
-                        elseif lhs isa Regularisation.T && fa.reg === lhs
-                            new_reg = rhs::Regularisation.T
+                        elseif lhs isa Regularization.T && fa.reg === lhs
+                            new_reg = rhs::Regularization.T
                             term_acc = _mul_qexpr(
                                 term_acc, qexpr(reconstruct_atom(fa; reg=new_reg))
                             )
@@ -871,11 +877,15 @@ end
 """
     shift(expr, ψ => φ)
 
-Shift quantum field family `ψ` by background c-number field `φ` (`ψ -> φ + ψ`), propagating
-the shift simultaneously across contour branches, orientation (`bar`), internal indices,
-spacetime coordinates, regularisation, and derivatives.
+Shift quantum field family `ψ` by background c-number field `φ` (`ψ -> φ + ψ`).
+
+Propagates the shift simultaneously across contour branches, orientation (`bar`), internal
+indices, spacetime coordinates, regularization, and derivatives.
 """
-function shift(expr, rules::Pair{<:FieldFamily,<:Union{CFieldFamily,CFieldAtom}}...)::QExpr
+function shift(
+    expr::Union{QExpr,Field,FieldAtom,FieldFamily,CFieldAtom,CFieldFamily},
+    rules::Pair{<:FieldFamily,<:Union{CFieldFamily,CFieldAtom}}...,
+)::QExpr
     sub_rules = Pair[fam => (qexpr(bg) + qexpr(fam)) for (fam, bg) in rules]
     return substitute(expr, sub_rules...)
 end
@@ -902,7 +912,9 @@ end
 """
     Action(contour, S_bg, S_lin, S0, S_int)
 
-Structured Keldysh action split by quantum-field degree:
+Structured Keldysh action split by quantum-field degree.
+
+Fields:
 - `S_bg`: degree 0 (classical background action)
 - `S_lin`: degree 1 (tadpoles / 1-point EOM sources)
 - `S0`: degree 2 (quadratic bare inverse propagator `G_0^{-1}`)
@@ -916,6 +928,15 @@ struct Action
     S_int::QExpr
 end
 
+"""
+    split_action(S::QExpr) -> Action
+
+Decompose a [`QExpr`](@ref) action by quantum-field degree into a structured
+[`Action`](@ref).
+
+Separates background (`S_bg`, degree 0), linear (`S_lin`, degree 1), quadratic (`S0`,
+degree 2), and interaction (`S_int`, degree >= 3) sectors.
+"""
 function split_action(S::QExpr)::Action
     bg = Pair{FieldMonomial,WeightExpr}[]
     lin = Pair{FieldMonomial,WeightExpr}[]
@@ -946,6 +967,43 @@ function substitute(a::Action, rules::Pair...)::Action
     return split_action(substitute(a.S_bg + a.S_lin + a.S0 + a.S_int, rules...))
 end
 
+function shift(
+    a::Action, rules::Pair{<:FieldFamily,<:Union{CFieldFamily,CFieldAtom}}...
+)::Action
+    return split_action(shift(a.S_bg + a.S_lin + a.S0 + a.S_int, rules...))
+end
+
+function simplify(a::Action)::Action
+    return Action(
+        a.contour, simplify(a.S_bg), simplify(a.S_lin), simplify(a.S0), simplify(a.S_int)
+    )
+end
+
+function contract_tensors(a::Action; kwargs...)::Action
+    return Action(
+        a.contour,
+        contract_tensors(a.S_bg; kwargs...),
+        contract_tensors(a.S_lin; kwargs...),
+        contract_tensors(a.S0; kwargs...),
+        contract_tensors(a.S_int; kwargs...),
+    )
+end
+
+coeff(a::Action, key; vars=nothing) = coeff(a.S_bg + a.S_lin + a.S0 + a.S_int, key; vars)
+Base.diff(a::Action, target) = diff(a.S_bg + a.S_lin + a.S0 + a.S_int, target)
+differentiate(a::Action, target) = diff(a, target)
+function rewrite(a::Action, rule)::Action
+    return split_action(rewrite(a.S_bg + a.S_lin + a.S0 + a.S_int, rule))
+end
+
+sector(expr::QExpr, degree::Int)::QExpr = fluctuation_sector(expr, degree)
+function sector(a::Action, degree::Int)::QExpr
+    return fluctuation_sector(a.S_bg + a.S_lin + a.S0 + a.S_int, degree)
+end
+function sector(a::Action, m; vars=nothing)::QExpr
+    return sector(a.S_bg + a.S_lin + a.S0 + a.S_int, m; vars)
+end
+
 function Base.isequal(a::Action, b::Action)
     return isequal(a.contour, b.contour) &&
            isequal(a.S_bg, b.S_bg) &&
@@ -954,6 +1012,14 @@ function Base.isequal(a::Action, b::Action)
            isequal(a.S_int, b.S_int)
 end
 Base.:(==)(a::Action, b::Action) = isequal(a, b)
+function Base.hash(a::Action, h::UInt)
+    h = hash(Action, h)
+    h = hash(a.contour, h)
+    h = hash(a.S_bg, h)
+    h = hash(a.S_lin, h)
+    h = hash(a.S0, h)
+    return hash(a.S_int, h)
+end
 
 function Base.show(io::IO, a::Action)
     write(
@@ -981,27 +1047,75 @@ end
 
 function Base.diff(expr::QExpr, target::CFieldAtom)::QExpr
     raw = Pair{FieldMonomial,WeightExpr}[]
+    ibp_acc = QExpr(expr.contour)
+    unindexed_target = isempty(target.indices)
+    allow_ibp = isempty(target.deriv) && isempty(target.indexed_derivs)
     for (mono, w) in expr.terms
         w_raw = Pair{FactorKey,Coeff}[]
         for (fk, c) in w.terms
-            cnt = count(cf -> isequal(cf, target), fk.cfields)
-            cnt == 0 && continue
-            rem = CFieldAtom[]
-            removed = false
-            for cf in fk.cfields
-                if !removed && isequal(cf, target)
-                    removed = true
+            for (ci, cf) in enumerate(fk.cfields)
+                same_base =
+                    isequal(cf.family, target.family) &&
+                    cf.orientation === target.orientation &&
+                    isequal(cf.branch, target.branch) &&
+                    isequal(cf.coord, target.coord)
+                same_base || continue
+                idx_exact = isequal(cf.indices, target.indices)
+                idx_unindexed = !idx_exact && unindexed_target && !isempty(cf.indices)
+                (idx_exact || idx_unindexed) || continue
+                same_deriv =
+                    isequal(cf.deriv, target.deriv) &&
+                    isequal(cf.indexed_derivs, target.indexed_derivs)
+                (same_deriv || allow_ibp) || continue
+
+                rem = CFieldAtom[fk.cfields[j] for j in eachindex(fk.cfields) if j != ci]
+                nfk = if idx_unindexed
+                    n_idx = length(cf.indices)
+                    ext_idxs = SymIndex[
+                        SymIndex(
+                            n_idx == 1 ? :e1 : Symbol(:e1_, r),
+                            cf.indices[r].space,
+                            EXTERNAL_COPY_ID,
+                        ) for r in 1:n_idx
+                    ]
+                    new_ts = copy(fk.tensors)
+                    for r in 1:n_idx
+                        push!(new_ts, to_tensor_atom(Delta(cf.indices[r], ext_idxs[r])))
+                    end
+                    sort!(new_ts)
+                    FactorKey(rem, fk.kernels, new_ts, fk.mom_monomial)
                 else
-                    push!(rem, cf)
+                    FactorKey(rem, fk.kernels, fk.tensors, fk.mom_monomial)
+                end
+
+                if same_deriv
+                    push!(w_raw, nfk => c)
+                else
+                    # Euler-Lagrange variational integration by parts:
+                    # δ/δφ (∂_μ^k φ ⋅ F) = (-1)^k ∂_μ^k F (product rule over all remaining factors).
+                    term_expr = QExpr(
+                        Pair{FieldMonomial,WeightExpr}[mono => WeightExpr(nfk, c)],
+                        expr.contour,
+                    )
+                    for axis in derivative_axes(cf.deriv)
+                        term_expr = -partial(term_expr, axis)
+                        iszero(term_expr) && break
+                    end
+                    if !iszero(term_expr)
+                        for μ in cf.indexed_derivs
+                            term_expr = -partial(term_expr, μ)
+                            iszero(term_expr) && break
+                        end
+                    end
+                    iszero(term_expr) || (ibp_acc = _add_qexpr(ibp_acc, term_expr))
                 end
             end
-            nfk = FactorKey(rem, fk.kernels, fk.tensors, fk.mom_monomial)
-            push!(w_raw, nfk => (c * cnt))
         end
         nw = WeightExpr(w_raw)
         iszero(nw) || push!(raw, mono => nw)
     end
-    return QExpr(raw, expr.contour)
+    res = _add_qexpr(QExpr(raw, expr.contour), ibp_acc)
+    return unindexed_target ? contract_tensors(res) : res
 end
 
 function Base.diff(expr::QExpr, target::FieldAtom)::QExpr
@@ -1026,15 +1140,20 @@ end
 Base.diff(expr::QExpr, target::Field) = diff(expr, field_atom(target))
 
 function Base.diff(expr::QExpr, target::Union{Coeff,Num})::QExpr
-    t_num = target isa Coeff ? real(to_num(target)) : target
+    t_raw = target isa Coeff ? to_num(target) : target
+    t_num = t_raw isa Complex ? (iszero(imag(t_raw)) ? real(t_raw) : t_raw) : t_raw
     raw = Pair{FieldMonomial,WeightExpr}[]
     for (mono, w) in expr.terms
         w_raw = Pair{FactorKey,Coeff}[]
         for (fk, c) in w.terms
             cn = to_num(c)
-            dre = Symbolics.derivative(real(cn), t_num)
-            dim = Symbolics.derivative(imag(cn), t_num)
-            dc = to_cnum(Complex(dre, dim))
+            dc = if t_num isa Complex
+                to_cnum(Symbolics.derivative(cn, t_num))
+            else
+                dre = Symbolics.derivative(real(cn), t_num)
+                dim = Symbolics.derivative(imag(cn), t_num)
+                to_cnum(Complex(dre, dim))
+            end
             iszero(dc) || push!(w_raw, fk => dc)
         end
         nw = WeightExpr(w_raw)
@@ -1047,7 +1166,7 @@ differentiate(expr::QExpr, target) = diff(expr, target)
 const δ = differentiate
 
 """
-    one_point_eom(S_shifted::QExpr, φ::CFieldFamily)
+    one_point_eom(S_shifted::Union{QExpr,Action}, φ::Union{CFieldFamily,CFieldAtom})
 
 Extract the tree-level Gross-Pitaevskii / one-point equation of motion by varying
 `S_shifted` with respect to `bar(φ[Quantum])` and setting `φ[Quantum] => 0` and all
@@ -1056,7 +1175,24 @@ fluctuation fields to zero.
 function one_point_eom(S_shifted::QExpr, φ::CFieldFamily)::QExpr
     tree = fluctuation_sector(S_shifted, 0)
     varied = diff(tree, bar(φ[Quantum]))
+    if iszero(varied)
+        varied = diff(tree, φ[Quantum])
+    end
     return substitute(varied, φ[Quantum] => 0, bar(φ[Quantum]) => 0)
+end
+
+function one_point_eom(S_shifted::QExpr, φ::CFieldAtom)::QExpr
+    tree = fluctuation_sector(S_shifted, 0)
+    q_target = is_unbranched(φ.branch) ? bar(φ.family[Quantum]) : bar(φ)
+    varied = diff(tree, q_target)
+    if iszero(varied) && is_unbranched(φ.branch)
+        varied = diff(tree, φ.family[Quantum])
+    end
+    return substitute(varied, φ.family[Quantum] => 0, bar(φ.family[Quantum]) => 0)
+end
+
+function one_point_eom(A::Action, φ::Union{CFieldFamily,CFieldAtom})::QExpr
+    return one_point_eom(A.S_bg, φ)
 end
 
 #########################
@@ -1074,17 +1210,21 @@ function TermInterface.iscall(e::QExpr)::Bool
         length(fk.kernels) +
         length(fk.tensors) +
         length(mono.fields)
-    return n_factors > 1
+    if n_factors > 1
+        return true
+    elseif n_factors == 1
+        if length(mono.fields) == 1
+            return TermInterface.iscall(mono.fields[1])
+        elseif length(fk.tensors) == 1
+            return TermInterface.iscall(fk.tensors[1])
+        end
+    end
+    return false
 end
 
-function TermInterface.operation(e::QExpr)
-    length(e) > 1 && return (+)
-    return (*)
-end
-
-function TermInterface.arguments(e::QExpr)
+function TermInterface.arguments(e::QExpr)::Vector{Any}
     if length(e) > 1
-        out = QExpr[]
+        out = Any[]
         for (mono, w) in e.terms
             for (fk, c) in w.terms
                 push!(
@@ -1099,6 +1239,19 @@ function TermInterface.arguments(e::QExpr)
     end
     mono, w = e.terms[1]
     fk, c = w.terms[1]
+    n_factors =
+        (isone(c) ? 0 : 1) +
+        length(fk.cfields) +
+        length(fk.kernels) +
+        length(fk.tensors) +
+        length(mono.fields)
+    if n_factors == 1
+        if length(mono.fields) == 1 && TermInterface.iscall(mono.fields[1])
+            return Any[x for x in TermInterface.arguments(mono.fields[1])]
+        elseif length(fk.tensors) == 1 && TermInterface.iscall(fk.tensors[1])
+            return Any[x for x in TermInterface.arguments(fk.tensors[1])]
+        end
+    end
     out = Any[]
     !isone(c) && push!(out, c)
     for cf in fk.cfields
@@ -1117,29 +1270,53 @@ function TermInterface.arguments(e::QExpr)
 end
 
 function TermInterface.maketerm(::Type{QExpr}, f, args, metadata=nothing)
-    return qexpr(f(args...))
+    res = if f === :+
+        acc = zero(QExpr)
+        for a in args
+            acc = acc + qexpr(a)
+        end
+        acc
+    elseif f === :*
+        acc = one(QExpr)
+        for a in args
+            acc = acc * qexpr(a)
+        end
+        acc
+    elseif f isa Symbol
+        throw(ArgumentError("unsupported symbolic QExpr maketerm operation :$f"))
+    else
+        qexpr(f(args...))
+    end
+    if metadata isa ContourMeta && isequal(res.contour, DEFAULT_CONTOUR_META)
+        return QExpr(res.terms, metadata)
+    end
+    return res
 end
 
-function _postwalk_rewrite(x, rule)
+function _postwalk_rewrite_into!(out::Vector{Any}, x, rule)::Nothing
     if TermInterface.iscall(x)
         args = TermInterface.arguments(x)
         changed = false
         new_args = Vector{Any}(undef, length(args))
+        child_out = Vector{Any}(undef, 1)
         for i in eachindex(args)
-            new_arg = _postwalk_rewrite(args[i], rule)
+            _postwalk_rewrite_into!(child_out, args[i], rule)
+            new_arg = child_out[1]
             new_args[i] = new_arg
             if new_arg !== args[i] && !isequal(new_arg, args[i])
                 changed = true
             end
         end
         if changed
+            meta = x isa QExpr ? x.contour : nothing
             x = TermInterface.maketerm(
-                typeof(x), TermInterface.operation(x), new_args, nothing
+                typeof(x), TermInterface.operation(x), new_args, meta
             )
         end
     end
     y = rule(x)
-    return y === nothing ? x : y
+    out[1] = y === nothing ? x : y
+    return nothing
 end
 
 """
@@ -1148,10 +1325,19 @@ end
 Apply a `SymbolicUtils.@rule` (or any callable returning a replacement or `nothing`) in
 bottom-up postorder across a `QExpr`, `WeightExpr`, or legacy `QField` via `TermInterface` v2.
 """
-function rewrite(expr::Union{QExpr,WeightExpr}, rule)
-    return _postwalk_rewrite(expr, rule)
+function rewrite(expr::QExpr, rule)::QExpr
+    buf = Vector{Any}(undef, 1)
+    _postwalk_rewrite_into!(buf, expr, rule)
+    res = buf[1]
+    return res isa QExpr ? res : qexpr(res)
 end
-rewrite(expr::QField, rule) = rewrite(qexpr(expr), rule)
+function rewrite(expr::WeightExpr, rule)::WeightExpr
+    buf = Vector{Any}(undef, 1)
+    _postwalk_rewrite_into!(buf, expr, rule)
+    res = buf[1]
+    return res isa WeightExpr ? res : WeightExpr(res)
+end
+rewrite(expr::QField, rule)::QExpr = rewrite(qexpr(expr), rule)
 
 # Virtual `partial` TermInterface v2 on legacy Field so `partial(ϕ[Classical], :x)` works
 TermInterface.iscall(f::Field)::Bool = !isempty(derivative_multiindex(f))

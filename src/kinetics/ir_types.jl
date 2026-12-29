@@ -7,6 +7,35 @@ distinct stages remain type-disjoint while sharing exact algebraic, equality, ha
 iteration implementations.
 """
 
+"""Abstract center-coordinate context for Wigner/kinetic expressions."""
+abstract type AbstractWignerContext end
+
+"""Center-coordinate context for homogeneous (translation-invariant) Wigner representations."""
+struct HomogeneousWignerContext <: AbstractWignerContext
+    center_coordinate::Nothing
+end
+HomogeneousWignerContext() = HomogeneousWignerContext(nothing)
+function Base.isequal(a::HomogeneousWignerContext, b::HomogeneousWignerContext)
+    return isequal(a.center_coordinate, b.center_coordinate)
+end
+Base.:(==)(a::HomogeneousWignerContext, b::HomogeneousWignerContext) = isequal(a, b)
+function Base.hash(context::HomogeneousWignerContext, h::UInt)
+    return hash(HomogeneousWignerContext, hash(context.center_coordinate, h))
+end
+
+"""Center-coordinate context for inhomogeneous Wigner representations."""
+struct InhomogeneousWignerContext <: AbstractWignerContext
+    center_coordinate::Symbol
+end
+InhomogeneousWignerContext() = InhomogeneousWignerContext(:X)
+function Base.isequal(a::InhomogeneousWignerContext, b::InhomogeneousWignerContext)
+    return isequal(a.center_coordinate, b.center_coordinate)
+end
+Base.:(==)(a::InhomogeneousWignerContext, b::InhomogeneousWignerContext) = isequal(a, b)
+function Base.hash(context::InhomogeneousWignerContext, h::UInt)
+    return hash(InhomogeneousWignerContext, hash(context.center_coordinate, h))
+end
+
 """
 One field-family and routed-momentum atom tagged by kinetic stage (`:dispersion`,
 `:statistical`, `:occupation`, or `:spectral_line`).

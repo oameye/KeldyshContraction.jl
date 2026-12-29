@@ -16,8 +16,9 @@ const SQRT2 = sqrt(Coeff(2))
 const INV_SQRT2 = inv(SQRT2)
 
 @inline exact_scalar(x::Coeff)::Coeff = x
-@inline exact_scalar(x::Number)::Coeff = to_cnum(x)
-@inline exact_scalar(x::SymbolicUtils.BasicSymbolic)::Coeff = to_cnum(x)
+@inline to_cnum(x)::Coeff = Coeff(x)
+@inline exact_scalar(x::Number)::Coeff = Coeff(x)
+@inline exact_scalar(x::SymbolicUtils.BasicSymbolic)::Coeff = Coeff(x)
 
 @inline is_constant_dim(c::Coeff)::Bool = isempty(ExactCoefficients.variables(c))
 
@@ -39,11 +40,17 @@ function to_complex_rational(c::Coeff)::ComplexRationals
         if z isa ExactCoefficients.GaussianRational
             return ComplexRationals(Rational{Int64}(real(z)), Rational{Int64}(imag(z)))
         end
-        return _to_complex_rational(z)
     end
     return throw(
         ArgumentError("cannot convert irrational/symbolic Coeff $(c) to ComplexRationals")
     )
+end
+
+@inline function scalar_value(::Type{T}, c::Coeff)::T where {T<:Number}
+    return ExactCoefficients.evaluate(T, c)
+end
+@inline function scalar_value(::Type{T}, c::Coeff, env::AbstractDict)::T where {T<:Number}
+    return ExactCoefficients.evaluate(T, c, env)
 end
 
 @inline function to_complex_float(c::Coeff)::ComplexF64
@@ -153,7 +160,7 @@ end
 function large_n_order(c::Coeff; dim::Union{Nothing,Symbol,Coeff}=nothing)::Rational{Int}
     iszero(c) && return Rational{Int}(typemin(Int32))
     sym = _resolve_large_n_dim(c, dim)
-    return ExactCoefficients.max_exponent(c, dim_var(sym))
+    return last(ExactCoefficients.order_bounds(c, dim_var(sym)))
 end
 
 function truncate_large_n(
@@ -161,7 +168,7 @@ function truncate_large_n(
 )::Coeff
     iszero(c) && return c
     sym = _resolve_large_n_dim(c, dim)
-    return ExactCoefficients.truncate_exponent(c, dim_var(sym); min=min_power)
+    return ExactCoefficients.truncate_order(c, dim_var(sym); min=min_power)
 end
 
 function evaluate_dim(c::Coeff, subs::AbstractDict{Symbol,T}) where {T<:Real}

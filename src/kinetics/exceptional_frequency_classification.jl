@@ -90,13 +90,13 @@ end
     return isequal(a.family, b.family) &&
            isequal(a.out_position, b.out_position) &&
            isequal(a.in_position, b.in_position) &&
-           a.regularisation_shift == b.regularisation_shift &&
+           a.regularization_shift == b.regularization_shift &&
            isequal(momentum(a), momentum(b))
 end
 
 function _first_shifted_frequency_line(term::SpectralDispersiveTerm)
     for (line_index, line) in enumerate(kinetic_lines(term.carrier))
-        iszero(regularisation_shift(line)) || return line_index
+        iszero(regularization_shift(line)) || return line_index
     end
     return 0
 end
@@ -154,7 +154,7 @@ frequency integral. Within the quasiparticle statistical convention, any distrib
 on the spectral factor is likewise frequency-independent and factors out, leaving the causal
 orthogonality integral `∫ A(ω) D(ω) dω = 0`.
 
-Any nonzero equal-time regularisation shift is classified as `FrequencyTrotterRequired` before
+Any nonzero equal-time regularization shift is classified as `FrequencyTrotterRequired` before
 Kramers--Kronig analysis. Rank deficiency, unmatched spectral/dispersive products, or frequency
 integrals involving additional dependent factors remain `FrequencyUnresolved`; they are never
 silently converted to zero or principal-value support.

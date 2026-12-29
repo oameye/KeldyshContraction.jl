@@ -3,6 +3,25 @@ using LinearAlgebra
 using ForwardDiff
 using KeldyshContraction
 import KeldyshContraction as KC
+using KeldyshContraction:
+    MomentumGrid,
+    KonstantinovPerelContour,
+    ContourBlock,
+    thermal_propagator,
+    langreth_convolution,
+    langreth_convolution_slice,
+    dilute_limit,
+    classical_limit,
+    regular_branch,
+    pinch_branch,
+    moyal_star,
+    poisson_bracket,
+    kadanoff_baym_lhs,
+    hermitian_part,
+    keldysh_ansatz,
+    bubble,
+    collective_mode_poles,
+    emit_code
 
 # Custom AD-safe momentum background struct
 struct ADBoseDist{T<:Real}
@@ -25,8 +44,8 @@ end
         S_loss_sym = lindblad_action(b^2, γ)
         S_loss_asym = change_basis(S_loss_sym, AsymmetricRAK())
 
-        Σ_loss_sym = KC.self_energy_diagram(S_loss_sym, 1)
-        Σ_loss_asym = KC.self_energy_diagram(S_loss_asym, 1)
+        Σ_loss_sym = self_energy(S_loss_sym, 1)
+        Σ_loss_asym = self_energy(S_loss_asym, 1)
 
         ΣW_sym = wigner_transform(Σ_loss_sym; gradient_order=Val(0))
         @test ΣW_sym isa KC.DiagramExpr{KC.WignerRep{0},KC.SelfEnergyRole}
@@ -39,11 +58,11 @@ end
         @test C_loss_sym == collision_kernel(S_loss_sym, 1)
 
         # Coherent 2-to-2 elastic scattering (order 2) in SymmetricRAK vs AsymmetricRAK
-        S_g_sym = coherent_action((g // 2) * bar(b)^2 * b^2)
+        S_g_sym = keldysh_action(-(g // 2) * bar(b)^2 * b^2)
         S_g_asym = change_basis(S_g_sym, AsymmetricRAK())
 
-        Σ_g_sym = KC.self_energy_diagram(S_g_sym, 2)
-        Σ_g_asym = KC.self_energy_diagram(S_g_asym, 2)
+        Σ_g_sym = self_energy(S_g_sym, 2)
+        Σ_g_asym = self_energy(S_g_asym, 2)
         C_g_sym = collision_kernel(Σ_g_sym; pinch=:regular)
         C_g_asym = collision_kernel(Σ_g_asym; pinch=:regular)
         @test !isempty(C_g_sym)
@@ -63,18 +82,22 @@ end
 
         S_1body = lindblad_action(b, κ)
         S_2body = lindblad_action(b^2, γ)
-        S_g = coherent_action((g // 2) * bar(b)^2 * b^2)
+        S_g = keldysh_action(-(g // 2) * bar(b)^2 * b^2)
 
-        C1 = collision_kernel(KC.self_energy_diagram(S_1body, 1))
-        C2 = collision_kernel(KC.self_energy_diagram(S_2body, 1))
-        Cg = collision_kernel(KC.self_energy_diagram(S_g, 2); pinch=:regular)
+        C1 = collision_kernel(self_energy(S_1body, 1))
+        C2 = collision_kernel(self_energy(S_2body, 1))
+        Cg = collision_kernel(self_energy(S_g, 2); pinch=:regular)
 
         # Algebraic +, -, scalar *, sector/getindex/coeff
         C_tot = C1 + C2
         @test length(C_tot) == length(C1) + length(C2)
         @test C_tot[κ] == C1
         @test C_tot[γ] == C2
-        @test coeff(C_tot, γ) == C2
+        @test sector(C_tot, γ) == C2
+        c_gamma = coeff(C_tot, γ)
+        @test length(c_gamma) == length(C2)
+        @test c_gamma != C2
+        @test all(sec -> isone(KC.parameters(sec)), keys(c_gamma.terms))
         @test iszero(C_tot - C1 - C2)
         @test 2 * C2 == C2 + C2
 
@@ -106,7 +129,7 @@ end
     end
 
     @testset "Scalar & Matrix WignerJet (Orders 0, 1, 2), Minkowski signature & Rashba KB LHS" begin
-        # 1. Minkowski signature (+1, -1) on (T, R) vs (ω, p):
+        # 1. Minkowski signature (+1, -1) on (T, R) vs (ω, p) with Tuple AND Vector gradients:
         #    G0_inv = ω - (p^2/2 + V(R)) => dX = (0, -V'(R)), dp = (1, -p)
         #    {G0_inv, F}_Minkowski = ∂_T F + p ∂_R F - V'(R) ∂_p F
         Vp = 0.7
@@ -115,6 +138,14 @@ end
         F_mink = WignerJet(2.0, (0.3, -0.4), (0.1, 0.8); signature=:minkowski)
         pb_mink = poisson_bracket(G0_inv_mink, F_mink)
         @test isapprox(pb_mink, 0.3 + p_val * (-0.4) - Vp * 0.8; atol=1e-13)
+        G0_inv_vec = WignerJet(0.5, [0.0, -Vp], [1.0, -p_val]; signature=:minkowski)
+        F_vec = WignerJet(2.0, [0.3, -0.4], [0.1, 0.8]; signature=:minkowski)
+        @test isapprox(poisson_bracket(G0_inv_vec, F_vec), pb_mink; atol=1e-13)
+        @test isapprox(
+            moyal_star(G0_inv_vec, F_vec; order=Val(1)),
+            moyal_star(G0_inv_mink, F_mink; order=Val(1));
+            atol=1e-13,
+        )
 
         # 2. Keyword-only scalar kadanoff_baym_lhs matches Botermans-Malfliet cancellation
         M = WignerJet(1.3, (0.4, -0.2), (0.7, 0.3))
@@ -179,46 +210,14 @@ end
         @test isapprox(star2, expected_star2; atol=1e-13)
     end
 
-    @testset "4-Way FrequencyIntegrationStyle, MultiPole, diagonalize_bands, Quadrature & Poles" begin
-        @test KC.frequency_integration_style(Quasiparticle()) === KC.ExactDeltaFrequency()
-        @test KC.frequency_integration_style(Lorentzian(1.0, 0.2)) ===
-            KC.AnalyticPoleFrequency()
-        @test KC.frequency_integration_style(MultiPole([1.0], [0.2], [1.0])) ===
-            KC.AnalyticPoleFrequency()
-        @test KC.frequency_integration_style(TabulatedSpectral([0.0, 1.0], [1.0, 2.0])) ===
-            KC.NumericQuadratureFrequency()
-        sc = SelfConsistentSpectral(Lorentzian(1.0, 0.2), (m, _) -> m)
-        @test KC.frequency_integration_style(sc) === KC.NumericQuadratureFrequency()
-        @test isapprox(evaluate(sc, 1.0), evaluate(Lorentzian(1.0, 0.2), 1.0); atol=1e-13)
-
-        # MultiPole with matrix band projectors via diagonalize_bands
-        H2 = ComplexF64[1.0 0.3im; -0.3im 2.0]
-        bands = KC.diagonalize_bands(H2)
-        @test length(bands.energies) == 2
-        @test isapprox(
-            KC.diagonalize_bands(H2, bands.eigenvectors),
-            Diagonal(bands.energies);
-            atol=1e-13,
-        )
-        mp_mat = MultiPole(bands.energies, [0.2, 0.4], bands.projectors)
-        A_mat = KC.spectral_density(mp_mat, 1.5)
-        @test size(A_mat) == (2, 2)
-        @test isapprox(A_mat, A_mat'; atol=1e-13)
-        @test length(KC.spectral_poles(mp_mat)) == 2
-
-        # TabulatedSpectral interpolation & support
-        tab = TabulatedSpectral([0.0, 1.0, 2.0], [0.0, 2.0, 1.0])
-        @test KC.spectral_support(tab) == (0.0, 2.0)
-        @test isapprox(evaluate(tab, 0.5), 1.0; atol=1e-13)
-        @test isapprox(evaluate(tab, 1.5), 1.5; atol=1e-13)
-
-        # MomentumQuadrature projection on LinearizedCollisionIntegrandKernel
+    @testset "Quadrature Projection & Collective Mode Poles" begin
+        # MomentumGrid projection on LinearizedCollisionIntegrandKernel
         @params γ
         @qfields b::Boson
         C_loss = collision_kernel(lindblad_action(b^2, γ), 1)
         lin_mom = linearize(C_loss, ADBoseDist(1.0, -1.0))
-        quad = MomentumQuadrature(range(-1.5, 1.5; length=5))
-        K_proj = project(lin_mom, (:n => Returns(1.0),); quadrature=quad)
+        grid = MomentumGrid(range(-1.5, 1.5; length=5))
+        K_proj = project(lin_mom, (:n => Returns(1.0),); grid=grid)
         @test size(matrix(K_proj)) == (1, 1)
         @test matrix(K_proj)[1, 1] < 0.0
 
@@ -226,7 +225,7 @@ end
         @qfields ψ::Fermion
         @kernels V
         Π = bubble(ψ, ψ)
-        W = rpa_propagator(V, Π; channel=:ph)
+        W = dyson_resum(V, Π; name=:W, channel=:ph)
         # Analytic pole: 1 - 0.5 / (Ω - (1.0 - 0.2im)) = 0 => Ω = 1.5 - 0.2im
         poles = collective_mode_poles(
             W; denominator=Ω -> 1 - 0.5 / (Ω - (1.0 - 0.2im)), guesses=[1.4 - 0.1im]
@@ -235,12 +234,10 @@ end
         @test isapprox(complex(poles[1]), 1.5 - 0.2im; atol=1e-11)
     end
 
-    @testset "Contour Core: Zero-Matsubara KeldyshStorage, Thermal KMS, Gregory & compile_contour" begin
+    @testset "Contour Core: Zero-Matsubara KeldyshStorage, Thermal KMS, Gregory & compile(Σ, grid)" begin
         # Zero Matsubara fields on KeldyshStorage
         @test fieldnames(KC.KeldyshStorage) == (:retarded, :advanced, :lesser, :greater)
         @test length(fieldnames(KC.KPStorage)) == 7
-        otoc_st = KC.OTOCStorage(2, fill(1.0 + 0im, 4, 4))
-        @test size(otoc_st.blocks) == (4, 4)
 
         # Exact KMS thermal propagator on KonstantinovPerelContour
         β = 2.0
@@ -300,25 +297,50 @@ end
         @test length(sl_kp.retarded) == 6
         @test length(sl_kp.right_mixing) == length(grid_kp.taus)
 
-        # compile_contour: splits 1-time HF tadpole and 2-time 2nd-Born sunset on KP contour
+        # compile(Σ, grid): splits 1-time HF tadpole and 2-time 2nd-Born sunset on KP contour
         @params g
         @qfields b::Boson
-        Sg = coherent_action((g // 2) * bar(b)^2 * b^2)
-        Σ_12 = KC.self_energy_diagram(Sg, 1:2)
-        Σ_fn_kp = compile_contour(Σ_12, grid_kp; params=(g=0.5,))
+        Sg = keldysh_action(-(g // 2) * bar(b)^2 * b^2)
+        Σ_12 = self_energy(Sg, 1:2)
+        Σ_fn_kp = compile(Σ_12, grid_kp; params=(g=0.5,))
         res_kp = Σ_fn_kp(G_bos)
         @test length(res_kp.hf) == length(grid_kp.times)
         @test any(!iszero, res_kp.hf)
         @test res_kp.corr isa ContourBlock{<:KonstantinovPerelContour,Boson}
         @test any(!iszero, res_kp.corr[:lesser])
         @test any(!iszero, res_kp.corr[:matsubara])
+        @test isapprox(
+            res_kp.corr[:matsubara][1, 1], -im * res_kp.corr[:greater][1, 1]; rtol=1e-12
+        )
+
+        # Real-boson CompiledContourSelfEnergy: SymmetricRAK == ContourPM + ForwardDiff w.r.t. coupling
+        @qfields ϕ_r::RealBoson
+        @params λ_r::Real
+        S_r_sym = keldysh_action(-(λ_r / 24) * ϕ_r^4; basis=SymmetricRAK())
+        S_r_pm = keldysh_action(-(λ_r / 24) * ϕ_r^4; basis=ContourPM())
+        fn_r_sym = compile(self_energy(S_r_sym, 1:2), grid_kp)
+        fn_r_pm = compile(self_energy(S_r_pm, 1:2), grid_kp)
+        G_real_kp = thermal_propagator(grid_kp, RealBoson; energy=1.1)
+        out_r_sym = fn_r_sym(G_real_kp; params=(λ_r=0.6,))
+        out_r_pm = fn_r_pm(G_real_kp; params=(λ_r=0.6,))
+        @test isapprox(out_r_sym.hf, out_r_pm.hf; rtol=1e-12)
+        @test isapprox(out_r_sym.corr[:lesser], out_r_pm.corr[:lesser]; rtol=1e-12)
+        @test isapprox(out_r_sym.corr[:matsubara], out_r_pm.corr[:matsubara]; rtol=1e-12)
+        f_cse_ad(lv) = begin
+            res = fn_r_sym(G_real_kp; params=(λ_r=lv[1],))
+            return real(res.hf[1]) + imag(res.corr[:lesser][1, 1])
+        end
+        g_cse_ad = ForwardDiff.gradient(f_cse_ad, [0.6])
+        h_cse = 1e-6
+        g_cse_fd = (f_cse_ad([0.6 + h_cse]) - f_cse_ad([0.6 - h_cse])) / (2 * h_cse)
+        @test isapprox(g_cse_ad[1], g_cse_fd; rtol=1e-7)
     end
 
     @testset "Two-Tier Compilation, Safety Guard, emit_code & ForwardDiff AD" begin
         @params g γ
         @qfields b::Boson
-        Sg = coherent_action((g // 2) * bar(b)^2 * b^2)
-        Σ = KC.self_energy_diagram(Sg, 1)
+        Sg = keldysh_action(-(g // 2) * bar(b)^2 * b^2)
+        Σ = self_energy(Sg, 1)
 
         # Safety guard: propagator-less evaluate(::DiagramExpr, momenta) MUST throw ArgumentError
         @test_throws ArgumentError evaluate(Σ, (0.5, 0.2))
@@ -351,7 +373,7 @@ end
         fd_g = (f_g([1.2 + 1e-6]) - f_g([1.2 - 1e-6])) / 2e-6
         @test isapprox(grad_g[1], fd_g; rtol=1e-7)
 
-        # ForwardDiff through BackgroundStyle (ADBoseDist) and MultiPole / Lorentzian
+        # ForwardDiff through BackgroundStyle (ADBoseDist) and Lorentzian
         C_loss = collision_kernel(lindblad_action(b^2, γ), 1)
         poly_loss = only(values(C_loss.terms))
         f_beta(x) = real(evaluate(poly_loss, ADBoseDist(x[1], -0.5), (0.4, 0.8)))
@@ -359,14 +381,14 @@ end
         fd_beta = (f_beta([1.2 + 1e-6]) - f_beta([1.2 - 1e-6])) / 2e-6
         @test isapprox(grad_beta[1], fd_beta; rtol=1e-7)
 
-        f_mp(x) = evaluate(MultiPole([x[1], 2.0], [x[2], 0.3], [1.0, 0.5]), 1.3)
-        grad_mp = ForwardDiff.gradient(f_mp, [1.0, 0.25])
-        fd_mp1 = (f_mp([1.0 + 1e-6, 0.25]) - f_mp([1.0 - 1e-6, 0.25])) / 2e-6
-        fd_mp2 = (f_mp([1.0, 0.25 + 1e-6]) - f_mp([1.0, 0.25 - 1e-6])) / 2e-6
-        @test isapprox(grad_mp[1], fd_mp1; rtol=1e-7)
-        @test isapprox(grad_mp[2], fd_mp2; rtol=1e-7)
+        f_lor(x) = evaluate(Lorentzian(x[1], x[2], 1.0), 1.3)
+        grad_lor = ForwardDiff.gradient(f_lor, [1.0, 0.25])
+        fd_lor1 = (f_lor([1.0 + 1e-6, 0.25]) - f_lor([1.0 - 1e-6, 0.25])) / 2e-6
+        fd_lor2 = (f_lor([1.0, 0.25 + 1e-6]) - f_lor([1.0, 0.25 - 1e-6])) / 2e-6
+        @test isapprox(grad_lor[1], fd_lor1; rtol=1e-7)
+        @test isapprox(grad_lor[2], fd_lor2; rtol=1e-7)
 
-        # Tier 2: CompiledCollision SciML ODE (du, u, p, t) + AD Jacobian
+        # Tier 2: CompiledCollision SciML ODE (du, u, p, t) + AD Jacobian vs central FD
         grid = MomentumGrid(range(-1.0, 1.0; length=5))
         rhs! = compile(C_loss; grid=grid, dispersion=p -> p^2 / 2, params=(γ=0.5,))
         u0 = [0.2, 0.5, 0.8, 0.5, 0.2]
@@ -377,7 +399,91 @@ end
         @test all(x -> x < 0.0, du_op)  # 2-body loss strictly decays occupations!
         J_ad = ForwardDiff.jacobian(u -> rhs!(u, (γ=0.5,)), u0)
         @test size(J_ad) == (5, 5)
-        @test all(isfinite, J_ad)
+        h_fd = 1e-6
+        J_fd = similar(J_ad)
+        for j in 1:5
+            up_v = copy(u0)
+            um_v = copy(u0)
+            up_v[j] += h_fd
+            um_v[j] -= h_fd
+            J_fd[:, j] = (rhs!(up_v, (γ=0.5,)) - rhs!(um_v, (γ=0.5,))) / (2 * h_fd)
+        end
+        @test isapprox(J_ad, J_fd; rtol=1e-7, atol=1e-10)
+
+        # 2D and 3D CompiledPlan + ForwardDiff.gradient + :retarded alias
+        G_multi = (comp, _fam, p) -> begin
+            r2 = sum(abs2, p)
+            if comp === :R
+                return inv(r2 + 0.5 + 0.2im)
+            elseif comp === :A
+                return inv(r2 + 0.5 - 0.2im)
+            else
+                return -0.4im / ((r2 + 0.5)^2 + 0.04)
+            end
+        end
+        plan_2d = compile(Σ; G=G_multi, component=:retarded, spatial_dim=2)
+        plan_2d_R = compile(Σ; G=G_multi, component=:R, spatial_dim=2)
+        @test isapprox(
+            plan_2d([0.3, -0.2], (q=(0.5, 0.1), g=1.2)),
+            plan_2d_R([0.3, -0.2], (q=(0.5, 0.1), g=1.2));
+            atol=1e-14,
+        )
+        f_2d(u) = real(plan_2d(u, (q=(0.5, 0.1), g=1.2)))
+        g_2d_ad = ForwardDiff.gradient(f_2d, [0.3, -0.2])
+        g_2d_fd = [
+            (f_2d([0.3 + h_fd, -0.2]) - f_2d([0.3 - h_fd, -0.2])) / (2 * h_fd),
+            (f_2d([0.3, -0.2 + h_fd]) - f_2d([0.3, -0.2 - h_fd])) / (2 * h_fd),
+        ]
+        @test isapprox(g_2d_ad, g_2d_fd; rtol=1e-7)
+
+        plan_3d = compile(Σ; G=G_multi, component=:R, spatial_dim=3)
+        f_3d(u) = real(plan_3d(u, (q=(0.2, -0.1, 0.4), g=1.2)))
+        g_3d_ad = ForwardDiff.gradient(f_3d, [0.1, -0.3, 0.2])
+        g_3d_fd = [
+            (f_3d([0.1 + h_fd, -0.3, 0.2]) - f_3d([0.1 - h_fd, -0.3, 0.2])) / (2 * h_fd),
+            (f_3d([0.1, -0.3 + h_fd, 0.2]) - f_3d([0.1, -0.3 - h_fd, 0.2])) / (2 * h_fd),
+            (f_3d([0.1, -0.3, 0.2 + h_fd]) - f_3d([0.1, -0.3, 0.2 - h_fd])) / (2 * h_fd),
+        ]
+        @test isapprox(g_3d_ad, g_3d_fd; rtol=1e-7)
+
+        # CompiledCollision ForwardDiff w.r.t. dispersion mass and Lorentzian width + 2D grid
+        C_el = collision_kernel(Sg, 2)
+        @test !iszero(project(C_el, KC.NumberMoment()))
+        @test iszero(project(C_el - C_el, KC.NumberMoment()))
+        @test iszero(project(collision_kernel(Sg, 1), KC.NumberMoment()))
+        grid_1d = MomentumGrid(collect(range(-1.5, 1.5; length=7)))
+        u_el = [0.2 + 0.5 * exp(-k[1]^2) for k in grid_1d.points]
+        f_mw(x) = begin
+            m_val, w_val = x[1], x[2]
+            cc_mw = compile(
+                C_el;
+                grid=grid_1d,
+                dispersion=k -> sum(abs2, k) / (2 * m_val),
+                width=w_val,
+                params=(g=0.5,),
+            )
+            return sum(abs2, cc_mw(u_el, (g=0.5,)))
+        end
+        g_mw_ad = ForwardDiff.gradient(f_mw, [1.2, 0.3])
+        g_mw_fd = [
+            (f_mw([1.2 + h_fd, 0.3]) - f_mw([1.2 - h_fd, 0.3])) / (2 * h_fd),
+            (f_mw([1.2, 0.3 + h_fd]) - f_mw([1.2, 0.3 - h_fd])) / (2 * h_fd),
+        ]
+        @test isapprox(g_mw_ad, g_mw_fd; rtol=1e-6)
+
+        pts_2d = [(kx, ky) for kx in (-1.0, 0.0, 1.0) for ky in (-1.0, 0.0, 1.0)]
+        grid_2d = MomentumGrid(pts_2d; weights=fill(1.0, length(pts_2d)))
+        cc_2d = compile(
+            C_el;
+            grid=grid_2d,
+            dispersion=k -> 0.5 * (k[1]^2 + k[2]^2),
+            width=0.4,
+            params=(g=0.5,),
+        )
+        u_2d = [0.3 * exp(-(p[1]^2 + 2.0 * p[2]^2)) for p in grid_2d.points]
+        du_2d = cc_2d(u_2d, (g=0.5,))
+        @test maximum(abs, du_2d) > 1e-6
+        @test abs(sum(du_2d)) < 1e-12 * maximum(abs, du_2d)
 
         # emit_code produces valid parseable Julia code
         src_code = KC.emit_code(plan)

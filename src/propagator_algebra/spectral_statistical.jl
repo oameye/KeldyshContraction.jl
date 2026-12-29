@@ -15,14 +15,14 @@ end
 One physical propagator line after exact R/A/K-to-spectral/statistical lowering.
 
 The line no longer stores a Keldysh matrix index. It retains the physical field family,
-endpoint positions, the canonical relative equal-time regularisation shift, exact routed
+endpoint positions, the canonical relative equal-time regularization shift, exact routed
 momentum, causal/spectral kind, and whether the line carries the statistical factor `F`.
 """
 struct KineticLine{S<:Statistics}
     family::FieldFamily{S}
     out_position::Position
     in_position::Position
-    regularisation_shift::Int8
+    regularization_shift::Int8
     momentum::LinearMomentum
     kind::KineticLineKind
     statistical::StatisticalWeight
@@ -31,7 +31,7 @@ end
 statistics(::KineticLine{S}) where {S} = S
 kinetic_line_kind(line::KineticLine) = line.kind
 statistical_weight(line::KineticLine) = line.statistical
-regularisation_shift(line::KineticLine) = line.regularisation_shift
+regularization_shift(line::KineticLine) = line.regularization_shift
 field_family(line::KineticLine) = line.family
 momentum(line::KineticLine) = line.momentum
 
@@ -39,7 +39,7 @@ function Base.isequal(a::KineticLine{S}, b::KineticLine{S}) where {S<:Statistics
     return isequal(a.family, b.family) &&
            isequal(a.out_position, b.out_position) &&
            isequal(a.in_position, b.in_position) &&
-           a.regularisation_shift == b.regularisation_shift &&
+           a.regularization_shift == b.regularization_shift &&
            isequal(a.momentum, b.momentum) &&
            a.kind === b.kind &&
            a.statistical === b.statistical
@@ -50,7 +50,7 @@ function Base.hash(line::KineticLine, h::UInt)
     h = hash(line.family, h)
     h = hash(line.out_position, h)
     h = hash(line.in_position, h)
-    h = hash(line.regularisation_shift, h)
+    h = hash(line.regularization_shift, h)
     h = hash(line.momentum, h)
     h = hash(line.kind, h)
     return hash(line.statistical, h)
@@ -60,38 +60,12 @@ function Base.isless(a::KineticLine{S}, b::KineticLine{S}) where {S<:Statistics}
     isequal(a.family, b.family) || return isless(a.family, b.family)
     isequal(a.out_position, b.out_position) || return isless(a.out_position, b.out_position)
     isequal(a.in_position, b.in_position) || return isless(a.in_position, b.in_position)
-    a.regularisation_shift == b.regularisation_shift ||
-        return a.regularisation_shift < b.regularisation_shift
+    a.regularization_shift == b.regularization_shift ||
+        return a.regularization_shift < b.regularization_shift
     isequal(a.momentum, b.momentum) ||
         return _linear_momentum_isless(a.momentum, b.momentum)
     a.kind === b.kind || return Int(a.kind) < Int(b.kind)
     return Int(a.statistical) < Int(b.statistical)
-end
-
-@inline function _kinetic_regularisation_shift(edge::Edge)::Int8
-    out_field, in_field = fields(edge)
-    same_position(Contraction(out_field, in_field)) || return Int8(0)
-    propagator = propagator_type(edge)
-    (is_retarded(propagator) || is_advanced(propagator)) || return Int8(0)
-    return convert(Int8, subtraction((regularisation(out_field), regularisation(in_field))))
-end
-
-@inline function _kinetic_line(
-    edge::Edge{S},
-    routed_momentum::LinearMomentum,
-    kind::KineticLineKind,
-    statistical::StatisticalWeight,
-) where {S<:Statistics}
-    out_field, in_field = fields(edge)
-    return KineticLine{S}(
-        field_family(out_field),
-        position(out_field),
-        position(in_field),
-        _kinetic_regularisation_shift(edge),
-        routed_momentum,
-        kind,
-        statistical,
-    )
 end
 
 """Canonical commutative product of physical kinetic lines."""
@@ -195,120 +169,51 @@ const KineticExpression{C,S,G,Ctx} = ContextExpression{KineticTerm{S},C,S,G,Ctx,
 
 kinetic_coefficient_type(::Type{C}) where {C<:Number} = promote_type(C, ComplexRationals)
 
-@inline function _lower_kinetic_line(
-    edge::Edge{S}, routed_momentum::LinearMomentum
-) where {S<:Statistics}
-    propagator = propagator_type(edge)
-    if is_keldysh(propagator)
-        return _kinetic_line(edge, routed_momentum, KineticSpectral, DistributionWeight),
-        Int8(1)
-    elseif is_retarded(propagator)
-        return _kinetic_line(edge, routed_momentum, KineticRetarded, NoStatisticalWeight),
-        Int8(0)
-    elseif is_advanced(propagator)
-        return _kinetic_line(edge, routed_momentum, KineticAdvanced, NoStatisticalWeight),
-        Int8(0)
-    elseif is_spectral(propagator)
-        return _kinetic_line(edge, routed_momentum, KineticSpectral, NoStatisticalWeight),
-        Int8(0)
-    end
-    return error("unsupported propagator type in kinetic lowering")
-end
-
-function _lower_kinetic_term(
-    graph::WignerDiagram{S,G,K,Ctx}, contribution::WignerContribution{C}, ::Type{D}
-) where {C<:Number,D<:Number,S<:Statistics,G,K,Ctx<:AbstractWignerContext}
-    coordinate = coordinate_diagram(graph)
-    source_edges = contractions(coordinate)
-    routed_momenta = edge_momenta(graph)
-    E1 = length(source_edges)
-    lines = Vector{KineticLine{S}}(undef, E1)
-    keldysh_count = Int8(0)
-    @inbounds for i in 1:E1
-        line, is_statistical = _lower_kinetic_line(source_edges[i], routed_momenta[i])
-        lines[i] = line
-        keldysh_count += is_statistical
-    end
-
-    term = KineticTerm{S}(
-        KineticMonomial(lines),
-        topology(coordinate),
-        momentum_basis(graph),
-        external_wigner_momentum(graph),
-        contribution.kinematic,
-    )
-    phase = convert(D, (-im)^Int(keldysh_count))
-    coefficient = _simplify(convert(D, contribution.coefficient) * phase)
-    return term, coefficient
-end
-
-"""
-    kinetic_expression(diagrams::WignerDiagrams)
-
-Lower one complete homogeneous Wigner R/A/K component to the exact spectral/statistical kinetic
-IR. The only per-line basis identity applied here is `Gᴷ = -im * F * A`. Retarded and advanced
-lines remain retarded and advanced. In particular, this function never approximates the
-imaginary part of a multi-line product by multiplying imaginary parts of individual lines.
-
-Only gradient order zero is supported. Higher Wigner gradient orders must retain the noncommuting
-Moyal products and therefore require a different kinetic lowering rule.
-"""
-function kinetic_expression(
-    diagrams::WignerDiagrams{C,S,0,Ctx}
-) where {C<:Number,S<:Statistics,Ctx<:AbstractWignerContext}
-    D = kinetic_coefficient_type(C)
-    out = KineticExpression{D,S,0,Ctx}(wigner_context(diagrams))
-    for (graph, contributions) in diagrams
-        for contribution in contributions
-            term, coefficient = _lower_kinetic_term(graph, contribution, D)
-            push!(out, term, coefficient)
-        end
-    end
-    return out
-end
-
-function kinetic_expression(
-    ::WignerDiagrams{C,S,G,Ctx}
-) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
-    return throw(
-        ArgumentError(
-            "spectral/statistical kinetic lowering supports only Wigner gradient order zero; got $G",
-        ),
-    )
-end
-
 """Exact post-Wigner self-energy with semantic R/A/K components in one kinetic IR."""
-const KineticSelfEnergy{C,S,G,Ctx} = SelfEnergy{KineticExpression{C,S,G,Ctx},S,Ctx}
+struct KineticSelfEnergy{C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
+    keldysh::KineticExpression{C,S,G,Ctx}
+    retarded::KineticExpression{C,S,G,Ctx}
+    advanced::KineticExpression{C,S,G,Ctx}
+    order::Int
+    parameter::ParameterMonomial
+    target::FieldFamily{S}
+    meta::Ctx
+end
 
+keldysh_component(Σ::KineticSelfEnergy) = Σ.keldysh
+retarded_component(Σ::KineticSelfEnergy) = Σ.retarded
+advanced_component(Σ::KineticSelfEnergy) = Σ.advanced
+order(Σ::KineticSelfEnergy) = Σ.order
+parameters(Σ::KineticSelfEnergy) = Σ.parameter
+target_family(Σ::KineticSelfEnergy) = Σ.target
+statistics(::KineticSelfEnergy{C,S}) where {C,S} = S
 gradient_order(::KineticSelfEnergy{C,S,G}) where {C,S,G} = Val(G)
 wigner_context(Σ::KineticSelfEnergy) = Σ.meta
 
-function _empty_two_point_component(
-    ::Type{KineticExpression{C,S,G,Ctx}}, context::Ctx
-) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
-    return KineticExpression{C,S,G,Ctx}(context)
-end
-
-function kinetic_expression(
-    Σ::WignerSelfEnergy{C,S,0,Ctx}
-) where {C<:Number,S<:Statistics,Ctx<:AbstractWignerContext}
-    return SelfEnergy(
-        kinetic_expression(Σ.keldysh),
-        kinetic_expression(Σ.retarded),
-        kinetic_expression(Σ.advanced),
-        Σ.order,
-        Σ.parameter,
-        Σ.target,
-        wigner_context(Σ),
+function component(Σ::KineticSelfEnergy, which::Symbol)
+    (which === :keldysh || which === :K) && return Σ.keldysh
+    (which === :retarded || which === :R) && return Σ.retarded
+    (which === :advanced || which === :A) && return Σ.advanced
+    return throw(
+        ArgumentError("unknown KineticSelfEnergy component :$which; expected :R, :A, or :K")
     )
 end
 
-function kinetic_expression(
-    ::WignerSelfEnergy{C,S,G,Ctx}
-) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
-    return throw(
-        ArgumentError(
-            "spectral/statistical kinetic lowering supports only Wigner gradient order zero; got $G",
+function Base.isequal(a::KineticSelfEnergy, b::KineticSelfEnergy)::Bool
+    return a.order == b.order &&
+           isequal(a.parameter, b.parameter) &&
+           isequal(a.target, b.target) &&
+           isequal(a.meta, b.meta) &&
+           isequal(a.keldysh, b.keldysh) &&
+           isequal(a.retarded, b.retarded) &&
+           isequal(a.advanced, b.advanced)
+end
+Base.:(==)(a::KineticSelfEnergy, b::KineticSelfEnergy) = isequal(a, b)
+function Base.hash(Σ::KineticSelfEnergy, h::UInt)
+    return hash(
+        KineticSelfEnergy,
+        hash(
+            (Σ.order, Σ.parameter, Σ.target, Σ.meta, Σ.keldysh, Σ.retarded, Σ.advanced), h
         ),
     )
 end
@@ -327,7 +232,11 @@ end
 statistical_occupation_coefficients(::Type{Boson}) = (Int8(1), Int8(2))
 statistical_occupation_coefficients(::Type{Fermion}) = (Int8(1), Int8(-2))
 function statistical_occupation_coefficients(family::FieldFamily)
-    return is_bosonic(family) ? (Int8(1), Int8(2)) : (Int8(1), Int8(-2))
+    return if kms_statistics(family) isa AntiperiodicKMS
+        (Int8(1), Int8(-2))
+    else
+        (Int8(1), Int8(2))
+    end
 end
 
 function statistical_from_occupation(::Type{S}, n::N) where {S<:Statistics,N<:Number}

@@ -17,21 +17,25 @@
 @inline function _cfield_rotation_matrix(
     contour::AbstractContour, basis::AbstractContourBasis, orientation::Orientation.T
 )::Mat2{ExactNum}
-    return if orientation === Orientation.Barred
-        barred_rotation_matrix(contour, basis, false, false)
-    else
-        unbarred_rotation_matrix(contour, basis, false, false)
-    end
+    return _as_mat2(
+        if orientation === Orientation.Barred
+            barred_rotation_matrix(contour, basis, false, false)
+        else
+            unbarred_rotation_matrix(contour, basis, false, false)
+        end,
+    )
 end
 
 @inline function _field_rotation_matrix(
     contour::AbstractContour, basis::AbstractContourBasis, a::FieldAtom
 )::Mat2{ExactNum}
-    return if a.orientation === Orientation.Barred
-        barred_rotation_matrix(contour, basis, is_fermionic(a), a.real)
-    else
-        unbarred_rotation_matrix(contour, basis, is_fermionic(a), a.real)
-    end
+    return _as_mat2(
+        if a.orientation === Orientation.Barred
+            barred_rotation_matrix(contour, basis, is_fermionic(a), a.real)
+        else
+            unbarred_rotation_matrix(contour, basis, is_fermionic(a), a.real)
+        end,
+    )
 end
 
 function _rotate_cfield_to_basis(
@@ -56,6 +60,11 @@ function _rotate_field_to_basis(
 )::QExpr
     is_contour_branch(a.branch) || return qexpr(a)
     basis isa ContourPM && return qexpr(a)
+    # Quenched disorder is strictly classical: V_imp^+ = V_imp^- = V_imp^c (V_imp^q ≡ 0).
+    if a.kind === FieldKindTag.QuenchedDisorder
+        b_cl = BranchId(BranchKind.Rotated, a.branch.fold, Int8(2))
+        return qexpr(reconstruct_atom(a; branch=b_cl))
+    end
     U = _field_rotation_matrix(contour, basis, a)
     b1 = BranchId(BranchKind.Rotated, a.branch.fold, Int8(1))
     b2 = BranchId(BranchKind.Rotated, a.branch.fold, Int8(2))
@@ -69,21 +78,40 @@ function _rotate_field_to_basis(
 end
 
 function _infer_action_fermion_flags(e::QExpr)::Tuple{Bool,Bool}
+    has_boson = false
+    has_fermion = false
+    all_real = true
+    any_dyn = false
     for (mono, _) in e.terms
         for fa in mono.fields
-            return (is_fermionic(fa), fa.real)
+            fa.kind === FieldKindTag.QuenchedDisorder && continue
+            any_dyn = true
+            if is_fermionic(fa)
+                has_fermion = true
+            else
+                has_boson = true
+            end
+            fa.real || (all_real = false)
         end
     end
-    return (false, false)
+    !any_dyn && return (false, false)
+    if has_fermion && !has_boson
+        return (true, all_real)
+    elseif has_boson && !has_fermion
+        return (false, all_real)
+    else
+        # Order-independent canonical flags for mixed Bose-Fermi actions
+        return (false, false)
+    end
 end
 
-function _apply_reg(e::QExpr, reg::Regularisation.T)::QExpr
-    reg === Regularisation.Zero && return e
+function _apply_reg(e::QExpr, reg::Regularization.T)::QExpr
+    reg === Regularization.Zero && return e
     raw = Pair{FieldMonomial,WeightExpr}[]
     sizehint!(raw, length(e.terms))
     for (mono, w) in e.terms
         new_fs = FieldAtom[
-            reconstruct_atom(fa; reg=(fa.reg === Regularisation.Zero ? reg : fa.reg)) for
+            reconstruct_atom(fa; reg=(fa.reg === Regularization.Zero ? reg : fa.reg)) for
             fa in mono.fields
         ]
         s, nmono = _make_field_monomial(new_fs)
@@ -166,6 +194,19 @@ function _transform_field_between_bases(
     to_basis::AbstractContourBasis,
 )::QExpr
     (is_contour_branch(a.branch) || is_rotated_branch(a.branch)) || return qexpr(a)
+    if a.kind === FieldKindTag.QuenchedDisorder
+        # Quenched static disorder is identical on `+` and `-` branches (`V_imp^+ = V_imp^- = V_imp^c`,
+        # no `1/√2` factor): changing between ContourPM and any rotated basis preserves unit weight,
+        # and preserving an existing Contour branch avoids clobbering `V_imp[-]` into `V_imp[+]`.
+        if to_basis isa ContourPM
+            is_contour_branch(a.branch) && return qexpr(a)
+            b1 = BranchId(BranchKind.Contour, a.branch.fold, Int8(1))
+            return qexpr(reconstruct_atom(a; branch=b1))
+        else
+            bcl = BranchId(BranchKind.Rotated, a.branch.fold, Int8(2))
+            return qexpr(reconstruct_atom(a; branch=bcl))
+        end
+    end
     U_from = if is_contour_branch(a.branch)
         IDENTITY_MAT2
     else
@@ -198,14 +239,12 @@ end
 Exact invertible linear change of contour basis on a [`QExpr`](@ref), applying
 `U_from^{-1} U_to` per field across every real-time fold and updating `expr.contour`.
 """
-function change_basis(
-    expr,
-    to_basis::AbstractContourBasis;
-    from_basis::Union{Nothing,AbstractContourBasis}=nothing,
-    contour::AbstractContour=KeldyshContour(),
+function _change_basis_concrete(
+    e::QExpr,
+    src::AbstractContourBasis,
+    to_basis::AbstractContourBasis,
+    contour::AbstractContour,
 )::QExpr
-    e = qexpr(expr)
-    src = from_basis === nothing ? basis_from_tag(e.contour.basis_tag) : from_basis
     is_f, is_r = _infer_action_fermion_flags(e)
     cm = contour_meta(contour, to_basis; is_fermion=is_f, is_real=is_r)
     result = QExpr(cm)
@@ -229,17 +268,53 @@ function change_basis(
     return result
 end
 
+function change_basis(
+    expr,
+    to_basis::AbstractContourBasis;
+    from_basis::Union{Nothing,AbstractContourBasis}=nothing,
+    contour::AbstractContour=KeldyshContour(),
+)::QExpr
+    e = qexpr(expr)
+    if from_basis !== nothing
+        return _change_basis_concrete(e, from_basis, to_basis, contour)
+    end
+    tag = e.contour.basis_tag
+    tag === :DefaultBasis &&
+        return _change_basis_concrete(e, DefaultBasis(), to_basis, contour)
+    tag === :SymmetricRAK &&
+        return _change_basis_concrete(e, SymmetricRAK(), to_basis, contour)
+    tag === :AsymmetricRAK &&
+        return _change_basis_concrete(e, AsymmetricRAK(), to_basis, contour)
+    tag === :LarkinOvchinnikov &&
+        return _change_basis_concrete(e, LarkinOvchinnikov(), to_basis, contour)
+    tag === :MajoranaRAK &&
+        return _change_basis_concrete(e, MajoranaRAK(), to_basis, contour)
+    tag === :ContourPM && return _change_basis_concrete(e, ContourPM(), to_basis, contour)
+    return _change_basis_concrete(e, stored_basis(e.contour), to_basis, contour)
+end
+
+function change_basis(
+    a::Action,
+    to_basis::AbstractContourBasis;
+    from_basis::Union{Nothing,AbstractContourBasis}=nothing,
+    contour::AbstractContour=KeldyshContour(),
+)::Action
+    return split_action(
+        change_basis(a.S_bg + a.S_lin + a.S0 + a.S_int, to_basis; from_basis, contour)
+    )
+end
+
 """
     to_contour_basis(expr; from_basis=nothing, contour=KeldyshContour())
 
-Rotate a [`QExpr`](@ref) back into the unrotated Schwinger-Keldysh `(+, -)` contour basis
-(`ContourPM()`).
+Rotate a [`QExpr`](@ref), [`Action`](@ref), or [`DiagramExpr`](@ref) back into the
+unrotated Schwinger-Keldysh `(+, -)` contour basis (`ContourPM()`).
 """
 function to_contour_basis(
     expr;
     from_basis::Union{Nothing,AbstractContourBasis}=nothing,
     contour::AbstractContour=KeldyshContour(),
-)::QExpr
+)
     return change_basis(expr, ContourPM(); from_basis, contour)
 end
 
@@ -258,14 +333,20 @@ function _swap_pm_and_reg(e::QExpr)::QExpr
         new_fs = FieldAtom[
             reconstruct_atom(
                 fa;
-                branch=_swap_pm_branch(fa.branch),
-                reg=(
-                    if fa.reg === Regularisation.Plus
-                        Regularisation.Minus
-                    elseif fa.reg === Regularisation.Minus
-                        Regularisation.Plus
+                branch=(
+                    if fa.kind === FieldKindTag.QuenchedDisorder
+                        fa.branch
                     else
-                        Regularisation.Zero
+                        _swap_pm_branch(fa.branch)
+                    end
+                ),
+                reg=(
+                    if fa.reg === Regularization.Plus
+                        Regularization.Minus
+                    elseif fa.reg === Regularization.Minus
+                        Regularization.Plus
+                    else
+                        Regularization.Zero
                     end
                 ),
             ) for fa in mono.fields
@@ -292,6 +373,39 @@ function _swap_pm_and_reg(e::QExpr)::QExpr
     return QExpr(raw, e.contour)
 end
 
+function _normalize_quenched_disorder_branch(e::QExpr)::QExpr
+    has_dis = false
+    for (mono, _) in e.terms
+        for fa in mono.fields
+            if fa.kind === FieldKindTag.QuenchedDisorder &&
+                is_contour_branch(fa.branch) &&
+                fa.branch.slot < 0
+                has_dis = true
+                break
+            end
+        end
+        has_dis && break
+    end
+    has_dis || return e
+    raw = Pair{FieldMonomial,WeightExpr}[]
+    sizehint!(raw, length(e.terms))
+    for (mono, w) in e.terms
+        new_fs = FieldAtom[
+            if fa.kind === FieldKindTag.QuenchedDisorder && is_contour_branch(fa.branch)
+                reconstruct_atom(
+                    fa; branch=BranchId(BranchKind.Contour, fa.branch.fold, Int8(1))
+                )
+            else
+                fa
+            end for fa in mono.fields
+        ]
+        s, nmono = _make_field_monomial(new_fs)
+        iszero(s) && continue
+        push!(raw, nmono => (s == 1 ? w : -w))
+    end
+    return QExpr(raw, e.contour)
+end
+
 """
     is_keldysh_real(S::QExpr)::Bool
 
@@ -301,11 +415,14 @@ unitary actions `S = ∫ (L_+ - L_-)` and Markovian Lindblad actions alike!).
 """
 function is_keldysh_real(S::QExpr; contour::AbstractContour=KeldyshContour())::Bool
     S_pm = to_contour_basis(S; contour)
-    # Strip Trotter regulators before comparing reality (since dt -> 0+)
-    S_pm_noreg = substitute(
-        S_pm,
-        Regularisation.Plus => Regularisation.Zero,
-        Regularisation.Minus => Regularisation.Zero,
+    # Strip Trotter regulators before comparing reality (since dt -> 0+) and identify
+    # branch-independent quenched disorder V_imp^+ == V_imp^-.
+    S_pm_noreg = _normalize_quenched_disorder_branch(
+        substitute(
+            S_pm,
+            Regularization.Plus => Regularization.Zero,
+            Regularization.Minus => Regularization.Zero,
+        ),
     )
     lhs = bar(S_pm_noreg)
     rhs = -_swap_pm_and_reg(S_pm_noreg)
@@ -334,7 +451,7 @@ function is_keldysh_causal(S::QExpr; contour::AbstractContour=KeldyshContour()):
                         fa.branch
                     end
                 ),
-                reg=Regularisation.Zero,
+                reg=Regularization.Zero,
             ) for fa in mono.fields
         ]
         s, nmono = _make_field_monomial(new_fs)
@@ -407,17 +524,20 @@ function _contains_retarded_kernel(e::QExpr)::Bool
 end
 
 """
-    keldysh_action(L; contour=KeldyshContour(), basis=default_basis(contour))
+    keldysh_action(L; contour=KeldyshContour(), basis=default_basis(contour), jump_ops=(), regularize=true)
 
-Build the contour action `S = ∑_{b ∈ branches(contour)} branch_sign(contour, b) * L|_b`
-from a microscopic Lagrangian `L`, rotated into `basis`. Works for arbitrary open
-[`AbstractContour`](@ref) subtypes (`KeldyshContour`, `KonstantinovPerelContour`,
-`FloquetContour`, or user-defined `OTOCContour{K}`).
+Build the rotated contour action `S = ∑_b s_b L|_b` from a microscopic Lagrangian `L` in `basis`.
+
+Works for any open [`AbstractContour`](@ref) subtype ([`KeldyshContour`](@ref),
+[`KonstantinovPerelContour`](@ref), or custom contours) and accepts optional Lindblad
+`jump_ops` pairs `L_i => γ_i`.
 """
 function keldysh_action(
     L;
     contour::AbstractContour=KeldyshContour(),
     basis::AbstractContourBasis=default_basis(contour),
+    jump_ops=(),
+    regularize::Bool=true,
 )::QExpr
     e = qexpr(L)
     if _contains_retarded_kernel(e)
@@ -428,11 +548,22 @@ function keldysh_action(
         )
     end
     acc = zero(QExpr)
-    for b in branches(contour)
-        s = branch_sign(contour, b)
-        acc = acc + s * at_branch(e, b)
+    if !iszero(e)
+        for b in branches(contour)
+            s = branch_sign(contour, b)
+            acc = acc + s * at_branch(e, b)
+        end
+        acc = keldysh_rotate(acc; contour, basis)
     end
-    return keldysh_rotate(acc; contour, basis)
+    for item in jump_ops
+        item isa Pair || throw(
+            ArgumentError(
+                "keldysh_action `jump_ops` entries must be `L => γ` Pairs (operator first), got $(typeof(item)): $(item)",
+            ),
+        )
+        acc = acc + lindblad_action(item; contour, basis, regularize)
+    end
+    return acc
 end
 
 """
@@ -461,9 +592,8 @@ end
 """
     influence_action(expr; contour=KeldyshContour(), basis=default_basis(contour))
 
-Build a double-contour Feynman-Vernon influence action
-`S_IF = -(1/2) ∫_C dx ∫_C dy ρ(x) V_C(x - y) ρ(y)` (or general bilocal expression
-`c * V(x - y) * O_1(x) * O_2(y)` carrying a `retarded=true` [`BilocalKernel`](@ref)).
+Build a double-contour Feynman-Vernon influence action from a retarded bilocal kernel
+expression `c * V(x - y) * O_1(x) * O_2(y)`.
 
 Automatically assigns contour branches `(b1, b2)` to the two spacetime sites `(x, y)`,
 generates the Keldysh-rotated retarded/advanced/Keldysh components `V^R(x - y)`,
@@ -501,13 +631,17 @@ function influence_action(
             c_x = t1.second > 0 ? CoordExpr(t1.first) : CoordExpr(t2.first)
             c_y = t1.second > 0 ? CoordExpr(t2.first) : CoordExpr(t1.first)
 
-            # Split fields & cfields by site x vs y
+            # Split fields & cfields by site x vs y, tracking exact Grassmann unshuffling sign
             fields_x = FieldAtom[]
             fields_y = FieldAtom[]
+            unshuffle_inversions = 0
+            ferm_y_seen = 0
             for fa in mono.fields
                 if isequal(fa.coord, c_x)
+                    is_fermionic(fa) && (unshuffle_inversions += ferm_y_seen)
                     push!(fields_x, fa)
                 elseif isequal(fa.coord, c_y)
+                    is_fermionic(fa) && (ferm_y_seen += 1)
                     push!(fields_y, fa)
                 else
                     throw(
@@ -531,19 +665,20 @@ function influence_action(
             rem_kernels = KernelAtom[
                 fk.kernels[i] for i in eachindex(fk.kernels) if i != ret_idx
             ]
+            sx, mx = _make_field_monomial(fields_x)
+            sy, my = _make_field_monomial(fields_y)
+            (iszero(sx) || iszero(sy)) && continue
+            unshuffle_sign = isodd(unshuffle_inversions) ? -1 : 1
+            total_sign = unshuffle_sign * Int(sx) * Int(sy)
             prefix_fk = FactorKey(EMPTY_CFIELDS, rem_kernels, fk.tensors, fk.mom_monomial)
-            prefix = qexpr(WeightExpr(prefix_fk, dp))
+            prefix = qexpr(WeightExpr(prefix_fk, dp * ExactNum(total_sign)))
 
             # Construct O_x and O_y
             Ox = QExpr(
-                Pair{FieldMonomial,WeightExpr}[_make_field_monomial(fields_x)[2] => WeightExpr(
-                    FactorKey(sort(cfields_x))
-                )],
+                Pair{FieldMonomial,WeightExpr}[mx => WeightExpr(FactorKey(sort(cfields_x)))]
             )
             Oy = QExpr(
-                Pair{FieldMonomial,WeightExpr}[_make_field_monomial(fields_y)[2] => WeightExpr(
-                    FactorKey(sort(cfields_y))
-                )],
+                Pair{FieldMonomial,WeightExpr}[my => WeightExpr(FactorKey(sort(cfields_y)))]
             )
             # Standard Keldysh double-contour matrix in (cl, q) = ((O_+ + O_-)/2, O_+ - O_-):
             # - ∫_C dx ∫_C dy O(x) V_C(x-y) O(y) =
@@ -617,18 +752,35 @@ end
     lindblad_action(L, rate=1; basis=DefaultBasis(), regularize=true)
 
 Build the rotated dissipative Keldysh action for a Markovian Lindblad jump operator `L`
-with dissipation rate `rate` and automatic Grassmann parity and Trotter time-step
-regularization (`Plus`/`Minus` shifts). Always takes operator first (`L => γ`).
+with rate `rate` (always operator first, `L => γ`).
+
+Automatically tracks Grassmann parity and applies Trotter time-step regularization
+(`Plus`/`Minus` shifts) when `regularize=true`.
 """
 function lindblad_action(
     pair::Pair;
     contour::AbstractContour=KeldyshContour(),
     basis::AbstractContourBasis=default_basis(contour),
     regularize::Bool=true,
-    regularise::Union{Nothing,Bool}=nothing,
 )::QExpr
-    reg = regularise === nothing ? regularize : regularise
-    return lindblad_action(pair.first, pair.second; contour, basis, regularize=reg)
+    return lindblad_action(pair.first, pair.second; contour, basis, regularize)
+end
+
+function lindblad_action(
+    p1::Pair,
+    p2::Pair,
+    rest::Pair...;
+    contour::AbstractContour=KeldyshContour(),
+    basis::AbstractContourBasis=default_basis(contour),
+    regularize::Bool=true,
+)::QExpr
+    acc =
+        lindblad_action(p1; contour, basis, regularize) +
+        lindblad_action(p2; contour, basis, regularize)
+    for p in rest
+        acc = acc + lindblad_action(p; contour, basis, regularize)
+    end
+    return acc
 end
 
 function lindblad_action(
@@ -637,10 +789,8 @@ function lindblad_action(
     contour::AbstractContour=KeldyshContour(),
     basis::AbstractContourBasis=default_basis(contour),
     regularize::Bool=true,
-    regularise::Union{Nothing,Bool}=nothing,
 )::QExpr
-    reg = regularise === nothing ? regularize : regularise
-    return lindblad_action(L_op; rate, contour, basis, regularize=reg)
+    return lindblad_action(L_op; rate, contour, basis, regularize)
 end
 
 function lindblad_action(
@@ -649,9 +799,7 @@ function lindblad_action(
     contour::AbstractContour=KeldyshContour(),
     basis::AbstractContourBasis=default_basis(contour),
     regularize::Bool=true,
-    regularise::Union{Nothing,Bool}=nothing,
 )::QExpr
-    reg = regularise === nothing ? regularize : regularise
     J, R = _validate_jump_pair(L_op, rate)
     iszero(J) && return zero(QExpr)
     parity = _jump_fermion_parity(J)
@@ -662,8 +810,8 @@ function lindblad_action(
     J_plus_dag = adjoint(J_plus)
     J_minus_dag = adjoint(J_minus)
 
-    r_minus = reg ? Regularisation.Minus : Regularisation.Zero
-    r_plus = reg ? Regularisation.Plus : Regularisation.Zero
+    r_minus = regularize ? Regularization.Minus : Regularization.Zero
+    r_plus = regularize ? Regularization.Plus : Regularization.Zero
 
     J_plus_m = _apply_reg(J_plus, r_minus)
     J_plus_p = _apply_reg(J_plus, r_plus)
@@ -683,8 +831,7 @@ end
     contour_action(H_int; jump_ops=(), contour=KeldyshContour(), basis=default_basis(contour), regularize=true)
 
 Build a combined coherent + dissipative contour action from Hamiltonian `H_int` and an
-iterable of `L => γ` jump-channel pairs (operator first). Passing bare tuples `(a, b)` or
-reversed `γ => L` pairs throws `ArgumentError`.
+iterable of `L => γ` jump-channel pairs (operator first).
 """
 function contour_action(
     H_int;
@@ -692,17 +839,6 @@ function contour_action(
     contour::AbstractContour=KeldyshContour(),
     basis::AbstractContourBasis=default_basis(contour),
     regularize::Bool=true,
-    regularise::Union{Nothing,Bool}=nothing,
 )::QExpr
-    reg = regularise === nothing ? regularize : regularise
-    acc = iszero(qexpr(H_int)) ? zero(QExpr) : coherent_action(H_int; contour, basis)
-    for item in jump_ops
-        item isa Pair || throw(
-            ArgumentError(
-                "contour_action `jump_ops` entries must be `L => γ` Pairs (operator first), got $(typeof(item)): $(item)",
-            ),
-        )
-        acc = acc + lindblad_action(item; contour, basis, regularize=reg)
-    end
-    return acc
+    return keldysh_action(-qexpr(H_int); contour, basis, jump_ops, regularize)
 end

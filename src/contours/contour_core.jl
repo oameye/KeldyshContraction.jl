@@ -1,6 +1,213 @@
-# Contour Core: Contour-Specific Concrete Storage (`KeldyshStorage`, `KPStorage`,
-# `OTOCStorage`), `ContourBlock{C, S, Storage}`, `ContourGrid`, `thermal_propagator`,
+# Contour Core: Contour-Specific Concrete Storage (`KeldyshStorage`, `KPStorage`),
+# `ContourBlock{C, S, Storage}`, `ContourGrid`, `thermal_propagator`, KMS verification,
 # and Gregory `langreth_convolution_slice`.
+
+#########################
+#  Block Shape Helpers & KMS Statistics Sign
+#########################
+
+_validate_block_shapes(r, a, l, g, m, rm, lm) = nothing
+
+function _validate_block_shapes(
+    r::AbstractMatrix,
+    a::AbstractMatrix,
+    l::AbstractMatrix,
+    g::AbstractMatrix,
+    m::AbstractMatrix,
+    rm::AbstractMatrix,
+    lm::AbstractMatrix,
+)
+    sr = size(r)
+    if size(a) != sr || size(l) != sr || size(g) != sr
+        throw(
+            DimensionMismatch(
+                "real-time components must have identical matrix sizes; got retarded=$sr, advanced=$(size(a)), lesser=$(size(l)), greater=$(size(g))",
+            ),
+        )
+    end
+    sm = size(m)
+    expected_rm = (sr[1], sm[2])
+    if size(rm) != expected_rm
+        throw(
+            DimensionMismatch(
+                "right_mixing matrix size $(size(rm)) does not match expected size $expected_rm from retarded ($sr) and matsubara ($sm)",
+            ),
+        )
+    end
+    expected_lm = (sm[1], sr[2])
+    if size(lm) != expected_lm
+        throw(
+            DimensionMismatch(
+                "left_mixing matrix size $(size(lm)) does not match expected size $expected_lm from matsubara ($sm) and retarded ($sr)",
+            ),
+        )
+    end
+    return nothing
+end
+
+_default_right_mixing(retarded, matsubara) = zero(retarded)
+_default_left_mixing(retarded, matsubara) = zero(retarded)
+
+function _default_right_mixing(retarded::AbstractMatrix, matsubara::AbstractMatrix)
+    out = similar(retarded, size(retarded, 1), size(matsubara, 2))
+    fill!(out, zero(eltype(retarded)))
+    return out
+end
+
+function _default_left_mixing(retarded::AbstractMatrix, matsubara::AbstractMatrix)
+    out = similar(retarded, size(matsubara, 1), size(retarded, 2))
+    fill!(out, zero(eltype(retarded)))
+    return out
+end
+
+function _promote_block_components(r, a, l, g, m, rm, lm)
+    T = promote_type(
+        typeof(r), typeof(a), typeof(l), typeof(g), typeof(m), typeof(rm), typeof(lm)
+    )
+    return (
+        convert(T, r),
+        convert(T, a),
+        convert(T, l),
+        convert(T, g),
+        convert(T, m),
+        convert(T, rm),
+        convert(T, lm),
+    )
+end
+
+kms_statistics_sign(::Type{Boson}) = 1
+kms_statistics_sign(::Type{Fermion}) = -1
+function kms_statistics_sign(::Type{K}) where {K<:Union{Statistics,AbstractFieldKind}}
+    return kms_statistics(K) isa AntiperiodicKMS ? -1 : 1
+end
+function kms_statistics_sign(f::FieldFamily)
+    return kms_statistics(f) isa AntiperiodicKMS ? -1 : 1
+end
+
+function _kms_pair_ok(
+    lhs, rhs, name_lhs::String, name_rhs::String, rtol::Real, atol::Real
+)::Bool
+    if (lhs === nothing) != (rhs === nothing)
+        throw(ArgumentError("both $name_lhs and $name_rhs must be supplied together"))
+    end
+    lhs === nothing && return true
+    return isapprox(lhs, rhs; rtol=rtol, atol=atol)
+end
+
+function check_kms_boundary(
+    ::Type{S}, gm_tau, gm_tau_plus_beta; rtol::Real=1e-9, atol::Real=1e-12
+)::Bool where {S<:Union{Statistics,AbstractFieldKind}}
+    ξ = kms_statistics_sign(S)
+    return isapprox(gm_tau_plus_beta, ξ * gm_tau; rtol=rtol, atol=atol)
+end
+
+function check_kms_boundary(
+    family::FieldFamily, gm_tau, gm_tau_plus_beta; rtol::Real=1e-9, atol::Real=1e-12
+)::Bool
+    ξ = kms_statistics_sign(family)
+    return isapprox(gm_tau_plus_beta, ξ * gm_tau; rtol=rtol, atol=atol)
+end
+
+function _check_kms_boundary_impl(
+    ξ::Int,
+    gm_tau,
+    gm_tau_plus_beta,
+    g_rm_0,
+    g_lesser_t0,
+    g_rm_beta,
+    g_greater_t0,
+    g_lm_0,
+    g_greater_t0_left,
+    g_lm_beta,
+    g_lesser_t0_left,
+    rtol::Real,
+    atol::Real,
+)::Bool
+    ok = isapprox(gm_tau_plus_beta, ξ * gm_tau; rtol=rtol, atol=atol)
+    ok &= _kms_pair_ok(g_rm_0, g_lesser_t0, "g_rm_0", "g_lesser_t0", rtol, atol)
+    ok &= _kms_pair_ok(
+        g_rm_beta,
+        g_greater_t0 === nothing ? nothing : ξ * g_greater_t0,
+        "g_rm_beta",
+        "g_greater_t0",
+        rtol,
+        atol,
+    )
+    ok &= _kms_pair_ok(g_lm_0, g_greater_t0_left, "g_lm_0", "g_greater_t0_left", rtol, atol)
+    ok &= _kms_pair_ok(
+        g_lm_beta,
+        g_lesser_t0_left === nothing ? nothing : ξ * g_lesser_t0_left,
+        "g_lm_beta",
+        "g_lesser_t0_left",
+        rtol,
+        atol,
+    )
+    return ok
+end
+
+function check_kms_boundary(
+    ::Type{S};
+    gm_tau,
+    gm_tau_plus_beta,
+    g_rm_0=nothing,
+    g_lesser_t0=nothing,
+    g_rm_beta=nothing,
+    g_greater_t0=nothing,
+    g_lm_0=nothing,
+    g_greater_t0_left=nothing,
+    g_lm_beta=nothing,
+    g_lesser_t0_left=nothing,
+    rtol::Real=1e-9,
+    atol::Real=1e-12,
+)::Bool where {S<:Union{Statistics,AbstractFieldKind}}
+    return _check_kms_boundary_impl(
+        kms_statistics_sign(S),
+        gm_tau,
+        gm_tau_plus_beta,
+        g_rm_0,
+        g_lesser_t0,
+        g_rm_beta,
+        g_greater_t0,
+        g_lm_0,
+        g_greater_t0_left,
+        g_lm_beta,
+        g_lesser_t0_left,
+        rtol,
+        atol,
+    )
+end
+
+function check_kms_boundary(
+    family::FieldFamily;
+    gm_tau,
+    gm_tau_plus_beta,
+    g_rm_0=nothing,
+    g_lesser_t0=nothing,
+    g_rm_beta=nothing,
+    g_greater_t0=nothing,
+    g_lm_0=nothing,
+    g_greater_t0_left=nothing,
+    g_lm_beta=nothing,
+    g_lesser_t0_left=nothing,
+    rtol::Real=1e-9,
+    atol::Real=1e-12,
+)::Bool
+    return _check_kms_boundary_impl(
+        kms_statistics_sign(family),
+        gm_tau,
+        gm_tau_plus_beta,
+        g_rm_0,
+        g_lesser_t0,
+        g_rm_beta,
+        g_greater_t0,
+        g_lm_0,
+        g_greater_t0_left,
+        g_lm_beta,
+        g_lesser_t0_left,
+        rtol,
+        atol,
+    )
+end
 
 #########################
 #  Contour-Specific Concrete Storage (Zero Dummy Allocations)
@@ -25,26 +232,55 @@ struct KPStorage{T}
     left_mixing::T
 end
 
-"""`(2K x 2K)` concrete fold-block storage for `K`-fold OTOC contours."""
-struct OTOCStorage{K,T}
-    blocks::Matrix{T}
-    function OTOCStorage{K,T}(blocks::Matrix{T}) where {K,T}
-        size(blocks) == (2K, 2K) || throw(
-            DimensionMismatch(
-                "OTOCStorage{$K} requires a $(2K)x$(2K) block matrix, got $(size(blocks))",
-            ),
-        )
-        return new{K,T}(blocks)
-    end
-end
-
-function OTOCStorage(K::Int, blocks::AbstractMatrix{T}) where {T}
-    return OTOCStorage{K,T}(Matrix{T}(blocks))
+"""Concrete named-component storage for custom `AbstractContour` subtypes via `block_components`."""
+struct GenericContourStorage{Names,T,N}
+    data::NamedTuple{Names,NTuple{N,T}}
 end
 
 Base.eltype(::Type{KeldyshStorage{T}}) where {T} = T
 Base.eltype(::Type{KPStorage{T}}) where {T} = T
-Base.eltype(::Type{OTOCStorage{K,T}}) where {K,T} = T
+Base.eltype(::Type{GenericContourStorage{Names,T,N}}) where {Names,T,N} = T
+
+function Base.isequal(a::GenericContourStorage, b::GenericContourStorage)::Bool
+    return isequal(a.data, b.data)
+end
+Base.:(==)(a::GenericContourStorage, b::GenericContourStorage) = isequal(a, b)
+function Base.hash(s::GenericContourStorage, h::UInt)
+    return hash(GenericContourStorage, hash(s.data, h))
+end
+function Base.zero(s::GenericContourStorage{Names,T,N}) where {Names,T,N}
+    return GenericContourStorage{Names,T,N}(NamedTuple{Names}(map(zero, values(s.data))))
+end
+function Base.iszero(s::GenericContourStorage)::Bool
+    return all(iszero, values(s.data))
+end
+function Base.:-(s::GenericContourStorage{Names,T,N}) where {Names,T,N}
+    return GenericContourStorage{Names,T,N}(NamedTuple{Names}(map(-, values(s.data))))
+end
+function Base.:+(
+    a::GenericContourStorage{Names,T1,N}, b::GenericContourStorage{Names,T2,N}
+) where {Names,T1,T2,N}
+    vals = map(+, values(a.data), values(b.data))
+    T = typeof(vals[1])
+    return GenericContourStorage{Names,T,N}(NamedTuple{Names}(vals))
+end
+function Base.:-(
+    a::GenericContourStorage{Names,T1,N}, b::GenericContourStorage{Names,T2,N}
+) where {Names,T1,T2,N}
+    vals = map(-, values(a.data), values(b.data))
+    T = typeof(vals[1])
+    return GenericContourStorage{Names,T,N}(NamedTuple{Names}(vals))
+end
+function Base.:*(c::Number, s::GenericContourStorage{Names,T,N}) where {Names,T,N}
+    vals = map(v -> c * v, values(s.data))
+    R = typeof(vals[1])
+    return GenericContourStorage{Names,R,N}(NamedTuple{Names}(vals))
+end
+function Base.isapprox(
+    a::GenericContourStorage{Names,T1,N}, b::GenericContourStorage{Names,T2,N}; kwargs...
+)::Bool where {Names,T1,T2,N}
+    return all(i -> isapprox(a.data[i], b.data[i]; kwargs...), 1:N)
+end
 
 function Base.isequal(a::KeldyshStorage, b::KeldyshStorage)::Bool
     return isequal(a.retarded, b.retarded) &&
@@ -194,30 +430,6 @@ function Base.isapprox(a::KPStorage, b::KPStorage; kwargs...)::Bool
            isapprox(a.left_mixing, b.left_mixing; kwargs...)
 end
 
-function Base.isequal(a::OTOCStorage{K}, b::OTOCStorage{K})::Bool where {K}
-    return isequal(a.blocks, b.blocks)
-end
-Base.:(==)(a::OTOCStorage, b::OTOCStorage) = isequal(a, b)
-Base.hash(s::OTOCStorage{K}, h::UInt) where {K} = hash(OTOCStorage, hash((K, s.blocks), h))
-Base.zero(s::OTOCStorage{K,T}) where {K,T} = OTOCStorage{K,T}(map(zero, s.blocks))
-Base.iszero(s::OTOCStorage) = all(iszero, s.blocks)
-Base.:-(s::OTOCStorage{K,T}) where {K,T} = OTOCStorage{K,T}(map(-, s.blocks))
-function Base.:+(a::OTOCStorage{K}, b::OTOCStorage{K}) where {K}
-    blks = map(+, a.blocks, b.blocks)
-    return OTOCStorage{K,eltype(blks)}(blks)
-end
-function Base.:-(a::OTOCStorage{K}, b::OTOCStorage{K}) where {K}
-    blks = map(-, a.blocks, b.blocks)
-    return OTOCStorage{K,eltype(blks)}(blks)
-end
-function Base.:*(c::Number, s::OTOCStorage{K}) where {K}
-    blks = map(x -> c * x, s.blocks)
-    return OTOCStorage{K,eltype(blks)}(blks)
-end
-function Base.isapprox(a::OTOCStorage{K}, b::OTOCStorage{K}; kwargs...)::Bool where {K}
-    return all(i -> isapprox(a.blocks[i], b.blocks[i]; kwargs...), eachindex(a.blocks))
-end
-
 #########################
 #  ContourBlock{C, S, Storage}
 #########################
@@ -226,9 +438,10 @@ end
     ContourBlock(contour, S; retarded, advanced, lesser, greater[, matsubara, right_mixing, left_mixing])
 
 Concrete contour-dispatched two-point function parameterized by an [`AbstractContour`](@ref)
-`C`, statistics `S`, and contour-specific concrete `Storage` (`KeldyshStorage` with 4 blocks
-and zero Matsubara allocation on `KeldyshContour`; `KPStorage` with 7 blocks on
-`KonstantinovPerelContour`; `OTOCStorage` with `2K × 2K` blocks on `K`-fold contours).
+`C`, statistics `S`, and contour-specific storage.
+
+Uses 4 real-time blocks with zero Matsubara allocation on [`KeldyshContour`](@ref), and 7
+blocks on [`KonstantinovPerelContour`](@ref).
 """
 struct ContourBlock{C<:AbstractContour,S<:Statistics,Storage}
     contour::C
@@ -304,6 +517,34 @@ function ContourBlock(
     )
 end
 
+@inline function _get_block_comp(kw::NamedTuple, ::Val{C}, comps) where {C}
+    haskey(kw, C) ||
+        throw(ArgumentError("missing required component :$C; expected components $comps"))
+    return _as_block_storage(getfield(kw, C))
+end
+
+@inline function _extract_comp_tuple(kw::NamedTuple, ::Val{Comps}) where {Comps}
+    n = length(Comps)
+    n == 0 && return ()
+    n == 1 && return (_get_block_comp(kw, Val(Comps[1]), Comps),)
+    n == 2 && return (
+        _get_block_comp(kw, Val(Comps[1]), Comps),
+        _get_block_comp(kw, Val(Comps[2]), Comps),
+    )
+    n == 3 && return (
+        _get_block_comp(kw, Val(Comps[1]), Comps),
+        _get_block_comp(kw, Val(Comps[2]), Comps),
+        _get_block_comp(kw, Val(Comps[3]), Comps),
+    )
+    n == 4 && return (
+        _get_block_comp(kw, Val(Comps[1]), Comps),
+        _get_block_comp(kw, Val(Comps[2]), Comps),
+        _get_block_comp(kw, Val(Comps[3]), Comps),
+        _get_block_comp(kw, Val(Comps[4]), Comps),
+    )
+    return ntuple(i -> _get_block_comp(kw, Val(Comps[i]), Comps), Val(n))
+end
+
 function Base.isequal(a::ContourBlock, b::ContourBlock)::Bool
     return statistics(a) === statistics(b) &&
            isequal(a.contour, b.contour) &&
@@ -344,6 +585,10 @@ function _promote_same_contour(
     )
     B = promote_type(B1, B2)
     return KonstantinovPerelContour{B}(convert(B, a.β))
+end
+function _promote_same_contour(a::C, b::C) where {C<:AbstractContour}
+    a == b || throw(ArgumentError("contours do not match: $a != $b"))
+    return a
 end
 
 function Base.:+(a::ContourBlock{C1,S}, b::ContourBlock{C2,S}) where {C1,C2,S}
@@ -412,54 +657,75 @@ function component(
 end
 
 function component(
-    G::ContourBlock{KeldyshContour,S,<:KeldyshStorage},
-    b1::ContourBranch.T,
-    b2::ContourBranch.T,
-) where {S}
-    if b1 === ContourBranch.Matsubara || b2 === ContourBranch.Matsubara
-        throw(ArgumentError("ContourBranch.Matsubara does not exist on KeldyshContour"))
+    G::ContourBlock{C,S,GenericContourStorage{Names,T,N}}, which::Symbol
+)::T where {C<:AbstractContour,S,Names,T,N}
+    for k in Names
+        k === which && return getfield(G.storage.data, k)
     end
+    return throw(
+        ArgumentError(
+            "unknown $(typeof(G.contour)) component :$which; expected one of $Names"
+        ),
+    )
+end
+
+function component(
+    G::ContourBlock{KeldyshContour,S,<:KeldyshStorage}, b1::BranchId, b2::BranchId
+) where {S}
+    if b1.kind === BranchKind.Imaginary || b2.kind === BranchKind.Imaginary
+        throw(ArgumentError("Matsubara branch does not exist on KeldyshContour"))
+    end
+    (b1.kind === BranchKind.Contour && b2.kind === BranchKind.Contour) || throw(
+        ArgumentError(
+            "ContourBlock indexing requires Contour BranchId (Forward, Backward), got ($b1, $b2)",
+        ),
+    )
     s = G.storage
-    if b1 === ContourBranch.Forward
-        return b2 === ContourBranch.Forward ? (s.lesser + s.retarded) : s.lesser
+    if b1.slot > 0
+        return b2.slot > 0 ? (s.lesser + s.retarded) : s.lesser
     else
-        return b2 === ContourBranch.Forward ? s.greater : (s.lesser - s.advanced)
+        return b2.slot > 0 ? s.greater : (s.lesser - s.advanced)
     end
 end
 
 function component(
-    G::ContourBlock{<:KonstantinovPerelContour,S,<:KPStorage},
-    b1::ContourBranch.T,
-    b2::ContourBranch.T,
+    G::ContourBlock{<:KonstantinovPerelContour,S,<:KPStorage}, b1::BranchId, b2::BranchId
 ) where {S}
+    valid = b -> (b.kind === BranchKind.Contour || b.kind === BranchKind.Imaginary)
+    (valid(b1) && valid(b2)) || throw(
+        ArgumentError(
+            "ContourBlock indexing requires Forward, Backward, or Matsubara BranchId, got ($b1, $b2)",
+        ),
+    )
     s = G.storage
-    if b1 === ContourBranch.Forward
-        if b2 === ContourBranch.Forward
+    if b1.kind === BranchKind.Imaginary
+        return b2.kind === BranchKind.Imaginary ? s.matsubara : s.left_mixing
+    elseif b1.slot > 0
+        if b2.kind === BranchKind.Imaginary
+            return s.right_mixing
+        elseif b2.slot > 0
             return s.lesser + s.retarded
-        elseif b2 === ContourBranch.Backward
+        else
             return s.lesser
-        else
-            return s.right_mixing
-        end
-    elseif b1 === ContourBranch.Backward
-        if b2 === ContourBranch.Forward
-            return s.greater
-        elseif b2 === ContourBranch.Backward
-            return s.lesser - s.advanced
-        else
-            return s.right_mixing
         end
     else
-        return b2 === ContourBranch.Matsubara ? s.matsubara : s.left_mixing
+        if b2.kind === BranchKind.Imaginary
+            return s.right_mixing
+        elseif b2.slot > 0
+            return s.greater
+        else
+            return s.lesser - s.advanced
+        end
     end
 end
 
-function Base.getindex(G::ContourBlock, b1::ContourBranch.T, b2::ContourBranch.T)
+function Base.getindex(G::ContourBlock, b1::BranchId, b2::BranchId)
     return component(G, b1, b2)
 end
 function Base.getindex(G::ContourBlock, which::Symbol)
     return component(G, which)
 end
+Base.:*(A::ContourBlock, B::ContourBlock) = langreth_product(A, B)
 
 function matrix(G::ContourBlock{C,S}) where {C,S}
     K = component(G, :keldysh)
@@ -467,14 +733,12 @@ function matrix(G::ContourBlock{C,S}) where {C,S}
     A = component(G, :advanced)
     Z = zero(R)
     M = promote_type(typeof(K), typeof(R), typeof(A), typeof(Z))
-    return assemble_keldysh_matrix(
-        keldysh_basis(S),
-        PropagatorRole(),
-        convert(M, K),
-        convert(M, R),
-        convert(M, A),
-        convert(M, Z),
-    )
+    k_m, r_m, a_m, z_m = convert(M, K), convert(M, R), convert(M, A), convert(M, Z)
+    if S === Fermion
+        return M[r_m k_m; z_m a_m]
+    else
+        return M[k_m r_m; a_m z_m]
+    end
 end
 
 """
@@ -548,9 +812,9 @@ end
 
 function _infer_contour_dtau(c::KonstantinovPerelContour, m::AbstractMatrix)
     nτ = size(m, 1)
-    nτ > 0 ||
-        throw(ArgumentError("KonstantinovPerelContour matsubara matrix must be non-empty"))
-    return c.β / nτ
+    nτ >= 2 ||
+        throw(ArgumentError("KonstantinovPerelContour matsubara matrix requires nτ >= 2"))
+    return c.β / (nτ - 1)
 end
 _infer_contour_dtau(c::KonstantinovPerelContour, _m) = c.β
 
@@ -586,7 +850,9 @@ end
 
 function Base.show(io::IO, ::MIME"text/plain", G::ContourBlock{C,S}) where {C,S}
     write(io, "ContourBlock{", string(nameof(S)), "} on ", string(G.contour))
-    if G.storage.retarded isa AbstractMatrix
+    if G.storage isa GenericContourStorage
+        write(io, "\n  components: ", string(keys(G.storage.data)))
+    elseif G.storage.retarded isa AbstractMatrix
         write(io, "\n  real-time grid: ", string(size(G.storage.retarded)))
         if G.contour isa KonstantinovPerelContour
             write(io, "\n  Matsubara grid: ", string(size(G.storage.matsubara)))
@@ -638,6 +904,41 @@ function ContourGrid(
     return ContourGrid{KonstantinovPerelContour{B},T}(c, times, taus, h, dtau)
 end
 
+function ContourGrid(
+    c::C; nt::Int, dt::Real, nτ::Int=0, β::B=nothing, t0::Real=zero(dt)
+) where {C<:AbstractContour,B<:Union{Nothing,Real}}
+    nt >= 1 || throw(ArgumentError("nt must be >= 1, got $nt"))
+    dt > 0 || throw(ArgumentError("dt must be positive, got $dt"))
+    T = if B === Nothing
+        float(promote_type(typeof(dt), typeof(t0)))
+    else
+        float(promote_type(B, typeof(dt), typeof(t0)))
+    end
+    h = convert(T, dt)
+    t_start = convert(T, t0)
+    times = T[t_start + (i - 1) * h for i in 1:nt]
+    has_imag = any(b -> is_imaginary(c, b), branches(c))
+    if has_imag
+        nτ >= 2 || throw(ArgumentError("nτ must be >= 2 for closed [0, β] grid, got $nτ"))
+        β_T = if β !== nothing
+            convert(T, β)
+        elseif hasproperty(c, :β)
+            convert(T, getproperty(c, :β))
+        else
+            throw(
+                ArgumentError(
+                    "contour $(typeof(c)) has an imaginary branch; pass `β=...` to ContourGrid",
+                ),
+            )
+        end
+        β_T > zero(T) || throw(ArgumentError("inverse temperature β must be positive"))
+        dtau = β_T / (nτ - 1)
+        taus = T[(i - 1) * dtau for i in 1:nτ]
+        return ContourGrid{C,T}(c, times, taus, h, dtau)
+    end
+    return ContourGrid{C,T}(c, times, T[], h, zero(T))
+end
+
 contour(g::ContourGrid) = g.contour
 
 function _equilibrium_occupation(::Type{Fermion}, β::Real, ε::Real)
@@ -648,16 +949,31 @@ function _equilibrium_occupation(::Type{Boson}, β::Real, ε::Real)
         throw(DomainError(ε, "bosonic equilibrium energy ε - μ must be strictly positive"))
     return inv(exp(β * ε) - one(ε))
 end
+function _equilibrium_occupation(
+    ::Type{K}, β::Real, ε::Real
+) where {K<:Union{Statistics,AbstractFieldKind}}
+    return if kms_statistics(K) isa AntiperiodicKMS
+        _equilibrium_occupation(Fermion, β, ε)
+    else
+        _equilibrium_occupation(Boson, β, ε)
+    end
+end
+
+@inline function _contour_stats_type(
+    ::Type{K}
+) where {K<:Union{Statistics,AbstractFieldKind}}
+    return kms_statistics(K) isa AntiperiodicKMS ? Fermion : Boson
+end
 
 """
     thermal_propagator(grid::ContourGrid, ::Type{S}; energy, μ=0, β=nothing) -> ContourBlock
 
 Construct the exact non-interacting equilibrium two-time Green's function on `grid` for
-statistics `S` (`Boson` or `Fermion`) and single-particle energy `energy` (relative to
-chemical potential `μ`).
+field kind `S` and single-particle energy `energy` (relative to `μ`).
 
-On [`KonstantinovPerelContour`](@ref), satisfies all exact KMS boundary conditions
-(`check_kms_boundary`) to machine precision:
+Accepts `Boson`, `RealBoson`, `Fermion`, `Majorana`, `Ghost`, or any
+[`AbstractFieldKind`](@ref). On [`KonstantinovPerelContour`](@ref), satisfies all exact KMS
+boundary conditions to machine precision:
 - `G^M(τ + β) = ξ G^M(τ)`
 - `G^⌉(t, 0) = G^<(t, t_0)`, `G^⌉(t, β) = ξ G^>(t, t_0)`
 - `G^⌈(0, t) = G^>(t_0, t)`, `G^⌈(β, t) = ξ G^<(t_0, t)`
@@ -668,7 +984,7 @@ function thermal_propagator(
     energy::Real,
     μ::Real=zero(energy),
     β::Real=one(energy),
-) where {T<:Real,S<:Union{Boson,Fermion}}
+) where {T<:Real,S<:Union{Statistics,AbstractFieldKind}}
     β > zero(β) || throw(ArgumentError("inverse temperature β must be positive"))
     R = promote_type(T, typeof(energy), typeof(μ), typeof(β))
     C = Complex{R}
@@ -690,7 +1006,14 @@ function thermal_propagator(
         GL[i, j] = (-im * ξ) * f * phase
         GG[i, j] = (-im) * (one(R) + ξ * f) * phase
     end
-    return ContourBlock(grid.contour, S; retarded=GR, advanced=GA, lesser=GL, greater=GG)
+    return ContourBlock(
+        grid.contour,
+        _contour_stats_type(S);
+        retarded=GR,
+        advanced=GA,
+        lesser=GL,
+        greater=GG,
+    )
 end
 
 function thermal_propagator(
@@ -698,7 +1021,7 @@ function thermal_propagator(
     ::Type{S};
     energy::Real,
     μ::Real=zero(energy),
-) where {B<:Real,T<:Real,S<:Union{Boson,Fermion}}
+) where {B<:Real,T<:Real,S<:Union{Statistics,AbstractFieldKind}}
     R = promote_type(B, T, typeof(energy), typeof(μ))
     C = Complex{R}
     β = convert(R, grid.contour.β)
@@ -745,7 +1068,7 @@ function thermal_propagator(
 
     return ContourBlock(
         grid.contour,
-        S;
+        _contour_stats_type(S);
         retarded=GR,
         advanced=GA,
         lesser=GL,
@@ -756,9 +1079,162 @@ function thermal_propagator(
     )
 end
 
+function thermal_propagator(
+    grid::ContourGrid{KeldyshContour,T},
+    ::Type{RealBoson};
+    energy::Real,
+    μ::Real=zero(energy),
+    β::Real=one(energy),
+) where {T<:Real}
+    β > zero(β) || throw(ArgumentError("inverse temperature β must be positive"))
+    R = promote_type(T, typeof(energy), typeof(μ), typeof(β))
+    C = Complex{R}
+    ω = convert(R, energy) - convert(R, μ)
+    nB = _equilibrium_occupation(Boson, convert(R, β), ω)
+    inv_2ω = inv(2 * ω)
+    nt = length(grid.times)
+    GR = Matrix{C}(undef, nt, nt)
+    GA = Matrix{C}(undef, nt, nt)
+    GL = Matrix{C}(undef, nt, nt)
+    GG = Matrix{C}(undef, nt, nt)
+    @inbounds for j in 1:nt, i in 1:nt
+        dt_ij = grid.times[i] - grid.times[j]
+        em = exp(-im * ω * dt_ij)
+        ep = exp(im * ω * dt_ij)
+        g_l = (-im * inv_2ω) * (nB * em + (one(R) + nB) * ep)
+        g_g = (-im * inv_2ω) * ((one(R) + nB) * em + nB * ep)
+        diff = g_g - g_l
+        θ_fwd = i > j ? one(R) : (i == j ? R(0.5) : zero(R))
+        θ_bwd = j > i ? one(R) : (i == j ? R(0.5) : zero(R))
+        GL[i, j] = g_l
+        GG[i, j] = g_g
+        GR[i, j] = θ_fwd * diff
+        GA[i, j] = -θ_bwd * diff
+    end
+    return ContourBlock(
+        grid.contour, Boson; retarded=GR, advanced=GA, lesser=GL, greater=GG
+    )
+end
+
+function thermal_propagator(
+    grid::ContourGrid{KonstantinovPerelContour{B},T},
+    ::Type{RealBoson};
+    energy::Real,
+    μ::Real=zero(energy),
+) where {B<:Real,T<:Real}
+    R = promote_type(B, T, typeof(energy), typeof(μ))
+    C = Complex{R}
+    β = convert(R, grid.contour.β)
+    ω = convert(R, energy) - convert(R, μ)
+    nB = _equilibrium_occupation(Boson, β, ω)
+    inv_2ω = inv(2 * ω)
+    nt = length(grid.times)
+    nτ = length(grid.taus)
+    t0 = grid.times[1]
+
+    GR = Matrix{C}(undef, nt, nt)
+    GA = Matrix{C}(undef, nt, nt)
+    GL = Matrix{C}(undef, nt, nt)
+    GG = Matrix{C}(undef, nt, nt)
+    @inbounds for j in 1:nt, i in 1:nt
+        dt_ij = grid.times[i] - grid.times[j]
+        em = exp(-im * ω * dt_ij)
+        ep = exp(im * ω * dt_ij)
+        g_l = (-im * inv_2ω) * (nB * em + (one(R) + nB) * ep)
+        g_g = (-im * inv_2ω) * ((one(R) + nB) * em + nB * ep)
+        diff = g_g - g_l
+        θ_fwd = i > j ? one(R) : (i == j ? R(0.5) : zero(R))
+        θ_bwd = j > i ? one(R) : (i == j ? R(0.5) : zero(R))
+        GL[i, j] = g_l
+        GG[i, j] = g_g
+        GR[i, j] = θ_fwd * diff
+        GA[i, j] = -θ_bwd * diff
+    end
+
+    GM = Matrix{C}(undef, nτ, nτ)
+    @inbounds for j in 1:nτ, i in 1:nτ
+        dτ = grid.taus[i] - grid.taus[j]
+        if i >= j
+            GM[i, j] = complex(-inv_2ω * ((one(R) + nB) * exp(-ω * dτ) + nB * exp(ω * dτ)))
+        else
+            GM[i, j] = complex(-inv_2ω * (nB * exp(-ω * dτ) + (one(R) + nB) * exp(ω * dτ)))
+        end
+    end
+
+    Grm = Matrix{C}(undef, nt, nτ)
+    Glm = Matrix{C}(undef, nτ, nt)
+    @inbounds for k in 1:nτ, i in 1:nt
+        t_rel = grid.times[i] - t0
+        τ = grid.taus[k]
+        em_t = exp(-im * ω * t_rel)
+        ep_t = exp(im * ω * t_rel)
+        ep_τ = exp(ω * τ)
+        em_τ = exp(-ω * τ)
+        Grm[i, k] = (-im * inv_2ω) * (nB * em_t * ep_τ + (one(R) + nB) * ep_t * em_τ)
+        Glm[k, i] = (-im * inv_2ω) * ((one(R) + nB) * em_τ * ep_t + nB * ep_τ * em_t)
+    end
+
+    return ContourBlock(
+        grid.contour,
+        Boson;
+        retarded=GR,
+        advanced=GA,
+        lesser=GL,
+        greater=GG,
+        matsubara=GM,
+        right_mixing=Grm,
+        left_mixing=Glm,
+    )
+end
+
+function thermal_propagator(grid::ContourGrid, family::FieldFamily; kwargs...)
+    if is_bosonic(family) && is_self_conjugate(family)
+        return thermal_propagator(grid, RealBoson; kwargs...)
+    end
+    S = kms_statistics(family) isa AntiperiodicKMS ? Fermion : Boson
+    return thermal_propagator(grid, S; kwargs...)
+end
+
 #########################
 #  Gregory Quadrature Langreth Convolution Slice
 #########################
+
+@inline function _gregory_weight_at(i::Int, n::Int, order::Int)::Float64
+    n <= 1 && return 0.0
+    if n == 2 || order <= 1
+        return (i == 1 || i == n) ? 0.5 : 1.0
+    elseif n == 3
+        return i == 2 ? (4 / 3) : (1 / 3)
+    elseif n == 4
+        return (i == 1 || i == 4) ? (3 / 8) : (9 / 8)
+    elseif order == 2
+        if i == 1 || i == n
+            return 5 / 12
+        elseif i == 2 || i == n - 1
+            return 13 / 12
+        else
+            return 1.0
+        end
+    elseif n == 5
+        if i == 1 || i == 5
+            return 3 / 8
+        elseif i == 2 || i == 4
+            return 7 / 6
+        else
+            return 11 / 12
+        end
+    else
+        if i == 1 || i == n
+            return 3 / 8
+        elseif i == 2 || i == n - 1
+            return 7 / 6
+        elseif i == 3 || i == n - 2
+            return 23 / 24
+        else
+            return 1.0
+        end
+    end
+end
 
 """
     _gregory_weights(n::Int, order::Int=3) -> Vector{Float64}
@@ -767,47 +1243,48 @@ Compute Gregory quadrature weights on `n` uniform nodes (`1..n`) with unit spaci
 Exact for polynomials up to degree 3 (`O(h^4)`) when `order >= 3` and `n >= 4`.
 """
 function _gregory_weights(n::Int, order::Int=3)::Vector{Float64}
-    n <= 1 && return zeros(Float64, n)
-    if n == 2 || order <= 1
-        w = ones(Float64, n)
-        w[1] = 0.5
-        w[end] = 0.5
-        return w
-    elseif n == 3
-        return Float64[1 / 3, 4 / 3, 1 / 3]
-    elseif n == 4
-        return Float64[3 / 8, 9 / 8, 9 / 8, 3 / 8]
-    elseif n == 5 || order == 2
-        w = ones(Float64, n)
-        w[1] = 5 / 12
-        w[2] = 13 / 12
-        w[end - 1] = 13 / 12
-        w[end] = 5 / 12
-        return w
-    else
-        w = ones(Float64, n)
-        w[1] = 3 / 8
-        w[2] = 7 / 6
-        w[3] = 23 / 24
-        w[end - 2] = 23 / 24
-        w[end - 1] = 7 / 6
-        w[end] = 3 / 8
-        return w
+    w = Vector{Float64}(undef, n)
+    @inbounds for i in 1:n
+        w[i] = _gregory_weight_at(i, n, order)
     end
+    return w
 end
+
+# One-sided causal limits at equal time t_i = t_i± so θ(0) = 1/2 diagonal storage does not
+# degrade O(h^4) Gregory quadrature to O(h):
+@inline function _retarded_limit(s, i::Int)
+    jump = s.greater[i, i] - s.lesser[i, i]
+    if isapprox(s.retarded[i, i], 0.5 * jump; rtol=1e-12, atol=1e-12) && !iszero(jump)
+        return jump
+    end
+    return s.retarded[i, i]
+end
+
+@inline function _advanced_limit(s, i::Int)
+    jump = s.greater[i, i] - s.lesser[i, i]
+    if isapprox(s.advanced[i, i], -0.5 * jump; rtol=1e-12, atol=1e-12) && !iszero(jump)
+        return -jump
+    end
+    return s.advanced[i, i]
+end
+
+@inline _retarded_val(s, i::Int, j::Int) = i == j ? _retarded_limit(s, i) : s.retarded[i, j]
+@inline _advanced_val(s, i::Int, j::Int) = i == j ? _advanced_limit(s, i) : s.advanced[i, j]
 
 """
     langreth_convolution_slice(A::ContourBlock, B::ContourBlock, grid::ContourGrid, n::Int; order=3, mixing_prefactor=-im)
 
 Evaluate the time slice `C(t_n, t_j)` (`j = 1..n`) of the generalized Langreth contour
-convolution `C = A ∘ B` using Gregory quadrature of order `order` (`O(h^4)` for `order=3`).
+convolution `C = A ∘ B` using Gregory quadrature of order `order` (`O(h^4)` for `order=3`),
+properly handling one-sided causal limits at equal times and the Matsubara discontinuity
+at `τ = τ_k`.
 
 Returns a `NamedTuple` containing:
 - `retarded`: `∫_{t_j}^{t_n} ds A^R(t_n, s) B^R(s, t_j)` for `j = 1..n`
 - `lesser`: `∫_{t_0}^{t_n} ds A^R(t_n, s) B^<(s, t_j) + ∫_{t_0}^{t_j} ds A^<(t_n, s) B^A(s, t_j)`
   plus `(-i) ∫_0^β dτ A^⌉(t_n, τ) B^⌈(τ, t_j)` on `KonstantinovPerelContour`
 - `greater`: analogous greater slice
-- `right_mixing` (on `KonstantinovPerelContour`): `∫_{t_0}^{t_n} ds A^R(t_n, s) B^⌉(s, τ_k) + ∫_0^β dτ A^⌉(t_n, τ) B^M(τ, τ_k)` for `k = 1..nτ`.
+- `right_mixing` & `left_mixing` (on `KonstantinovPerelContour`).
 """
 function langreth_convolution_slice(
     A::ContourBlock{KeldyshContour,S,<:KeldyshStorage{<:AbstractMatrix}},
@@ -821,42 +1298,40 @@ function langreth_convolution_slice(
     sa, sb = A.storage, B.storage
     T = promote_type(eltype(sa.retarded), eltype(sb.retarded), typeof(grid.dt))
     dt = grid.dt
-    w_n = _gregory_weights(n, order)
 
     c_r = zeros(T, n)
     c_l = zeros(T, n)
     c_g = zeros(T, n)
 
     @inbounds for j in 1:n
-        # Retarded integral: ∫_{t_j}^{t_n} ds A^R(t_n, s) B^R(s, t_j)
         len_r = n - j + 1
         if len_r >= 2
-            w_r = _gregory_weights(len_r, order)
             acc_r = zero(T)
             for idx in 1:len_r
                 s = j + idx - 1
-                acc_r += w_r[idx] * sa.retarded[n, s] * sb.retarded[s, j]
+                w = _gregory_weight_at(idx, len_r, order)
+                acc_r += w * _retarded_val(sa, n, s) * _retarded_val(sb, s, j)
             end
             c_r[j] = dt * acc_r
         end
 
-        # Lesser & greater integrals: ∫_{t_0}^{t_n} A^R B^{<,>} + ∫_{t_0}^{t_j} A^{<,>} B^A
         acc_l1 = zero(T)
         acc_g1 = zero(T)
         for s in 1:n
-            w = w_n[s]
-            acc_l1 += w * sa.retarded[n, s] * sb.lesser[s, j]
-            acc_g1 += w * sa.retarded[n, s] * sb.greater[s, j]
+            w = _gregory_weight_at(s, n, order)
+            ar = _retarded_val(sa, n, s)
+            acc_l1 += w * ar * sb.lesser[s, j]
+            acc_g1 += w * ar * sb.greater[s, j]
         end
 
         acc_l2 = zero(T)
         acc_g2 = zero(T)
         if j >= 2
-            w_j = _gregory_weights(j, order)
             for s in 1:j
-                w = w_j[s]
-                acc_l2 += w * sa.lesser[n, s] * sb.advanced[s, j]
-                acc_g2 += w * sa.greater[n, s] * sb.advanced[s, j]
+                w = _gregory_weight_at(s, j, order)
+                ba = _advanced_val(sb, s, j)
+                acc_l2 += w * sa.lesser[n, s] * ba
+                acc_g2 += w * sa.greater[n, s] * ba
             end
         end
         c_l[j] = dt * (acc_l1 + acc_l2)
@@ -881,22 +1356,25 @@ function langreth_convolution_slice(
     dt = grid.dt
     dtau = grid.dtau
     nτ = length(grid.taus)
-    w_n = _gregory_weights(n, order)
-    w_τ = _gregory_weights(nτ, order)
+    ξ = kms_statistics_sign(S)
+
+    jump_B = sb.matsubara[1, 1] - ξ * sb.matsubara[nτ, 1]
+    jump_A = sa.matsubara[1, 1] - ξ * sa.matsubara[nτ, 1]
 
     c_r = zeros(T, n)
     c_l = zeros(T, n)
     c_g = zeros(T, n)
     c_rm = zeros(T, nτ)
+    c_lm = zeros(T, nτ)
 
     @inbounds for j in 1:n
         len_r = n - j + 1
         if len_r >= 2
-            w_r = _gregory_weights(len_r, order)
             acc_r = zero(T)
             for idx in 1:len_r
                 s = j + idx - 1
-                acc_r += w_r[idx] * sa.retarded[n, s] * sb.retarded[s, j]
+                w = _gregory_weight_at(idx, len_r, order)
+                acc_r += w * _retarded_val(sa, n, s) * _retarded_val(sb, s, j)
             end
             c_r[j] = dt * acc_r
         end
@@ -904,25 +1382,27 @@ function langreth_convolution_slice(
         acc_l1 = zero(T)
         acc_g1 = zero(T)
         for s in 1:n
-            w = w_n[s]
-            acc_l1 += w * sa.retarded[n, s] * sb.lesser[s, j]
-            acc_g1 += w * sa.retarded[n, s] * sb.greater[s, j]
+            w = _gregory_weight_at(s, n, order)
+            ar = _retarded_val(sa, n, s)
+            acc_l1 += w * ar * sb.lesser[s, j]
+            acc_g1 += w * ar * sb.greater[s, j]
         end
 
         acc_l2 = zero(T)
         acc_g2 = zero(T)
         if j >= 2
-            w_j = _gregory_weights(j, order)
             for s in 1:j
-                w = w_j[s]
-                acc_l2 += w * sa.lesser[n, s] * sb.advanced[s, j]
-                acc_g2 += w * sa.greater[n, s] * sb.advanced[s, j]
+                w = _gregory_weight_at(s, j, order)
+                ba = _advanced_val(sb, s, j)
+                acc_l2 += w * sa.lesser[n, s] * ba
+                acc_g2 += w * sa.greater[n, s] * ba
             end
         end
 
         acc_mix = zero(T)
         for k in 1:nτ
-            acc_mix += w_τ[k] * sa.right_mixing[n, k] * sb.left_mixing[k, j]
+            w = _gregory_weight_at(k, nτ, order)
+            acc_mix += w * sa.right_mixing[n, k] * sb.left_mixing[k, j]
         end
         mix = mixing_prefactor * dtau * acc_mix
 
@@ -933,14 +1413,87 @@ function langreth_convolution_slice(
     @inbounds for k in 1:nτ
         acc_rt = zero(T)
         for s in 1:n
-            acc_rt += w_n[s] * sa.retarded[n, s] * sb.right_mixing[s, k]
+            w = _gregory_weight_at(s, n, order)
+            acc_rt += w * _retarded_val(sa, n, s) * sb.right_mixing[s, k]
         end
-        acc_m = zero(T)
-        for l in 1:nτ
-            acc_m += w_τ[l] * sa.right_mixing[n, l] * sb.matsubara[l, k]
+        acc_m1 = zero(T)
+        if k >= 2
+            for l in 1:(k - 1)
+                w = _gregory_weight_at(l, k, order)
+                acc_m1 += w * sa.right_mixing[n, l] * sb.matsubara[l, k]
+            end
+            acc_m1 +=
+                _gregory_weight_at(k, k, order) *
+                sa.right_mixing[n, k] *
+                (sb.matsubara[k, k] - jump_B)
         end
-        c_rm[k] = dt * acc_rt + dtau * acc_m
+        acc_m2 = zero(T)
+        len2 = nτ - k + 1
+        if len2 >= 2
+            for idx in 1:len2
+                l = k + idx - 1
+                w = _gregory_weight_at(idx, len2, order)
+                acc_m2 += w * sa.right_mixing[n, l] * sb.matsubara[l, k]
+            end
+        end
+        c_rm[k] = dt * acc_rt + dtau * (acc_m1 + acc_m2)
+
+        acc_lm_rt = zero(T)
+        for s in 1:n
+            w = _gregory_weight_at(s, n, order)
+            acc_lm_rt += w * sa.left_mixing[k, s] * _advanced_val(sb, s, n)
+        end
+        acc_lm1 = zero(T)
+        if k >= 2
+            for l in 1:k
+                w = _gregory_weight_at(l, k, order)
+                acc_lm1 += w * sa.matsubara[k, l] * sb.left_mixing[l, n]
+            end
+        end
+        acc_lm2 = zero(T)
+        if len2 >= 2
+            acc_lm2 +=
+                _gregory_weight_at(1, len2, order) *
+                (sa.matsubara[k, k] - jump_A) *
+                sb.left_mixing[k, n]
+            for idx in 2:len2
+                l = k + idx - 1
+                w = _gregory_weight_at(idx, len2, order)
+                acc_lm2 += w * sa.matsubara[k, l] * sb.left_mixing[l, n]
+            end
+        end
+        c_lm[k] = dt * acc_lm_rt + dtau * (acc_lm1 + acc_lm2)
     end
 
-    return (; retarded=c_r, lesser=c_l, greater=c_g, right_mixing=c_rm)
+    return (; retarded=c_r, lesser=c_l, greater=c_g, right_mixing=c_rm, left_mixing=c_lm)
+end
+
+"""
+    langreth_convolution(A::ContourBlock, B::ContourBlock; dt, dtau=nothing, mixing_prefactor=-im)
+    langreth_convolution(A::ContourBlock, B::ContourBlock, grid::ContourGrid; slice=nothing, order=4, mixing_prefactor=-im)
+
+Compute the generalized Langreth contour convolution ``(A \\circ_{\\mathcal{C}} B)(z, z')``
+for two [`ContourBlock`](@ref) Green's functions.
+
+Supports both [`KeldyshContour`](@ref) and [`KonstantinovPerelContour`](@ref). When
+`slice::Int` is provided with a [`ContourGrid`](@ref), evaluates only the time slice `n`
+using high-order Gregory quadrature (`order` up to 4). Otherwise computes the full contour
+block convolution.
+
+See also [`ContourGrid`](@ref), [`ContourBlock`](@ref), [`restrict_contour`](@ref).
+"""
+function langreth_convolution(
+    A::ContourBlock,
+    B::ContourBlock,
+    grid::ContourGrid;
+    slice::Union{Nothing,Int}=nothing,
+    order::Int=4,
+    mixing_prefactor=-im,
+)
+    if slice === nothing
+        return langreth_convolution(A, B; dt=grid.dt, mixing_prefactor=mixing_prefactor)
+    end
+    return langreth_convolution_slice(
+        A, B, grid, slice; order=order, mixing_prefactor=mixing_prefactor
+    )
 end

@@ -27,19 +27,32 @@ function _solve_conservation_flows(
     leg_sites::Vector{Int},
     n_ext::Int,
     ext_coeffs::Vector{Vector{MomentumCoefficient}},
-)::Tuple{Vector{LinearMomentum},Int}
+)::Tuple{Vector{LinearMomentum},Int,Vector{Int}}
     n_edges = length(edge_endpoints)
     if n_edges == 0
-        return LinearMomentum[], 0
+        return LinearMomentum[], 0, Int[]
     end
+    # Prefer edges with smaller directed (src, dst) multiplicity as pivot columns so parallel
+    # edges (e.g. the two 1->2 lines of a sunset) receive symmetric free loop momenta (q1, q2)
+    # while the unique return edge (2->1) gets the momentum-conserving pivot flow q1 + q2 - k.
+    mult = Dict{Tuple{Int,Int},Int}()
+    for ep in edge_endpoints
+        ep[1] == ep[2] && continue
+        mult[ep] = get(mult, ep, 0) + 1
+    end
+    col_order = sort!(
+        collect(1:n_edges); by=e -> (get(mult, edge_endpoints[e], typemax(Int)), e)
+    )
+
     # Incidence matrix A (n_sites x n_edges): +1 incoming (dst), -1 outgoing (src)
     # Conservation at site s: sum_{dst=s} p_e - sum_{src=s} p_e + sum_{leg at s} p_leg = 0
     # => A * p_edges = -source * p_ext
     A = zeros(MomentumCoefficient, n_sites, n_edges)
-    for (e, (src, dst)) in enumerate(edge_endpoints)
+    for (col, orig_e) in enumerate(col_order)
+        src, dst = edge_endpoints[orig_e]
         src == dst && continue
-        A[dst, e] += 1 // 1
-        A[src, e] -= 1 // 1
+        A[dst, col] += 1 // 1
+        A[src, col] -= 1 // 1
     end
     source = zeros(MomentumCoefficient, n_sites, max(n_ext, 1))
     if n_ext > 0
@@ -52,16 +65,16 @@ function _solve_conservation_flows(
 
     reduced, transformed_source, pivots = _exact_rref_with_source(A, source)
     pivot_set = Set(pivots)
-    free_cols = Int[c for c in 1:n_edges if !(c in pivot_set)]
-    n_loops = length(free_cols)
+    free_cols_ordered = Int[c for c in 1:n_edges if !(c in pivot_set)]
+    n_loops = length(free_cols_ordered)
     nbasis = n_ext + n_loops
 
     flows = Vector{LinearMomentum}(undef, n_edges)
     # Free edges get unit loop momenta
-    for (idx, col) in enumerate(free_cols)
+    for (idx, col) in enumerate(free_cols_ordered)
         coeffs = zeros(MomentumCoefficient, nbasis)
         coeffs[n_ext + idx] = 1 // 1
-        flows[col] = LinearMomentum(coeffs)
+        flows[col_order[col]] = LinearMomentum(coeffs)
     end
     # Pivot edges solved in terms of external + free loop momenta
     for (row, pcol) in enumerate(pivots)
@@ -69,12 +82,90 @@ function _solve_conservation_flows(
         for j in 1:n_ext
             coeffs[j] = transformed_source[row, j]
         end
-        for (idx, fcol) in enumerate(free_cols)
+        for (idx, fcol) in enumerate(free_cols_ordered)
             coeffs[n_ext + idx] = -reduced[row, fcol]
         end
-        flows[pcol] = LinearMomentum(coeffs)
+        flows[col_order[pcol]] = LinearMomentum(coeffs)
     end
-    return flows, n_loops
+    free_orig_cols = Int[col_order[c] for c in free_cols_ordered]
+    return flows, n_loops, free_orig_cols
+end
+
+function _solve_static_frequency_flows(
+    n_sites::Int,
+    edge_endpoints::Vector{Tuple{Int,Int}},
+    is_static::Vector{Bool},
+    spatial_free_cols::Vector{Int},
+    leg_sites::Vector{Int},
+    n_ext::Int,
+    ext_coeffs::Vector{Vector{MomentumCoefficient}},
+    nbasis::Int,
+)::Vector{LinearMomentum}
+    n_edges = length(edge_endpoints)
+    n_edges == 0 && return LinearMomentum[]
+    # Reorder columns so spatial pivot edges come FIRST and spatial free loop edges come LAST.
+    # Then RREF of [A; E_static] keeps the maximum subset of `spatial_free_cols` as free
+    # frequency variables, preserving exact 1-to-1 alignment between spatial loop index l_k
+    # and frequency loop index ω_{l_k}!
+    free_set = Set(spatial_free_cols)
+    col_order = vcat(Int[c for c in 1:n_edges if !(c in free_set)], spatial_free_cols)
+    spatial_loop_idx = Dict{Int,Int}(
+        col => idx for (idx, col) in enumerate(spatial_free_cols)
+    )
+
+    static_cols = Int[k for k in 1:n_edges if is_static[col_order[k]]]
+    n_rows = n_sites + length(static_cols)
+    A = zeros(MomentumCoefficient, n_rows, n_edges)
+    for (k, orig_e) in enumerate(col_order)
+        src, dst = edge_endpoints[orig_e]
+        src == dst && continue
+        A[dst, k] += 1 // 1
+        A[src, k] -= 1 // 1
+    end
+    for (r_off, k) in enumerate(static_cols)
+        A[n_sites + r_off, k] = 1 // 1
+    end
+
+    source = zeros(MomentumCoefficient, n_rows, max(n_ext, 1))
+    if n_ext > 0
+        for (l, s) in enumerate(leg_sites)
+            for j in 1:n_ext
+                source[s, j] -= ext_coeffs[l][j]
+            end
+        end
+    end
+
+    reduced, transformed_source, pivots = _exact_rref_with_source(A, source)
+    pivot_set = Set(pivots)
+    freq_free_ks = Int[k for k in 1:n_edges if !(k in pivot_set)]
+
+    # Assign each surviving free frequency column to its exact spatial loop basis slot
+    freq_free_slots = Vector{Int}(undef, length(freq_free_ks))
+    for (fi, k) in enumerate(freq_free_ks)
+        orig_e = col_order[k]
+        lidx = get(spatial_loop_idx, orig_e, fi)
+        freq_free_slots[fi] = n_ext + lidx
+    end
+
+    flows = Vector{LinearMomentum}(undef, n_edges)
+    for (fi, k) in enumerate(freq_free_ks)
+        orig_e = col_order[k]
+        coeffs = zeros(MomentumCoefficient, nbasis)
+        coeffs[freq_free_slots[fi]] = 1 // 1
+        flows[orig_e] = LinearMomentum(coeffs)
+    end
+    for (row, pk) in enumerate(pivots)
+        orig_e = col_order[pk]
+        coeffs = zeros(MomentumCoefficient, nbasis)
+        for j in 1:n_ext
+            coeffs[j] = transformed_source[row, j]
+        end
+        for (fi, fk) in enumerate(freq_free_ks)
+            coeffs[freq_free_slots[fi]] = -reduced[row, fk]
+        end
+        flows[orig_e] = LinearMomentum(coeffs)
+    end
+    return flows
 end
 
 """
@@ -112,7 +203,7 @@ function route_graph_momenta(g::FeynmanGraph)::MomentumFlowData
     leg_sites = Int[Int(l.site) for l in g.legs]
     edge_endpoints = Tuple{Int,Int}[(Int(e.src_site), Int(e.dst_site)) for e in g.edges]
 
-    spatial_flows, n_loops = _solve_conservation_flows(
+    spatial_flows, n_loops, spatial_free_cols = _solve_conservation_flows(
         n_sites, edge_endpoints, leg_sites, n_ext, ext_coeffs
     )
     nbasis = n_ext + n_loops
@@ -129,7 +220,8 @@ function route_graph_momenta(g::FeynmanGraph)::MomentumFlowData
         ext_momenta[l] = LinearMomentum(coeffs)
     end
 
-    # Check if any edge is static (QuenchedDisorder): solve frequency conservation separately
+    # Check if any edge is static (QuenchedDisorder): solve frequency conservation in the
+    # aligned spatial loop basis so each dynamical loop keeps its own ω_{l_k}!
     has_static = any(e -> e.spec.is_static, g.edges)
     edge_flows = Vector{MomentumEdgeFlow}(undef, n_edges)
     if !has_static
@@ -137,29 +229,21 @@ function route_graph_momenta(g::FeynmanGraph)::MomentumFlowData
             edge_flows[i] = MomentumEdgeFlow(spatial_flows[i], spatial_flows[i], false)
         end
     else
-        # Static edges carry ω = 0; only dynamical edges participate in frequency routing
-        dyn_indices = Int[i for i in 1:n_edges if !g.edges[i].spec.is_static]
-        dyn_endpoints = Tuple{Int,Int}[edge_endpoints[i] for i in dyn_indices]
-        dyn_freq_raw, n_freq_loops = _solve_conservation_flows(
-            n_sites, dyn_endpoints, leg_sites, n_ext, ext_coeffs
+        is_static_vec = Bool[e.spec.is_static for e in g.edges]
+        freq_flows = _solve_static_frequency_flows(
+            n_sites,
+            edge_endpoints,
+            is_static_vec,
+            spatial_free_cols,
+            leg_sites,
+            n_ext,
+            ext_coeffs,
+            nbasis,
         )
-        # Embed dynamical frequency flows into the shared basis dimension
-        zero_mom = LinearMomentum(zeros(MomentumCoefficient, nbasis))
-        dyn_map = Dict{Int,LinearMomentum}()
-        for (k, eidx) in enumerate(dyn_indices)
-            raw = dyn_freq_raw[k]
-            coeffs = zeros(MomentumCoefficient, nbasis)
-            for j in 1:min(length(raw), nbasis)
-                coeffs[j] = raw[j]
-            end
-            dyn_map[eidx] = LinearMomentum(coeffs)
-        end
         for i in 1:n_edges
-            if g.edges[i].spec.is_static
-                edge_flows[i] = MomentumEdgeFlow(spatial_flows[i], zero_mom, true)
-            else
-                edge_flows[i] = MomentumEdgeFlow(spatial_flows[i], dyn_map[i], false)
-            end
+            edge_flows[i] = MomentumEdgeFlow(
+                spatial_flows[i], freq_flows[i], g.edges[i].spec.is_static
+            )
         end
     end
 
@@ -172,22 +256,138 @@ end
 #  Fourier Transform on DiagramExpr
 #########################
 
+function _strip_fs_deriv(fs::FieldSpec)::FieldSpec
+    return FieldSpec(
+        fs.family,
+        fs.orientation,
+        fs.branch,
+        fs.reg,
+        DerivativeMultiIndex(),
+        fs.indexed_derivs,
+    )
+end
+
+function _strip_and_route_derivatives(
+    g::FeynmanGraph
+)::Tuple{FeynmanGraph,MomentumFlowData,WeightExpr}
+    has_deriv =
+        any(e -> !isempty(e.src_field.deriv) || !isempty(e.dst_field.deriv), g.edges) ||
+        any(l -> !isempty(l.field.deriv), g.legs)
+    if !has_deriv
+        return (g, route_graph_momenta(g), one(WeightExpr))
+    end
+
+    raw_legs = ExternalLeg[
+        ExternalLeg(l.leg_id, l.site, _strip_fs_deriv(l.field), l.indices) for l in g.legs
+    ]
+    raw_edges = PropagatorEdge[
+        PropagatorEdge(
+            e.src_site,
+            e.dst_site,
+            _strip_fs_deriv(e.src_field),
+            _strip_fs_deriv(e.dst_field),
+            e.spec,
+            e.edge_id,
+            e.index_spaces,
+        ) for e in g.edges
+    ]
+    stripped_g, site_perm, canon_sgn = _canonicalize_graph_with_perm_signed(
+        Int(g.n_vertices), Int(g.n_sites), raw_legs, raw_edges, g.skeleton
+    )
+    flow = route_graph_momenta(stripped_g)
+
+    poly = canon_sgn == Int8(1) ? _kinematic_identity() : -_kinematic_identity()
+    used_stripped = fill(false, length(stripped_g.edges))
+    for e in g.edges
+        u = UInt16(site_perm[Int(e.src_site)])
+        v = UInt16(site_perm[Int(e.dst_site)])
+        sf0 = _strip_fs_deriv(e.src_field)
+        df0 = _strip_fs_deriv(e.dst_field)
+        # Apply the exact same canonicalization rule used on stripped_g.edges to match the
+        # edge and track whether its orientation flipped relative to e!
+        cand_direct = PropagatorEdge(u, v, sf0, df0, e.spec, UInt16(0), e.index_spaces)
+        cand_canon = _canonicalize_edge_direction(cand_direct)
+        flipped =
+            (cand_canon.src_site != u || cand_canon.dst_site != v) ||
+            (u == v && !isequal(cand_canon.src_field, sf0))
+
+        matched_ei = 0
+        for (ei, se) in enumerate(stripped_g.edges)
+            used_stripped[ei] && continue
+            if se.src_site == cand_canon.src_site &&
+                se.dst_site == cand_canon.dst_site &&
+                isequal(se.src_field, cand_canon.src_field) &&
+                isequal(se.dst_field, cand_canon.dst_field) &&
+                isequal(se.spec, cand_canon.spec)
+                matched_ei = ei
+                used_stripped[ei] = true
+                break
+            end
+        end
+        matched_ei == 0 &&
+            error("internal error aligning derivative edge during fourier_transform")
+        p = flow.edge_flows[matched_ei].spatial
+        # In stripped_g, momentum p flows from cand_canon.src -> cand_canon.dst.
+        # If flipped, e.src_field sits at cand_canon.dst (incoming) and e.dst_field sits at cand_canon.src (outgoing).
+        for axis in e.src_field.deriv
+            poly *= _derivative_factor(p, axis, !flipped)
+        end
+        for axis in e.dst_field.deriv
+            poly *= _derivative_factor(p, axis, flipped)
+        end
+    end
+
+    for l in g.legs
+        isempty(l.field.deriv) && continue
+        li = findfirst(sl -> sl.leg_id == l.leg_id, stripped_g.legs)
+        li === nothing &&
+            error("internal error aligning derivative leg during fourier_transform")
+        p = flow.ext_momenta[li]
+        is_out = l.field.orientation === Orientation.Unbarred
+        for axis in l.field.deriv
+            poly *= _derivative_factor(p, axis, is_out)
+        end
+    end
+
+    pairs = Pair{FactorKey,Coeff}[]
+    for (mono, cr) in poly
+        iszero(cr) && continue
+        fk = FactorKey(EMPTY_CFIELDS, EMPTY_KERNELS, EMPTY_TENSORS, mono)
+        push!(pairs, fk => Coeff(cr))
+    end
+    return (stripped_g, flow, WeightExpr(pairs))
+end
+
+"""
+    fourier_transform(d::DiagramExpr{CoordinateRep, Role}) -> DiagramExpr{MomentumRep, Role}
+    fourier_transform(d::DiagramExpr{MomentumRep, Role}) -> DiagramExpr{MomentumRep, Role}
+
+Transform a coordinate-space [`DiagramExpr`](@ref) to momentum space with exact momentum
+conservation and derivative lowering.
+
+Handles static disorder and bilocal kernels automatically. On a `MomentumRep` diagram,
+returns `d` unchanged.
+
+See also [`wigner_transform`](@ref), [`shift`](@ref).
+"""
 function fourier_transform(
     d::DiagramExpr{CoordinateRep,Role}
 )::DiagramExpr{MomentumRep,Role} where {Role<:AbstractDiagramRole}
     out = Dict{DiagramKey{MomentumRep},WeightExpr}()
     for (k, w) in d.terms
-        flow = route_graph_momenta(k.graph)
-        mk = DiagramKey{MomentumRep}(k.graph, flow)
+        stripped_g, flow, deriv_w = _strip_and_route_derivatives(k.graph)
+        mw = w * deriv_w
+        iszero(mw) && continue
+        mk = DiagramKey{MomentumRep}(stripped_g, flow)
         if haskey(out, mk)
-            merged = out[mk] + w
+            merged = out[mk] + mw
             if iszero(merged)
                 delete!(out, mk)
             else
                 out[mk] = merged
             end
         else
-            out[mk] = w
+            out[mk] = mw
         end
     end
     return DiagramExpr{MomentumRep,Role}(
@@ -241,7 +441,7 @@ function _parse_momentum_shift(
                 ),
             )
             v = only(vs)
-            e = ExactCoefficients.max_exponent(term, v)
+            e = last(ExactCoefficients.order_bounds(term, v))
             e == 1 // 1 || throw(
                 ArgumentError("shift_momentum RHS must be linear in $v, got exponent $e"),
             )
@@ -291,12 +491,62 @@ function _apply_linear_shift(
     return LinearMomentum(out)
 end
 
+function _shift_weight_momenta(
+    w::WeightExpr, target_idx::Int, repl::Vector{MomentumCoefficient}
+)::WeightExpr
+    pairs = Pair{FactorKey,Coeff}[]
+    for (fk, c) in w.terms
+        new_ts = if any(t -> t.species === :MomVec || t.species === :MomDot, fk.tensors)
+            TensorAtom[
+                if (t.species === :MomVec || t.species === :MomDot) &&
+                    length(t.mom1) == length(repl)
+                    m1 = _apply_linear_shift(t.mom1, target_idx, repl)
+                    m2 = if t.species === :MomDot && length(t.mom2) == length(repl)
+                        _apply_linear_shift(t.mom2, target_idx, repl)
+                    else
+                        t.mom2
+                    end
+                    TensorAtom(
+                        t.species,
+                        t.name,
+                        t.indices;
+                        edge_id=t.edge_id,
+                        mom1=m1,
+                        mom2=m2,
+                        symmetry=t.symmetry,
+                    )
+                else
+                    t
+                end for t in fk.tensors
+            ]
+        else
+            fk.tensors
+        end
+        new_mm = if !isempty(fk.mom_monomial)
+            comps = MomentumComponent[
+                if length(mc.momentum) == length(repl)
+                    MomentumComponent(
+                        _apply_linear_shift(mc.momentum, target_idx, repl), mc.axis
+                    )
+                else
+                    mc
+                end for mc in fk.mom_monomial
+            ]
+            MomentumMonomial(comps)
+        else
+            fk.mom_monomial
+        end
+        push!(pairs, FactorKey(fk.cfields, fk.kernels, new_ts, new_mm) => c)
+    end
+    return WeightExpr(pairs)
+end
+
 """
     shift_momentum(d::DiagramExpr{MomentumRep, Role}, rule::Pair)
 
 Apply an exact affine momentum shift (e.g. `shift_momentum(Π, :l1 => Dict(:l1 => 1, :q => -1))`
 or `shift_momentum(Π, l1 => l1 - q)` with `@params l1 q`) across all routed propagator
-edges of `d`, merging any diagrams that become identical after the shift.
+edges, derivative monomials, and momentum tensors of `d`, merging identical diagrams.
 """
 function shift_momentum(
     d::DiagramExpr{MomentumRep,Role}, rule::Pair
@@ -328,16 +578,17 @@ function shift_momentum(
             flow.n_external,
             flow.n_loops,
         )
+        nw = _shift_weight_momenta(w, target_idx, repl)
         nk = DiagramKey{MomentumRep}(k.graph, new_flow)
         if haskey(out, nk)
-            merged = out[nk] + w
+            merged = out[nk] + nw
             if iszero(merged)
                 delete!(out, nk)
             else
                 out[nk] = merged
             end
         else
-            out[nk] = w
+            out[nk] = nw
         end
     end
     return DiagramExpr{MomentumRep,Role}(
@@ -383,7 +634,7 @@ function _canonicalize_single_edge_loop(
     # Canonicalize single edge endpoints and edge_id to 1
     e = g.edges[1]
     canon_edge = PropagatorEdge(
-        UInt16(1), UInt16(1), e.src_field, e.dst_field, e.spec, UInt16(1)
+        UInt16(1), UInt16(1), e.src_field, e.dst_field, e.spec, UInt16(1), e.index_spaces
     )
     # Collapse vertex/edge skeleton to canonical single-loop trace
     canon_graph = FeynmanGraph(
@@ -401,12 +652,12 @@ end
     ward_reduce(d::DiagramExpr{MomentumRep, Role}, q_sym::Union{Symbol,Coeff,Num}=:q)
 
 Apply the exact algebraic Ward-Takahashi identity `q_μ γ^μ = S₀⁻¹(l + q) - S₀⁻¹(l)` to
-momentum-space diagrams containing a momentum vector `MomVec(q_sym, μ)` contracted with a
-matrix vertex inserted between two matrix propagator edges whose momenta differ by `±q_sym`.
+momentum-space matrix-propagator diagrams.
 
-Each matched 2-edge bubble splits into the exact difference of two 1-edge tadpole loops
-(`+S₀(l) - S₀(l + q)`), after which loop-momentum translation invariance (`l -> l - q`)
-cancels identical tadpoles identically (e.g. QED 1-loop `ward_reduce(MomVec(:q, μ) * Π, :q) == 0`).
+Matches an external momentum four-vector `q_μ` contracted with a matrix vertex between two
+matrix propagator edges whose momenta differ by `±q_sym`. Each matched 2-edge bubble splits
+into the difference of two 1-edge tadpoles (`+S₀(l) - S₀(l + q)`), after which loop-momentum
+translation invariance (`l -> l - q`) cancels identical tadpoles identically.
 """
 function ward_reduce(
     d::DiagramExpr{MomentumRep,Role}, q_arg::Union{Symbol,Coeff,Num}=:q
@@ -456,7 +707,9 @@ function ward_reduce(
             continue
         end
 
-        # Check each WeightExpr term for MomVec(q_sym, μ) contracted with a vertex tensor
+        # Require identical propagator family and name; allow Keldysh matrix components
+        # where (G_0^{-1})^R G_0^R = 1, (G_0^{-1})^A G_0^A = 1, and on-shell
+        # (G_0^{-1}) G_0^K = 0 (and similarly G_0^{<,>} on ContourPM).
         e1, e2 = g.edges[1], g.edges[2]
         same_prop_kind =
             isequal(e1.src_field.family, e2.src_field.family) &&
@@ -466,15 +719,33 @@ function ward_reduce(
             out[k] = get(out, k, zero(WeightExpr)) + w
             continue
         end
+        c1, c2 = e1.spec.component, e2.spec.component
+        is_inv1 =
+            c1 === :G || c1 === :R || c1 === :A || c1 === :T || c1 === :Ttilde || c1 === :M
+        is_inv2 =
+            c2 === :G || c2 === :R || c2 === :A || c2 === :T || c2 === :Ttilde || c2 === :M
+        is_onshell1 = c1 === :K || c1 === :lesser || c1 === :greater
+        is_onshell2 = c2 === :K || c2 === :lesser || c2 === :greater
+        # Inv-sign of S_0^{-1} G_0: +1 for R/A/T/M, -1 for Ttilde
+        inv_sgn1 = c1 === :Ttilde ? -1 : 1
+        inv_sgn2 = c2 === :Ttilde ? -1 : 1
+        if !(is_inv1 || is_onshell1) || !(is_inv2 || is_onshell2)
+            out[k] = get(out, k, zero(WeightExpr)) + w
+            continue
+        end
 
         for (fk, c) in w.terms
-            # Find a MomVec matching q_sym (by name or unit external momentum) contracted with a vertex tensor
+            # Match MomVec specifically by momentum symbol or unit vector along q_idx
             mv_pos = findfirst(
                 t ->
                     t.species === :MomVec && (
                         t.name === q_sym ||
                         isequal(t.mom1, q_unit) ||
-                        (length(t.mom1) == 1 && t.mom1[1] == 1 // 1)
+                        (
+                            q_idx <= length(t.mom1) &&
+                            t.mom1[q_idx] == 1 // 1 &&
+                            all(j -> j == q_idx || iszero(t.mom1[j]), 1:length(t.mom1))
+                        )
                     ),
                 fk.tensors,
             )
@@ -485,13 +756,16 @@ function ward_reduce(
             end
             mv = fk.tensors[mv_pos]
             mu_idx = mv.indices[1]
-            # Find a vertex tensor sharing the Lorentz index label of mu_idx
+            # Find a vertex tensor whose Lorentz index genuinely contracts with mu_idx (opposite variance!)
             vt_pos = findfirst(
                 i ->
                     i != mv_pos &&
                     fk.tensors[i].species !== :edge_prop &&
                     any(
-                        idx -> idx.name === mu_idx.name && isequal(idx.space, mu_idx.space),
+                        idx ->
+                            idx.name === mu_idx.name &&
+                            isequal(idx.space, mu_idx.space) &&
+                            can_contract(mu_idx, idx),
                         fk.tensors[i].indices,
                     ),
                 eachindex(fk.tensors),
@@ -511,10 +785,16 @@ function ward_reduce(
             end
             rem_fk = FactorKey(fk.cfields, fk.kernels, rem_tensors, fk.mom_monomial)
 
-            # Ward-Takahashi split:
-            #   q_μ γ^μ = S₀⁻¹(p2) - S₀⁻¹(p1)  (up to sign_q)
-            # => S₀(p1) (q_μ γ^μ) S₀(p2) = sign_q * (S₀(p1) - S₀(p2))
-            for (surv_idx, branch_sign) in ((1, sign_q), (2, -sign_q))
+            # Ward-Takahashi split on Keldysh matrix propagators:
+            #   q_μ γ^μ = sign_q * (S₀⁻¹(p2) - S₀⁻¹(p1))
+            # => S₀(p1) (q_μ γ^μ) S₀(p2) =
+            #      +sign_q * (S₀⁻¹(p2) S₀(p2)) * S₀(p1)  (survives iff e2 is invertible: R/A/T/Ttilde/M)
+            #      -sign_q * (S₀⁻¹(p1) S₀(p1)) * S₀(p2)  (survives iff e1 is invertible: R/A/T/Ttilde/M)
+            # On-shell components (K, lesser, greater) satisfy S₀⁻¹ G^{K,<,>} = 0, so
+            # G^R(p+q) (q_μ γ^μ) G^K(p) + G^K(p+q) (q_μ γ^μ) G^A(p) = G^K(p) - G^K(p+q) -> 0!
+            for (surv_idx, branch_sign, active) in
+                ((1, sign_q * inv_sgn2, is_inv2), (2, -sign_q * inv_sgn1, is_inv1))
+                active || continue
                 surv_edge = g.edges[surv_idx]
                 surv_flow = MomentumFlowData(
                     flow.basis,
@@ -553,3 +833,5 @@ function ward_reduce(
         out, d.is_physical, copy(d.families), d.contour, copy(d.resummed)
     )
 end
+
+shift(d::DiagramExpr{MomentumRep,Role}, pair::Pair) where {Role} = shift_momentum(d, pair)

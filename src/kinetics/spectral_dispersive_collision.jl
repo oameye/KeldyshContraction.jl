@@ -62,7 +62,7 @@ end
 """
 One graph contribution after exact retarded/advanced decomposition.
 
-`carrier` reuses the exact `KineticTerm` routing, topology, field-family, regularisation,
+`carrier` reuses the exact `KineticTerm` routing, topology, field-family, regularization,
 and momentum-polynomial storage. Its line kinds are normalized to `KineticSpectral` so the
 original R/A spelling cannot obstruct duplicate merging. `kinds` records the physical factor
 basis: `CollisionDispersive` for `D=(Gᴿ+Gᴬ)/2` and `CollisionSpectral` for
@@ -136,7 +136,7 @@ end
         line.family,
         line.out_position,
         line.in_position,
-        line.regularisation_shift,
+        line.regularization_shift,
         momentum(line),
         KineticSpectral,
         statistical_weight(line),
@@ -208,7 +208,7 @@ collision expression. Keldysh-derived spectral factors remain spectral and retai
 statistical weight.
 
 This transformation performs no quasiparticle, shell, delta-function, principal-value, or
-occupation approximation. Exact routing, equal-time regularisation shifts, derivative
+occupation approximation. Exact routing, equal-time regularization shifts, derivative
 kinematics, parameter provenance, and the external target family are preserved.
 """
 function spectral_dispersive(

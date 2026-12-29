@@ -1,7 +1,7 @@
 using KeldyshContraction, Test
 using Combinatorics: Combinatorics
 import KeldyshContraction as KC
-using KeldyshContraction: OccupationAtom, OccupationPolynomial
+using KeldyshContraction: OccupationAtom, OccupationPolynomial, FieldFamily, Mixed
 
 @qfields projective_loop_ϕ::Boson
 

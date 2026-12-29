@@ -460,6 +460,61 @@ function _factor_components_string(factors, basis, external, latex::Bool)
     return join(rendered, latex ? "\\," : " ")
 end
 
+function _search_linear_factorization_rec!(
+    start::Int,
+    depth::Int,
+    degree::Int,
+    product::MomentumPolynomial{ComplexRationals},
+    target::MomentumPolynomial{ComplexRationals},
+    candidates::Vector{MomentumComponent},
+    remaining::Dict{Symbol,Int},
+    factors::Vector{MomentumComponent},
+    basis::MomentumBasis,
+    external::MomentumVariable,
+    latex::Bool,
+    best_found::Base.RefValue{Bool},
+    best_scale::Base.RefValue{ComplexRationals},
+    best_text::Base.RefValue{String},
+)
+    if depth > degree
+        valid, scale = _momentum_polynomial_scale(target, product)
+        valid || return nothing
+        text = _factor_components_string(factors, basis, external, latex)
+        if !best_found[] || _display_cost(text) < _display_cost(best_text[])
+            best_found[] = true
+            best_scale[] = scale
+            best_text[] = text
+        end
+        return nothing
+    end
+    for index in start:length(candidates)
+        component = candidates[index]
+        available = get(remaining, component.axis, 0)
+        iszero(available) && continue
+        remaining[component.axis] = available - 1
+        push!(factors, component)
+        _search_linear_factorization_rec!(
+            index,
+            depth + 1,
+            degree,
+            product * _basis_component_polynomial(component, basis),
+            target,
+            candidates,
+            remaining,
+            factors,
+            basis,
+            external,
+            latex,
+            best_found,
+            best_scale,
+            best_text,
+        )
+        pop!(factors)
+        remaining[component.axis] = available
+    end
+    return nothing
+end
+
 function _search_linear_factorization(
     target::MomentumPolynomial{ComplexRationals},
     candidates::Vector{MomentumComponent},
@@ -480,34 +535,22 @@ function _search_linear_factorization(
     best_scale = Ref(zero(ComplexRationals))
     best_text = Ref("")
 
-    function recurse(start::Int, depth::Int, product::MomentumPolynomial{ComplexRationals})
-        if depth > degree
-            valid, scale = _momentum_polynomial_scale(target, product)
-            valid || return nothing
-            text = _factor_components_string(factors, basis, external, latex)
-            if !best_found[] || _display_cost(text) < _display_cost(best_text[])
-                best_found[] = true
-                best_scale[] = scale
-                best_text[] = text
-            end
-            return nothing
-        end
-        for index in start:length(candidates)
-            component = candidates[index]
-            available = get(remaining, component.axis, 0)
-            iszero(available) && continue
-            remaining[component.axis] = available - 1
-            push!(factors, component)
-            recurse(
-                index, depth + 1, product * _basis_component_polynomial(component, basis)
-            )
-            pop!(factors)
-            remaining[component.axis] = available
-        end
-        return nothing
-    end
-
-    recurse(1, 1, identity_poly)
+    _search_linear_factorization_rec!(
+        1,
+        1,
+        degree,
+        identity_poly,
+        target,
+        candidates,
+        remaining,
+        factors,
+        basis,
+        external,
+        latex,
+        best_found,
+        best_scale,
+        best_text,
+    )
     return best_found[], best_scale[], best_text[]
 end
 

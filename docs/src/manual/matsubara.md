@@ -10,50 +10,52 @@ two-point contour functions on the three-branch Konstantinov–Perel contour
 normalizations, generalized Langreth rules, and KMS boundary conditions, see
 [Matsubara–Keldysh contour](@ref matsubara-theory).
 
-## Open contours, contour blocks, and generalized Langreth rules
+## Open contours, contour grids, and generalized Langreth rules
 
 Choose an [`AbstractContour`](@ref): [`KeldyshContour`](@ref) for two-branch real-time
 evolution or [`KonstantinovPerelContour`](@ref) for three-branch real-time plus imaginary-time
-evolution at inverse temperature ``\beta``. Store components in a [`ContourBlock`](@ref),
-inspect its geometry with [`contour`](@ref), and drop initial thermal correlations cleanly with
-[`restrict_contour`](@ref).
+evolution at inverse temperature ``\beta``. Custom contours implement [`BranchId`](@ref),
+[`branches`](@ref), [`branch_sign`](@ref), and [`contour_order`](@ref).
 
-[`langreth_product`](@ref) and [`langreth_convolution`](@ref) dispatch on the contour geometry,
-automatically inferring ``\Delta\tau = \beta / n_\tau`` on [`KonstantinovPerelContour`](@ref).
+Discretize the contour with [`ContourGrid`](@ref), construct exact free thermal Green's
+functions as a [`ContourBlock`](@ref) via [`thermal_propagator`](@ref), drop initial thermal
+correlations cleanly with [`restrict_contour`](@ref), and evaluate fourth-order Gregory
+generalized Langreth convolutions with [`langreth_convolution`](@ref).
 
 ```@example matsubara
 using KeldyshContraction
 using KeldyshContraction:
-    KeldyshContour, KonstantinovPerelContour, ContourBlock, restrict_contour, langreth_convolution
+    KonstantinovPerelContour,
+    thermal_propagator,
+    restrict_contour,
+    langreth_convolution,
+    component
 
-β = 2.0
-nt, nτ = 4, 8
-GR = ComplexF64[i >= j ? -im * exp(-0.1 * (i - j)) : 0.0 for i in 1:nt, j in 1:nt]
-GA = ComplexF64.(GR')
-GL = ComplexF64[0.2im * exp(-0.05 * abs(i - j)) for i in 1:nt, j in 1:nt]
-GG = GL + (GR - GA)
-GM = ComplexF64[-0.5 * exp(-0.2 * abs(i - j)) for i in 1:nτ, j in 1:nτ]
-Grm = ComplexF64[0.3 * exp(-0.1 * (i + j)) for i in 1:nt, j in 1:nτ]
-Glm = ComplexF64[0.3 * exp(-0.1 * (i + j)) for i in 1:nτ, j in 1:nt]
+grid_kp = ContourGrid(KonstantinovPerelContour(2.0); nt=8, dt=0.2, nτ=11)
+G_kp = thermal_propagator(grid_kp, Fermion; energy=1.0)
+C_full = langreth_convolution(G_kp, G_kp, grid_kp)
 
-G_kp = ContourBlock(
-    KonstantinovPerelContour(β), Fermion;
-    retarded=GR, advanced=GA, lesser=GL, greater=GG,
-    matsubara=GM, right_mixing=Grm, left_mixing=Glm,
-)
-C_full = langreth_convolution(G_kp, G_kp; dt=0.25)
-C_asym = langreth_convolution(restrict_contour(G_kp, KeldyshContour()), restrict_contour(G_kp, KeldyshContour()); dt=0.25)
-(C_full, C_asym)
+grid_kel = ContourGrid(KeldyshContour(); nt=8, dt=0.2)
+G_kel = restrict_contour(G_kp, KeldyshContour())
+C_asym = langreth_convolution(G_kel, G_kel, grid_kel)
+size(component(C_full, :lesser)), size(component(C_asym, :lesser))
 ```
 
 ```@docs
-ContourBranch
 AbstractContour
 KeldyshContour
 KonstantinovPerelContour
+BranchId
+BranchKind
+branches
+branch_sign
+contour_order
+is_imaginary
+default_basis
+block_components
+ContourGrid
 ContourBlock
-contour
+thermal_propagator
 restrict_contour
-langreth_product
 langreth_convolution
 ```

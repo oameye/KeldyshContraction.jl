@@ -34,6 +34,151 @@ function KC.background_value(bg::BoseEinsteinDist, _family, p)
     return inv(exp(bg.β * (ε - bg.μ)) - 1)
 end
 
+# Custom spectral models using ONLY exported + public symbols
+struct _ShiftedLorentzian <: AbstractSpectralModel
+    E::Float64
+    Γ::Float64
+    Z::Float64
+end
+function KC.evaluate(m::_ShiftedLorentzian, ω::Real)
+    return evaluate(Lorentzian(m.E, m.Γ, m.Z), ω)
+end
+function KC.evaluate(
+    fw::KC.FiniteWidthFrequencyCollision,
+    m::_ShiftedLorentzian;
+    ω::Union{Nothing,Real}=nothing,
+)
+    return evaluate(fw, Lorentzian(m.E, m.Γ, m.Z); ω=ω)
+end
+function KC.linearize(
+    fw::KC.FiniteWidthFrequencyCollision,
+    m::_ShiftedLorentzian,
+    bg;
+    response=nothing,
+    ω::Union{Nothing,Real}=nothing,
+)
+    return linearize(fw, Lorentzian(m.E, m.Γ, m.Z), bg; response=response, ω=ω)
+end
+
+struct _UnimplementedSpectralModel <: AbstractSpectralModel end
+
+# Custom AbstractFieldKind combining GrassmannExchange + StaticDisorderCausal
+struct _GrassmannDisorderKind <: KC.AbstractFieldKind end
+KC.exchange_statistics(::Type{_GrassmannDisorderKind}) = KC.GrassmannExchange()
+KC.causal_structure(::Type{_GrassmannDisorderKind}) = KC.StaticDisorderCausal()
+KC.kms_statistics(::Type{_GrassmannDisorderKind}) = KC.NoKMS()
+KC.conjugation_structure(::Type{_GrassmannDisorderKind}) = KC.RealConjugation()
+
+# Custom AbstractContourBasis returning Matrix{Coeff}
+struct _ScaledMatrixBasis <: KC.AbstractContourBasis end
+function KC.unbarred_rotation_matrix(
+    _contour, ::_ScaledMatrixBasis, _is_fermion::Bool, _is_real::Bool
+)
+    return KC.Coeff[KC.Coeff(1 // 2) KC.Coeff(1); KC.Coeff(-1 // 2) KC.Coeff(1)]
+end
+function KC.barred_rotation_matrix(
+    _contour, ::_ScaledMatrixBasis, _is_fermion::Bool, _is_real::Bool
+)
+    return KC.Coeff[KC.Coeff(1 // 2) KC.Coeff(1); KC.Coeff(-1 // 2) KC.Coeff(1)]
+end
+
+# Custom AbstractContour (real-time 2-fold and imaginary-time custom contour)
+struct _CustomTwoFoldContour <: KC.AbstractContour end
+function KC.branches(::_CustomTwoFoldContour)
+    return (
+        KC.BranchId(KC.BranchKind.Contour, 1, 1),
+        KC.BranchId(KC.BranchKind.Contour, 1, -1),
+        KC.BranchId(KC.BranchKind.Contour, 2, 1),
+        KC.BranchId(KC.BranchKind.Contour, 2, -1),
+    )
+end
+KC.branch_sign(::_CustomTwoFoldContour, b::KC.BranchId) = Int(b.slot)
+function KC.contour_order(::_CustomTwoFoldContour, a::KC.BranchId, b::KC.BranchId)
+    a.fold == b.fold || return a.fold < b.fold ? -1 : 1
+    a.slot == b.slot && return 0
+    return a.slot > b.slot ? -1 : 1
+end
+KC.is_imaginary(::_CustomTwoFoldContour, ::KC.BranchId) = false
+KC.default_basis(::_CustomTwoFoldContour) = ContourPM()
+KC.block_components(::_CustomTwoFoldContour) = (:G11, :G12, :G21, :G22)
+
+struct _CustomImagContour <: KC.AbstractContour
+    β::Float64
+end
+function KC.branches(::_CustomImagContour)
+    return (Forward, Backward, Matsubara)
+end
+function KC.branch_sign(::_CustomImagContour, b::KC.BranchId)
+    b === Forward && return 1
+    b === Backward && return -1
+    return -im
+end
+function KC.contour_order(::_CustomImagContour, a::KC.BranchId, b::KC.BranchId)
+    rank(x) = x === Forward ? 1 : (x === Backward ? 2 : 3)
+    ra, rb = rank(a), rank(b)
+    return ra == rb ? 0 : (ra < rb ? -1 : 1)
+end
+KC.is_imaginary(::_CustomImagContour, b::KC.BranchId) = (b === Matsubara)
+KC.default_basis(::_CustomImagContour) = SymmetricRAK()
+KC.block_components(::_CustomImagContour) = (:R, :A, :K, :M)
+
+# Custom AbstractIndexSpace with custom metric_kind and index_variance
+struct _CustomMinkowskiSpace <: KC.AbstractIndexSpace
+    d::KC.Coeff
+end
+KC.space_name(::_CustomMinkowskiSpace) = :CustomMink
+KC.space_dim(s::_CustomMinkowskiSpace) = s.d
+KC.metric_kind(::_CustomMinkowskiSpace) = KC.MetricKind.MinkowskiMostlyPlus
+KC.index_variance(::_CustomMinkowskiSpace) = KC.IndexVariance.Lower
+
+# Custom AbstractPropagatorRule using ONLY exported + public symbols
+struct _CustomNormalRule <: KC.AbstractPropagatorRule end
+function KC.can_contract(::_CustomNormalRule, f1::KC.FieldSpec, f2::KC.FieldSpec)::Bool
+    f1.family.stats === f2.family.stats || return false
+    isequal(f1.family, f2.family) || return false
+    return f1.orientation !== f2.orientation
+end
+function KC.propagator_spec(
+    ::_CustomNormalRule,
+    f1::KC.FieldSpec,
+    f2::KC.FieldSpec,
+    _contour::KC.AbstractContour,
+    _basis::KC.AbstractContourBasis;
+    role::KC.LineRole.T=KC.LineRole.Bare,
+)::KC.PropagatorLineSpec
+    s1, s2 = Int(f1.branch.slot), Int(f2.branch.slot)
+    pname = role === KC.LineRole.Full ? :G : :G0
+    if s1 == 2 && s2 == 2
+        return KC.PropagatorLineSpec(
+            pname, role, :K, KC.CausalDirection.NonCausal, false, true, false
+        )
+    elseif s1 == 2 && s2 == 1
+        return KC.PropagatorLineSpec(
+            pname, role, :R, KC.CausalDirection.Forward, false, true, false
+        )
+    elseif s1 == 1 && s2 == 2
+        return KC.PropagatorLineSpec(
+            pname, role, :A, KC.CausalDirection.Backward, false, true, false
+        )
+    else
+        return KC.PropagatorLineSpec(
+            pname, role, :formal, KC.CausalDirection.NonCausal, false, true, false
+        )
+    end
+end
+function KC.edge_index_tensor(
+    ::_CustomNormalRule,
+    _f1::KC.FieldSpec,
+    _f2::KC.FieldSpec,
+    idx1::Vector{KC.SymIndex},
+    idx2::Vector{KC.SymIndex},
+    _edge_id::UInt16,
+)::Vector{KC.TensorAtom}
+    return KC.TensorAtom[
+        KC.TensorAtom(:Delta, :δ, KC.SymIndex[idx1[r], idx2[r]]) for r in eachindex(idx1)
+    ]
+end
+
 @testset "PR 5: Open Kinetic, Spectral, Contour, and Wigner Protocols" begin
     @testset "Open BackgroundStyle trait (Number, Dict, Function, custom struct)" begin
         @params γ
@@ -87,7 +232,7 @@ end
     @testset "Open AbstractSpectralModel & Lorentzian with ω=nothing keyword" begin
         @params g
         @qfields b::Boson
-        Sg = coherent_action((g // 2) * bar(b)^2 * b^2)
+        Sg = keldysh_action(-(g // 2) * bar(b)^2 * b^2)
 
         # Direct finite-width collision kernel from QExpr (also accepts any AbstractSpectralModel subtype)
         fw = collision_kernel(Sg, 2; spectral=Lorentzian)
@@ -164,19 +309,9 @@ end
         @test !occursin("Matrix{", repr(G_kp))
         @test !occursin("Dict{", repr(MIME"text/plain"(), G_kp))
 
-        # Auto-inferred dtau = β / nτ matches explicit MatsubaraKeldyshBlock convolution
+        # Auto-inferred dtau = β / (nτ - 1) matches explicit dtau convolution
         C_kp = langreth_convolution(G_kp, G_kp; dt=dt)
-        ref_blk = KC.MatsubaraKeldyshBlock(
-            Fermion;
-            retarded=GR,
-            advanced=GA,
-            lesser=GL,
-            greater=GG,
-            matsubara=GM,
-            right_mixing=Grm,
-            left_mixing=Glm,
-        )
-        C_ref = langreth_convolution(ref_blk, ref_blk; dt=dt, dtau=β / nτ)
+        C_ref = langreth_convolution(G_kp, G_kp; dt=dt, dtau=β / (nτ - 1))
         @test isapprox(
             KC.component(C_kp, :lesser), KC.component(C_ref, :lesser); atol=1e-12
         )
@@ -215,7 +350,7 @@ end
         C_kel = langreth_convolution(G_kel, G_kel; dt=dt)
         # Difference in lesser component is purely the vertical Matsubara memory integral
         diff_mem = KC.component(C_kp, :lesser) - KC.component(C_kel, :lesser)
-        expected_mem = (-im) * (β / nτ) * (Grm * Glm)
+        expected_mem = (-im) * (β / (nτ - 1)) * (Grm * Glm)
         @test isapprox(diff_mem, expected_mem; atol=1e-12)
     end
 
@@ -256,5 +391,108 @@ end
             M + Σ_re, Σ_re, (-im * F0) * (-2 * imag(GR_jet)), (-im * F0) * Γ, real(GR_jet)
         )
         @test abs(lhs) < 1e-14
+    end
+
+    @testset "Open Protocol Extension Regression Tests (Exported + Public Symbols Only)" begin
+        # 1. Callable Lorentzian (2-arg & 3-arg) in evaluate/linearize + custom AbstractSpectralModel
+        @params g
+        @qfields b::Boson
+        Sg = keldysh_action(-(g // 2) * bar(b)^2 * b^2)
+        fw = collision_kernel(Sg, 2; spectral=Lorentzian)
+        lor_const = Lorentzian(1.0, 0.25)
+        lor_fn2 = Lorentzian(_line -> 1.0, _line -> 0.25)
+        lor_fn3 = Lorentzian(_line -> 1.0, _line -> 0.25, _line -> 1.0)
+        @test evaluate(fw, lor_fn2) == evaluate(fw, lor_const)
+        @test evaluate(fw, lor_fn3) == evaluate(fw, lor_const)
+        @test evaluate(fw, lor_fn2; ω=1.1) == evaluate(fw, lor_const; ω=1.1)
+        @test evaluate(fw, lor_fn3; ω=1.1) == evaluate(fw, lor_const; ω=1.1)
+        @test linearize(fw, lor_fn2, 0.5) == linearize(fw, lor_const, 0.5)
+        @test linearize(fw, lor_fn3, 0.5; ω=1.1) == linearize(fw, lor_const, 0.5; ω=1.1)
+
+        # Custom AbstractSpectralModel delegation & unimplemented guard
+        custom_spec = _ShiftedLorentzian(1.0, 0.25, 1.0)
+        @test isapprox(evaluate(custom_spec, 1.0), evaluate(lor_const, 1.0); atol=1e-14)
+        @test evaluate(fw, custom_spec) == evaluate(fw, lor_const)
+        @test linearize(fw, custom_spec, 0.5) == linearize(fw, lor_const, 0.5)
+        @test_throws ArgumentError evaluate(fw, _UnimplementedSpectralModel())
+        @test_throws ArgumentError linearize(fw, _UnimplementedSpectralModel(), 0.5)
+
+        # 2. Custom AbstractFieldKind preserving GrassmannExchange + StaticDisorderCausal
+        @qfields ξ::_GrassmannDisorderKind
+        @test KC.exchange_statistics(ξ) === KC.GrassmannExchange()
+        @test KC.causal_structure(ξ) === KC.StaticDisorderCausal()
+        @test KC.kms_statistics(ξ) === KC.NoKMS()
+        @test KC.conjugation_structure(ξ) === KC.RealConjugation()
+        @test bar(ξ) == ξ
+
+        # 3. Custom AbstractContourBasis returning Matrix{Coeff}
+        bn_custom = KC.basis_normalization(KeldyshContour(), _ScaledMatrixBasis())
+        @test bn_custom isa KC.BasisNormalization
+        @test bn_custom == KC.basis_normalization(KeldyshContour(), AsymmetricRAK())
+        S_custom = keldysh_action(-(g // 2) * bar(b)^2 * b^2; basis=_ScaledMatrixBasis())
+        @test S_custom == keldysh_action(-(g // 2) * bar(b)^2 * b^2; basis=AsymmetricRAK())
+        @test change_basis(S_custom, SymmetricRAK()) == Sg
+        @test change_basis(Sg, _ScaledMatrixBasis()) == S_custom
+
+        # 4. Custom AbstractContour with ContourGrid and ContourBlock
+        c2 = _CustomTwoFoldContour()
+        grid_c2 = ContourGrid(c2; nt=4, dt=0.2)
+        @test length(grid_c2.times) == 4
+        @test isempty(grid_c2.taus)
+        M4 = zeros(ComplexF64, 4, 4)
+        M4_ones = ones(ComplexF64, 4, 4)
+        blk_c2 = ContourBlock(c2, Boson; G11=M4, G12=M4_ones, G21=M4, G22=M4)
+        @test KC.component(blk_c2, :G12) == M4_ones
+        @test KC.component(blk_c2, :G11) == M4
+
+        ci = _CustomImagContour(2.0)
+        grid_ci = ContourGrid(ci; nt=4, dt=0.1, nτ=5)
+        @test length(grid_ci.times) == 4
+        @test length(grid_ci.taus) == 5
+        @test isapprox(grid_ci.taus[end], 2.0; atol=1e-14)
+
+        # 5. Custom AbstractIndexSpace with custom metric_kind/index_variance + contract_tensors(::TensorAtom)
+        @dims d_c
+        sp_c = _CustomMinkowskiSpace(d_c)
+        @indices μ_c ν_c::sp_c
+        @test KC.space_name(sp_c) === :CustomMink
+        @test KC.space_dim(sp_c) == d_c
+        @test KC.metric_kind(sp_c) === KC.MetricKind.MinkowskiMostlyPlus
+        @test KC.index_variance(sp_c) === KC.IndexVariance.Lower
+        @test μ_c.variance === KC.IndexVariance.Lower
+        @test contract_tensors(KC.Metric(KC.up(μ_c), KC.down(μ_c)), [μ_c]) ==
+            KC.TensorExpr(d_c)
+        delta_atom = KC.TensorAtom(:Delta, :δ, KC.SymIndex[KC.up(μ_c), KC.down(μ_c)])
+        @test contract_tensors(delta_atom) == KC.TensorExpr(d_c)
+
+        # 6. Custom AbstractPropagatorRule with twopi_action (+ anomalous=true guard)
+        Γ_custom = twopi_action(Sg, 1, _CustomNormalRule())
+        @test !isempty(Γ_custom)
+        @test Γ_custom == twopi_action(Sg, 1)
+        @test_throws ArgumentError twopi_action(Sg, 1, _CustomNormalRule(); anomalous=true)
+        @test_throws ArgumentError twopi_action(
+            Sg, 1; propagators=_CustomNormalRule(), anomalous=true
+        )
+    end
+
+    @testset "check_kms_boundary keyword form for RealBoson, Majorana, Ghost" begin
+        grid_kp = ContourGrid(KonstantinovPerelContour(1.5); nt=5, dt=0.1, nτ=9)
+        for (kind, energy) in ((RealBoson, 1.1), (Majorana, 0.8), (KC.Ghost, 1.3))
+            G_k = KC.thermal_propagator(grid_kp, kind; energy=energy)
+            @test KC.check_kms_boundary(
+                kind;
+                gm_tau=G_k[:matsubara][3, end],
+                gm_tau_plus_beta=G_k[:matsubara][3, 1],
+                g_rm_0=G_k[:right_mixing][:, 1],
+                g_lesser_t0=G_k[:lesser][:, 1],
+                g_rm_beta=G_k[:right_mixing][:, end],
+                g_greater_t0=G_k[:greater][:, 1],
+                g_lm_0=G_k[:left_mixing][1, :],
+                g_greater_t0_left=G_k[:greater][1, :],
+                g_lm_beta=G_k[:left_mixing][end, :],
+                g_lesser_t0_left=G_k[:lesser][1, :],
+                atol=1e-12,
+            )
+        end
     end
 end

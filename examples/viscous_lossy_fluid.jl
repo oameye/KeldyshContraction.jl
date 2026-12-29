@@ -15,8 +15,6 @@
 # optical theorem, and ``t^{3/8}`` hydrodynamic scaling.
 
 using KeldyshContraction
-import KeldyshContraction as KC
-using KeldyshContraction: AsymmetricRAK
 
 # ## Hubbard–Stratonovich Keldysh action (SM Sec. I.1)
 #
@@ -29,7 +27,7 @@ using KeldyshContraction: AsymmetricRAK
 # To resum repeated pair scatterings and losses nonperturbatively, decouple the quartic
 # contact interaction in the pairing channel with an auxiliary charge-2 field ``\chi``.
 # Declaring `ψ::Boson(charge=1)` and `χ::Boson(charge=2)` enforces exact ``U(1)`` charge
-# conservation automatically, and passing `basis=AsymmetricRAK()` to `coherent_action`
+# conservation automatically, and passing `basis=AsymmetricRAK()` to `keldysh_action`
 # applies the asymmetric Keldysh rotation of SM Eq. (9),
 # ``O^{\mathrm{cl}} = (O^+ + O^-)/2`` and ``O^{\mathrm{q}} = O^+ - O^-``, without hand
 # expansion:
@@ -38,7 +36,7 @@ using KeldyshContraction: AsymmetricRAK
 @params h g γ
 
 H_hs = im * h * (ψ^2 * bar(χ) + adjoint(ψ^2 * bar(χ)))
-S_hs = coherent_action(H_hs; basis=AsymmetricRAK())
+S_hs = keldysh_action(-H_hs; basis=AsymmetricRAK())
 
 # ## Leading-order 2PI self-energies (SM Sec. I.2)
 #
@@ -52,13 +50,13 @@ S_hs = coherent_action(H_hs; basis=AsymmetricRAK())
 # projecting onto the physical Keldysh manifold yields the matter self-energy
 # ``\Sigma_\psi`` (SM Eq. (18) of [Mikheev2026](@cite)):
 
-Σ_ψ = self_energy(Γ2, ψ)
+Σ_ψ = self_energy(Γ2, G(ψ))
 Σ_ψ
 
 # Differentiating the same functional ``\Gamma_2[G, D]`` with respect to the pair propagator
 # ``D`` yields the pair-bubble self-energy ``\Omega_\chi``:
 
-Ω_χ = self_energy(Γ2, χ)
+Ω_χ = self_energy(Γ2, G(χ))
 Ω_χ
 
 # Counting the surviving physical Keldysh diagrams confirms all 7 components of
@@ -81,8 +79,8 @@ S_hs = coherent_action(H_hs; basis=AsymmetricRAK())
 # Trotter-regulated two-body loss action `Sγ` directly from the Hamiltonian and Lindblad
 # jump operator ``L = \psi^2``:
 
-Sg = coherent_action((g // 2) * bar(ψ)^2 * ψ^2)
-Sγ = lindblad_action(ψ^2, γ)
+Sg = keldysh_action(-(g // 2) * bar(ψ)^2 * ψ^2)
+Sγ = lindblad_action(ψ^2 => γ)
 
 # At first order in ``\gamma``, `lindblad_action`'s automatic Trotter regularization cancels
 # the vacuum tadpole and `collision_kernel` gives the leading Markovian two-body loss rate
@@ -99,10 +97,10 @@ Cg2
 
 # Now examine second order in pure two-body loss (``\gamma^2``, with ``g = 0``). Expanding
 # a Markovian Lindblad vertex to second order produces equal-time causal pinch blockers
-# alongside the regular energy-conserving shell branch. Passing `resolved_only=true`
-# extracts the finite regular shell branch explicitly:
+# alongside the regular energy-conserving shell branch. Passing `pinch=:regular` extracts
+# the finite regular shell branch explicitly:
 
-Cγ2_reg = collision_kernel(Sγ, 2; resolved_only=true)
+Cγ2_reg = collision_kernel(Sγ, 2; pinch=:regular)
 Cγ2_reg
 
 # Comparing the dilute (``n \ll 1``) quadratic terms of `Cg2` and `Cγ2_reg` reveals the two

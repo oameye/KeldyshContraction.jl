@@ -21,10 +21,18 @@ Custom distribution types opt in by implementing two methods:
 """
 abstract type BackgroundStyle end
 
-"""Trait tag for backgrounds evaluated directly on an `OccupationAtom` (`background_value(bg, atom)`)."""
+"""
+    PointwiseBackground()
+
+Trait tag for backgrounds evaluated directly on an `OccupationAtom` via `background_value(bg, atom)`.
+"""
 struct PointwiseBackground <: BackgroundStyle end
 
-"""Trait tag for momentum-dependent backgrounds (`background_value(bg, family, p)`)."""
+"""
+    MomentumBackground()
+
+Trait tag for momentum-dependent backgrounds queried via `background_value(bg, family, p)`.
+"""
 struct MomentumBackground <: BackgroundStyle end
 
 """
@@ -52,6 +60,8 @@ function _dict_family_lookup(bg::AbstractDict, fam::FieldFamily)
             field_statistics(fam),
             is_self_conjugate(fam),
             Int(field_charge(fam)),
+            fam.kind,
+            fam.traits,
         )
         haskey(bg, pure) && return bg[pure]
     else
@@ -82,22 +92,45 @@ function background_value(bg::MomentumOccupationBackground, family, p)
     return occupation_background_value(bg, family, p)
 end
 
-# AD-safe element type inference for custom BackgroundStyle structs (zero Float64 casts!)
-_background_eltype(::Type{T}) where {T<:Number} = T
-_background_eltype(::Type{<:AbstractDict{K,V}}) where {K,V<:Number} = V
-_background_eltype(::Type{<:PointwiseOccupationBackground{V}}) where {V} = V
-_background_eltype(::Type{<:MomentumOccupationBackground{V}}) where {V} = V
-function _background_eltype(::Type{T}) where {T}
-    ft = fieldtypes(T)
-    acc = Union{}
-    for f in ft
-        if f <: Number
-            acc = acc === Union{} ? f : promote_type(acc, f)
-        end
-    end
+# AD-safe compile-time element type inference for custom BackgroundStyle structs (zero Float64 casts!)
+@inline _field_num_eltype(::Type{T}) where {T<:Number} = T
+@inline function _field_num_eltype(::Type{A}) where {A<:AbstractArray}
+    return eltype(A) <: Number ? eltype(A) : Union{}
+end
+@inline _field_num_eltype(::Type) = Union{}
+
+@inline _promote_nonbottom(::Type{Union{}}, ::Type{Union{}}) = Union{}
+@inline _promote_nonbottom(::Type{Union{}}, ::Type{B}) where {B} = B
+@inline _promote_nonbottom(::Type{A}, ::Type{Union{}}) where {A} = A
+@inline _promote_nonbottom(::Type{A}, ::Type{B}) where {A,B} = promote_type(A, B)
+
+@inline _fold_field_eltypes(::Type, ::Val{0}) = Union{}
+@inline function _fold_field_eltypes(::Type{T}, ::Val{I}) where {T,I}
+    return _promote_nonbottom(
+        _field_num_eltype(fieldtype(T, I)), _fold_field_eltypes(T, Val(I - 1))
+    )
+end
+
+@inline _background_eltype(::Type{T}) where {T<:Number} = T
+@inline _background_eltype(::Type{<:AbstractDict{K,V}}) where {K,V<:Number} = V
+@inline _background_eltype(::Type{<:PointwiseOccupationBackground{V}}) where {V} = V
+@inline _background_eltype(::Type{<:MomentumOccupationBackground{V}}) where {V} = V
+@inline function _background_eltype(::Type{T}) where {T}
+    isconcretetype(T) || return Float64
+    acc = _fold_field_eltypes(T, Val(fieldcount(T)))
     return acc === Union{} ? Float64 : acc
 end
-_background_eltype(bg) = _background_eltype(typeof(bg))
+@inline _background_eltype(bg) = _background_eltype(typeof(bg))
+
+@inline _momenta_eltype(::Type{T}) where {T<:Number} = T
+@inline function _momenta_eltype(::Type{A}) where {A<:AbstractArray}
+    return eltype(A) <: Number ? eltype(A) : Union{}
+end
+@inline function _momenta_eltype(::Type{T}) where {T<:Tuple}
+    isconcretetype(T) || return Union{}
+    return _fold_field_eltypes(T, Val(fieldcount(T)))
+end
+@inline _momenta_eltype(::Type) = Union{}
 
 function _pointwise_bg_adapter(bg::PointwiseOccupationBackground)
     return bg
@@ -109,7 +142,7 @@ function _pointwise_bg_adapter(bg::AbstractDict{K,V}) where {K,V<:Number}
     return OccupationBackground(atom -> background_value(bg, atom), V)
 end
 function _pointwise_bg_adapter(bg)
-    V = _background_eltype(bg)
+    V = _background_eltype(typeof(bg))
     return OccupationBackground(atom -> convert(V, background_value(bg, atom)), V)
 end
 
@@ -117,7 +150,7 @@ function _momentum_bg_adapter(bg::MomentumOccupationBackground)
     return bg
 end
 function _momentum_bg_adapter(bg)
-    V = _background_eltype(bg)
+    V = _background_eltype(typeof(bg))
     return OccupationBackground(
         (family, p) -> convert(V, background_value(bg, family, p)), V, Val(:momentum)
     )
@@ -126,20 +159,14 @@ end
 function _evaluate_occupation_poly_by_style(
     ::PointwiseBackground, poly::OccupationPolynomial{C}, bg
 ) where {C<:Number}
-    isempty(poly) && return zero(promote_type(C, _background_eltype(bg)))
-    first_val = true
-    acc = zero(promote_type(C, _background_eltype(bg)))
+    T = promote_type(C, _background_eltype(typeof(bg)))
+    acc = zero(T)
     for (monomial, coefficient) in poly
-        term = coefficient
+        term = convert(T, coefficient)
         for atom in monomial
-            term = term * background_value(bg, atom)
+            term = term * convert(T, background_value(bg, atom))
         end
-        if first_val
-            acc = term
-            first_val = false
-        else
-            acc = acc + term
-        end
+        acc = acc + term
     end
     return acc
 end
@@ -156,21 +183,18 @@ end
 function _evaluate_occupation_poly_by_style(
     ::MomentumBackground, poly::OccupationPolynomial{C}, bg, basis_momenta
 ) where {C<:Number}
-    isempty(poly) && return zero(promote_type(C, _background_eltype(bg)))
-    first_val = true
-    acc = zero(promote_type(C, _background_eltype(bg)))
+    V = _promote_nonbottom(
+        _background_eltype(typeof(bg)), _momenta_eltype(typeof(basis_momenta))
+    )
+    T = promote_type(C, V)
+    acc = zero(T)
     for (monomial, coefficient) in poly
-        term = coefficient
+        term = convert(T, coefficient)
         for atom in monomial
             p = evaluate_linear_momentum(atom.momentum, basis_momenta)
-            term = term * background_value(bg, atom.family, p)
+            term = term * convert(T, background_value(bg, atom.family, p))
         end
-        if first_val
-            acc = term
-            first_val = false
-        else
-            acc = acc + term
-        end
+        acc = acc + term
     end
     return acc
 end
@@ -287,24 +311,10 @@ function _project_galerkin_pairs(
     return project(kernel_or_response, labels, labels, closure_fn, functional_fn, V, V)
 end
 
-function project(
-    kernel::BackgroundLinearizedCollisionKernel,
-    modes::Tuple{Vararg{Pair}};
-    value_type::Type{V}=Float64,
-) where {V<:Number}
-    return _project_galerkin_pairs(kernel, modes, V)
-end
-
-function project(
-    response::FiniteWidthLinearization,
-    modes::Tuple{Vararg{Pair}};
-    value_type::Type{V}=Float64,
-) where {V<:Number}
-    return _project_galerkin_pairs(response, modes, V)
-end
-
-# Note: `project(::LinearizedCollisionIntegrandKernel, ::Tuple{Vararg{Pair}}; quadrature=...)`
-# is defined in `src/kinetics/cas_kinetics.jl`.
+# Note: `project(..., ::Tuple{Vararg{Pair}}; ..., value_type::Type{V}=Float64)` wrappers
+# live in `src/algebra/dynamic_bridges.jl` because keyword `Type` arguments arrive as
+# `DataType` in DispatchDoctor's NamedTuple kwarg check. `_project_galerkin_pairs` and
+# `_project_with_grid` remain strictly checked inside `@stable`.
 
 ############################################################
 # 2. Open AbstractSpectralModel & Lorentzian
@@ -358,7 +368,9 @@ function Lorentzian(energy::Real, width::Real, weight::Real=1)
     return Lorentzian{T,T,T}(T(energy), T(width), T(weight))
 end
 
-Lorentzian(energy, width) = Lorentzian(energy, width, 1)
+function Lorentzian(energy::E, width::G, weight::Z=1) where {E,G,Z}
+    return Lorentzian{E,G,Z}(energy, width, weight)
+end
 
 function Base.isequal(a::Lorentzian, b::Lorentzian)::Bool
     return isequal(a.energy, b.energy) &&
@@ -417,11 +429,13 @@ function _to_lorentzian_spectral_model(
     )
 end
 function _to_lorentzian_spectral_model(m::Lorentzian, fw::FiniteWidthFrequencyCollision)
-    # Probe first line if available to preserve AD Dual / BigFloat element types
-    probe = _lorentzian_line_data(m, first(keys(fw.terms)))
-    return LorentzianSpectralModel(
-        line -> _lorentzian_line_data(m, line), fw, typeof(probe.energy)
-    )
+    return LorentzianSpectralModel(line -> _lorentzian_line_data(m, line), fw)
+end
+
+function LorentzianSpectralModel(
+    m::Lorentzian, fw::FiniteWidthFrequencyCollision{C,S}
+) where {C<:Number,S<:Statistics}
+    return _to_lorentzian_spectral_model(m, fw)
 end
 
 function evaluate(m::Lorentzian{<:Real,<:Real,<:Real}, ω::Real)
@@ -433,6 +447,7 @@ end
 function evaluate(m::Lorentzian, line, ω::Real)
     return lorentzian_spectral_value(_lorentzian_line_data(m, line), ω)
 end
+evaluate(model::AbstractSpectralModel, _line, ω::Real) = evaluate(model, ω)
 
 function _evaluate_fw_lorentzian(
     fw::FiniteWidthFrequencyCollision, model::Lorentzian, ::Nothing
@@ -451,6 +466,25 @@ function evaluate(
     fw::FiniteWidthFrequencyCollision, model::Lorentzian; ω::Union{Nothing,Real}=nothing
 )
     return _evaluate_fw_lorentzian(fw, model, ω)
+end
+
+function evaluate(
+    ::FiniteWidthFrequencyCollision,
+    model::AbstractSpectralModel;
+    ω::Union{Nothing,Real}=nothing,
+)
+    if model isa Quasiparticle
+        throw(
+            ArgumentError(
+                "Quasiparticle() is a zero-width spectral model; use `collision_kernel(S, order)` for strict quasiparticle kinetics or pass a finite-width model such as `Lorentzian(E, Γ)`",
+            ),
+        )
+    end
+    return throw(
+        ArgumentError(
+            "no finite-width collision evaluator defined for spectral model $(typeof(model)); implement `KeldyshContraction.evaluate(fw::FiniteWidthFrequencyCollision, m::$(typeof(model)); ω=nothing)` (for example by delegating to `evaluate(fw, Lorentzian(...); ω=ω)`)",
+        ),
+    )
 end
 
 function _linearize_fw_lorentzian_by_style(
@@ -524,43 +558,21 @@ function linearize(
     )
 end
 
-# Extend `collision_kernel(S::QExpr, order; spectral=...)` cleanly with zero type instability
-function _collision_kernel_from_qexpr(
-    S::QExpr, O::Int, target, resolved_only::Bool, ::Nothing
+function linearize(
+    ::FiniteWidthFrequencyCollision,
+    model::AbstractSpectralModel,
+    _bg;
+    response=nothing,
+    ω::Union{Nothing,Real}=nothing,
 )
-    G = _lower_to_coordinate_propagator(S, O; target)
-    GF = fourier_transform(G)
-    ΣF = SelfEnergy(GF)
-    ΣW = wigner_transform(ΣF; gradient_order=Val(0))
-    KΣ = kinetic_expression(ΣW)
-    I = off_shell_collision(KΣ)
-    SD = spectral_dispersive(I)
-    R = reduce_frequencies(SD)
-    if resolved_only
-        occ = reduce_occupations(R)
-        q = quotient_momenta(occ)
-        return collision_kernel(q)
-    end
-    return collision_kernel(R)
-end
-
-function _collision_kernel_from_qexpr(
-    S::QExpr, O::Int, target, resolved_only::Bool, ::Type{<:AbstractSpectralModel}
-)
-    resolved_only && throw(
+    return throw(
         ArgumentError(
-            "resolved_only=true is only supported for quasiparticle collision_kernel (spectral=nothing)",
+            "no finite-width collision linearizer defined for spectral model $(typeof(model)); implement `KeldyshContraction.linearize(fw::FiniteWidthFrequencyCollision, m::$(typeof(model)), bg; response=nothing, ω=nothing)`",
         ),
     )
-    G = _lower_to_coordinate_propagator(S, O; target)
-    GF = fourier_transform(G)
-    ΣF = SelfEnergy(GF)
-    ΣW = wigner_transform(ΣF; gradient_order=Val(0))
-    KΣ = kinetic_expression(ΣW)
-    I = off_shell_collision(KΣ)
-    SD = spectral_dispersive(I)
-    return finite_width_frequency_collision(SD)
 end
 
-# Note: ContourBlock (with contour-specific KeldyshStorage/KPStorage/OTOCStorage) is in
+# Note: `collision_kernel(S::QExpr, order; ...)` is defined directly on `DiagramExpr` in
+# `src/kinetics/cas_kinetics.jl`.
+# ContourBlock (with contour-specific KeldyshStorage/KPStorage) is in
 # `src/contours/contour_core.jl`, and scalar/matrix WignerJet is in `src/kinetics/wigner_jet.jl`.

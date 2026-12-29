@@ -1,147 +1,119 @@
 using BenchmarkTools
 using KeldyshContraction
 using KeldyshContraction:
-    field_families,
-    target_family,
-    ParameterMonomial,
-    parameter_monomial,
-    parameters,
-    FourierDiagram,
-    FourierDiagrams,
-    FourierDressedPropagator,
-    FourierSelfEnergy,
-    WignerDiagram,
-    WignerDiagrams,
-    WignerDressedPropagator,
-    WignerSelfEnergy,
-    HomogeneousWignerContext,
-    gradient_order,
-    external_wigner_momentum,
-    wigner_context,
-    KineticLineKind,
-    KineticRetarded,
-    KineticAdvanced,
-    KineticSpectral,
-    StatisticalWeight,
-    NoStatisticalWeight,
-    DistributionWeight,
-    KineticLine,
-    KineticMonomial,
-    KineticTerm,
-    KineticExpression,
-    KineticSelfEnergy,
-    kinetic_expression,
-    off_shell_collision,
-    spectral_dispersive,
-    reduce_frequencies,
-    reduce_occupations,
-    quotient_momenta,
-    kinetic_lines,
-    kinetic_line_kind,
-    statistical_weight,
-    regularisation_shift,
-    retarded_minus_advanced,
-    spectral_self_energy,
-    statistical_occupation_coefficients,
-    statistical_from_occupation,
-    OffShellCollisionExpression,
-    collision_offset,
-    collision_distribution_coefficient,
-    SpectralDispersiveKind,
-    CollisionDispersive,
-    CollisionSpectral,
-    SpectralDispersiveTerm,
-    SpectralDispersiveExpression,
-    SpectralDispersiveCollision,
-    spectral_dispersive_kinds,
-    DispersionAtom,
-    EnergyForm,
-    energy_terms,
-    energy_basis_size,
-    EnergyShell,
-    energy_shell,
-    PrincipalValueSupport,
-    principal_value_support,
-    FrequencySupport,
-    FullRankFrequencyReduction,
-    loop_frequency_count,
-    spectral_frequency_rank,
-    full_rank_frequency_reduction,
-    loop_frequency_basis_indices,
-    loop_frequency_energies,
-    spectral_pivot_lines,
-    frequency_support,
-    frequency_factor,
-    ExceptionalFrequencyKind,
-    FrequencyUnresolved,
-    FrequencyKramersKronigZero,
-    FrequencyTrotterRequired,
-    ExceptionalFrequencyClassification,
-    classify_exceptional_frequency,
-    exceptional_frequency_kind,
-    exceptional_frequency_term,
-    exceptional_frequency_witness_lines,
-    exceptional_frequency_loop_basis_index,
-    StatisticalAtom,
-    StatisticalMonomial,
-    StatisticalPolynomial,
-    statistical_family,
-    OccupationAtom,
-    OccupationMonomial,
-    OccupationPolynomial,
-    occupation_family,
-    occupation_statistics_sign,
-    occupation_collision_factor,
-    occupation_substitute,
-    occupation_collision_polynomial,
-    ReducedCollisionSector,
-    ReducedFrequencyCollision,
-    reduced_regular_terms,
-    reduced_blocked_terms,
-    reduced_trotter_terms,
-    OccupationReducedExpression,
-    occupation_reduced_terms,
-    LoopMomentumTransform,
-    loop_transform_matrix,
-    external_momentum_index,
-    loop_permutation_transform,
-    transform_loop_momenta,
-    CollisionKernelSector,
-    LoopQuotientedExpression,
-    loop_quotient_terms,
-    collision_kernel_terms
+    KonstantinovPerelContour,
+    MomentumGrid,
+    Orthogonal,
+    expand_skeleton,
+    langreth_convolution,
+    moyal_star,
+    thermal_propagator
 
 const SUITE = BenchmarkGroup()
 
-include("two_body_loss.jl")
-include("two_body_scattering.jl")
-include("canonicalize.jl")
-include("irreducible.jl")
-include("fermionic_lagrangian_sum.jl")
-include("fermionic_pwave_loss.jl")
-include("derivative_fields.jl")
-include("momentum_routing.jl")
-include("wigner.jl")
-include("spectral_statistical.jl")
-include("off_shell_collision.jl")
-include("exceptional_frequency_classification.jl")
-include("causal_frequency_integration.jl")
-include("collision_reduction.jl")
+# 1. Bosonic contact interaction: 1- & 2-loop self-energy, Fourier routing, collision kernel
+let
+    @qfields ψ::Boson
+    @params g::Real γ::Real
+    S_scat = keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2)
+    S_loss = lindblad_action(ψ * ψ, γ)
+    Σ2_coord = self_energy(S_scat, 2; representation=:coordinate)
+    Σ2_mom = fourier_transform(Σ2_coord)
+    C2 = collision_kernel(Σ2_mom)
 
-benchmark_two_body_loss!(SUITE)
-benchmark_two_body_scattering!(SUITE)
-benchmark_canonicalize!(SUITE)
-benchmark_irreducible!(SUITE)
-benchmark_fermionic_lagrangian_sum!(SUITE)
-benchmark_fermionic_pwave_loss!(SUITE)
-benchmark_derivative_fields!(SUITE)
-benchmark_momentum_routing!(SUITE)
-benchmark_wigner!(SUITE)
-benchmark_spectral_statistical!(SUITE)
-benchmark_off_shell_collision!(SUITE)
-benchmark_exceptional_frequency_classification!(SUITE)
-benchmark_causal_frequency_integration!(SUITE)
-benchmark_collision_reduction!(SUITE)
+    SUITE["boson"]["self_energy_O1"] = @benchmarkable self_energy($S_scat, 1)
+    SUITE["boson"]["self_energy_O2"] = @benchmarkable self_energy($S_scat, 2)
+    SUITE["boson"]["fourier_transform_O2"] = @benchmarkable fourier_transform($Σ2_coord)
+    SUITE["boson"]["collision_kernel_O2"] = @benchmarkable collision_kernel($Σ2_mom)
+    SUITE["boson"]["two_body_loss_O1"] = @benchmarkable collision_kernel($S_loss, 1)
+
+    # Compiled numerical hot loops
+    G_fn = (R=p -> inv(p + 0.3im), A=p -> inv(p - 0.3im), K=p -> -0.6im / (p^2 + 0.09))
+    plan2 = compile(Σ2_mom; G=G_fn, component=:R)
+    u2 = [0.2, -0.1]
+    p2 = (q=0.5, g=1.0)
+    SUITE["compile"]["plan_O2_R"] = @benchmarkable $plan2($u2, $p2)
+
+    kgrid = MomentumGrid(collect(range(-2.0, 2.0; length=11)))
+    rhs! = compile(C2; grid=kgrid, dispersion=p -> 0.5 * p^2, params=(g=0.5,), width=0.25)
+    u_occ = [exp(-0.5 * p[1]^2) for p in kgrid.points]
+    du_occ = similar(u_occ)
+    SUITE["compile"]["boltzmann_rhs_N11"] = @benchmarkable $rhs!(
+        $du_occ, $u_occ, (g=0.5,), 0.0
+    )
+end
+
+# 2. Real phi^4 & O(N) scaling + 2PI + order-3 expand_skeleton
+let
+    @qfields ϕ::RealBoson
+    @params λ::Real
+    S_phi4 = keldysh_action(-(λ / 24) * ϕ^4)
+    Σ_skel_13 = self_energy(S_phi4, 1:3; skeleton=true)
+    SUITE["phi4"]["self_energy_O3"] = @benchmarkable self_energy($S_phi4, 3)
+    SUITE["phi4"]["twopi_action_O3"] = @benchmarkable twopi_action($S_phi4, 3)
+    SUITE["phi4"]["expand_skeleton_O3"] = @benchmarkable expand_skeleton(
+        $Σ_skel_13; max_order=3
+    )
+
+    @dims N
+    @indices a b::Orthogonal(N)
+    S_ON = keldysh_action(-(λ / 24) * ϕ[a] * ϕ[a] * ϕ[b] * ϕ[b])
+    Σ2_ON = self_energy(S_ON, 2; skeleton=true)
+    SUITE["phi4"]["ON_contract_tensors_O2"] = @benchmarkable contract_tensors($Σ2_ON)
+end
+
+# 3. Fermionic Hubbard: 2-loop sunset, 2PI, and single-sector Pauli-blocked collision kernel
+let
+    @qfields cu::Fermion cd::Fermion
+    @params U::Real
+    S_hub = keldysh_action(-U * bar(cu) * cu * bar(cd) * cd)
+    Σ2_h = self_energy(S_hub, 2; target=cu)
+    SUITE["hubbard"]["self_energy_O2"] = @benchmarkable self_energy($S_hub, 2; target=$cu)
+    SUITE["hubbard"]["twopi_action_O2"] = @benchmarkable twopi_action($S_hub, 2)
+    SUITE["hubbard"]["collision_kernel_O2"] = @benchmarkable collision_kernel($Σ2_h)
+end
+
+# 4. Two-time Konstantinov-Perel contour Langreth convolution & compiled second-Born self-energy
+let
+    @qfields ψ::Boson
+    @params g::Real
+    S_b = keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2)
+    Σ_12 = self_energy(S_b, 1:2)
+    grid_kp = ContourGrid(KonstantinovPerelContour(1.5); nt=16, dt=0.1, nτ=17)
+    G_b = thermal_propagator(grid_kp, Boson; energy=1.0)
+    fn_kp = compile(Σ_12, grid_kp; params=(g=0.5,))
+    out0 = fn_kp(G_b)
+    hf_buf = similar(out0.hf)
+    corr_buf = deepcopy(out0.corr)
+
+    SUITE["contour"]["langreth_slice_KP16"] = @benchmarkable langreth_convolution(
+        $G_b, $G_b, $grid_kp; slice=16
+    )
+    SUITE["contour"]["compile_second_born_KP16_inplace"] = @benchmarkable $fn_kp(
+        $hf_buf, $corr_buf, $G_b
+    )
+end
+
+# 5. WignerJet order-2 Moyal star product
+let
+    j1 = WignerJet(
+        1.2 + 0.3im,
+        (0.4, -0.2),
+        (0.1, 0.5),
+        [0.2 0.1; 0.1 -0.3],
+        [0.05 0.0; 0.0 0.05],
+        [0.1 0.0; 0.0 0.2],
+    )
+    j2 = WignerJet(
+        0.8 - 0.1im,
+        (-0.3, 0.2),
+        (0.2, -0.4),
+        [0.1 0.0; 0.0 0.1],
+        [0.0 0.02; 0.02 0.0],
+        [0.3 0.1; 0.1 0.2],
+    )
+    SUITE["wigner"]["moyal_star_O2_2D"] = @benchmarkable moyal_star($j1, $j2; order=Val(2))
+end
 
 BenchmarkTools.tune!(SUITE)
 results = BenchmarkTools.run(SUITE; verbose=true)

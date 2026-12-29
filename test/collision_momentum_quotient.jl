@@ -1,5 +1,5 @@
 using KeldyshContraction, Test
-using KeldyshContraction: quotient_momenta
+using KeldyshContraction: quotient_momenta, FieldFamily, Mixed
 import KeldyshContraction as KC
 
 @qfields quotient_test_ϕ::Boson

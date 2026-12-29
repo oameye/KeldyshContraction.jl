@@ -6,14 +6,14 @@
 #  AbstractIndexSpace
 #########################
 
-"""Index variance tag (`SelfDual`, `Lower`, `Upper`)."""
+# Index variance tag (SelfDual, Lower, Upper).
 @enumx IndexVariance::UInt8 begin
     SelfDual = 0
     Lower = 1
     Upper = 2
 end
 
-"""Metric signature / structure carried by an [`IndexSpace`](@ref)."""
+# Metric signature / structure carried by an IndexSpace.
 @enumx MetricKind::UInt8 begin
     None = 0
     Euclidean = 1
@@ -33,9 +33,10 @@ abstract type AbstractIndexSpace end
 """
     IndexSpace(name, dim; dual_name=name, metric=MetricKind.Euclidean, casimir=0, dynkin=0, default_var=IndexVariance.SelfDual)
 
-Concrete non-parametric index space carrying exact [`DimPoly`](@ref) dimension, metric
-kind, quadratic Casimir `C_R`, Dynkin index `T_R`, dual representation name, and default
-index variance.
+Concrete index space with exact symbolic dimension, metric kind, and default variance.
+
+Stores exact `ExactCoefficients.Coeff` dimension, quadratic Casimir `C_R`, Dynkin index
+`T_R`, dual representation name, and default [`IndexVariance`](@ref).
 """
 struct IndexSpace <: AbstractIndexSpace
     name::Symbol
@@ -62,10 +63,38 @@ function IndexSpace(
     return IndexSpace(name, dual_name, d, metric, c, t, default_var)
 end
 
+"""
+    space_name(s::AbstractIndexSpace) -> Symbol
+
+Return the canonical symbolic name identifying index space `s`.
+"""
 space_name(s::IndexSpace)::Symbol = s.name
+"""
+    space_dim(s::AbstractIndexSpace) -> DimPoly
+
+Return the symbolic or integer dimension of index space `s`.
+"""
 space_dim(s::IndexSpace)::DimPoly = s.dim
+"""
+    metric_kind(s::AbstractIndexSpace) -> MetricKind.T
+
+Return the metric signature carried by index space `s` (defaults to `MetricKind.Euclidean`).
+"""
+metric_kind(s::IndexSpace)::MetricKind.T = s.metric
+metric_kind(::AbstractIndexSpace)::MetricKind.T = MetricKind.Euclidean
+"""
+    index_variance(s::AbstractIndexSpace) -> IndexVariance.T
+
+Return the default index variance carried by index space `s` (defaults to `IndexVariance.SelfDual`).
+"""
+index_variance(s::IndexSpace)::IndexVariance.T = s.default_var
+index_variance(::AbstractIndexSpace)::IndexVariance.T = IndexVariance.SelfDual
 as_index_space(s::IndexSpace)::IndexSpace = s
-as_index_space(s::AbstractIndexSpace)::IndexSpace = IndexSpace(space_name(s), space_dim(s))
+function as_index_space(s::AbstractIndexSpace)::IndexSpace
+    return IndexSpace(
+        space_name(s), space_dim(s); metric=metric_kind(s), default_var=index_variance(s)
+    )
+end
 function as_index_space(d::DimPoly)::IndexSpace
     vars = dim_variables(d)
     name = length(vars) == 1 ? only(vars) : Symbol(string(d))
@@ -73,7 +102,11 @@ function as_index_space(d::DimPoly)::IndexSpace
 end
 as_index_space(n::Integer)::IndexSpace = IndexSpace(Symbol(:d, Int(n)), DimPoly(n))
 
-"""Standard `O(N)` / `SO(N)` self-dual orthogonal fundamental space of dimension `N`."""
+"""
+    Orthogonal(N)
+
+Construct the `O(N)` / `SO(N)` self-dual orthogonal fundamental index space of dimension `N`.
+"""
 function Orthogonal(N)
     d = N isa DimPoly ? N : DimPoly(N)
     return IndexSpace(
@@ -87,7 +120,11 @@ function Orthogonal(N)
     )
 end
 
-"""Standard `SU(N)` fundamental space of dimension `N` (`C_F = (N^2 - 1)/(2N)`, `T_F = 1/2`)."""
+"""
+    FundamentalSpace(N)
+
+Construct the `SU(N)` fundamental index space of dimension `N` (`C_F = (N^2 - 1)/(2N)`, `T_F = 1/2`).
+"""
 function FundamentalSpace(N)
     d = N isa DimPoly ? N : DimPoly(N)
     cf = (d^2 - 1) / (2 * d)
@@ -105,7 +142,11 @@ end
 """Alias for [`FundamentalSpace`](@ref) representing the fundamental `U(N)` / `SU(N)` space."""
 Unitary(N) = FundamentalSpace(N)
 
-"""Standard `SU(N)` adjoint space of dimension `N^2 - 1` (`C_A = N`, `T_A = N`)."""
+"""
+    AdjointSpace(N)
+
+Construct the `SU(N)` adjoint index space of dimension `N^2 - 1` (`C_A = N`, `T_A = N`).
+"""
 function AdjointSpace(N)
     d = N isa DimPoly ? N : DimPoly(N)
     return IndexSpace(
@@ -119,7 +160,11 @@ function AdjointSpace(N)
     )
 end
 
-"""Lorentz vector index space of dimension `d` (default `4`, mostly-minus Minkowski metric)."""
+"""
+    LorentzSpace(d=4; metric=MetricKind.MinkowskiMostlyMinus)
+
+Construct a Lorentz vector index space of dimension `d` with the specified metric signature.
+"""
 function LorentzSpace(d=4; metric::MetricKind.T=MetricKind.MinkowskiMostlyMinus)
     dp = d isa DimPoly ? d : DimPoly(d)
     return IndexSpace(
@@ -133,7 +178,11 @@ function LorentzSpace(d=4; metric::MetricKind.T=MetricKind.MinkowskiMostlyMinus)
     )
 end
 
-"""Dirac spinor index space of dimension `ds` (default `4`)."""
+"""
+    SpinorSpace(ds=4)
+
+Construct a Dirac spinor index space of dimension `ds`.
+"""
 function SpinorSpace(ds=4)
     dp = ds isa DimPoly ? ds : DimPoly(ds)
     return IndexSpace(
@@ -204,9 +253,10 @@ const EXTERNAL_COPY_ID = typemax(UInt16)
 """
     SymIndex(name::Symbol, space::IndexSpace, variance::IndexVariance.T=space.default_var, copy_id::UInt16=UInt16(0))
 
-Symbolic internal or Lorentz index living in `space`. Dummy indices receive vertex-copy IDs
-`copy_id = UInt16(v)` during contraction without string allocations; external legs use
-`copy_id = typemax(UInt16)`.
+Symbolic internal or Lorentz index living in `space`.
+
+Dummy indices receive vertex-copy IDs `copy_id = UInt16(v)` during contraction without
+string allocations; external legs use `copy_id = typemax(UInt16)`.
 """
 struct SymIndex
     name::Symbol
@@ -304,12 +354,20 @@ end
     @indices (a, b) in space
     @indices a in space
 
-Declare symbolic internal or Lorentz indices belonging to `space` (an `AbstractIndexSpace`
-or `DimPoly`). Multiple groups can be declared in a single call, e.g.
-`@indices (a, b) in N σ in SpinSpace()`.
+Declare symbolic internal or Lorentz indices belonging to `space` (an
+[`AbstractIndexSpace`](@ref) or symbolic dimension).
+
+Multiple groups can be declared in one call or inside a `begin ... end` block, e.g.
+`@indices (a, b) in N σ in FundamentalSpace(2)`.
 """
 macro indices(args...)
     isempty(args) && throw(ArgumentError("@indices expects at least one index declaration"))
+    raw = if length(args) == 1 && args[1] isa Expr && args[1].head === :block
+        filter(x -> !(x isa LineNumberNode), args[1].args)
+    else
+        collect(Any, args)
+    end
+    isempty(raw) && throw(ArgumentError("@indices expects at least one index declaration"))
     defs = Expr[]
     all_syms = Symbol[]
     pending = Symbol[]
@@ -330,7 +388,7 @@ macro indices(args...)
         return nothing
     end
 
-    for arg in args
+    for arg in raw
         if arg isa Symbol
             push!(pending, arg)
         elseif arg isa Expr && arg.head === :(::) && length(arg.args) == 2
@@ -442,10 +500,12 @@ end
 """
     TensorAtom
 
-Concrete 0-parameter storage node for any built-in or external [`AbstractTensor`](@ref)
-inside `WeightExpr`, `TensorExpr`, `QExpr`, and `DiagramExpr`. Preserves the exact open
-`species::Symbol` (no enum erasure!) so external packages can hook into `contract_tensors`
-with zero modifications to core.
+Concrete storage node for any built-in or custom tensor inside [`TensorExpr`](@ref),
+[`QExpr`](@ref), and [`DiagramExpr`](@ref).
+
+Covers `Delta`, `Metric`, `Epsilon`, `Pauli`, `SUNGenerator`, and custom
+[`AbstractTensorRule`](@ref) tensors while preserving the open `species::Symbol` so external
+packages can hook into [`contract_tensors`](@ref).
 """
 struct TensorAtom
     species::Symbol
@@ -538,7 +598,11 @@ end
 #  Built-in AbstractTensors
 #########################
 
-"""Symmetric Kronecker delta `δ(a, b)` on a single `IndexSpace`."""
+"""
+    Delta(a::SymIndex, b::SymIndex)
+
+Symmetric Kronecker delta `δ(a, b)` on a single [`IndexSpace`](@ref).
+"""
 struct Delta <: AbstractTensor
     first::SymIndex
     second::SymIndex
@@ -567,7 +631,11 @@ Base.:(==)(a::Delta, b::Delta) = isequal(a, b)
 Base.hash(d::Delta, h::UInt) = hash(Delta, hash(d.second, hash(d.first, h)))
 Base.show(io::IO, d::Delta) = show(io, to_tensor_atom(d))
 
-"""Symmetric metric tensor `η(μ, ν)` on a metric `IndexSpace` (raises/lowers indices)."""
+"""
+    Metric(a::SymIndex, b::SymIndex)
+
+Symmetric metric tensor `η(μ, ν)` on a metric [`IndexSpace`](@ref) that raises and lowers indices.
+"""
 struct Metric <: AbstractTensor
     first::SymIndex
     second::SymIndex
@@ -601,7 +669,11 @@ Base.:(==)(a::Metric, b::Metric) = isequal(a, b)
 Base.hash(m::Metric, h::UInt) = hash(Metric, hash(m.second, hash(m.first, h)))
 Base.show(io::IO, m::Metric) = show(io, to_tensor_atom(m))
 
-"""Three-index totally antisymmetric tensor `ϵ(a, b, c)`."""
+"""
+    Epsilon(a::SymIndex, b::SymIndex, c::SymIndex)
+
+Three-index totally antisymmetric Levi-Civita tensor `ϵ(a, b, c)`.
+"""
 struct Epsilon <: AbstractTensor
     first::SymIndex
     second::SymIndex
@@ -637,7 +709,11 @@ function Base.hash(e::Epsilon, h::UInt)
 end
 Base.show(io::IO, e::Epsilon) = show(io, to_tensor_atom(e))
 
-"""Spin-1/2 Pauli matrix `σ(μ, α, β)`."""
+"""
+    Pauli(axis::SymIndex, row::SymIndex, col::SymIndex)
+
+Spin-1/2 Pauli matrix `σ(μ, α, β)` mapping a 3-dimensional axis index to two 2-dimensional spin indices.
+"""
 struct Pauli <: AbstractTensor
     axis::SymIndex
     row::SymIndex
@@ -674,7 +750,11 @@ Base.:(==)(a::Pauli, b::Pauli) = isequal(a, b)
 Base.hash(p::Pauli, h::UInt) = hash(Pauli, hash(p.col, hash(p.row, hash(p.axis, h))))
 Base.show(io::IO, p::Pauli) = show(io, to_tensor_atom(p))
 
-"""`SU(N)` fundamental generator `T(A, i, j)` normalized by `Tr(T^A T^B) = (1/2) δ^{AB}`."""
+"""
+    SUNGenerator(gen::SymIndex, row::SymIndex, col::SymIndex)
+
+Fundamental `SU(N)` generator `T(A, i, j)` normalized by `Tr(T^A T^B) = (1/2) δ^{AB}`.
+"""
 struct SUNGenerator <: AbstractTensor
     gen::SymIndex
     row::SymIndex
@@ -753,7 +833,7 @@ Base.:(==)(a::MomDot, b::MomDot) = isequal(a, b)
 Base.hash(m::MomDot, h::UInt) = hash(MomDot, hash(m.mom2, hash(m.mom1, h)))
 Base.show(io::IO, m::MomDot) = show(io, to_tensor_atom(m))
 
-"""Convert any [`AbstractTensor`](@ref) into a concrete [`TensorAtom`](@ref) preserving its species."""
+"""Convert any built-in or custom tensor into a concrete [`TensorAtom`](@ref) preserving its species."""
 function to_tensor_atom(t::AbstractTensor)::TensorAtom
     return TensorAtom(tensor_species(t), tensor_name(t), tensor_indices(t))
 end
@@ -936,7 +1016,12 @@ function _normalize_tensor_expr_terms(
     return out
 end
 
-"""Exact linear combination of products of `TensorAtom`s with `DimPoly` coefficients."""
+"""
+    TensorExpr
+
+Exact linear combination of products of [`TensorAtom`](@ref)s with `ExactCoefficients.Coeff`
+coefficients.
+"""
 struct TensorExpr
     terms::Vector{Pair{Vector{TensorAtom},DimPoly}}
 
@@ -1014,7 +1099,11 @@ Base.:*(t::AbstractTensor, c::Union{Number,DimPoly}) = c * t
 #  Open 3-Hook Contraction Engine
 #########################
 
-"""Local, thread-safe contraction state passed to tensor contraction rules (zero global state)."""
+"""
+    ContractionContext(contracted::Set{SymIndex})
+
+Local, thread-safe contraction state passed to [`apply_tensor_rule!`](@ref) with zero global state.
+"""
 mutable struct ContractionContext
     fresh_id::Int
     contracted::Set{SymIndex}
@@ -1022,6 +1111,11 @@ end
 
 ContractionContext(contracted::Set{SymIndex}) = ContractionContext(0, contracted)
 
+"""
+    fresh_index!(ctx::ContractionContext, space::IndexSpace) -> SymIndex
+
+Allocate a fresh dummy [`SymIndex`](@ref) in `space` and register it as contracted in `ctx`.
+"""
 function fresh_index!(ctx::ContractionContext, space::IndexSpace)::SymIndex
     ctx.fresh_id += 1
     idx = SymIndex(Symbol(:_i, ctx.fresh_id), space, space.default_var, UInt16(0))
@@ -1029,7 +1123,12 @@ function fresh_index!(ctx::ContractionContext, space::IndexSpace)::SymIndex
     return idx
 end
 
-"""Abstract supertype for compile-time-unrolled tensor contraction rules."""
+"""
+    AbstractTensorRule
+
+Open abstract supertype for compile-time-unrolled tensor contraction rules passed to
+[`contract_tensors`](@ref). Custom subtypes implement [`apply_tensor_rule!`](@ref).
+"""
 abstract type AbstractTensorRule end
 
 struct DeltaRule <: AbstractTensorRule end
@@ -1041,6 +1140,11 @@ struct PauliSpinRule <: AbstractTensorRule end
 struct EpsilonRule <: AbstractTensorRule end
 struct CustomHookRule <: AbstractTensorRule end
 
+"""
+    DEFAULT_TENSOR_RULES
+
+Default tuple of built-in [`AbstractTensorRule`](@ref) instances applied by [`contract_tensors`](@ref).
+"""
 const DEFAULT_TENSOR_RULES = (
     DeltaRule(),
     MetricRule(),
@@ -1208,8 +1312,8 @@ function apply_tensor_rule!(
         a = atoms[i]
         a.species === :Metric || continue
         i1, i2 = a.indices[1], a.indices[2]
-        # η^μ_μ = d
-        if same_index_label(i1, i2)
+        # η^μ_μ = d (only when index variances can contract!)
+        if same_index_label(i1, i2) && can_contract(i1, i2)
             rem = TensorAtom[atoms[j] for j in eachindex(atoms) if j != i]
             if _is_contracted_label(i1, contracted) &&
                 !_sym_index_occurs_elsewhere(i1, atoms, i)
@@ -1662,16 +1766,17 @@ end
 end
 
 """
-    contract_tensors(expr::TensorExpr[, contracted]; rules=DEFAULT_TENSOR_RULES)
+    contract_tensors(expr[, contracted]; rules=DEFAULT_TENSOR_RULES)
 
-Contract internal and Lorentz indices in `expr` via compile-time-unrolled rules (`Delta`,
-`Metric`, `MomVec`/`MomDot`, `Pauli`, `SUNGenerator`, `Epsilon`) plus open custom hooks
-(`contract_custom_atom`, `contract_custom_pair`, `contract_custom_cluster`). When
-`contracted` is omitted, repeated indices within each monomial are summed automatically
-(Einstein convention).
+Contract internal and Lorentz indices in a [`TensorExpr`](@ref), [`AbstractTensor`](@ref),
+[`TensorAtom`](@ref), or [`QExpr`](@ref) using `rules`.
+
+Applies built-in `Delta`, `Metric`, momentum-vector, `Pauli`, `SUNGenerator`, and `Epsilon`
+rules alongside any custom [`AbstractTensorRule`](@ref) subtypes. When `contracted` is
+omitted, repeated indices within each monomial are summed automatically (Einstein convention).
 """
 function contract_tensors(
-    t::AbstractTensor,
+    t::Union{AbstractTensor,TensorAtom},
     contracted_in::Union{Nothing,AbstractVector{SymIndex},Set{SymIndex}}=nothing;
     rules::Tuple{Vararg{AbstractTensorRule}}=DEFAULT_TENSOR_RULES,
 )::TensorExpr

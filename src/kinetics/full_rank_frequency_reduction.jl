@@ -265,7 +265,7 @@ frequencies using a deterministic full-rank subset of the term's spectral factor
 spectral factors become canonical `EnergyShell`s and dispersive factors become canonical
 `PrincipalValueSupport`s.
 
-This routine is intentionally strict. It rejects nonzero equal-time regularisation shifts,
+This routine is intentionally strict. It rejects nonzero equal-time regularization shifts,
 rank-deficient spectral systems, redundant residual `δ(0)` constraints, and dispersive
 `PV(1/0)` singularities. Those cases require the dedicated Trotter or Kramers--Kronig rules and
 must not be silently approximated by the generic reducer.
@@ -278,7 +278,7 @@ function full_rank_frequency_reduction(
 ) where {S<:Statistics}
     lines = kinetic_lines(term.carrier)
     for line in lines
-        iszero(regularisation_shift(line)) || throw(
+        iszero(regularization_shift(line)) || throw(
             ArgumentError(
                 "shifted equal-time line requires dedicated Trotter frequency reduction"
             ),

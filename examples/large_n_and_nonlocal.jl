@@ -8,86 +8,72 @@
 # and only the closed Hartree loop picks up a factor of the flavor number ``N``
 # [Berges2004, Kamenev2011](@cite).
 #
-# In this example we combine a symbolic non-local `Kernel` with open `SU(N)` internal
-# indices in a single `QExpr`, evaluate the one-loop Hartree–Fock self-energy for both
-# bosons and spin-1/2 fermions at a screened potential ``V(p) = 1 / (1 + p^2)``, and connect
-# the result to the large-``N`` suppression of exchange.
+# In this example we combine a symbolic non-local `@kernels` potential with open
+# `FundamentalSpace(N)` internal indices in a single `QExpr`, derive the one-loop
+# Hartree–Fock self-energy for both bosons and spin-1/2 fermions, and inspect the exact
+# ``\mathcal{O}(N^0)`` Hartree versus ``\mathcal{O}(N^{-1})`` Fock separation.
 
 using KeldyshContraction
-import KeldyshContraction as KC
-using KeldyshContraction: Kernel
+using KeldyshContraction: FundamentalSpace
 
 # ## Screened finite-range interaction and SU(N) flavor space
 #
-# Declare a symbolic dimension `N`, internal indices `(a, b) in N`, discrete spacetime
-# sites `x, y`, and a symmetric non-local potential `V = Kernel(:V; symmetric=true)`:
+# Declare a symbolic dimension `N`, internal indices `a, b` in `FundamentalSpace(N)`,
+# discrete spacetime sites `x, y`, and a symmetric non-local potential `V`:
 
 @dims N
-@indices (a, b) in N
+@indices a b::FundamentalSpace(N)
 @coords x y
-V = Kernel(:V; symmetric=true)
-v_screened(p) = 1.0 / (1.0 + p^2)
+@kernels V(symmetric=true)
 
 # ## Bosonic SU(N) Hartree–Fock self-energy
 #
-# Write the bilocal bosonic density–density Hamiltonian
-# ``\frac{1}{2} V(x - y)\,\bar\phi_a(x)\bar\phi_b(y)\phi_b(y)\phi_a(x)``, rotate it with
-# `coherent_action`, and compute its one-loop momentum-space self-energy in two lines:
+# Write the bilocal bosonic density–density Lagrangian
+# ``-\frac{1}{2} V(x - y)\,\bar\phi_a(x)\bar\phi_b(y)\phi_b(y)\phi_a(x)``, rotate it with
+# `keldysh_action`, and compute its one-loop momentum-space self-energy in two lines:
 
 @qfields ϕ::Boson
-S_nl_b = coherent_action(
-    (1 // 2) * V(x - y) * bar(ϕ[a](x)) * bar(ϕ[b](y)) * ϕ[b](y) * ϕ[a](x)
+S_nl_b = keldysh_action(
+    -(1 // 2) * V(x - y) * bar(ϕ[a](x)) * bar(ϕ[b](y)) * ϕ[b](y) * ϕ[a](x)
 )
 Σ_nl_b = self_energy(S_nl_b, 1)
 Σ_nl_b
 
-# Evaluate the retarded component numerically at external momentum ``k = 1.5``, loop
-# momentum ``q = 0.5`` (so ``k - q = 1.0``), and ``N = 2`` flavors. Here ``V(0) = 1`` and
-# ``V(1) = 1/2``, so the bosonic Hartree + Fock combination gives
-# ``\frac{i}{2}(2\,V(0) + V(1)) = 1.25i``:
+# Substituting `N => 2` shows the two separated channels directly: the direct Hartree
+# tadpole weighted by ``N = 2`` at zero momentum transfer ``V(0)`` and the bosonic Fock
+# exchange graph weighted by ``+1`` at transfer momentum ``V(k - q)``:
 
-k, q_mom = 1.5, 0.5
-val_b = evaluate(Σ_nl_b, (k, q_mom), N => 2; kernels=(V=v_screened,))
-(evaluated=val_b, expected=(im / 2) * (2 * v_screened(0.0) + v_screened(k - q_mom)))
+substitute(Σ_nl_b[:R], N => 2)
 
 # ## Fermionic exchange sign for spin-1/2 electrons
 #
 # Repeat the exact same bilocal density–density construction for a fermionic field ``\psi``:
 
 @qfields ψ::Fermion
-S_nl_f = coherent_action(
-    (1 // 2) * V(x - y) * bar(ψ[a](x)) * bar(ψ[b](y)) * ψ[b](y) * ψ[a](x)
+S_nl_f = keldysh_action(
+    -(1 // 2) * V(x - y) * bar(ψ[a](x)) * bar(ψ[b](y)) * ψ[b](y) * ψ[a](x)
 )
 Σ_nl_f = self_energy(S_nl_f, 1)
 
-# Evaluating at the same kinematics for spin-1/2 electrons (``N = 2``), Grassmann
-# permutation parity flips the Fock exchange sign automatically, giving
-# ``-\frac{i}{2}(2\,V(0) - V(1)) = -0.75i``:
+# Substituting `N => 2` for spin-1/2 electrons shows Grassmann permutation parity flipping
+# the Fock exchange sign automatically relative to the closed Hartree loop:
 
-val_f = evaluate(Σ_nl_f, (k, q_mom), N => 2; kernels=(V=v_screened,))
-(evaluated=val_f, expected=(-im / 2) * (2 * v_screened(0.0) - v_screened(k - q_mom)))
+substitute(Σ_nl_f[:R], N => 2)
 
 # ## Large-N suppression of Fock exchange
 #
-# That factor-of-``N`` contrast between Hartree and Fock explains why exchange drops out in
-# the large-``N`` limit. Scaling the interaction by ``1/N`` puts the closed Hartree loop at
-# ``\mathcal{O}(N^0)`` while suppressing Fock exchange to ``\mathcal{O}(N^{-1})``:
+# Scaling the interaction by ``1/N`` places the closed Hartree loop at ``\mathcal{O}(N^0)``
+# while suppressing Fock exchange to ``\mathcal{O}(N^{-1})``:
 
-S_nl_largeN = coherent_action(
-    (1 / (2 * N)) * V(x - y) * bar(ψ[a](x)) * bar(ψ[b](y)) * ψ[b](y) * ψ[a](x)
+S_nl_largeN = keldysh_action(
+    -(1 / (2 * N)) * V(x - y) * bar(ψ[a](x)) * bar(ψ[b](y)) * ψ[b](y) * ψ[a](x)
 )
 Σ_largeN = self_energy(S_nl_largeN, 1)
-Σ_lo = filter_large_n(Σ_largeN; dim=N, max_subleading=0)
+Σ_largeN[:R]
 
-# Evaluating `Σ_lo` confirms that only the ``\mathcal{O}(N^0)`` Hartree contribution
-# ``-\frac{i}{2} V(0) = -0.5i`` survives:
-
-(
-    leading_order=KC.large_n_order(Σ_largeN; dim=N),
-    hartree_only=evaluate(Σ_lo, (k, q_mom), N => 2; kernels=(V=v_screened,)),
-)
-
-# For the two-loop ``\mathcal{O}(N^{-1})`` sunset diagram that restores scattering and
+# Inspecting the exact weights in `Σ_largeN[:R]` confirms that the closed Hartree loop stays
+# ``\mathcal{O}(1)`` while the exchange diagram scales explicitly as ``1/N``. For the
+# two-loop ``\mathcal{O}(N^{-1})`` sunset diagram that restores scattering and
 # thermalization at next-to-leading order, see
 # [Real ϕ⁴ sunset kinetics and O(N) thermalization](@ref phi4-thermalization-example).
 #

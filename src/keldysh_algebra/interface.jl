@@ -205,16 +205,16 @@ Base.iszero(::QField) = false
 
 name(ϕ::QSym) = ϕ.name
 
-"""Regularisation used for equal-time Keldysh contractions."""
-@enumx Regularisation::Int8 begin
+"""Regularization used for equal-time Keldysh contractions."""
+@enumx Regularization::Int8 begin
     Plus = 1
     Zero = 0
     Minus = -1
 end
 
-subtraction(x::NTuple{2,Regularisation.T}) = -(Int.(x)...)
-function subtraction(x::Vector{Regularisation.T})
-    length(x) == 2 || throw(ArgumentError("regularisation subtraction expects two values"))
+subtraction(x::NTuple{2,Regularization.T}) = -(Int.(x)...)
+function subtraction(x::Vector{Regularization.T})
+    length(x) == 2 || throw(ArgumentError("regularization subtraction expects two values"))
     return subtraction(Tuple(x))
 end
 

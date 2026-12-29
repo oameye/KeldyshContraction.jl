@@ -4,60 +4,74 @@ CurrentModule = KeldyshContraction
 
 # [Propagators and self-energy](@id propagators-manual)
 
-From any rotated [`QExpr`](@ref) action, choose the lowercase verb matching the correlation
-function you need. For the diagrammatic conventions and Dyson equation, see
+From any rotated [`QExpr`](@ref) or [`Action`](@ref), every diagrammatic contraction returns
+a unified [`DiagramExpr`](@ref). For the diagrammatic conventions and Dyson equation, see
 [Perturbation theory and 2PI](@ref perturbation-theory).
 
-## Perturbative two-point and higher-point functions
+## Perturbative correlators, propagators, self-energies, and vertices
 
-Call [`propagator`](@ref) for the full order-`O` dressed Keldysh propagator
-([`DressedPropagator`](@ref)), [`self_energy`](@ref) for the 1PI or 2PI-skeleton self-energy
-([`SelfEnergy`](@ref)), and [`effective_vertex`](@ref) for amputated ``N``-point 1PI vertices
-([`EffectiveVertex`](@ref)). Plain `Int` orders work uniformly across local, non-local,
-indexed, and mixed-statistics actions, storing momentum-space graphs with exact tensor weights
-in [`WeightedFourierDiagrams`](@ref).
+Call [`correlator`](@ref) for general ``N``-point functions, [`propagator`](@ref) for dressed
+two-point Keldysh propagators, [`self_energy`](@ref) for 1PI or skeleton self-energies,
+[`effective_vertex`](@ref) for amputated ``N``-point 1PI vertices, and [`bubble`](@ref) for
+composite-operator response bubbles. Customize contractions (anomalous pairing, matrix-valued
+internal propagators, species mixing, or quadratic bare actions) with [`PropagatorRule`](@ref)
+and [`AbstractPropagatorRule`](@ref).
 
 ```@example propagators
 using KeldyshContraction
 
 @qfields ϕ::Boson
 @params g
-S = coherent_action((g // 2) * bar(ϕ)^2 * ϕ^2)
+S = keldysh_action(-(g // 2) * bar(ϕ)^2 * ϕ^2)
 
 G1 = propagator(S, 1)
 Σ1 = self_energy(S, 1)
-V4 = effective_vertex(S, 1, 4)
-(Σ1 == self_energy(G1), length(V4))
+V4 = effective_vertex(S, (bar(ϕ[Quantum]), bar(ϕ[Classical]), ϕ[Classical], ϕ[Classical]), 1)
+(length(G1), length(Σ1), length(V4))
 ```
 
 ```@docs
+DiagramExpr
+correlator
 propagator
 self_energy
 effective_vertex
-DressedPropagator
-SelfEnergy
-EffectiveVertex
-WeightedFourierDiagrams
+bubble
+AbstractPropagatorRule
+PropagatorRule
+can_contract
+propagator_spec
+edge_index_tensor
+Orientation
+FieldStatistics
+FieldFamily
+FieldKindTag
+FieldSpec
+PropagatorLineSpec
+LineRole
+CausalDirection
 ```
 
-## Topologies, components, and rendering
+## Dyson resummation, skeleton expansion, and rendering
 
-Group diagrams by bulk graph topology with [`topologies`](@ref). Access retarded, advanced,
-and Keldysh entries semantically with [`component`](@ref) or assemble the full Keldysh matrix
-with [`matrix`](@ref). Metadata accessors [`order`](@ref) and [`statistics`](@ref) work
-uniformly across propagators, self-energies, and 2PI functionals. Export any symbolic field,
-diagram, or two-point object to LaTeX, Typst, `tikz-feynman`, Graphviz DOT, or standalone SVG
-with [`render`](@ref).
+Resum a self-energy into a symbolic [`ResummedPropagator`](@ref) with [`dyson_resum`](@ref),
+re-expand resummed lines to finite order with [`dyson_expand`](@ref), or expand 2PI skeleton
+self-energies into bare perturbative diagrams with [`expand_skeleton`](@ref). Extract semantic
+Keldysh entries via [`component`](@ref) (or `Σ[:R]`, `Σ[:A]`, `Σ[:K]`), assemble matrix blocks
+with [`matrix`](@ref), and export any symbolic expression or diagram to plain text, LaTeX,
+Typst, TikZ, Graphviz DOT, or standalone SVG with [`render`](@ref).
 
 ```@example propagators
-KeldyshContraction.component(Σ1, :retarded)
+G_res = dyson_resum(G(ϕ), Σ1)
+(Σ1[:R], render(Σ1[:R], :latex))
 ```
 
 ```@docs
-topologies
+ResummedPropagator
+dyson_resum
+dyson_expand
+expand_skeleton
 component
 matrix
-order
-statistics
 render
 ```

@@ -167,3 +167,5 @@ function projected_collision_matrix(
         V,
     )
 end
+
+Base.iszero(p::CollisionMomentProjection) = iszero(projected_collision(p))

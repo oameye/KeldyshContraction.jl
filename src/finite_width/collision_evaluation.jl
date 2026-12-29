@@ -148,9 +148,11 @@ function _finite_width_frequency_expression(
 end
 
 """
+    FiniteWidthFrequencyCollision{C,S,G,Ctx}
+
 Collision-level finite-width frequency classification before spectral-model evaluation.
 
-The exact affine Kadanoff--Baym structure
+The exact affine Kadanoff-Baym structure
 
     I_coll = I_0 + F_target(k) I_1
 

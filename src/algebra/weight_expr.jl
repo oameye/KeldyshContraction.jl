@@ -131,37 +131,40 @@ function _conj_tensor_atom(t::TensorAtom)::TensorAtom
     return t
 end
 
-function _conj_kernel_atom(k::KernelAtom)::KernelAtom
-    if k.retarded
-        if k.component === :R
-            return _canonicalize_kernel_atom(
-                KernelAtom(k.name, k.args, k.symmetric, true, :A, k.mom_args)
-            )
-        elseif k.component === :A
-            return _canonicalize_kernel_atom(
-                KernelAtom(k.name, k.args, k.symmetric, true, :R, k.mom_args)
-            )
-        end
+function _conj_kernel_atom(k::KernelAtom)::Tuple{Int8,KernelAtom}
+    # In real-time coordinates, a real bath's retarded/advanced response kernels are real
+    # ((V^R)^* = +V^R, (V^A)^* = +V^A) while the Keldysh kernel is purely imaginary
+    # ((V^K)^* = -V^K), ensuring `is_keldysh_real(influence_action(...)) == true`.
+    if k.retarded && k.component === :K
+        return (Int8(-1), k)
     end
-    return k
+    return (Int8(1), k)
 end
 
 function _conj_factor_key(k::FactorKey)::Tuple{Int8,FactorKey}
     is_unit_factor_key(k) && return (Int8(1), ONE_FACTOR_KEY)
     cfields =
         isempty(k.cfields) ? EMPTY_CFIELDS : sort!(CFieldAtom[bar(c) for c in k.cfields])
+    ksign = Int8(1)
     kernels = if isempty(k.kernels)
         EMPTY_KERNELS
     else
-        sort!(KernelAtom[_conj_kernel_atom(ka) for ka in k.kernels])
+        ks = Vector{KernelAtom}(undef, length(k.kernels))
+        for i in eachindex(k.kernels)
+            si, ki = _conj_kernel_atom(k.kernels[i])
+            ksign *= si
+            ks[i] = ki
+        end
+        sort!(ks)
     end
     tsign, tensors = if isempty(k.tensors)
         (Int8(1), EMPTY_TENSORS)
     else
         _canonicalize_tensor_list(TensorAtom[_conj_tensor_atom(t) for t in k.tensors])
     end
-    iszero(tsign) && return (Int8(0), ONE_FACTOR_KEY)
-    return (tsign, FactorKey(cfields, kernels, tensors, k.mom_monomial))
+    net_sign = Int8(ksign * tsign)
+    iszero(net_sign) && return (Int8(0), ONE_FACTOR_KEY)
+    return (net_sign, FactorKey(cfields, kernels, tensors, k.mom_monomial))
 end
 
 #########################
@@ -433,7 +436,7 @@ end
 function series(w::WeightExpr, p, max_order::Integer)::WeightExpr
     kept = Pair{FactorKey,Coeff}[]
     for (fk, c) in w.terms
-        tc = ExactCoefficients.truncate_exponent(c, p; max=max_order)
+        tc = ExactCoefficients.truncate_order(c, p; max=max_order)
         iszero(tc) || push!(kept, fk => tc)
     end
     return WeightExpr(kept)
@@ -442,7 +445,7 @@ end
 function series(w::WeightExpr, p, orders::UnitRange{<:Integer})::WeightExpr
     kept = Pair{FactorKey,Coeff}[]
     for (fk, c) in w.terms
-        tc = ExactCoefficients.truncate_exponent(c, p; min=first(orders), max=last(orders))
+        tc = ExactCoefficients.truncate_order(c, p; min=first(orders), max=last(orders))
         iszero(tc) || push!(kept, fk => tc)
     end
     return WeightExpr(kept)
@@ -493,14 +496,16 @@ function canonicalize_indices(w::WeightExpr)::WeightExpr
             for idx in a.indices
                 if _is_contracted_label(idx, rep)
                     key = (idx.name, idx.copy_id, idx.space)
-                    base_idx = get!(mapping, key) do
+                    base_idx = get(mapping, key, nothing)
+                    if base_idx === nothing
                         counter += 1
-                        return SymIndex(
+                        base_idx = SymIndex(
                             Symbol(:_d, counter),
                             idx.space,
                             idx.space.default_var,
                             UInt16(0),
                         )
+                        mapping[key] = base_idx
                     end
                     push!(
                         new_idxs,
