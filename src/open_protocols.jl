@@ -516,47 +516,8 @@ function _collision_kernel_from_qexpr(
 end
 
 ############################################################
-# 3. Open AbstractContour & ContourBlock
+# 3. ContourBlock & Langreth Operations (on open AbstractContour from algebra/contours_bases.jl)
 ############################################################
-
-"""
-    AbstractContour
-
-Open abstract supertype for time-contour geometries in non-equilibrium Green's function
-algebra. Built-in contours are [`KeldyshContour`](@ref) (two-branch real-time Schwinger-Keldysh)
-and [`KonstantinovPerelContour`](@ref) (three-branch real-time plus imaginary-time Matsubara
-contour of inverse temperature `β`).
-"""
-abstract type AbstractContour end
-
-"""Two-branch real-time Schwinger-Keldysh contour (`t_0 -> -∞`, no vertical Matsubara track)."""
-struct KeldyshContour <: AbstractContour end
-
-"""
-    KonstantinovPerelContour(β)
-
-Three-branch Konstantinov-Perel (Schwinger-Keldysh-Matsubara) contour with vertical
-imaginary-time track `[0, β]` at inverse temperature `β > 0`.
-"""
-struct KonstantinovPerelContour{T<:Real} <: AbstractContour
-    β::T
-    function KonstantinovPerelContour{T}(β::T) where {T<:Real}
-        β > zero(T) ||
-            throw(ArgumentError("inverse temperature β must be positive, got $β"))
-        return new{T}(β)
-    end
-end
-KonstantinovPerelContour(β::T) where {T<:Real} = KonstantinovPerelContour{T}(β)
-
-Base.isequal(a::KonstantinovPerelContour, b::KonstantinovPerelContour) = isequal(a.β, b.β)
-Base.:(==)(a::KonstantinovPerelContour, b::KonstantinovPerelContour) = isequal(a, b)
-function Base.hash(c::KonstantinovPerelContour, h::UInt)
-    return hash(KonstantinovPerelContour, hash(c.β, h))
-end
-Base.show(io::IO, ::KeldyshContour) = write(io, "KeldyshContour()")
-function Base.show(io::IO, c::KonstantinovPerelContour)
-    return write(io, "KonstantinovPerelContour(β=", string(c.β), ")")
-end
 
 """
     ContourBlock(contour, S; retarded, advanced, lesser, greater[, matsubara, right_mixing, left_mixing])

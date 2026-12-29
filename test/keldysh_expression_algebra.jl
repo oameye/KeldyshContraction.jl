@@ -140,7 +140,7 @@ KC.tensor_name(::CustomSymTensor) = :M_sym
         @dims N
         @indices a::N
         atom = c[One, a](x, KC.Regularisation.Plus)
-        @test atom.branch === KC.FieldBranch.First
+        @test atom.branch === KC.BranchId(KC.BranchKind.Rotated, 1, 1)
         @test atom.indices == [a]
         @test atom.coord == x
         @test atom.reg === KC.Regularisation.Plus
@@ -170,9 +170,9 @@ KC.tensor_name(::CustomSymTensor) = :M_sym
         # Variation of -(g/2)(|φ_+|^4 - |φ_-|^4) wrt bar(φ_q) at φ_q = 0 gives -g |φ_c|^2 φ_c
         # (up to SymmetricRAK factor 1/√2 per field => -(g/2) |φ_c|^2 φ_c)
         @test !iszero(eom)
-        @test all(t -> isempty(t.fields), eom.terms)
+        @test all(p -> isempty(p.first), eom.terms)
         @test length(eom.terms) == 1
-        @test eom.terms[1].coeff == KC.exact_scalar(-1 // 2)
+        @test eom.terms[1].second.terms[1].second == (-1 // 2) * g
     end
 
     @testset "Contour rotation, Lindblad parity & Trotter shifts, charge neutrality" begin
@@ -181,10 +181,12 @@ KC.tensor_name(::CustomSymTensor) = :M_sym
         @qfields ψ::Fermion
         @coords x
 
-        # Coherent + dissipative contour_action matches sum
+        # Coherent + dissipative contour_action matches sum (operator-first L => γ)
         H = (g // 2) * bar(b) * bar(b) * b * b
-        S_comb = contour_action(H; jump_ops=[(γ, b * b)])
+        S_comb = contour_action(H; jump_ops=[b * b => γ])
         @test S_comb == coherent_action(H) + lindblad_action(b * b, γ)
+        @test_throws ArgumentError contour_action(H; jump_ops=[(γ, b * b)])
+        @test_throws ArgumentError contour_action(H; jump_ops=[γ => b * b])
 
         # Odd-parity fermionic single-particle loss produces exact causal rotated action:
         # L_D = +(iγ/2) bar(ψ_1) ψ_1 - (iγ/2) bar(ψ_2) ψ_2 + iγ bar(ψ_1) ψ_2 (zero bar(ψ_2) ψ_1)
@@ -273,7 +275,7 @@ KC.tensor_name(::CustomSymTensor) = :M_sym
         for w in values(Σ2_lo.diagrams)
             @test large_n_order(w; dim=N) == -1 // 1
             for (_, p) in w.terms
-                @test length(p.terms) == 1
+                @test length(KC.ExactCoefficients.poly_terms(p)) == 1
             end
         end
     end

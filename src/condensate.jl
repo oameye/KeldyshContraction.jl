@@ -254,6 +254,9 @@ function Base.promote_rule(
 ) where {C<:Number,D<:Number}
     return BackgroundPolynomial{promote_type(C, D)}
 end
+function Base.promote_rule(::Type{BackgroundPolynomial{C}}, ::Type{Num}) where {C<:Number}
+    return BackgroundPolynomial{promote_type(C, Num)}
+end
 
 function Base.convert(
     ::Type{BackgroundPolynomial{C}}, p::BackgroundPolynomial{C}

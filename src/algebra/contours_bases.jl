@@ -1,0 +1,556 @@
+# Unified 4-byte `BranchId`, 6-method open `AbstractContour` protocol, exact invertible
+# `AbstractContourBasis` with auto-derived `BasisNormalization`, and concrete `ContourMeta`.
+
+#########################
+#  BranchKind & BranchId
+#########################
+
+"""Kind of contour branch tag carried by a 4-byte `isbits` [`BranchId`](@ref)."""
+@enumx BranchKind::UInt8 begin
+    Unbranched = 0
+    Contour = 1
+    Rotated = 2
+    Imaginary = 3
+end
+
+"""
+    BranchId(kind::BranchKind.T, fold::Int16=Int16(1), slot::Int8=Int8(0))
+
+Unified 4-byte `isbits` contour-branch identifier replacing legacy `KeldyshIndex`,
+`FieldBranch`, and `ContourBranch` enums.
+
+- `BranchKind.Unbranched`: microscopic operator before contour doubling (`fold=0, slot=0`)
+- `BranchKind.Contour`: real-time fold `fold >= 1`, `slot = +1` (`Forward`) or `-1` (`Backward`)
+- `BranchKind.Rotated`: rotated component on fold `fold >= 1`, `slot = 1` (`Quantum`/`One`)
+  or `slot = 2` (`Classical`/`Two`)
+- `BranchKind.Imaginary`: vertical Matsubara branch (`fold=0, slot=0`)
+"""
+struct BranchId
+    kind::BranchKind.T
+    fold::Int16
+    slot::Int8
+end
+
+function BranchId(kind::BranchKind.T, fold::Integer, slot::Integer)
+    return BranchId(kind, Int16(fold), Int8(slot))
+end
+
+const UNBRANCHED_BRANCH = BranchId(BranchKind.Unbranched, Int16(0), Int8(0))
+const Forward = BranchId(BranchKind.Contour, Int16(1), Int8(1))
+const Backward = BranchId(BranchKind.Contour, Int16(1), Int8(-1))
+const Matsubara = BranchId(BranchKind.Imaginary, Int16(0), Int8(0))
+const ROTATED_FIRST = BranchId(BranchKind.Rotated, Int16(1), Int8(1))
+const ROTATED_SECOND = BranchId(BranchKind.Rotated, Int16(1), Int8(2))
+
+@inline is_unbranched(b::BranchId)::Bool = b.kind === BranchKind.Unbranched
+@inline is_contour_branch(b::BranchId)::Bool = b.kind === BranchKind.Contour
+@inline is_rotated_branch(b::BranchId)::Bool = b.kind === BranchKind.Rotated
+@inline is_imaginary_branch(b::BranchId)::Bool = b.kind === BranchKind.Imaginary
+@inline is_forward(b::BranchId)::Bool = b.kind === BranchKind.Contour && b.slot == Int8(1)
+@inline is_backward(b::BranchId)::Bool = b.kind === BranchKind.Contour && b.slot == Int8(-1)
+
+@inline function branch_id(k::KeldyshIndex.T; fold::Integer=1)::BranchId
+    return if k === KeldyshIndex.First
+        BranchId(BranchKind.Rotated, Int16(fold), Int8(1))
+    else
+        BranchId(BranchKind.Rotated, Int16(fold), Int8(2))
+    end
+end
+@inline branch_id(b::BranchId)::BranchId = b
+
+@inline function _contour_branch(k::KeldyshIndex.T)::BranchId
+    return branch_id(k)
+end
+
+@inline function _keldysh_from_branch(b::BranchId)::KeldyshIndex.T
+    if b.kind === BranchKind.Rotated && b.slot == Int8(1)
+        return KeldyshIndex.First
+    elseif b.kind === BranchKind.Rotated && b.slot == Int8(2)
+        return KeldyshIndex.Second
+    else
+        throw(
+            ArgumentError(
+                "cannot lower non-rotated branch $(b); call keldysh_rotate or change_basis first",
+            ),
+        )
+    end
+end
+
+function Base.isequal(a::BranchId, b::BranchId)::Bool
+    return a.kind === b.kind && a.fold == b.fold && a.slot == b.slot
+end
+Base.:(==)(a::BranchId, b::BranchId) = isequal(a, b)
+function Base.hash(b::BranchId, h::UInt)
+    return hash(BranchId, hash(b.slot, hash(b.fold, hash(b.kind, h))))
+end
+function Base.isless(a::BranchId, b::BranchId)::Bool
+    a.kind === b.kind || return Int(a.kind) < Int(b.kind)
+    a.fold == b.fold || return a.fold < b.fold
+    return a.slot < b.slot
+end
+
+function Base.show(io::IO, b::BranchId)
+    if b.kind === BranchKind.Unbranched
+        write(io, "Unbranched")
+    elseif b.kind === BranchKind.Imaginary
+        write(io, "Matsubara")
+    elseif b.kind === BranchKind.Contour
+        s = b.slot > 0 ? "+" : "-"
+        if b.fold == Int16(1)
+            write(io, b.slot > 0 ? "Forward" : "Backward")
+        else
+            write(io, "Branch(", string(Int(b.fold)), s, ")")
+        end
+    else
+        lbl = b.slot == Int8(1) ? "1/q" : "2/cl"
+        if b.fold == Int16(1)
+            write(io, "Rotated(", lbl, ")")
+        else
+            write(io, "Rotated(fold=", string(Int(b.fold)), ", ", lbl, ")")
+        end
+    end
+    return nothing
+end
+
+#########################
+#  Exact 2x2 Matrix over ExactNum
+#########################
+
+"""Concrete `isbits` 2x2 matrix over `ExactNum` for zero-allocation exact basis rotations."""
+struct Mat2{T}
+    a11::T
+    a12::T
+    a21::T
+    a22::T
+end
+
+@inline Base.isequal(x::Mat2, y::Mat2)::Bool =
+    isequal(x.a11, y.a11) &&
+    isequal(x.a12, y.a12) &&
+    isequal(x.a21, y.a21) &&
+    isequal(x.a22, y.a22)
+Base.:(==)(x::Mat2, y::Mat2) = isequal(x, y)
+
+@inline function Base.:*(x::Mat2{T}, y::Mat2{T})::Mat2{T} where {T}
+    return Mat2{T}(
+        x.a11 * y.a11 + x.a12 * y.a21,
+        x.a11 * y.a12 + x.a12 * y.a22,
+        x.a21 * y.a11 + x.a22 * y.a21,
+        x.a21 * y.a12 + x.a22 * y.a22,
+    )
+end
+
+@inline function Base.transpose(x::Mat2{T})::Mat2{T} where {T}
+    return Mat2{T}(x.a11, x.a21, x.a12, x.a22)
+end
+
+function Base.inv(x::Mat2{ExactNum})::Mat2{ExactNum}
+    det = x.a11 * x.a22 - x.a12 * x.a21
+    iszero(det) && throw(SingularException(2))
+    idet = inv(det)
+    return Mat2{ExactNum}(x.a22 * idet, -x.a12 * idet, -x.a21 * idet, x.a11 * idet)
+end
+
+const IDENTITY_MAT2 = Mat2{ExactNum}(
+    one(ExactNum), zero(ExactNum), zero(ExactNum), one(ExactNum)
+)
+
+#########################
+#  AbstractContourBasis & Auto-Derived BasisNormalization
+#########################
+
+"""
+    AbstractContourBasis
+
+Open abstract supertype for contour field bases. Subtypes implement exact invertible 2x2
+rotation matrices mapping contour `(+, -)` fields into the rotated `(slot=1, slot=2)` basis:
+- `unbarred_rotation_matrix(contour, basis, is_fermion::Bool, is_real::Bool)::Mat2{ExactNum}`
+- `barred_rotation_matrix(contour, basis, is_fermion::Bool, is_real::Bool)::Mat2{ExactNum}`
+
+Row 1 is `+` (Forward) expressed in `(slot=1, slot=2)`; row 2 is `-` (Backward) expressed
+in `(slot=1, slot=2)`:
+`[φ_+; φ_-] = U * [φ_1; φ_2]`.
+"""
+abstract type AbstractContourBasis end
+
+const AbstractKeldyshBasis = AbstractContourBasis
+
+"""
+    DefaultBasis()
+
+Standard per-field Keldysh rotation basis: [`SymmetricRAK`](@ref) for complex and real
+bosons, [`LarkinOvchinnikov`](@ref) for complex fermions, and [`MajoranaRAK`](@ref) for
+Majorana fermions.
+"""
+struct DefaultBasis <: AbstractContourBasis end
+
+"""
+    SymmetricRAK()
+
+Symmetric bosonic Keldysh rotation:
+`ϕ_± = (ϕ_c ± ϕ_q) / √2`, `ϕ̄_± = (ϕ̄_c ± ϕ̄_q) / √2`.
+"""
+struct SymmetricRAK <: AbstractContourBasis end
+
+"""
+    AsymmetricRAK()
+
+Asymmetric bosonic Keldysh rotation (Mikheev et al. SM Eq. 9):
+`ϕ_± = ϕ_c ± (1//2) ϕ_q`, `ϕ̄_± = ϕ̄_c ± (1//2) ϕ̄_q`.
+"""
+struct AsymmetricRAK <: AbstractContourBasis end
+
+"""
+    LarkinOvchinnikov()
+
+Fermionic Larkin-Ovchinnikov rotation:
+`ψ_± = (ψ_1 ± ψ_2) / √2`, `ψ̄_± = (ψ̄_2 ± ψ̄_1) / √2`.
+"""
+struct LarkinOvchinnikov <: AbstractContourBasis end
+
+"""
+    MajoranaRAK()
+
+Symmetric rotation for self-conjugate Majorana fermions:
+`η_± = (η_1 ± η_2) / √2`.
+"""
+struct MajoranaRAK <: AbstractContourBasis end
+
+"""
+    ContourPM()
+
+Unrotated contour `(+, -)` basis (`U = I`).
+"""
+struct ContourPM <: AbstractContourBasis end
+
+basis_tag(::DefaultBasis)::Symbol = :DefaultBasis
+basis_tag(::SymmetricRAK)::Symbol = :SymmetricRAK
+basis_tag(::AsymmetricRAK)::Symbol = :AsymmetricRAK
+basis_tag(::LarkinOvchinnikov)::Symbol = :LarkinOvchinnikov
+basis_tag(::MajoranaRAK)::Symbol = :MajoranaRAK
+basis_tag(::ContourPM)::Symbol = :ContourPM
+basis_tag(b::AbstractContourBasis)::Symbol = nameof(typeof(b))
+
+function basis_from_tag(tag::Symbol)::AbstractContourBasis
+    tag === :DefaultBasis && return DefaultBasis()
+    tag === :SymmetricRAK && return SymmetricRAK()
+    tag === :AsymmetricRAK && return AsymmetricRAK()
+    tag === :LarkinOvchinnikov && return LarkinOvchinnikov()
+    tag === :MajoranaRAK && return MajoranaRAK()
+    tag === :ContourPM && return ContourPM()
+    return DefaultBasis()
+end
+
+# Convention:
+# Vector order for Rotated slots is ALWAYS [slot=1, slot=2]:
+# - For Boson: slot=1 is Quantum (q), slot=2 is Classical (c)
+# - For Fermion: slot=1 is One (1), slot=2 is Two (2)
+# Matrix U satisfies: [φ_+; φ_-] = U * [φ_slot1; φ_slot2]
+
+function unbarred_rotation_matrix(
+    _contour, basis::AbstractContourBasis, is_fermion::Bool, is_real::Bool
+)::Mat2{ExactNum}
+    if basis isa ContourPM
+        return IDENTITY_MAT2
+    elseif !is_fermion
+        if basis isa AsymmetricRAK
+            # φ_+ = (1/2) φ_q + 1 φ_c,  φ_- = (-1/2) φ_q + 1 φ_c
+            return Mat2{ExactNum}(
+                exact_scalar(1 // 2), one(ExactNum), exact_scalar(-1 // 2), one(ExactNum)
+            )
+        else
+            # SymmetricRAK / DefaultBasis: φ_± = (± φ_q + φ_c) / √2
+            return Mat2{ExactNum}(INV_SQRT2, INV_SQRT2, -INV_SQRT2, INV_SQRT2)
+        end
+    else
+        # Fermion (Majorana or Larkin-Ovchinnikov): ψ_± = (ψ_1 ± ψ_2) / √2
+        return Mat2{ExactNum}(INV_SQRT2, INV_SQRT2, INV_SQRT2, -INV_SQRT2)
+    end
+end
+
+function barred_rotation_matrix(
+    _contour, basis::AbstractContourBasis, is_fermion::Bool, is_real::Bool
+)::Mat2{ExactNum}
+    if basis isa ContourPM
+        return IDENTITY_MAT2
+    elseif !is_fermion
+        return unbarred_rotation_matrix(_contour, basis, false, is_real)
+    else
+        if is_real || basis isa MajoranaRAK
+            # η_± = (η_1 ± η_2) / √2
+            return Mat2{ExactNum}(INV_SQRT2, INV_SQRT2, INV_SQRT2, -INV_SQRT2)
+        else
+            # Larkin-Ovchinnikov: ψ̄_+ = (ψ̄_1 + ψ̄_2)/√2, ψ̄_- = (-ψ̄_1 + ψ̄_2)/√2
+            return Mat2{ExactNum}(INV_SQRT2, INV_SQRT2, -INV_SQRT2, INV_SQRT2)
+        end
+    end
+end
+
+"""
+    BasisNormalization
+
+Exact auto-derived propagator and self-energy normalization factors computed directly from
+`(U_B, Ū_B)` of an [`AbstractContourBasis`](@ref).
+
+For `SymmetricRAK`, `LarkinOvchinnikov`, and `MajoranaRAK`: `gk_scale = gr_scale = ga_scale = sigmak_to_phys = 1`.
+For `AsymmetricRAK`: `gr_scale = ga_scale = 1`, `gk_scale = 1//2`, `sigmak_to_phys = 2`,
+permanently eliminating silent factor-of-2 errors in collision integrals!
+"""
+struct BasisNormalization
+    gk_scale::ExactNum
+    gr_scale::ExactNum
+    ga_scale::ExactNum
+    sigmak_to_phys::ExactNum
+end
+
+const UNIT_BASIS_NORMALIZATION = BasisNormalization(
+    one(ExactNum), one(ExactNum), one(ExactNum), one(ExactNum)
+)
+
+function basis_normalization(
+    contour, basis::AbstractContourBasis; is_fermion::Bool=false, is_real::Bool=false
+)::BasisNormalization
+    basis isa ContourPM && return UNIT_BASIS_NORMALIZATION
+    U = unbarred_rotation_matrix(contour, basis, is_fermion, is_real)
+    Ubar = barred_rotation_matrix(contour, basis, is_fermion, is_real)
+    Uinv = inv(U)
+    Ubar_inv_T = transpose(inv(Ubar))
+    # Contour propagator matrix in (+, -) basis with canonical unit physical components:
+    # G^{++} = (G^K + G^R + G^A)/2, G^{+-} = (G^K - G^R + G^A)/2,
+    # G^{-+} = (G^K + G^R - G^A)/2, G^{--} = (G^K - G^R - G^A)/2.
+    # Evaluate G_rot = U^{-1} G_C (Ū^{-1})^T separately for unit G^K, G^R, G^A!
+    half = exact_scalar(1 // 2)
+    mhalf = exact_scalar(-1 // 2)
+    G_K_pm = Mat2{ExactNum}(half, half, half, half)
+    G_R_pm = Mat2{ExactNum}(half, mhalf, half, mhalf)
+    G_A_pm = Mat2{ExactNum}(half, half, mhalf, mhalf)
+
+    rot_K = Uinv * G_K_pm * Ubar_inv_T
+    rot_R = Uinv * G_R_pm * Ubar_inv_T
+    rot_A = Uinv * G_A_pm * Ubar_inv_T
+
+    # Pick the canonical non-zero entry for each physical component
+    if !is_fermion
+        # Boson slots are (1=q, 2=c): G^K = G^{cc} = (2,2), G^R = G^{cq} = (2,1), G^A = G^{qc} = (1,2)
+        gk = rot_K.a22
+        gr = rot_R.a21
+        ga = rot_A.a12
+    elseif is_real || basis isa MajoranaRAK
+        # Majorana slots (1, 2): G^K = (1,1), G^R = (1,2), G^A = (2,1)
+        gk = rot_K.a11
+        gr = rot_R.a12
+        ga = rot_A.a21
+    else
+        # Larkin-Ovchinnikov slots (1, 2): G^R = (1,1), G^K = (1,2), G^A = (2,2)
+        gr = rot_R.a11
+        gk = rot_K.a12
+        ga = rot_A.a22
+    end
+    # Self-energy transforms contravariantly: Σ_rot = U^T Σ_C Ū =>
+    # Σ^K_rot / Σ^K_phys = 1 / gk_scale while Σ^R_rot / Σ^R_phys = 1 / ga_scale,
+    # and in kinetic equations Σ^K enters relative to G^R G^A / G^K => (gr * ga) / gk!
+    sigmak_to_phys = (iszero(gk) ? one(ExactNum) : (gr * ga) / gk)
+    return BasisNormalization(gk, gr, ga, sigmak_to_phys)
+end
+
+Base.isequal(a::BasisNormalization, b::BasisNormalization)::Bool =
+    isequal(a.gk_scale, b.gk_scale) &&
+    isequal(a.gr_scale, b.gr_scale) &&
+    isequal(a.ga_scale, b.ga_scale) &&
+    isequal(a.sigmak_to_phys, b.sigmak_to_phys)
+Base.:(==)(a::BasisNormalization, b::BasisNormalization) = isequal(a, b)
+function Base.hash(n::BasisNormalization, h::UInt)
+    return hash(
+        BasisNormalization,
+        hash(n.sigmak_to_phys, hash(n.ga_scale, hash(n.gr_scale, hash(n.gk_scale, h)))),
+    )
+end
+
+#########################
+#  Open 6-Method AbstractContour Protocol
+#########################
+
+"""
+    AbstractContour
+
+Open abstract supertype for time-contour geometries in non-equilibrium Green's function
+algebra. External contours opt into the full CAS by implementing 6 methods:
+1. `branches(c)::Tuple{Vararg{BranchId}}`
+2. `branch_sign(c, b::BranchId)` (`+1`, `-1`, `-im`, ...)
+3. `contour_order(c, b1::BranchId, b2::BranchId)::Int` (`-1`, `0`, `+1`)
+4. `is_imaginary(c, b::BranchId)::Bool`
+5. `default_basis(c)::AbstractContourBasis`
+6. `block_components(c)::Tuple{Vararg{Symbol}}`
+
+Built-in contours: [`KeldyshContour`](@ref), [`KonstantinovPerelContour`](@ref),
+and [`FloquetContour`](@ref).
+"""
+abstract type AbstractContour end
+
+"""Two-branch real-time Schwinger-Keldysh contour (`t_0 -> -∞`, no vertical Matsubara track)."""
+struct KeldyshContour <: AbstractContour end
+
+"""
+    KonstantinovPerelContour(β)
+
+Three-branch Konstantinov-Perel (Schwinger-Keldysh-Matsubara) contour with vertical
+imaginary-time track `[0, β]` at inverse temperature `β > 0`.
+"""
+struct KonstantinovPerelContour{T<:Real} <: AbstractContour
+    β::T
+    function KonstantinovPerelContour{T}(β::T) where {T<:Real}
+        β > zero(T) ||
+            throw(ArgumentError("inverse temperature β must be positive, got $β"))
+        return new{T}(β)
+    end
+end
+KonstantinovPerelContour(β::T) where {T<:Real} = KonstantinovPerelContour{T}(β)
+
+"""
+    FloquetContour(Ω)
+
+Periodically driven Schwinger-Keldysh contour with drive frequency `Ω > 0` (or symbolic
+`Param` / `DimPoly`), supporting Floquet harmonic shifts `e^{-i n Ω t}`.
+"""
+struct FloquetContour{T} <: AbstractContour
+    Ω::T
+end
+
+Base.isequal(a::KonstantinovPerelContour, b::KonstantinovPerelContour) = isequal(a.β, b.β)
+Base.:(==)(a::KonstantinovPerelContour, b::KonstantinovPerelContour) = isequal(a, b)
+function Base.hash(c::KonstantinovPerelContour, h::UInt)
+    return hash(KonstantinovPerelContour, hash(c.β, h))
+end
+Base.isequal(a::FloquetContour, b::FloquetContour) = isequal(a.Ω, b.Ω)
+Base.:(==)(a::FloquetContour, b::FloquetContour) = isequal(a, b)
+Base.hash(c::FloquetContour, h::UInt) = hash(FloquetContour, hash(c.Ω, h))
+
+Base.show(io::IO, ::KeldyshContour) = write(io, "KeldyshContour()")
+function Base.show(io::IO, c::KonstantinovPerelContour)
+    return write(io, "KonstantinovPerelContour(β=", string(c.β), ")")
+end
+function Base.show(io::IO, c::FloquetContour)
+    return write(io, "FloquetContour(Ω=", string(c.Ω), ")")
+end
+
+# 1. branches(c)
+branches(::KeldyshContour) = (Forward, Backward)
+branches(::KonstantinovPerelContour) = (Forward, Backward, Matsubara)
+branches(::FloquetContour) = (Forward, Backward)
+
+# 2. branch_sign(c, b)
+function branch_sign(::AbstractContour, b::BranchId)::ExactNum
+    if b.kind === BranchKind.Imaginary
+        return exact_scalar(ComplexRationals(0, -1))
+    elseif b.kind === BranchKind.Contour
+        return b.slot > 0 ? one(ExactNum) : -one(ExactNum)
+    end
+    return one(ExactNum)
+end
+
+# 3. contour_order(c, b1, b2): -1 if b1 precedes b2, 0 if same branch, +1 if b1 follows b2
+function contour_order(c::AbstractContour, b1::BranchId, b2::BranchId)::Int
+    isequal(b1, b2) && return 0
+    bs = branches(c)
+    i1 = findfirst(b -> isequal(b, b1), bs)
+    i2 = findfirst(b -> isequal(b, b2), bs)
+    (i1 === nothing || i2 === nothing) && throw(
+        ArgumentError("branch not found on contour $(c): $(i1 === nothing ? b1 : b2)")
+    )
+    return i1 < i2 ? -1 : 1
+end
+
+# 4. is_imaginary(c, b)
+is_imaginary(::AbstractContour, b::BranchId)::Bool = is_imaginary_branch(b)
+
+# 5. default_basis(c)
+default_basis(::AbstractContour) = DefaultBasis()
+default_basis(::KeldyshContour) = DefaultBasis()
+default_basis(::KonstantinovPerelContour) = DefaultBasis()
+default_basis(::FloquetContour) = DefaultBasis()
+
+# 6. block_components(c)
+block_components(::KeldyshContour) = (:retarded, :advanced, :lesser, :greater)
+function block_components(::KonstantinovPerelContour)
+    return (
+        :retarded, :advanced, :lesser, :greater, :matsubara, :right_mixing, :left_mixing
+    )
+end
+block_components(::FloquetContour) = (:retarded, :advanced, :lesser, :greater)
+
+#########################
+#  Concrete ContourMeta
+#########################
+
+"""
+    ContourMeta
+
+Concrete, 0-parameter provenance tag carried by [`QExpr`](@ref) and `DiagramExpr`, recording
+the contour geometry, active basis, fold count, Matsubara presence, and auto-derived
+[`BasisNormalization`](@ref).
+"""
+struct ContourMeta
+    contour_tag::Symbol
+    basis_tag::Symbol
+    n_folds::Int16
+    has_imaginary::Bool
+    norm::BasisNormalization
+end
+
+const DEFAULT_CONTOUR_META = ContourMeta(
+    :KeldyshContour, :DefaultBasis, Int16(1), false, UNIT_BASIS_NORMALIZATION
+)
+
+function contour_meta(
+    c::AbstractContour=KeldyshContour(),
+    basis::AbstractContourBasis=default_basis(c);
+    is_fermion::Bool=false,
+    is_real::Bool=false,
+)::ContourMeta
+    bs = branches(c)
+    max_fold = Int16(1)
+    has_im = false
+    for b in bs
+        b.fold > max_fold && (max_fold = b.fold)
+        is_imaginary(c, b) && (has_im = true)
+    end
+    norm = basis_normalization(c, basis; is_fermion, is_real)
+    return ContourMeta(nameof(typeof(c)), basis_tag(basis), max_fold, has_im, norm)
+end
+
+Base.isequal(a::ContourMeta, b::ContourMeta)::Bool =
+    a.contour_tag === b.contour_tag &&
+    a.basis_tag === b.basis_tag &&
+    a.n_folds == b.n_folds &&
+    a.has_imaginary == b.has_imaginary &&
+    isequal(a.norm, b.norm)
+Base.:(==)(a::ContourMeta, b::ContourMeta) = isequal(a, b)
+function Base.hash(m::ContourMeta, h::UInt)
+    return hash(
+        ContourMeta,
+        hash(
+            m.norm,
+            hash(
+                m.has_imaginary, hash(m.n_folds, hash(m.basis_tag, hash(m.contour_tag, h)))
+            ),
+        ),
+    )
+end
+
+@inline function _merge_contour_meta(a::ContourMeta, b::ContourMeta)::ContourMeta
+    isequal(a, b) && return a
+    a === DEFAULT_CONTOUR_META && return b
+    b === DEFAULT_CONTOUR_META && return a
+    # Allow DefaultBasis to yield to a more specific basis on the same contour
+    if a.contour_tag === b.contour_tag &&
+        a.n_folds == b.n_folds &&
+        a.has_imaginary == b.has_imaginary
+        a.basis_tag === :DefaultBasis && return b
+        b.basis_tag === :DefaultBasis && return a
+    end
+    return throw(
+        ArgumentError(
+            "cannot combine expressions with incompatible contour/basis metadata: $(a.contour_tag)/$(a.basis_tag) vs $(b.contour_tag)/$(b.basis_tag); call `change_basis` first",
+        ),
+    )
+end

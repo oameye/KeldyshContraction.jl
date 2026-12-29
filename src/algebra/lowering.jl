@@ -38,24 +38,63 @@ function _atom_to_mixed_field(a::FieldAtom, pos::Position=Bulk(1))::Field{Mixed}
     return Field{Mixed}(fam, a.orientation, k, pos, a.reg, a.deriv)
 end
 
-function _param_monomial_from_scalars(s::ScalarMonomial)::ParameterMonomial
-    if isempty(s.params) && isempty(s.cfields)
-        return DEFAULT_PARAMETER
-    end
-    powers = ParameterPower[]
-    for pf in s.params
-        sym = pf.conjugated ? Symbol(pf.param.name, :_bar) : pf.param.name
-        push!(powers, ParameterPower(sym, pf.power))
-    end
-    for cf in s.cfields
-        sym = if cf.orientation === Orientation.Barred
-            Symbol(cf.family.name, :_bar)
-        else
-            cf.family.name
+function _collect_action_dim_vars(S::QExpr)::Set{Symbol}
+    dvars = Set{Symbol}()
+    for (mono, w) in S.terms
+        for fa in mono.fields
+            for idx in fa.indices
+                for s in dim_variables(space_dim(idx.space))
+                    push!(dvars, s)
+                end
+            end
         end
-        push!(powers, ParameterPower(sym, 1))
+        for (fk, _) in w.terms
+            for t in fk.tensors
+                for idx in t.indices
+                    for s in dim_variables(space_dim(idx.space))
+                        push!(dvars, s)
+                    end
+                end
+            end
+        end
     end
-    return ParameterMonomial(powers)
+    return dvars
+end
+
+function _split_coeff_for_lowering(
+    c::Coeff, cfields::Vector{CFieldAtom}, dim_vars::Set{Symbol}
+)::Vector{Tuple{Coeff,ParameterMonomial,Coeff}}
+    out = Tuple{Coeff,ParameterMonomial,Coeff}[]
+    for term in ExactCoefficients.poly_terms(c)
+        vars = ExactCoefficients.variables(term)
+        powers = ParameterPower[]
+        for cf in cfields
+            sym = if cf.orientation === Orientation.Barred
+                Symbol(cf.family.name, :_bar)
+            else
+                cf.family.name
+            end
+            push!(powers, ParameterPower(sym, 1))
+        end
+        # Separate coupling variables (positive integer powers not in dim_vars) from dim_vars
+        coupling_factor = one(Coeff)
+        dim_factor = one(Coeff)
+        for v in vars
+            s = Symbol(string(v))
+            e = ExactCoefficients.max_exponent(term, v)
+            cv = Coeff(v)
+            if !(s in dim_vars) && isone(denominator(e)) && e > 0
+                push!(powers, ParameterPower(s, Int(numerator(e))))
+                coupling_factor = coupling_factor * (cv^Int(numerator(e)))
+            else
+                dim_factor = dim_factor * (cv^e)
+            end
+        end
+        scalar_part = term / (coupling_factor * dim_factor)
+        pm = isempty(powers) ? DEFAULT_PARAMETER : ParameterMonomial(powers)
+        push!(out, (scalar_part, pm, dim_factor))
+    end
+    return out
 end
 
 """
@@ -73,6 +112,7 @@ end
 
 function lower_action(S::QExpr; check_charge::Bool=true)::LoweredAction
     isempty(S.terms) && throw(ArgumentError("cannot lower an empty (zero) QExpr action"))
+    dim_vars = _collect_action_dim_vars(S)
     out_terms = LoweredVertexTerm[]
     sizehint!(out_terms, length(S.terms))
     fams = FieldFamily{Mixed}[]
@@ -81,62 +121,67 @@ function lower_action(S::QExpr; check_charge::Bool=true)::LoweredAction
     has_self_conj = false
     has_reg = false
 
-    for t in S.terms
-        isempty(t.fields) && throw(
+    for (mono, w) in S.terms
+        isempty(mono.fields) && throw(
             ArgumentError(
-                "action term $(t) has zero quantum fields; use fluctuation_sector(S, deg) to remove tree-level c-number terms",
+                "action term has zero quantum fields; use fluctuation_sector(S, deg) or split_action(S) to remove tree-level c-number terms",
             ),
         )
-        net_charge = 0
-        for cf in t.scalars.cfields
-            net_charge += _signed_cfield_charge(cf)
+        for (fk, c_val) in w.terms
+            for (term_coeff, pm, rem_dp) in
+                _split_coeff_for_lowering(c_val, fk.cfields, dim_vars)
+                iszero(term_coeff) && continue
+                net_charge = 0
+                for cf in fk.cfields
+                    net_charge += _signed_cfield_charge(cf)
+                end
+                fs = Vector{Field{Mixed}}(undef, length(mono.fields))
+                fidxs = Vector{Vector{SymIndex}}(undef, length(mono.fields))
+                fcoords = Vector{CoordExpr}(undef, length(mono.fields))
+                for (i, fa) in enumerate(mono.fields)
+                    net_charge += signed_charge(fa)
+                    f = _atom_to_mixed_field(fa, Bulk(1))
+                    fs[i] = f
+                    fidxs[i] = copy(fa.indices)
+                    fcoords[i] = fa.coord
+                    fam = field_family(f)
+                    fam in fams || push!(fams, fam)
+                    !isempty(fa.indices) && (has_indices = true)
+                    fa.real && (has_self_conj = true)
+                    fa.reg !== Regularisation.Zero && (has_reg = true)
+                end
+                if check_charge && net_charge != 0
+                    throw(
+                        ArgumentError(
+                            "interaction term violates U(1) charge conservation (net charge $net_charge)",
+                        ),
+                    )
+                end
+                (!isempty(fk.tensors) || !isone(rem_dp)) && (has_indices = true)
+                ref_coord = fcoords[1]
+                if !isempty(fk.kernels) ||
+                    any(c -> !isequal(c, ref_coord), fcoords) ||
+                    any(
+                        cf -> !is_local_coord(cf.coord) && !isequal(cf.coord, ref_coord),
+                        fk.cfields,
+                    )
+                    has_kernels = true
+                end
+                push!(
+                    out_terms,
+                    LoweredVertexTerm(
+                        term_coeff,
+                        pm,
+                        rem_dp,
+                        copy(fk.tensors),
+                        copy(fk.kernels),
+                        fs,
+                        fidxs,
+                        fcoords,
+                    ),
+                )
+            end
         end
-        fs = Vector{Field{Mixed}}(undef, length(t.fields))
-        fidxs = Vector{Vector{SymIndex}}(undef, length(t.fields))
-        fcoords = Vector{CoordExpr}(undef, length(t.fields))
-        for (i, fa) in enumerate(t.fields)
-            net_charge += signed_charge(fa)
-            f = _atom_to_mixed_field(fa, Bulk(1))
-            fs[i] = f
-            fidxs[i] = copy(fa.indices)
-            fcoords[i] = fa.coord
-            fam = field_family(f)
-            fam in fams || push!(fams, fam)
-            !isempty(fa.indices) && (has_indices = true)
-            fa.real && (has_self_conj = true)
-            fa.reg !== Regularisation.Zero && (has_reg = true)
-        end
-        if check_charge && net_charge != 0
-            throw(
-                ArgumentError(
-                    "interaction term $(t) violates U(1) charge conservation (net charge $net_charge)",
-                ),
-            )
-        end
-        (!isempty(t.scalars.tensors) || !isone(t.scalars.dimpoly)) && (has_indices = true)
-        ref_coord = fcoords[1]
-        if !isempty(t.scalars.kernels) ||
-            any(c -> !isequal(c, ref_coord), fcoords) ||
-            any(
-                cf -> !is_local_coord(cf.coord) && !isequal(cf.coord, ref_coord),
-                t.scalars.cfields,
-            )
-            has_kernels = true
-        end
-        pm = _param_monomial_from_scalars(t.scalars)
-        push!(
-            out_terms,
-            LoweredVertexTerm(
-                t.coeff,
-                pm,
-                t.scalars.dimpoly,
-                copy(t.scalars.tensors),
-                copy(t.scalars.kernels),
-                fs,
-                fidxs,
-                fcoords,
-            ),
-        )
     end
     sort!(fams)
     return LoweredAction(out_terms, fams, has_indices, has_kernels, has_self_conj, has_reg)
@@ -280,7 +325,15 @@ function _scope_index(idx::SymIndex, v::Int)::SymIndex
 end
 
 function _scope_tensor_atom(t::TensorAtom, v::Int)::TensorAtom
-    return TensorAtom(t.kind, t.name, SymIndex[_scope_index(i, v) for i in t.indices])
+    return TensorAtom(
+        t.species,
+        t.name,
+        SymIndex[_scope_index(i, v) for i in t.indices];
+        edge_id=t.edge_id,
+        mom1=t.mom1,
+        mom2=t.mom2,
+        symmetry=t.symmetry,
+    )
 end
 
 function _build_kernel_vertex_factors(
@@ -1102,9 +1155,13 @@ function _relabel_tensor_expr_copies(
     for (atoms, p) in t.terms
         new_atoms = TensorAtom[
             TensorAtom(
-                a.kind,
+                a.species,
                 a.name,
-                SymIndex[_relabel_sym_index_copy(i, physical_map) for i in a.indices],
+                SymIndex[_relabel_sym_index_copy(i, physical_map) for i in a.indices];
+                edge_id=a.edge_id,
+                mom1=a.mom1,
+                mom2=a.mom2,
+                symmetry=a.symmetry,
             ) for a in atoms
         ]
         push!(raw, new_atoms => p)
@@ -1540,12 +1597,12 @@ function _scalar_twopi_from_symbolic(
             ),
         )
         poly = w.terms[1].second
-        (length(poly.terms) == 1 && isempty(poly.terms[1].first.powers)) || throw(
+        is_rational_scalar(poly) || throw(
             ArgumentError(
                 "bethe_salpeter(::SymbolicTwoPIAction) currently requires dimension-free numeric vacuum weights; call evaluate(Γ, N => ...) first",
             ),
         )
-        c = poly.terms[1].second
+        c = to_complex_rational(poly)
         base_diag = TwoPIDiagram(diag.contractions, diag.topology)
         out[base_diag] = get(out, base_diag, zero(ComplexRationals)) + c
         iszero(out[base_diag]) && delete!(out, base_diag)
@@ -1796,10 +1853,18 @@ function _tensor_scalar_ratio(num::TensorExpr, den::TensorExpr)::ComplexRational
     for (atoms_n, p_num) in num.terms
         for (atoms_d, p_den) in den.terms
             isequal(atoms_n, atoms_d) || continue
-            for (m_n, c_num) in p_num.terms
-                for (m_d, c_den) in p_den.terms
-                    if isequal(m_n, m_d) && !iszero(c_den)
-                        return c_num / c_den
+            iszero(p_den) && continue
+            ratio = p_num / p_den
+            if is_constant_dim(ratio) && is_rational_scalar(ratio)
+                return to_complex_rational(ratio)
+            end
+            # Fallback: match individual monomial terms
+            for tn in ExactCoefficients.poly_terms(p_num)
+                for td in ExactCoefficients.poly_terms(p_den)
+                    iszero(td) && continue
+                    r = tn / td
+                    if is_constant_dim(r) && is_rational_scalar(r)
+                        return to_complex_rational(r)
                     end
                 end
             end
@@ -2074,7 +2139,7 @@ function _scalar_tensor_weight(t::TensorExpr, dim_subs::Dict{Symbol,Float64})::C
         ),
     )
     atoms, poly = first(t.terms)
-    (isempty(atoms) || (length(atoms) == 1 && atoms[1].kind === TensorKind.Delta)) || throw(
+    (isempty(atoms) || (length(atoms) == 1 && atoms[1].species === :Delta)) || throw(
         ArgumentError(
             "numeric scalar evaluation requires a scalar or single-delta tensor, got $t"
         ),
@@ -2236,7 +2301,10 @@ function _lower_local_qexpr_parts(
         throw(ArgumentError("$caller currently requires an unindexed local action"))
 
     all_rat = all(t -> is_rational_scalar(t.coeff), action.terms)
-    all_irrat = all(t -> iszero(t.coeff.rat) && !iszero(t.coeff.irrat), action.terms)
+    all_irrat = all(
+        t -> !is_rational_scalar(t.coeff) && is_rational_scalar(t.coeff * INV_SQRT2),
+        action.terms,
+    )
     (all_rat || (all_irrat && iseven(O))) || throw(
         ArgumentError(
             "$caller requires exact rational vertex weights at order $O (got mixed √2 factors)",
@@ -2245,7 +2313,11 @@ function _lower_local_qexpr_parts(
 
     qmuls = QMul{ComplexRationals,Mixed}[]
     for t in action.terms
-        c = all_rat ? t.coeff.rat : t.coeff.irrat
+        c = if all_rat
+            to_complex_rational(t.coeff)
+        else
+            to_complex_rational(t.coeff * INV_SQRT2)
+        end
         push!(qmuls, canonical_qmul(c, copy(t.fields)))
     end
     L_expr = normalized_add(qmuls)

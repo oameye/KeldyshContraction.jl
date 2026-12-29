@@ -1,29 +1,66 @@
-# Open index spaces, symbolic indices with UInt16 copy IDs, open AbstractTensor protocol,
-# and unified exact tensor contraction engine (Delta, Pauli, Epsilon, SUNGenerator, custom).
+# Open index spaces, covariant/contravariant symbolic indices with UInt16 copy IDs,
+# zero-enum-erasure concrete `TensorAtom`, built-in tensors (Delta, Metric, Epsilon, Pauli,
+# SUNGenerator, MomVec, MomDot), and unified open 3-hook tensor contraction engine.
 
 #########################
 #  AbstractIndexSpace
 #########################
 
+"""Index variance tag (`SelfDual`, `Lower`, `Upper`)."""
+@enumx IndexVariance::UInt8 begin
+    SelfDual = 0
+    Lower = 1
+    Upper = 2
+end
+
+"""Metric signature / structure carried by an [`IndexSpace`](@ref)."""
+@enumx MetricKind::UInt8 begin
+    None = 0
+    Euclidean = 1
+    MinkowskiMostlyMinus = 2
+    MinkowskiMostlyPlus = 3
+    Symplectic = 4
+end
+
 """
     AbstractIndexSpace
 
-Open abstract supertype for internal symmetry index spaces. Subtypes should implement
-`space_name(s)::Symbol` and `space_dim(s)::DimPoly`.
+Open abstract supertype for internal and spacetime symmetry index spaces. Subtypes should
+implement `space_name(s)::Symbol` and `space_dim(s)::DimPoly`.
 """
 abstract type AbstractIndexSpace end
 
 """
-    IndexSpace(name::Symbol, dim)
+    IndexSpace(name, dim; dual_name=name, metric=MetricKind.Euclidean, casimir=0, dynkin=0, default_var=IndexVariance.SelfDual)
 
-Concrete internal index space with symbolic or concrete dimension `dim::DimPoly`.
+Concrete non-parametric index space carrying exact [`DimPoly`](@ref) dimension, metric
+kind, quadratic Casimir `C_R`, Dynkin index `T_R`, dual representation name, and default
+index variance.
 """
 struct IndexSpace <: AbstractIndexSpace
     name::Symbol
+    dual_name::Symbol
     dim::DimPoly
+    metric::MetricKind.T
+    casimir::DimPoly
+    dynkin::DimPoly
+    default_var::IndexVariance.T
 end
 
-IndexSpace(name::Symbol, n::Number) = IndexSpace(name, DimPoly(n))
+function IndexSpace(
+    name::Symbol,
+    dim;
+    dual_name::Symbol=name,
+    metric::MetricKind.T=MetricKind.Euclidean,
+    casimir=zero(DimPoly),
+    dynkin=zero(DimPoly),
+    default_var::IndexVariance.T=IndexVariance.SelfDual,
+)
+    d = dim isa DimPoly ? dim : DimPoly(dim)
+    c = casimir isa DimPoly ? casimir : DimPoly(casimir)
+    t = dynkin isa DimPoly ? dynkin : DimPoly(dynkin)
+    return IndexSpace(name, dual_name, d, metric, c, t, default_var)
+end
 
 space_name(s::IndexSpace)::Symbol = s.name
 space_dim(s::IndexSpace)::DimPoly = s.dim
@@ -36,6 +73,80 @@ function as_index_space(d::DimPoly)::IndexSpace
 end
 as_index_space(n::Integer)::IndexSpace = IndexSpace(Symbol(:d, Int(n)), DimPoly(n))
 
+"""Standard `O(N)` / `SO(N)` self-dual orthogonal fundamental space of dimension `N`."""
+function Orthogonal(N)
+    d = N isa DimPoly ? N : DimPoly(N)
+    return IndexSpace(
+        :ON,
+        d;
+        dual_name=:ON,
+        metric=MetricKind.Euclidean,
+        casimir=d - 1,
+        dynkin=DimPoly(2),
+        default_var=IndexVariance.SelfDual,
+    )
+end
+
+"""Standard `SU(N)` fundamental space of dimension `N` (`C_F = (N^2 - 1)/(2N)`, `T_F = 1/2`)."""
+function FundamentalSpace(N)
+    d = N isa DimPoly ? N : DimPoly(N)
+    cf = (d^2 - 1) / (2 * d)
+    return IndexSpace(
+        :SUN_fund,
+        d;
+        dual_name=:SUN_antifund,
+        metric=MetricKind.None,
+        casimir=cf,
+        dynkin=DimPoly(1 // 2),
+        default_var=IndexVariance.Lower,
+    )
+end
+
+"""Alias for [`FundamentalSpace`](@ref) representing the fundamental `U(N)` / `SU(N)` space."""
+Unitary(N) = FundamentalSpace(N)
+
+"""Standard `SU(N)` adjoint space of dimension `N^2 - 1` (`C_A = N`, `T_A = N`)."""
+function AdjointSpace(N)
+    d = N isa DimPoly ? N : DimPoly(N)
+    return IndexSpace(
+        :SUN_adj,
+        d^2 - 1;
+        dual_name=:SUN_adj,
+        metric=MetricKind.Euclidean,
+        casimir=d,
+        dynkin=d,
+        default_var=IndexVariance.SelfDual,
+    )
+end
+
+"""Lorentz vector index space of dimension `d` (default `4`, mostly-minus Minkowski metric)."""
+function LorentzSpace(d=4; metric::MetricKind.T=MetricKind.MinkowskiMostlyMinus)
+    dp = d isa DimPoly ? d : DimPoly(d)
+    return IndexSpace(
+        :lorentz,
+        dp;
+        dual_name=:lorentz,
+        metric=metric,
+        casimir=zero(DimPoly),
+        dynkin=zero(DimPoly),
+        default_var=IndexVariance.Lower,
+    )
+end
+
+"""Dirac spinor index space of dimension `ds` (default `4`)."""
+function SpinorSpace(ds=4)
+    dp = ds isa DimPoly ? ds : DimPoly(ds)
+    return IndexSpace(
+        :spinor,
+        dp;
+        dual_name=:spinor_bar,
+        metric=MetricKind.None,
+        casimir=zero(DimPoly),
+        dynkin=zero(DimPoly),
+        default_var=IndexVariance.Lower,
+    )
+end
+
 """Standard 2-dimensional spin-1/2 fundamental space (`dim = 2`)."""
 SpinSpace() = IndexSpace(:spin, DimPoly(2))
 
@@ -43,13 +154,38 @@ SpinSpace() = IndexSpace(:spin, DimPoly(2))
 PauliSpace() = IndexSpace(:pauli, DimPoly(3))
 
 function Base.isequal(a::IndexSpace, b::IndexSpace)::Bool
-    return a.name === b.name && isequal(a.dim, b.dim)
+    return a.name === b.name &&
+           a.dual_name === b.dual_name &&
+           isequal(a.dim, b.dim) &&
+           a.metric === b.metric &&
+           isequal(a.casimir, b.casimir) &&
+           isequal(a.dynkin, b.dynkin) &&
+           a.default_var === b.default_var
 end
 Base.:(==)(a::IndexSpace, b::IndexSpace) = isequal(a, b)
-Base.hash(s::IndexSpace, h::UInt) = hash(IndexSpace, hash(s.dim, hash(s.name, h)))
+function Base.hash(s::IndexSpace, h::UInt)
+    return hash(
+        IndexSpace,
+        hash(
+            s.default_var,
+            hash(
+                s.dynkin,
+                hash(
+                    s.casimir,
+                    hash(s.metric, hash(s.dim, hash(s.dual_name, hash(s.name, h)))),
+                ),
+            ),
+        ),
+    )
+end
 function Base.isless(a::IndexSpace, b::IndexSpace)::Bool
     a.name === b.name || return isless(a.name, b.name)
-    return isless(a.dim, b.dim)
+    isequal(a.dim, b.dim) || return isless(a.dim, b.dim)
+    a.dual_name === b.dual_name || return isless(a.dual_name, b.dual_name)
+    a.metric === b.metric || return Int(a.metric) < Int(b.metric)
+    a.default_var === b.default_var || return Int(a.default_var) < Int(b.default_var)
+    isequal(a.casimir, b.casimir) || return isless(a.casimir, b.casimir)
+    return isless(a.dynkin, b.dynkin)
 end
 
 function Base.show(io::IO, s::IndexSpace)
@@ -66,40 +202,96 @@ end
 const EXTERNAL_COPY_ID = typemax(UInt16)
 
 """
-    SymIndex(name::Symbol, space::IndexSpace, copy_id::UInt16=UInt16(0))
+    SymIndex(name::Symbol, space::IndexSpace, variance::IndexVariance.T=space.default_var, copy_id::UInt16=UInt16(0))
 
-Symbolic internal index living in `space`. Dummy indices receive vertex-copy IDs
+Symbolic internal or Lorentz index living in `space`. Dummy indices receive vertex-copy IDs
 `copy_id = UInt16(v)` during contraction without string allocations; external legs use
 `copy_id = typemax(UInt16)`.
 """
 struct SymIndex
     name::Symbol
     space::IndexSpace
+    variance::IndexVariance.T
     copy_id::UInt16
 end
 
 function SymIndex(name::Symbol, space::AbstractIndexSpace, copy_id::Integer=0)
-    return SymIndex(name, as_index_space(space), UInt16(copy_id))
+    sp = as_index_space(space)
+    return SymIndex(name, sp, sp.default_var, UInt16(copy_id))
+end
+
+function SymIndex(
+    name::Symbol, space::AbstractIndexSpace, variance::IndexVariance.T, copy_id::Integer=0
+)
+    return SymIndex(name, as_index_space(space), variance, UInt16(copy_id))
 end
 
 function with_copy_id(idx::SymIndex, copy_id::Integer)
-    return SymIndex(idx.name, idx.space, UInt16(copy_id))
+    return SymIndex(idx.name, idx.space, idx.variance, UInt16(copy_id))
+end
+
+"""Return the contravariant (upper) version of `idx`."""
+function up(idx::SymIndex)::SymIndex
+    idx.space.default_var === IndexVariance.SelfDual && return idx
+    return SymIndex(idx.name, idx.space, IndexVariance.Upper, idx.copy_id)
+end
+
+"""Return the covariant (lower) version of `idx`."""
+function down(idx::SymIndex)::SymIndex
+    idx.space.default_var === IndexVariance.SelfDual && return idx
+    return SymIndex(idx.name, idx.space, IndexVariance.Lower, idx.copy_id)
+end
+
+"""Return the dual-variance version of `idx` (`Lower <-> Upper`; identity for `SelfDual`)."""
+function dual(idx::SymIndex)::SymIndex
+    if idx.variance === IndexVariance.Lower
+        return SymIndex(idx.name, idx.space, IndexVariance.Upper, idx.copy_id)
+    elseif idx.variance === IndexVariance.Upper
+        return SymIndex(idx.name, idx.space, IndexVariance.Lower, idx.copy_id)
+    end
+    return idx
+end
+
+"""Return whether two symbolic indices refer to the same index label (ignoring variance)."""
+@inline function same_index_label(a::SymIndex, b::SymIndex)::Bool
+    return a.name === b.name && a.copy_id == b.copy_id && isequal(a.space, b.space)
+end
+
+"""Return whether two symbolic indices are compatible for contraction."""
+@inline function can_contract(a::SymIndex, b::SymIndex)::Bool
+    isequal(a.space, b.space) || return false
+    if a.variance === IndexVariance.SelfDual && b.variance === IndexVariance.SelfDual
+        return true
+    end
+    if a.space.metric === MetricKind.MinkowskiMostlyMinus ||
+        a.space.metric === MetricKind.MinkowskiMostlyPlus ||
+        a.space.metric === MetricKind.Symplectic
+        return a.variance !== b.variance
+    end
+    return true
 end
 
 function Base.isequal(a::SymIndex, b::SymIndex)::Bool
-    return a.name === b.name && a.copy_id == b.copy_id && isequal(a.space, b.space)
+    return a.name === b.name &&
+           a.copy_id == b.copy_id &&
+           a.variance === b.variance &&
+           isequal(a.space, b.space)
 end
 Base.:(==)(a::SymIndex, b::SymIndex) = isequal(a, b)
 function Base.hash(idx::SymIndex, h::UInt)
-    return hash(SymIndex, hash(idx.copy_id, hash(idx.space, hash(idx.name, h))))
+    return hash(
+        SymIndex, hash(idx.copy_id, hash(idx.variance, hash(idx.space, hash(idx.name, h))))
+    )
 end
 function Base.isless(a::SymIndex, b::SymIndex)::Bool
     isequal(a.space, b.space) || return isless(a.space, b.space)
     a.copy_id == b.copy_id || return a.copy_id < b.copy_id
-    return isless(a.name, b.name)
+    a.name === b.name || return isless(a.name, b.name)
+    return Int(a.variance) < Int(b.variance)
 end
 
 function Base.show(io::IO, idx::SymIndex)
+    idx.variance === IndexVariance.Upper && write(io, "^")
     write(io, string(idx.name))
     if idx.copy_id != UInt16(0) && idx.copy_id != EXTERNAL_COPY_ID
         write(io, "_", string(Int(idx.copy_id)))
@@ -112,8 +304,9 @@ end
     @indices (a, b) in space
     @indices a in space
 
-Declare symbolic internal indices belonging to `space` (an `AbstractIndexSpace` or `DimPoly`).
-Multiple groups can be declared in a single call, e.g. `@indices (a, b) in N σ in SpinSpace()`.
+Declare symbolic internal or Lorentz indices belonging to `space` (an `AbstractIndexSpace`
+or `DimPoly`). Multiple groups can be declared in a single call, e.g.
+`@indices (a, b) in N σ in SpinSpace()`.
 """
 macro indices(args...)
     isempty(args) && throw(ArgumentError("@indices expects at least one index declaration"))
@@ -124,7 +317,10 @@ macro indices(args...)
     function _emit_group!(syms::Vector{Symbol}, space_expr)
         space_var = gensym(:space)
         inits = Expr[:($space_var = as_index_space($(esc(space_expr))))]
-        vals = Expr[:(SymIndex($(QuoteNode(s)), $space_var, UInt16(0))) for s in syms]
+        vals = Expr[
+            :(SymIndex($(QuoteNode(s)), $space_var, $space_var.default_var, UInt16(0))) for
+            s in syms
+        ]
         lhs = length(syms) == 1 ? esc(syms[1]) : Expr(:tuple, map(esc, syms)...)
         rhs = length(syms) == 1 ? vals[1] : Expr(:tuple, vals...)
         push!(defs, :($lhs = let $(inits...)
@@ -194,71 +390,142 @@ macro indices(args...)
 end
 
 #########################
-#    AbstractTensor
+#    AbstractTensor & Open TensorAtom
 #########################
 
 """
     AbstractTensor
 
-Open abstract supertype for symbolic internal-symmetry tensors.
+Open abstract supertype for symbolic internal-symmetry and spacetime tensors.
 
 Subtypes must implement:
 - `tensor_indices(t)::Vector{SymIndex}`
 - `relabel_indices(t, f)`
 
 Optional overrides:
-- `tensor_name(t)::Symbol` (defaults to `nameof(typeof(t))`)
+- `tensor_species(t)::Symbol` (defaults to `nameof(typeof(t))`)
+- `tensor_name(t)::Symbol` (defaults to `tensor_species(t)`)
+- `to_tensor_atom(t)::TensorAtom`
 """
 abstract type AbstractTensor end
 
-tensor_name(t::AbstractTensor)::Symbol = nameof(typeof(t))
+tensor_species(t::AbstractTensor)::Symbol = nameof(typeof(t))
+tensor_name(t::AbstractTensor)::Symbol = tensor_species(t)
 
-@enumx TensorKind::UInt8 begin
-    Delta = 0
-    Epsilon = 1
-    Pauli = 2
-    SUNGenerator = 3
-    Custom = 4
+const ZERO_MOMENTUM = LinearMomentum(MomentumCoefficient[])
+const EMPTY_SYM_INDICES = SymIndex[]
+
+const TENSOR_SYM_NONE = UInt8(0)
+const TENSOR_SYM_SYMMETRIC = UInt8(1)
+const TENSOR_SYM_ANTISYMMETRIC = UInt8(2)
+const TENSOR_SYM_CYCLIC = UInt8(3)
+
+function _hash_tensor_atom_fields(
+    species::Symbol,
+    name::Symbol,
+    indices::Vector{SymIndex},
+    edge_id::UInt16,
+    mom1::LinearMomentum,
+    mom2::LinearMomentum,
+    symmetry::UInt8,
+)::UInt
+    h = hash(TensorAtom)
+    h = hash(species, h)
+    h = hash(name, h)
+    h = hash(indices, h)
+    h = hash(edge_id, h)
+    h = hash(mom1, h)
+    h = hash(mom2, h)
+    return hash(symmetry, h)
 end
 
-"""Concrete storage node for any `AbstractTensor` inside `QExpr` and `TensorExpr`."""
+"""
+    TensorAtom
+
+Concrete 0-parameter storage node for any built-in or external [`AbstractTensor`](@ref)
+inside `WeightExpr`, `TensorExpr`, `QExpr`, and `DiagramExpr`. Preserves the exact open
+`species::Symbol` (no enum erasure!) so external packages can hook into `contract_tensors`
+with zero modifications to core.
+"""
 struct TensorAtom
-    kind::TensorKind.T
+    species::Symbol
     name::Symbol
     indices::Vector{SymIndex}
+    edge_id::UInt16
+    mom1::LinearMomentum
+    mom2::LinearMomentum
+    symmetry::UInt8
+    cached_hash::UInt
+end
+
+function TensorAtom(
+    species::Symbol,
+    name::Symbol,
+    indices::Vector{SymIndex};
+    edge_id::UInt16=UInt16(0),
+    mom1::LinearMomentum=ZERO_MOMENTUM,
+    mom2::LinearMomentum=ZERO_MOMENTUM,
+    symmetry::UInt8=TENSOR_SYM_NONE,
+)
+    h = _hash_tensor_atom_fields(species, name, indices, edge_id, mom1, mom2, symmetry)
+    return TensorAtom(species, name, indices, edge_id, mom1, mom2, symmetry, h)
 end
 
 function Base.isequal(a::TensorAtom, b::TensorAtom)::Bool
-    return a.kind === b.kind && a.name === b.name && isequal(a.indices, b.indices)
+    a.cached_hash == b.cached_hash || return false
+    return a.species === b.species &&
+           a.name === b.name &&
+           a.edge_id == b.edge_id &&
+           a.symmetry == b.symmetry &&
+           isequal(a.indices, b.indices) &&
+           isequal(a.mom1, b.mom1) &&
+           isequal(a.mom2, b.mom2)
 end
 Base.:(==)(a::TensorAtom, b::TensorAtom) = isequal(a, b)
-function Base.hash(t::TensorAtom, h::UInt)
-    return hash(TensorAtom, hash(t.indices, hash(t.name, hash(t.kind, h))))
+Base.hash(t::TensorAtom, h::UInt) = hash(t.cached_hash, h)
+
+function _lm_isless(a::LinearMomentum, b::LinearMomentum)::Bool
+    na, nb = length(a.coefficients), length(b.coefficients)
+    n = min(na, nb)
+    @inbounds for i in 1:n
+        a.coefficients[i] == b.coefficients[i] ||
+            return a.coefficients[i] < b.coefficients[i]
+    end
+    return na < nb
 end
+
 function Base.isless(a::TensorAtom, b::TensorAtom)::Bool
-    a.kind === b.kind || return Int(a.kind) < Int(b.kind)
+    a.species === b.species || return isless(a.species, b.species)
     a.name === b.name || return isless(a.name, b.name)
+    a.edge_id == b.edge_id || return a.edge_id < b.edge_id
+    a.symmetry == b.symmetry || return a.symmetry < b.symmetry
     na, nb = length(a.indices), length(b.indices)
     n = min(na, nb)
     @inbounds for i in 1:n
         isequal(a.indices[i], b.indices[i]) || return isless(a.indices[i], b.indices[i])
     end
-    return na < nb
+    na == nb || return na < nb
+    isequal(a.mom1, b.mom1) || return _lm_isless(a.mom1, b.mom1)
+    return _lm_isless(a.mom2, b.mom2)
 end
 
 function Base.show(io::IO, t::TensorAtom)
-    label = if t.kind === TensorKind.Delta
-        "δ"
-    elseif t.kind === TensorKind.Epsilon
-        "ϵ"
-    elseif t.kind === TensorKind.Pauli
-        "σ"
-    elseif t.kind === TensorKind.SUNGenerator
-        "T"
-    else
-        string(t.name)
+    if t.species === :MomVec
+        write(io, "MomVec(")
+        show(io, t.mom1)
+        write(io, ", ")
+        show(io, t.indices[1])
+        write(io, ")")
+        return nothing
+    elseif t.species === :MomDot
+        write(io, "(")
+        show(io, t.mom1)
+        write(io, "·")
+        show(io, t.mom2)
+        write(io, ")")
+        return nothing
     end
-    write(io, label, "(")
+    write(io, string(t.name), "(")
     for (i, idx) in enumerate(t.indices)
         i > 1 && write(io, ",")
         show(io, idx)
@@ -266,6 +533,10 @@ function Base.show(io::IO, t::TensorAtom)
     write(io, ")")
     return nothing
 end
+
+#########################
+#  Built-in AbstractTensors
+#########################
 
 """Symmetric Kronecker delta `δ(a, b)` on a single `IndexSpace`."""
 struct Delta <: AbstractTensor
@@ -282,13 +553,53 @@ struct Delta <: AbstractTensor
     end
 end
 
+tensor_species(::Delta) = :Delta
+tensor_name(::Delta) = :δ
 tensor_indices(d::Delta) = SymIndex[d.first, d.second]
 relabel_indices(d::Delta, f) = Delta(f(d.first), f(d.second))
-tensor_atom(d::Delta) = TensorAtom(TensorKind.Delta, :δ, SymIndex[d.first, d.second])
+function to_tensor_atom(d::Delta)::TensorAtom
+    return TensorAtom(
+        :Delta, :δ, SymIndex[d.first, d.second]; symmetry=TENSOR_SYM_SYMMETRIC
+    )
+end
 Base.isequal(a::Delta, b::Delta) = isequal(a.first, b.first) && isequal(a.second, b.second)
 Base.:(==)(a::Delta, b::Delta) = isequal(a, b)
 Base.hash(d::Delta, h::UInt) = hash(Delta, hash(d.second, hash(d.first, h)))
-Base.show(io::IO, d::Delta) = show(io, tensor_atom(d))
+Base.show(io::IO, d::Delta) = show(io, to_tensor_atom(d))
+
+"""Symmetric metric tensor `η(μ, ν)` on a metric `IndexSpace` (raises/lowers indices)."""
+struct Metric <: AbstractTensor
+    first::SymIndex
+    second::SymIndex
+
+    function Metric(a::SymIndex, b::SymIndex)
+        isequal(a.space, b.space) || throw(
+            ArgumentError(
+                "Metric indices must share an IndexSpace, got $(a.space) and $(b.space)"
+            ),
+        )
+        a.space.metric !== MetricKind.None || throw(
+            ArgumentError("IndexSpace $(a.space.name) has no metric (MetricKind.None)")
+        )
+        return isless(b, a) ? new(b, a) : new(a, b)
+    end
+end
+
+tensor_species(::Metric) = :Metric
+tensor_name(::Metric) = :η
+tensor_indices(m::Metric) = SymIndex[m.first, m.second]
+relabel_indices(m::Metric, f) = Metric(f(m.first), f(m.second))
+function to_tensor_atom(m::Metric)::TensorAtom
+    return TensorAtom(
+        :Metric, :η, SymIndex[m.first, m.second]; symmetry=TENSOR_SYM_SYMMETRIC
+    )
+end
+function Base.isequal(a::Metric, b::Metric)
+    return isequal(a.first, b.first) && isequal(a.second, b.second)
+end
+Base.:(==)(a::Metric, b::Metric) = isequal(a, b)
+Base.hash(m::Metric, h::UInt) = hash(Metric, hash(m.second, hash(m.first, h)))
+Base.show(io::IO, m::Metric) = show(io, to_tensor_atom(m))
 
 """Three-index totally antisymmetric tensor `ϵ(a, b, c)`."""
 struct Epsilon <: AbstractTensor
@@ -303,10 +614,17 @@ struct Epsilon <: AbstractTensor
     end
 end
 
+tensor_species(::Epsilon) = :Epsilon
+tensor_name(::Epsilon) = :ϵ
 tensor_indices(e::Epsilon) = SymIndex[e.first, e.second, e.third]
 relabel_indices(e::Epsilon, f) = Epsilon(f(e.first), f(e.second), f(e.third))
-function tensor_atom(e::Epsilon)
-    return TensorAtom(TensorKind.Epsilon, :ϵ, SymIndex[e.first, e.second, e.third])
+function to_tensor_atom(e::Epsilon)::TensorAtom
+    return TensorAtom(
+        :Epsilon,
+        :ϵ,
+        SymIndex[e.first, e.second, e.third];
+        symmetry=TENSOR_SYM_ANTISYMMETRIC,
+    )
 end
 function Base.isequal(a::Epsilon, b::Epsilon)
     return isequal(a.first, b.first) &&
@@ -317,7 +635,7 @@ Base.:(==)(a::Epsilon, b::Epsilon) = isequal(a, b)
 function Base.hash(e::Epsilon, h::UInt)
     return hash(Epsilon, hash(e.third, hash(e.second, hash(e.first, h))))
 end
-Base.show(io::IO, e::Epsilon) = show(io, tensor_atom(e))
+Base.show(io::IO, e::Epsilon) = show(io, to_tensor_atom(e))
 
 """Spin-1/2 Pauli matrix `σ(μ, α, β)`."""
 struct Pauli <: AbstractTensor
@@ -342,15 +660,19 @@ struct Pauli <: AbstractTensor
     end
 end
 
+tensor_species(::Pauli) = :Pauli
+tensor_name(::Pauli) = :σ
 tensor_indices(p::Pauli) = SymIndex[p.axis, p.row, p.col]
 relabel_indices(p::Pauli, f) = Pauli(f(p.axis), f(p.row), f(p.col))
-tensor_atom(p::Pauli) = TensorAtom(TensorKind.Pauli, :σ, SymIndex[p.axis, p.row, p.col])
+function to_tensor_atom(p::Pauli)::TensorAtom
+    return TensorAtom(:Pauli, :σ, SymIndex[p.axis, p.row, p.col])
+end
 function Base.isequal(a::Pauli, b::Pauli)
     return isequal(a.axis, b.axis) && isequal(a.row, b.row) && isequal(a.col, b.col)
 end
 Base.:(==)(a::Pauli, b::Pauli) = isequal(a, b)
 Base.hash(p::Pauli, h::UInt) = hash(Pauli, hash(p.col, hash(p.row, hash(p.axis, h))))
-Base.show(io::IO, p::Pauli) = show(io, tensor_atom(p))
+Base.show(io::IO, p::Pauli) = show(io, to_tensor_atom(p))
 
 """`SU(N)` fundamental generator `T(A, i, j)` normalized by `Tr(T^A T^B) = (1/2) δ^{AB}`."""
 struct SUNGenerator <: AbstractTensor
@@ -366,10 +688,12 @@ struct SUNGenerator <: AbstractTensor
     end
 end
 
+tensor_species(::SUNGenerator) = :SUNGenerator
+tensor_name(::SUNGenerator) = :T
 tensor_indices(t::SUNGenerator) = SymIndex[t.gen, t.row, t.col]
 relabel_indices(t::SUNGenerator, f) = SUNGenerator(f(t.gen), f(t.row), f(t.col))
-function tensor_atom(t::SUNGenerator)
-    return TensorAtom(TensorKind.SUNGenerator, :T, SymIndex[t.gen, t.row, t.col])
+function to_tensor_atom(t::SUNGenerator)::TensorAtom
+    return TensorAtom(:SUNGenerator, :T, SymIndex[t.gen, t.row, t.col])
 end
 function Base.isequal(a::SUNGenerator, b::SUNGenerator)
     return isequal(a.gen, b.gen) && isequal(a.row, b.row) && isequal(a.col, b.col)
@@ -378,10 +702,91 @@ Base.:(==)(a::SUNGenerator, b::SUNGenerator) = isequal(a, b)
 function Base.hash(t::SUNGenerator, h::UInt)
     return hash(SUNGenerator, hash(t.col, hash(t.row, hash(t.gen, h))))
 end
-Base.show(io::IO, t::SUNGenerator) = show(io, tensor_atom(t))
+Base.show(io::IO, t::SUNGenerator) = show(io, to_tensor_atom(t))
 
-function tensor_atom(t::AbstractTensor)::TensorAtom
-    return TensorAtom(TensorKind.Custom, tensor_name(t), tensor_indices(t))
+"""Momentum four-/spatial-vector component `p[μ]` carrying a `LinearMomentum` and `SymIndex`."""
+struct MomVec <: AbstractTensor
+    mom::LinearMomentum
+    index::SymIndex
+end
+
+Base.getindex(p::LinearMomentum, μ::SymIndex) = MomVec(p, μ)
+
+tensor_species(::MomVec) = :MomVec
+tensor_name(::MomVec) = :p
+tensor_indices(m::MomVec) = SymIndex[m.index]
+relabel_indices(m::MomVec, f) = MomVec(m.mom, f(m.index))
+function to_tensor_atom(m::MomVec)::TensorAtom
+    return TensorAtom(:MomVec, :p, SymIndex[m.index]; mom1=m.mom)
+end
+Base.isequal(a::MomVec, b::MomVec) = isequal(a.mom, b.mom) && isequal(a.index, b.index)
+Base.:(==)(a::MomVec, b::MomVec) = isequal(a, b)
+Base.hash(m::MomVec, h::UInt) = hash(MomVec, hash(m.index, hash(m.mom, h)))
+Base.show(io::IO, m::MomVec) = show(io, to_tensor_atom(m))
+
+"""Lorentz/Euclidean scalar dot product `p · q` of two `LinearMomentum` vectors."""
+struct MomDot <: AbstractTensor
+    mom1::LinearMomentum
+    mom2::LinearMomentum
+
+    function MomDot(p::LinearMomentum, q::LinearMomentum)
+        return _lm_isless(q, p) ? new(q, p) : new(p, q)
+    end
+end
+
+tensor_species(::MomDot) = :MomDot
+tensor_name(::MomDot) = :dot
+tensor_indices(::MomDot) = SymIndex[]
+relabel_indices(m::MomDot, _f) = m
+function to_tensor_atom(m::MomDot)::TensorAtom
+    return TensorAtom(
+        :MomDot,
+        :dot,
+        EMPTY_SYM_INDICES;
+        mom1=m.mom1,
+        mom2=m.mom2,
+        symmetry=TENSOR_SYM_SYMMETRIC,
+    )
+end
+Base.isequal(a::MomDot, b::MomDot) = isequal(a.mom1, b.mom1) && isequal(a.mom2, b.mom2)
+Base.:(==)(a::MomDot, b::MomDot) = isequal(a, b)
+Base.hash(m::MomDot, h::UInt) = hash(MomDot, hash(m.mom2, hash(m.mom1, h)))
+Base.show(io::IO, m::MomDot) = show(io, to_tensor_atom(m))
+
+"""Convert any [`AbstractTensor`](@ref) into a concrete [`TensorAtom`](@ref) preserving its species."""
+function to_tensor_atom(t::AbstractTensor)::TensorAtom
+    return TensorAtom(tensor_species(t), tensor_name(t), tensor_indices(t))
+end
+to_tensor_atom(t::TensorAtom)::TensorAtom = t
+tensor_atom(t) = to_tensor_atom(t)
+
+# TermInterface v2 on TensorAtom
+TermInterface.iscall(::TensorAtom) = true
+TermInterface.operation(t::TensorAtom) = t.species
+TermInterface.arguments(t::TensorAtom) = t.indices
+function TermInterface.maketerm(::Type{TensorAtom}, f::Symbol, args, metadata=nothing)
+    idxs = SymIndex[a for a in args]
+    name = if f === :Delta
+        :δ
+    elseif f === :Metric
+        :η
+    elseif f === :Epsilon
+        :ϵ
+    elseif f === :Pauli
+        :σ
+    elseif f === :SUNGenerator
+        :T
+    else
+        f
+    end
+    sym = if (f === :Delta || f === :Metric)
+        TENSOR_SYM_SYMMETRIC
+    elseif f === :Epsilon
+        TENSOR_SYM_ANTISYMMETRIC
+    else
+        TENSOR_SYM_NONE
+    end
+    return TensorAtom(f, name, idxs; symmetry=sym)
 end
 
 #########################
@@ -389,14 +794,42 @@ end
 #########################
 
 function _canonicalize_tensor_atom(t::TensorAtom)::Tuple{Int8,TensorAtom}
-    if t.kind === TensorKind.Delta
+    if t.species === :Delta || t.species === :Metric
         a, b = t.indices[1], t.indices[2]
         return if isless(b, a)
-            (Int8(1), TensorAtom(t.kind, t.name, SymIndex[b, a]))
+            (
+                Int8(1),
+                TensorAtom(
+                    t.species,
+                    t.name,
+                    SymIndex[b, a];
+                    edge_id=t.edge_id,
+                    mom1=t.mom1,
+                    mom2=t.mom2,
+                    symmetry=t.symmetry,
+                ),
+            )
         else
             (Int8(1), t)
         end
-    elseif t.kind === TensorKind.Epsilon
+    elseif t.species === :MomDot
+        if _lm_isless(t.mom2, t.mom1)
+            return (
+                Int8(1),
+                TensorAtom(
+                    :MomDot,
+                    t.name,
+                    t.indices;
+                    edge_id=t.edge_id,
+                    mom1=t.mom2,
+                    mom2=t.mom1,
+                    symmetry=t.symmetry,
+                ),
+            )
+        end
+        return (Int8(1), t)
+    elseif t.species === :Epsilon || t.symmetry == TENSOR_SYM_ANTISYMMETRIC
+        length(t.indices) == 3 || return (Int8(1), t)
         a, b, c = t.indices[1], t.indices[2], t.indices[3]
         if isequal(a, b) || isequal(b, c) || isequal(a, c)
             return (Int8(0), t)
@@ -415,7 +848,32 @@ function _canonicalize_tensor_atom(t::TensorAtom)::Tuple{Int8,TensorAtom}
             x, y = y, x
             s = -s
         end
-        return (s, TensorAtom(TensorKind.Epsilon, :ϵ, SymIndex[x, y, z]))
+        return (
+            s,
+            TensorAtom(
+                t.species,
+                t.name,
+                SymIndex[x, y, z];
+                edge_id=t.edge_id,
+                mom1=t.mom1,
+                mom2=t.mom2,
+                symmetry=t.symmetry,
+            ),
+        )
+    elseif t.symmetry == TENSOR_SYM_SYMMETRIC && length(t.indices) >= 2
+        idxs = sort(t.indices)
+        return (
+            Int8(1),
+            TensorAtom(
+                t.species,
+                t.name,
+                idxs;
+                edge_id=t.edge_id,
+                mom1=t.mom1,
+                mom2=t.mom2,
+                symmetry=t.symmetry,
+            ),
+        )
     end
     return (Int8(1), t)
 end
@@ -497,7 +955,7 @@ function TensorExpr(t::TensorAtom, coeff::DimPoly=one(DimPoly))
     return TensorExpr(Pair{Vector{TensorAtom},DimPoly}[TensorAtom[t] => coeff])
 end
 function TensorExpr(t::AbstractTensor, coeff::DimPoly=one(DimPoly))
-    return TensorExpr(tensor_atom(t), coeff)
+    return TensorExpr(to_tensor_atom(t), coeff)
 end
 
 Base.zero(::Type{TensorExpr}) = TensorExpr()
@@ -541,7 +999,11 @@ Base.:*(t::AbstractTensor, e::TensorExpr) = TensorExpr(t) * e
 Base.:*(e::TensorExpr, t::AbstractTensor) = e * TensorExpr(t)
 Base.:*(a::AbstractTensor, b::AbstractTensor) = TensorExpr(a) * TensorExpr(b)
 Base.:+(a::AbstractTensor, b::AbstractTensor) = TensorExpr(a) + TensorExpr(b)
+Base.:+(a::TensorExpr, b::AbstractTensor) = a + TensorExpr(b)
+Base.:+(a::AbstractTensor, b::TensorExpr) = TensorExpr(a) + b
 Base.:-(a::AbstractTensor, b::AbstractTensor) = TensorExpr(a) - TensorExpr(b)
+Base.:-(a::TensorExpr, b::AbstractTensor) = a - TensorExpr(b)
+Base.:-(a::AbstractTensor, b::TensorExpr) = TensorExpr(a) - b
 Base.:-(a::AbstractTensor) = -TensorExpr(a)
 function Base.:*(c::Union{Number,DimPoly}, t::AbstractTensor)
     return TensorExpr(t, c isa DimPoly ? c : DimPoly(c))
@@ -549,19 +1011,110 @@ end
 Base.:*(t::AbstractTensor, c::Union{Number,DimPoly}) = c * t
 
 #########################
-#  Contraction Engine
+#  Open 3-Hook Contraction Engine
 #########################
+
+"""Local, thread-safe contraction state passed to tensor contraction rules (zero global state)."""
+mutable struct ContractionContext
+    fresh_id::Int
+    contracted::Set{SymIndex}
+end
+
+ContractionContext(contracted::Set{SymIndex}) = ContractionContext(0, contracted)
+
+function fresh_index!(ctx::ContractionContext, space::IndexSpace)::SymIndex
+    ctx.fresh_id += 1
+    idx = SymIndex(Symbol(:_i, ctx.fresh_id), space, space.default_var, UInt16(0))
+    push!(ctx.contracted, idx)
+    return idx
+end
+
+"""Abstract supertype for compile-time-unrolled tensor contraction rules."""
+abstract type AbstractTensorRule end
+
+struct DeltaRule <: AbstractTensorRule end
+struct MetricRule <: AbstractTensorRule end
+struct MomContractRule <: AbstractTensorRule end
+struct PauliFierzRule <: AbstractTensorRule end
+struct SUNFierzRule <: AbstractTensorRule end
+struct PauliSpinRule <: AbstractTensorRule end
+struct EpsilonRule <: AbstractTensorRule end
+struct CustomHookRule <: AbstractTensorRule end
+
+const DEFAULT_TENSOR_RULES = (
+    DeltaRule(),
+    MetricRule(),
+    MomContractRule(),
+    PauliFierzRule(),
+    SUNFierzRule(),
+    PauliSpinRule(),
+    EpsilonRule(),
+    CustomHookRule(),
+)
+
+# Open 3-hook custom tensor contraction protocol (supports both Val{species} and direct dispatch)
+contract_custom_atom(::TensorAtom, ::ContractionContext) = nothing
+function contract_custom_atom(::Val, a::TensorAtom, ctx::ContractionContext)
+    return contract_custom_atom(a, ctx)
+end
+
+contract_custom_pair(::TensorAtom, ::TensorAtom, ::SymIndex, ::ContractionContext) = nothing
+function contract_custom_pair(
+    ::Val, a::TensorAtom, b::TensorAtom, shared::SymIndex, ctx::ContractionContext
+)
+    return contract_custom_pair(a, b, shared, ctx)
+end
+
+function contract_custom_cluster(
+    ::AbstractVector{TensorAtom}, ::Symbol, ::ContractionContext
+)
+    return nothing
+end
+function contract_custom_cluster(
+    ::Val, atoms::AbstractVector{TensorAtom}, species::Symbol, ctx::ContractionContext
+)
+    return contract_custom_cluster(atoms, species, ctx)
+end
 
 function _relabel_tensor_atom(t::TensorAtom, src::SymIndex, dst::SymIndex)::TensorAtom
     new_idxs = SymIndex[isequal(i, src) ? dst : i for i in t.indices]
-    return TensorAtom(t.kind, t.name, new_idxs)
+    return TensorAtom(
+        t.species,
+        t.name,
+        new_idxs;
+        edge_id=t.edge_id,
+        mom1=t.mom1,
+        mom2=t.mom2,
+        symmetry=t.symmetry,
+    )
+end
+
+function _relabel_tensor_atom_by_label(
+    t::TensorAtom, src::SymIndex, dst::SymIndex
+)::TensorAtom
+    new_idxs = SymIndex[same_index_label(i, src) ? dst : i for i in t.indices]
+    return TensorAtom(
+        t.species,
+        t.name,
+        new_idxs;
+        edge_id=t.edge_id,
+        mom1=t.mom1,
+        mom2=t.mom2,
+        symmetry=t.symmetry,
+    )
+end
+
+@inline function _is_contracted_label(idx::SymIndex, contracted::Set{SymIndex})::Bool
+    idx in contracted && return true
+    dual(idx) in contracted && return true
+    return false
 end
 
 function _sym_index_count(target::SymIndex, atoms::Vector{TensorAtom})::Int
     cnt = 0
     @inbounds for a in atoms
         for idx in a.indices
-            isequal(idx, target) && (cnt += 1)
+            same_index_label(idx, target) && (cnt += 1)
         end
     end
     return cnt
@@ -573,49 +1126,56 @@ function _sym_index_occurs_elsewhere(
     @inbounds for j in eachindex(atoms)
         j == skip_i && continue
         for idx in atoms[j].indices
-            isequal(idx, target) && return true
+            same_index_label(idx, target) && return true
         end
     end
     return false
 end
 
 function _repeated_sym_indices(atoms::Vector{TensorAtom})::Set{SymIndex}
+    # Group by (name, copy_id, space) ignoring variance so up(μ) + down(μ) counts as 2!
     counts = Dict{SymIndex,Int}()
     for a in atoms
         for idx in a.indices
-            counts[idx] = get(counts, idx, 0) + 1
+            key = down(idx)
+            counts[key] = get(counts, key, 0) + 1
         end
     end
     out = Set{SymIndex}()
     for (idx, cnt) in counts
-        cnt >= 2 && push!(out, idx)
+        if cnt >= 2
+            push!(out, idx)
+            push!(out, up(idx))
+        end
     end
     return out
 end
 
-function _try_contract_tensor_delta!(
+function apply_tensor_rule!(
+    ::DeltaRule,
     worklist::Vector{Tuple{Vector{TensorAtom},DimPoly}},
     atoms::Vector{TensorAtom},
     c::DimPoly,
-    contracted::Set{SymIndex},
+    ctx::ContractionContext,
 )::Bool
+    contracted = ctx.contracted
     for i in eachindex(atoms)
         a = atoms[i]
-        a.kind === TensorKind.Delta || continue
+        a.species === :Delta || continue
         i1, i2 = a.indices[1], a.indices[2]
-        if isequal(i1, i2)
+        if same_index_label(i1, i2)
             rem = TensorAtom[atoms[j] for j in eachindex(atoms) if j != i]
-            if !(i1 in contracted) || _sym_index_occurs_elsewhere(i1, atoms, i)
+            if !_is_contracted_label(i1, contracted) ||
+                _sym_index_occurs_elsewhere(i1, atoms, i)
                 push!(worklist, (rem, c))
                 return true
             end
             push!(worklist, (rem, c * space_dim(i1.space)))
             return true
         end
-        in1 = i1 in contracted
-        in2 = i2 in contracted
+        in1 = _is_contracted_label(i1, contracted)
+        in2 = _is_contracted_label(i2, contracted)
         if !(in1 || in2)
-            # Deduplicate identical free deltas: δ(a, b) * δ(a, b) = δ(a, b)
             for j in (i + 1):length(atoms)
                 if isequal(atoms[j], a)
                     rem = TensorAtom[atoms[k] for k in eachindex(atoms) if k != j]
@@ -627,7 +1187,8 @@ function _try_contract_tensor_delta!(
         end
         src, dst = in2 ? (i2, i1) : (i1, i2)
         rem = TensorAtom[
-            _relabel_tensor_atom(atoms[j], src, dst) for j in eachindex(atoms) if j != i
+            _relabel_tensor_atom_by_label(atoms[j], src, dst) for
+            j in eachindex(atoms) if j != i
         ]
         push!(worklist, (rem, c))
         return true
@@ -635,27 +1196,126 @@ function _try_contract_tensor_delta!(
     return false
 end
 
-function _try_contract_tensor_pauli_fierz!(
+function apply_tensor_rule!(
+    ::MetricRule,
     worklist::Vector{Tuple{Vector{TensorAtom},DimPoly}},
     atoms::Vector{TensorAtom},
     c::DimPoly,
-    contracted::Set{SymIndex},
+    ctx::ContractionContext,
 )::Bool
+    contracted = ctx.contracted
+    for i in eachindex(atoms)
+        a = atoms[i]
+        a.species === :Metric || continue
+        i1, i2 = a.indices[1], a.indices[2]
+        # η^μ_μ = d
+        if same_index_label(i1, i2)
+            rem = TensorAtom[atoms[j] for j in eachindex(atoms) if j != i]
+            if _is_contracted_label(i1, contracted) &&
+                !_sym_index_occurs_elsewhere(i1, atoms, i)
+                push!(worklist, (rem, c * space_dim(i1.space)))
+                return true
+            end
+            continue
+        end
+        # Metric raising/lowering: η^{μν} X_ν = X^μ (or η_{μν} X^ν = X_μ)
+        for (src, dst) in ((i2, i1), (i1, i2))
+            (_is_contracted_label(src, contracted) && _sym_index_count(src, atoms) == 2) ||
+                continue
+            rem = TensorAtom[]
+            sizehint!(rem, length(atoms) - 1)
+            replaced = false
+            for j in eachindex(atoms)
+                j == i && continue
+                aj = atoms[j]
+                if !replaced &&
+                    any(x -> same_index_label(x, src) && can_contract(x, src), aj.indices)
+                    new_idxs = SymIndex[
+                        same_index_label(x, src) ? dst : x for x in aj.indices
+                    ]
+                    push!(
+                        rem,
+                        TensorAtom(
+                            aj.species,
+                            aj.name,
+                            new_idxs;
+                            edge_id=aj.edge_id,
+                            mom1=aj.mom1,
+                            mom2=aj.mom2,
+                            symmetry=aj.symmetry,
+                        ),
+                    )
+                    replaced = true
+                else
+                    push!(rem, aj)
+                end
+            end
+            if replaced
+                push!(worklist, (rem, c))
+                return true
+            end
+        end
+    end
+    return false
+end
+
+function apply_tensor_rule!(
+    ::MomContractRule,
+    worklist::Vector{Tuple{Vector{TensorAtom},DimPoly}},
+    atoms::Vector{TensorAtom},
+    c::DimPoly,
+    ctx::ContractionContext,
+)::Bool
+    contracted = ctx.contracted
     n = length(atoms)
     for i in 1:(n - 1)
         ai = atoms[i]
-        ai.kind === TensorKind.Pauli || continue
-        (ai.indices[1] in contracted && _sym_index_count(ai.indices[1], atoms) == 2) ||
-            continue
+        ai.species === :MomVec || continue
+        μ = ai.indices[1]
+        (_is_contracted_label(μ, contracted) && _sym_index_count(μ, atoms) == 2) || continue
         for j in (i + 1):n
             aj = atoms[j]
-            aj.kind === TensorKind.Pauli || continue
-            isequal(ai.indices[1], aj.indices[1]) || continue
+            aj.species === :MomVec || continue
+            ν = aj.indices[1]
+            (same_index_label(μ, ν) && can_contract(μ, ν)) || continue
+            rem = TensorAtom[atoms[k] for k in eachindex(atoms) if k != i && k != j]
+            push!(rem, to_tensor_atom(MomDot(ai.mom1, aj.mom1)))
+            push!(worklist, (rem, c))
+            return true
+        end
+    end
+    return false
+end
+
+function apply_tensor_rule!(
+    ::PauliFierzRule,
+    worklist::Vector{Tuple{Vector{TensorAtom},DimPoly}},
+    atoms::Vector{TensorAtom},
+    c::DimPoly,
+    ctx::ContractionContext,
+)::Bool
+    contracted = ctx.contracted
+    n = length(atoms)
+    for i in 1:(n - 1)
+        ai = atoms[i]
+        ai.species === :Pauli || continue
+        (
+            _is_contracted_label(ai.indices[1], contracted) &&
+            _sym_index_count(ai.indices[1], atoms) == 2
+        ) || continue
+        for j in (i + 1):n
+            aj = atoms[j]
+            aj.species === :Pauli || continue
+            same_index_label(ai.indices[1], aj.indices[1]) || continue
             rem = TensorAtom[atoms[k] for k in eachindex(atoms) if k != i && k != j]
             α, β = ai.indices[2], ai.indices[3]
             γ, δ = aj.indices[2], aj.indices[3]
-            t1 = vcat(rem, TensorAtom[tensor_atom(Delta(α, δ)), tensor_atom(Delta(β, γ))])
-            t2 = vcat(rem, TensorAtom[tensor_atom(Delta(α, β)), tensor_atom(Delta(γ, δ))])
+            t1 = vcat(
+                rem, TensorAtom[to_tensor_atom(Delta(α, δ)), to_tensor_atom(Delta(β, γ))]
+            )
+            t2 = vcat(
+                rem, TensorAtom[to_tensor_atom(Delta(α, β)), to_tensor_atom(Delta(γ, δ))]
+            )
             push!(worklist, (t1, 2 * c))
             push!(worklist, (t2, -c))
             return true
@@ -664,32 +1324,38 @@ function _try_contract_tensor_pauli_fierz!(
     return false
 end
 
-function _try_contract_tensor_sun_fierz!(
+function apply_tensor_rule!(
+    ::SUNFierzRule,
     worklist::Vector{Tuple{Vector{TensorAtom},DimPoly}},
     atoms::Vector{TensorAtom},
     c::DimPoly,
-    contracted::Set{SymIndex},
+    ctx::ContractionContext,
 )::Bool
+    contracted = ctx.contracted
     n = length(atoms)
     for i in 1:(n - 1)
         ai = atoms[i]
-        ai.kind === TensorKind.SUNGenerator || continue
-        (ai.indices[1] in contracted && _sym_index_count(ai.indices[1], atoms) == 2) ||
-            continue
+        ai.species === :SUNGenerator || continue
+        (
+            _is_contracted_label(ai.indices[1], contracted) &&
+            _sym_index_count(ai.indices[1], atoms) == 2
+        ) || continue
         for j in (i + 1):n
             aj = atoms[j]
-            aj.kind === TensorKind.SUNGenerator || continue
-            isequal(ai.indices[1], aj.indices[1]) || continue
+            aj.species === :SUNGenerator || continue
+            same_index_label(ai.indices[1], aj.indices[1]) || continue
             rem = TensorAtom[atoms[k] for k in eachindex(atoms) if k != i && k != j]
             r1, c1 = ai.indices[2], ai.indices[3]
             r2, c2 = aj.indices[2], aj.indices[3]
             inv_n = inv(space_dim(r1.space))
             half_c = (1 // 2) * c
             t1 = vcat(
-                rem, TensorAtom[tensor_atom(Delta(r1, c2)), tensor_atom(Delta(c1, r2))]
+                rem,
+                TensorAtom[to_tensor_atom(Delta(r1, c2)), to_tensor_atom(Delta(c1, r2))],
             )
             t2 = vcat(
-                rem, TensorAtom[tensor_atom(Delta(r1, c1)), tensor_atom(Delta(r2, c2))]
+                rem,
+                TensorAtom[to_tensor_atom(Delta(r1, c1)), to_tensor_atom(Delta(r2, c2))],
             )
             push!(worklist, (t1, half_c))
             push!(worklist, (t2, -(half_c * inv_n)))
@@ -699,35 +1365,36 @@ function _try_contract_tensor_sun_fierz!(
     return false
 end
 
-function _try_contract_tensor_pauli_spin!(
+function apply_tensor_rule!(
+    ::PauliSpinRule,
     worklist::Vector{Tuple{Vector{TensorAtom},DimPoly}},
     atoms::Vector{TensorAtom},
     c::DimPoly,
-    contracted::Set{SymIndex},
-    fresh_id::Base.RefValue{Int},
+    ctx::ContractionContext,
 )::Bool
-    # Tr(σ^μ) = 0 and Tr(T^A) = 0 (only when spin/color index does not appear in another tensor)
+    contracted = ctx.contracted
     for a in atoms
-        if (a.kind === TensorKind.Pauli || a.kind === TensorKind.SUNGenerator) &&
-            isequal(a.indices[2], a.indices[3]) &&
-            (a.indices[2] in contracted) &&
+        if (a.species === :Pauli || a.species === :SUNGenerator) &&
+            same_index_label(a.indices[2], a.indices[3]) &&
+            _is_contracted_label(a.indices[2], contracted) &&
             _sym_index_count(a.indices[2], atoms) == 2
             return true
         end
     end
-    # Tr(T^A T^B) = (1/2) δ^{AB}
     for i in eachindex(atoms)
         ai = atoms[i]
-        ai.kind === TensorKind.SUNGenerator || continue
-        (ai.indices[3] in contracted && _sym_index_count(ai.indices[3], atoms) == 2) ||
-            continue
+        ai.species === :SUNGenerator || continue
+        (
+            _is_contracted_label(ai.indices[3], contracted) &&
+            _sym_index_count(ai.indices[3], atoms) == 2
+        ) || continue
         for j in eachindex(atoms)
             i == j && continue
             aj = atoms[j]
-            aj.kind === TensorKind.SUNGenerator || continue
-            if isequal(ai.indices[3], aj.indices[2]) &&
-                isequal(aj.indices[3], ai.indices[2]) &&
-                (ai.indices[2] in contracted) &&
+            aj.species === :SUNGenerator || continue
+            if same_index_label(ai.indices[3], aj.indices[2]) &&
+                same_index_label(aj.indices[3], ai.indices[2]) &&
+                _is_contracted_label(ai.indices[2], contracted) &&
                 _sym_index_count(ai.indices[2], atoms) == 2
                 rem = TensorAtom[atoms[k] for k in eachindex(atoms) if k != i && k != j]
                 push!(
@@ -735,7 +1402,7 @@ function _try_contract_tensor_pauli_spin!(
                     (
                         vcat(
                             rem,
-                            TensorAtom[tensor_atom(Delta(ai.indices[1], aj.indices[1]))],
+                            TensorAtom[to_tensor_atom(Delta(ai.indices[1], aj.indices[1]))],
                         ),
                         (1 // 2) * c,
                     ),
@@ -744,19 +1411,20 @@ function _try_contract_tensor_pauli_spin!(
             end
         end
     end
-    # Pauli matrix chain / trace
     for i in eachindex(atoms)
         ai = atoms[i]
-        ai.kind === TensorKind.Pauli || continue
-        (ai.indices[3] in contracted && _sym_index_count(ai.indices[3], atoms) == 2) ||
-            continue
+        ai.species === :Pauli || continue
+        (
+            _is_contracted_label(ai.indices[3], contracted) &&
+            _sym_index_count(ai.indices[3], atoms) == 2
+        ) || continue
         for j in eachindex(atoms)
             i == j && continue
             aj = atoms[j]
-            aj.kind === TensorKind.Pauli || continue
-            isequal(ai.indices[3], aj.indices[2]) || continue
-            if isequal(aj.indices[3], ai.indices[2]) &&
-                (ai.indices[2] in contracted) &&
+            aj.species === :Pauli || continue
+            same_index_label(ai.indices[3], aj.indices[2]) || continue
+            if same_index_label(aj.indices[3], ai.indices[2]) &&
+                _is_contracted_label(ai.indices[2], contracted) &&
                 _sym_index_count(ai.indices[2], atoms) == 2
                 rem = TensorAtom[atoms[k] for k in eachindex(atoms) if k != i && k != j]
                 push!(
@@ -764,7 +1432,7 @@ function _try_contract_tensor_pauli_spin!(
                     (
                         vcat(
                             rem,
-                            TensorAtom[tensor_atom(Delta(ai.indices[1], aj.indices[1]))],
+                            TensorAtom[to_tensor_atom(Delta(ai.indices[1], aj.indices[1]))],
                         ),
                         2 * c,
                     ),
@@ -772,24 +1440,24 @@ function _try_contract_tensor_pauli_spin!(
                 return true
             end
             rem = TensorAtom[atoms[k] for k in eachindex(atoms) if k != i && k != j]
-            # σ^μ_{αβ} σ^ν_{βγ} = δ^{μν} δ_{αγ} + i ϵ^{μνρ} σ^ρ_{αγ}
             d_branch = vcat(
                 rem,
                 TensorAtom[
-                    tensor_atom(Delta(ai.indices[1], aj.indices[1])),
-                    tensor_atom(Delta(ai.indices[2], aj.indices[3])),
+                    to_tensor_atom(Delta(ai.indices[1], aj.indices[1])),
+                    to_tensor_atom(Delta(ai.indices[2], aj.indices[3])),
                 ],
             )
             push!(worklist, (d_branch, c))
 
-            fresh_id[] += 1
-            fresh_axis = SymIndex(Symbol(:_p, fresh_id[]), ai.indices[1].space, UInt16(0))
-            push!(contracted, fresh_axis)
+            fresh_axis = fresh_index!(ctx, ai.indices[1].space)
             e_atom = TensorAtom(
-                TensorKind.Epsilon, :ϵ, SymIndex[ai.indices[1], aj.indices[1], fresh_axis]
+                :Epsilon,
+                :ϵ,
+                SymIndex[ai.indices[1], aj.indices[1], fresh_axis];
+                symmetry=TENSOR_SYM_ANTISYMMETRIC,
             )
             p_atom = TensorAtom(
-                TensorKind.Pauli, :σ, SymIndex[fresh_axis, ai.indices[2], aj.indices[3]]
+                :Pauli, :σ, SymIndex[fresh_axis, ai.indices[2], aj.indices[3]]
             )
             push!(
                 worklist,
@@ -804,35 +1472,37 @@ end
 function _cyclic_eps_other_two(
     idxs::Vector{SymIndex}, target::SymIndex
 )::Tuple{SymIndex,SymIndex}
-    if isequal(idxs[3], target)
+    if same_index_label(idxs[3], target)
         return (idxs[1], idxs[2])
-    elseif isequal(idxs[1], target)
+    elseif same_index_label(idxs[1], target)
         return (idxs[2], idxs[3])
     else
         return (idxs[3], idxs[1])
     end
 end
 
-function _try_contract_tensor_epsilon!(
+function apply_tensor_rule!(
+    ::EpsilonRule,
     worklist::Vector{Tuple{Vector{TensorAtom},DimPoly}},
     atoms::Vector{TensorAtom},
     c::DimPoly,
-    contracted::Set{SymIndex},
+    ctx::ContractionContext,
 )::Bool
+    contracted = ctx.contracted
     n = length(atoms)
     for i in 1:(n - 1)
         ai = atoms[i]
-        ai.kind === TensorKind.Epsilon || continue
+        ai.species === :Epsilon || continue
         space_dim(ai.indices[1].space) == DimPoly(3) || continue
         for j in (i + 1):n
             aj = atoms[j]
-            aj.kind === TensorKind.Epsilon || continue
+            aj.species === :Epsilon || continue
             isequal(ai.indices[1].space, aj.indices[1].space) || continue
             shared = nothing
             for cand in ai.indices
-                if (cand in contracted) &&
+                if _is_contracted_label(cand, contracted) &&
                     _sym_index_count(cand, atoms) == 2 &&
-                    any(x -> isequal(x, cand), aj.indices)
+                    any(x -> same_index_label(x, cand), aj.indices)
                     shared = cand
                     break
                 end
@@ -842,10 +1512,12 @@ function _try_contract_tensor_epsilon!(
             b1, b2 = _cyclic_eps_other_two(aj.indices, shared)
             rem = TensorAtom[atoms[k] for k in eachindex(atoms) if k != i && k != j]
             t1 = vcat(
-                rem, TensorAtom[tensor_atom(Delta(a1, b1)), tensor_atom(Delta(a2, b2))]
+                rem,
+                TensorAtom[to_tensor_atom(Delta(a1, b1)), to_tensor_atom(Delta(a2, b2))],
             )
             t2 = vcat(
-                rem, TensorAtom[tensor_atom(Delta(a1, b2)), tensor_atom(Delta(a2, b1))]
+                rem,
+                TensorAtom[to_tensor_atom(Delta(a1, b2)), to_tensor_atom(Delta(a2, b1))],
             )
             push!(worklist, (t1, c))
             push!(worklist, (t2, -c))
@@ -855,32 +1527,170 @@ function _try_contract_tensor_epsilon!(
     return false
 end
 
-"""
-    contract_tensors(expr::TensorExpr[, contracted])
+@inline function _is_builtin_tensor_species(sp::Symbol)::Bool
+    return sp === :Delta ||
+           sp === :Metric ||
+           sp === :Epsilon ||
+           sp === :Pauli ||
+           sp === :SUNGenerator ||
+           sp === :MomVec ||
+           sp === :MomDot ||
+           sp === :EdgeTensor
+end
 
-Contract internal indices in `expr` via exact `Delta`, `Pauli`, `SUNGenerator`, and
-`Epsilon` identities. When `contracted` is omitted, repeated indices within each monomial
-are summed automatically (Einstein convention).
+function _push_replacement!(
+    worklist::Vector{Tuple{Vector{TensorAtom},DimPoly}},
+    rem::Vector{TensorAtom},
+    c::DimPoly,
+    repl::TensorExpr,
+)::Bool
+    for (r_atoms, r_c) in repl.terms
+        push!(worklist, (vcat(rem, r_atoms), c * r_c))
+    end
+    return true
+end
+
+function _push_replacement!(
+    worklist::Vector{Tuple{Vector{TensorAtom},DimPoly}},
+    rem::Vector{TensorAtom},
+    c::DimPoly,
+    repl::DimPoly,
+)::Bool
+    !iszero(repl) && push!(worklist, (rem, c * repl))
+    return true
+end
+
+function _push_replacement!(
+    worklist::Vector{Tuple{Vector{TensorAtom},DimPoly}},
+    rem::Vector{TensorAtom},
+    c::DimPoly,
+    repl::Number,
+)::Bool
+    dp = DimPoly(repl)
+    !iszero(dp) && push!(worklist, (rem, c * dp))
+    return true
+end
+
+function apply_tensor_rule!(
+    ::CustomHookRule,
+    worklist::Vector{Tuple{Vector{TensorAtom},DimPoly}},
+    atoms::Vector{TensorAtom},
+    c::DimPoly,
+    ctx::ContractionContext,
+)::Bool
+    # Zero overhead on built-in-only contractions
+    has_custom = false
+    @inbounds for a in atoms
+        if !_is_builtin_tensor_species(a.species)
+            has_custom = true
+            break
+        end
+    end
+    has_custom || return false
+
+    contracted = ctx.contracted
+    # 1. Single-atom custom contraction (e.g. Tr(γ^μ) = 0)
+    for i in eachindex(atoms)
+        a = atoms[i]
+        _is_builtin_tensor_species(a.species) && continue
+        repl = contract_custom_atom(Val(a.species), a, ctx)
+        if repl !== nothing
+            rem = TensorAtom[atoms[k] for k in eachindex(atoms) if k != i]
+            return _push_replacement!(worklist, rem, c, repl)
+        end
+    end
+
+    # 2. Custom cluster contraction grouped by species (e.g. 4-gamma Dirac trace cycles!)
+    seen_species = Symbol[]
+    for a in atoms
+        _is_builtin_tensor_species(a.species) && continue
+        a.species in seen_species && continue
+        push!(seen_species, a.species)
+        cluster_idxs = Int[k for k in eachindex(atoms) if atoms[k].species === a.species]
+        cluster = TensorAtom[atoms[k] for k in cluster_idxs]
+        repl = contract_custom_cluster(Val(a.species), cluster, a.species, ctx)
+        if repl !== nothing
+            rem = TensorAtom[
+                atoms[k] for k in eachindex(atoms) if atoms[k].species !== a.species
+            ]
+            return _push_replacement!(worklist, rem, c, repl)
+        end
+    end
+
+    # 3. Pairwise custom contraction on any shared contracted index
+    n = length(atoms)
+    for i in 1:(n - 1)
+        ai = atoms[i]
+        _is_builtin_tensor_species(ai.species) && continue
+        for j in (i + 1):n
+            aj = atoms[j]
+            for cand in ai.indices
+                _is_contracted_label(cand, contracted) || continue
+                any(x -> same_index_label(x, cand) && can_contract(x, cand), aj.indices) ||
+                    continue
+                repl = contract_custom_pair(Val(ai.species), ai, aj, cand, ctx)
+                if repl !== nothing
+                    rem = TensorAtom[atoms[k] for k in eachindex(atoms) if k != i && k != j]
+                    return _push_replacement!(worklist, rem, c, repl)
+                end
+            end
+        end
+    end
+    return false
+end
+
+# Compile-time tuple unrolling over AbstractTensorRule instances (0 dynamic dispatch!)
+@inline function _apply_rules_tuple!(
+    ::Tuple{},
+    worklist::Vector{Tuple{Vector{TensorAtom},DimPoly}},
+    atoms::Vector{TensorAtom},
+    c::DimPoly,
+    ctx::ContractionContext,
+)::Bool
+    return false
+end
+
+@inline function _apply_rules_tuple!(
+    rules::Tuple{AbstractTensorRule,Vararg{AbstractTensorRule}},
+    worklist::Vector{Tuple{Vector{TensorAtom},DimPoly}},
+    atoms::Vector{TensorAtom},
+    c::DimPoly,
+    ctx::ContractionContext,
+)::Bool
+    apply_tensor_rule!(first(rules), worklist, atoms, c, ctx) && return true
+    return _apply_rules_tuple!(Base.tail(rules), worklist, atoms, c, ctx)
+end
+
+"""
+    contract_tensors(expr::TensorExpr[, contracted]; rules=DEFAULT_TENSOR_RULES)
+
+Contract internal and Lorentz indices in `expr` via compile-time-unrolled rules (`Delta`,
+`Metric`, `MomVec`/`MomDot`, `Pauli`, `SUNGenerator`, `Epsilon`) plus open custom hooks
+(`contract_custom_atom`, `contract_custom_pair`, `contract_custom_cluster`). When
+`contracted` is omitted, repeated indices within each monomial are summed automatically
+(Einstein convention).
 """
 function contract_tensors(
     t::AbstractTensor,
-    contracted_in::Union{Nothing,AbstractVector{SymIndex},Set{SymIndex}}=nothing,
+    contracted_in::Union{Nothing,AbstractVector{SymIndex},Set{SymIndex}}=nothing;
+    rules::Tuple{Vararg{AbstractTensorRule}}=DEFAULT_TENSOR_RULES,
 )::TensorExpr
-    return contract_tensors(TensorExpr(t), contracted_in)
+    return contract_tensors(TensorExpr(t), contracted_in; rules)
 end
 
 function contract_tensors(
     expr::TensorExpr,
-    contracted_in::Union{Nothing,AbstractVector{SymIndex},Set{SymIndex}}=nothing,
+    contracted_in::Union{Nothing,AbstractVector{SymIndex},Set{SymIndex}}=nothing;
+    rules::Tuple{Vararg{AbstractTensorRule}}=DEFAULT_TENSOR_RULES,
 )::TensorExpr
     raw = Pair{Vector{TensorAtom},DimPoly}[]
     for (init_atoms, init_c) in expr.terms
-        fresh_id = Ref(0)
         cset = if contracted_in === nothing
             _repeated_sym_indices(init_atoms)
         else
             Set{SymIndex}(contracted_in)
         end
+        ctx = ContractionContext(cset)
         worklist = Tuple{Vector{TensorAtom},DimPoly}[(init_atoms, init_c)]
         while !isempty(worklist)
             atoms, c = pop!(worklist)
@@ -889,13 +1699,7 @@ function contract_tensors(
             iszero(s) && continue
             s != 1 && (c = -c)
 
-            _try_contract_tensor_delta!(worklist, catoms, c, cset) && continue
-            _try_contract_tensor_pauli_fierz!(worklist, catoms, c, cset) && continue
-            _try_contract_tensor_sun_fierz!(worklist, catoms, c, cset) && continue
-            _try_contract_tensor_pauli_spin!(worklist, catoms, c, cset, fresh_id) &&
-                continue
-            _try_contract_tensor_epsilon!(worklist, catoms, c, cset) && continue
-
+            _apply_rules_tuple!(rules, worklist, catoms, c, ctx) && continue
             push!(raw, catoms => c)
         end
     end
