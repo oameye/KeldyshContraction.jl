@@ -263,7 +263,7 @@ function _strip_fs_deriv(fs::FieldSpec)::FieldSpec
         fs.branch,
         fs.reg,
         DerivativeMultiIndex(),
-        fs.indexed_derivs,
+        EMPTY_SYM_INDICES,
     )
 end
 
@@ -271,8 +271,14 @@ function _strip_and_route_derivatives(
     g::FeynmanGraph
 )::Tuple{FeynmanGraph,MomentumFlowData,WeightExpr}
     has_deriv =
-        any(e -> !isempty(e.src_field.deriv) || !isempty(e.dst_field.deriv), g.edges) ||
-        any(l -> !isempty(l.field.deriv), g.legs)
+        any(
+            e ->
+                !isempty(e.src_field.deriv) ||
+                !isempty(e.dst_field.deriv) ||
+                !isempty(e.src_field.indexed_derivs) ||
+                !isempty(e.dst_field.indexed_derivs),
+            g.edges,
+        ) || any(l -> !isempty(l.field.deriv) || !isempty(l.field.indexed_derivs), g.legs)
     if !has_deriv
         return (g, route_graph_momenta(g), one(WeightExpr))
     end
@@ -297,6 +303,8 @@ function _strip_and_route_derivatives(
     flow = route_graph_momenta(stripped_g)
 
     poly = canon_sgn == Int8(1) ? _kinematic_identity() : -_kinematic_identity()
+    mom_vecs = TensorAtom[]
+    mom_vec_phase = one(ComplexRationals)
     used_stripped = fill(false, length(stripped_g.edges))
     for e in g.edges
         u = UInt16(site_perm[Int(e.src_site)])
@@ -335,10 +343,26 @@ function _strip_and_route_derivatives(
         for axis in e.dst_field.deriv
             poly *= _derivative_factor(p, axis, flipped)
         end
+        for μ in e.src_field.indexed_derivs
+            mom_vec_phase *= if !flipped
+                ComplexRationals(0 // 1, 1 // 1)
+            else
+                ComplexRationals(0 // 1, -1 // 1)
+            end
+            push!(mom_vecs, to_tensor_atom(MomVec(p, μ)))
+        end
+        for μ in e.dst_field.indexed_derivs
+            mom_vec_phase *= if flipped
+                ComplexRationals(0 // 1, 1 // 1)
+            else
+                ComplexRationals(0 // 1, -1 // 1)
+            end
+            push!(mom_vecs, to_tensor_atom(MomVec(p, μ)))
+        end
     end
 
     for l in g.legs
-        isempty(l.field.deriv) && continue
+        isempty(l.field.deriv) && isempty(l.field.indexed_derivs) && continue
         li = findfirst(sl -> sl.leg_id == l.leg_id, stripped_g.legs)
         li === nothing &&
             error("internal error aligning derivative leg during fourier_transform")
@@ -347,15 +371,65 @@ function _strip_and_route_derivatives(
         for axis in l.field.deriv
             poly *= _derivative_factor(p, axis, is_out)
         end
+        for μ in l.field.indexed_derivs
+            mom_vec_phase *= if is_out
+                ComplexRationals(0 // 1, 1 // 1)
+            else
+                ComplexRationals(0 // 1, -1 // 1)
+            end
+            push!(mom_vecs, to_tensor_atom(MomVec(p, μ)))
+        end
     end
 
+    if isempty(mom_vecs)
+        pairs = Pair{FactorKey,Coeff}[]
+        for (mono, cr) in poly
+            iszero(cr) && continue
+            fk = FactorKey(EMPTY_CFIELDS, EMPTY_KERNELS, EMPTY_TENSORS, mono)
+            push!(pairs, fk => Coeff(cr))
+        end
+        return (stripped_g, flow, WeightExpr(pairs))
+    end
+
+    te = TensorExpr(Pair{Vector{TensorAtom},DimPoly}[mom_vecs => one(DimPoly)])
+    contracted_vecs = contract_tensors(te)
     pairs = Pair{FactorKey,Coeff}[]
     for (mono, cr) in poly
         iszero(cr) && continue
-        fk = FactorKey(EMPTY_CFIELDS, EMPTY_KERNELS, EMPTY_TENSORS, mono)
-        push!(pairs, fk => Coeff(cr))
+        base_c = Coeff(cr * mom_vec_phase)
+        for (ts, dp) in contracted_vecs.terms
+            c_tot = base_c * Coeff(dp)
+            iszero(c_tot) && continue
+            fk = FactorKey(EMPTY_CFIELDS, EMPTY_KERNELS, ts, mono)
+            push!(pairs, fk => c_tot)
+        end
     end
     return (stripped_g, flow, WeightExpr(pairs))
+end
+
+function contract_weight_tensors(w::WeightExpr)::WeightExpr
+    needs_contract = any(
+        p ->
+            any(t -> t.species === :MomVec, p.first.tensors) &&
+            length(p.first.tensors) >= 2,
+        w.terms,
+    )
+    needs_contract || return w
+    raw = Pair{FactorKey,Coeff}[]
+    for (fk, c) in w.terms
+        if length(fk.tensors) >= 2 && any(t -> t.species === :MomVec, fk.tensors)
+            te = TensorExpr(Pair{Vector{TensorAtom},DimPoly}[fk.tensors => one(DimPoly)])
+            ct = contract_tensors(te)
+            for (ts, dp) in ct.terms
+                nc = c * Coeff(dp)
+                iszero(nc) && continue
+                push!(raw, FactorKey(fk.cfields, fk.kernels, ts, fk.mom_monomial) => nc)
+            end
+        else
+            push!(raw, fk => c)
+        end
+    end
+    return WeightExpr(raw)
 end
 
 """
@@ -376,7 +450,7 @@ function fourier_transform(
     out = Dict{DiagramKey{MomentumRep},WeightExpr}()
     for (k, w) in d.terms
         stripped_g, flow, deriv_w = _strip_and_route_derivatives(k.graph)
-        mw = w * deriv_w
+        mw = contract_weight_tensors(w * deriv_w)
         iszero(mw) && continue
         mk = DiagramKey{MomentumRep}(stripped_g, flow)
         if haskey(out, mk)
@@ -707,11 +781,13 @@ function ward_reduce(
             continue
         end
 
-        # Require identical propagator family and name; allow Keldysh matrix components
-        # where (G_0^{-1})^R G_0^R = 1, (G_0^{-1})^A G_0^A = 1, and on-shell
-        # (G_0^{-1}) G_0^K = 0 (and similarly G_0^{<,>} on ContourPM).
+        # Require identical non-diagonal matrix propagator family and name; allow Keldysh
+        # matrix components where (G_0^{-1})^R G_0^R = 1, (G_0^{-1})^A G_0^A = 1, and
+        # on-shell (G_0^{-1}) G_0^K = 0 (and similarly G_0^{<,>} on ContourPM).
         e1, e2 = g.edges[1], g.edges[2]
         same_prop_kind =
+            !e1.spec.is_index_diagonal &&
+            !e2.spec.is_index_diagonal &&
             isequal(e1.src_field.family, e2.src_field.family) &&
             isequal(e1.dst_field.family, e2.dst_field.family) &&
             e1.spec.name === e2.spec.name
@@ -756,18 +832,51 @@ function ward_reduce(
             end
             mv = fk.tensors[mv_pos]
             mu_idx = mv.indices[1]
-            # Find a vertex tensor whose Lorentz index genuinely contracts with mu_idx (opposite variance!)
+            # Verify two :edge_prop matrix propagators are present and connected through
+            # a conserved Dirac/vector-matrix vertex tensor contracting with mu_idx.
+            ep_tensors = TensorAtom[t for t in fk.tensors if t.species === :edge_prop]
+            if length(ep_tensors) != 2
+                wk = WeightExpr(Pair{FactorKey,Coeff}[fk => c])
+                out[k] = get(out, k, zero(WeightExpr)) + wk
+                continue
+            end
             vt_pos = findfirst(
-                i ->
-                    i != mv_pos &&
-                    fk.tensors[i].species !== :edge_prop &&
-                    any(
+                i -> begin
+                    i == mv_pos && return false
+                    ta = fk.tensors[i]
+                    ta.species === :edge_prop && return false
+                    is_conserved_vertex =
+                        ta.species === :gamma ||
+                        ta.species === :dirac_gamma ||
+                        ta.species === :DiracGamma ||
+                        ta.name === :γ ||
+                        ta.name === :gamma
+                    is_conserved_vertex || return false
+                    length(ta.indices) == 3 || return false
+                    has_mu = any(
                         idx ->
                             idx.name === mu_idx.name &&
                             isequal(idx.space, mu_idx.space) &&
                             can_contract(mu_idx, idx),
-                        fk.tensors[i].indices,
-                    ),
+                        ta.indices,
+                    )
+                    has_mu || return false
+                    touches_ep1 = any(
+                        idx -> any(
+                            eidx -> same_index_label(idx, eidx),
+                            ep_tensors[1].indices,
+                        ),
+                        ta.indices,
+                    )
+                    touches_ep2 = any(
+                        idx -> any(
+                            eidx -> same_index_label(idx, eidx),
+                            ep_tensors[2].indices,
+                        ),
+                        ta.indices,
+                    )
+                    return touches_ep1 && touches_ep2
+                end,
                 eachindex(fk.tensors),
             )
             if vt_pos === nothing

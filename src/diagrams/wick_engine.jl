@@ -313,6 +313,44 @@ function _canonicalize_edge_direction_signed(
                 flipped = true
             end
         end
+    elseif e.spec.role === LineRole.Bare &&
+        !isequal(e.src_field.family, e.dst_field.family) &&
+        e.src_field.orientation === e.dst_field.orientation &&
+        isless(e.dst_field.family, e.src_field.family)
+        # Canonicalize cross-species anomalous propagator orientation so F_{ba}(2,1)
+        # always lowers to ±F_{ab}(1,2) with a < b (bosonic +1, fermionic -1) and
+        # conjugate Keldysh/contour component (R <-> A, lesser <-> greater).
+        new_comp, new_causal = if e.spec.component === :R
+            (:A, CausalDirection.Backward)
+        elseif e.spec.component === :A
+            (:R, CausalDirection.Forward)
+        elseif e.spec.component === :lesser
+            (:greater, CausalDirection.NonCausal)
+        elseif e.spec.component === :greater
+            (:lesser, CausalDirection.NonCausal)
+        else
+            (e.spec.component, e.spec.causal)
+        end
+        new_spec = PropagatorLineSpec(
+            e.spec.name,
+            e.spec.role,
+            new_comp,
+            new_causal,
+            e.spec.is_symmetric,
+            e.spec.is_index_diagonal,
+            e.spec.is_static,
+        )
+        out_edge = PropagatorEdge(
+            e.dst_site,
+            e.src_site,
+            e.dst_field,
+            e.src_field,
+            new_spec,
+            e.edge_id,
+            e.index_spaces,
+        )
+        sgn = e.src_field.family.stats === FieldStatistics.Fermionic ? Int8(-1) : Int8(1)
+        flipped = true
     end
     return (out_edge, sgn, flipped)
 end
@@ -383,12 +421,13 @@ function _canonicalize_diag_skeleton(
     flipped::Vector{Bool},
 )::IndexSkeleton
     isempty(skeleton.edge_tensors) && return skeleton
-    any(t -> t.species === :diag_edge, skeleton.edge_tensors) || return skeleton
+    any(t -> t.species === :diag_edge || t.species === :edge_prop, skeleton.edge_tensors) ||
+        return skeleton
 
     remapped_ets = Vector{TensorAtom}(undef, length(skeleton.edge_tensors))
     for i in eachindex(skeleton.edge_tensors)
         t = skeleton.edge_tensors[i]
-        if t.species === :diag_edge
+        if t.species === :diag_edge || t.species === :edge_prop
             old_id = Int(t.edge_id)
             new_id = old_to_new_eid[old_id]
             idxs = if flipped[old_id] && length(t.indices) == 2
@@ -465,7 +504,7 @@ function _canonicalize_diag_skeleton(
             end
         end
         cand_ets = TensorAtom[
-            if t.species === :diag_edge
+            if t.species === :diag_edge || t.species === :edge_prop
                 TensorAtom(
                     t.species,
                     t.name,
@@ -817,21 +856,34 @@ function _extract_vertex_templates(
                     ),
                 )
             end
-            # Detect two-site bilocal kernel V(x - y)
+            # Detect two-site bilocal kernel V(x - y) or V(x, y)
             bilocal_k = nothing
             site1_coord = :_
             site2_coord = :_
             extra_ks = KernelAtom[]
             for ka in fk.kernels
-                if bilocal_k === nothing &&
+                is_diff_bilocal =
+                    bilocal_k === nothing &&
                     length(ka.args) == 1 &&
                     length(ka.args[1].terms) == 2 &&
                     abs(ka.args[1].terms[1].second) == Int8(1) &&
                     abs(ka.args[1].terms[2].second) == Int8(1) &&
                     ka.args[1].terms[1].second == -ka.args[1].terms[2].second
-                    t1, t2 = ka.args[1].terms[1], ka.args[1].terms[2]
-                    site1_coord = t1.second > 0 ? t1.first : t2.first
-                    site2_coord = t1.second > 0 ? t2.first : t1.first
+                is_twoarg_bilocal =
+                    bilocal_k === nothing &&
+                    length(ka.args) == 2 &&
+                    is_single_coord(ka.args[1]) &&
+                    is_single_coord(ka.args[2]) &&
+                    coord_symbol(ka.args[1]) !== coord_symbol(ka.args[2])
+                if is_diff_bilocal || is_twoarg_bilocal
+                    if is_diff_bilocal
+                        t1, t2 = ka.args[1].terms[1], ka.args[1].terms[2]
+                        site1_coord = t1.second > 0 ? t1.first : t2.first
+                        site2_coord = t1.second > 0 ? t2.first : t1.first
+                    else
+                        site1_coord = coord_symbol(ka.args[1])
+                        site2_coord = coord_symbol(ka.args[2])
+                    end
                     causal = if ka.component === :R
                         CausalDirection.Forward
                     elseif ka.component === :A
@@ -1404,14 +1456,19 @@ function _with_resolved_cb(f::F, S::QExpr, contour_kw, basis_kw) where {F}
 end
 
 function _two_point_ext_pairs_for_action(
-    fam::FieldFamily, is_amputated::Bool, S::QExpr, basis_kw
+    fam::FieldFamily, is_amputated::Bool, S::QExpr, basis_kw, contour_kw=nothing
 )::Vector{Tuple{FieldAtom,FieldAtom}}
     b = if basis_kw !== nothing
         _as_stored_basis(STORED_KELDYSH_CONTOUR, basis_kw)
     else
         _meta_canonical_basis(S.contour)
     end
-    return _two_point_rotated_ext_pairs(fam, is_amputated, b)
+    has_mat =
+        S.contour.has_imaginary || (
+            contour_kw !== nothing &&
+            any(br -> is_imaginary(contour_kw, br), branches(contour_kw))
+        )
+    return _two_point_rotated_ext_pairs(fam, is_amputated, b, has_mat)
 end
 
 const _DiagramRepArg = Union{
@@ -2198,6 +2255,7 @@ function accumulate_gc_wick!(
         edges_vec = Vector{PropagatorEdge}(undef, n_int_pairs)
         ext_legs = is_amputated ? Vector{ExternalLeg}(undef, n_ext) : fixed_ext_legs
         ei = 0
+        n_dis = 0
         @inbounds for pe in pedges
             p1 = pe.source_port_color
             p2 = pe.target_port_color
@@ -2209,12 +2267,14 @@ function accumulate_gc_wick!(
                 ei += 1
                 u_site = UInt16(is_amputated ? (pe.source - n_ext) : pe.source)
                 v_site = UInt16(is_amputated ? (pe.target - n_ext) : pe.target)
+                pspec = pair_spec[p1, p2]
+                pspec.role === LineRole.Disorder && (n_dis += 1)
                 edges_vec[ei] = PropagatorEdge(
                     u_site,
                     v_site,
                     pair_sf[p1, p2],
                     pair_df[p1, p2],
-                    pair_spec[p1, p2],
+                    pspec,
                     UInt16(ei),
                     EMPTY_SYM_INDICES,
                 )
@@ -2231,7 +2291,10 @@ function accumulate_gc_wick!(
         )
         total_sgn = ext_dummy_sign * Int(canon_sgn)
         signed_mult = total_sgn < 0 ? -w_gc : w_gc
-        full_w = WeightExpr(base_fk, coeff_pref * bigint_to_coeff(signed_mult))
+        # Static quenched disorder contractions ⟨V_imp V_imp⟩ = D_imp carry no dynamical i.
+        eff_pref =
+            n_dis == 0 ? coeff_pref : coeff_pref * Coeff(ComplexRationals(0, -1)^n_dis)
+        full_w = WeightExpr(base_fk, eff_pref * bigint_to_coeff(signed_mult))
         iszero(full_w) && return nothing
         dk = DiagramKey{CoordinateRep}(g)
         if haskey(acc, dk)
@@ -2302,7 +2365,21 @@ function _accumulate_order_correlator!(
         for sl in vt.slots
             s = sl.local_site == UInt8(2) ? s2 : s1
             scoped_idxs = SymIndex[_scope_symindex(i, v) for i in sl.indices]
-            push!(bulk_legs, _WickLeg(UInt16(s), sl.field, scoped_idxs, false, UInt16(0)))
+            scoped_field = if isempty(sl.field.indexed_derivs)
+                sl.field
+            else
+                FieldSpec(
+                    sl.field.family,
+                    sl.field.orientation,
+                    sl.field.branch,
+                    sl.field.reg,
+                    sl.field.deriv,
+                    SymIndex[_scope_symindex(i, v) for i in sl.field.indexed_derivs],
+                )
+            end
+            push!(
+                bulk_legs, _WickLeg(UInt16(s), scoped_field, scoped_idxs, false, UInt16(0))
+            )
         end
     end
     iszero(bulk_coeff) && return nothing
@@ -2520,14 +2597,27 @@ function _accumulate_order_correlator!(
                     )
                     et = edge_index_tensor(propagators, sf, df, si, di, eid)
                     append!(edge_tensors, et)
-                    if keep_diag_skeleton && !isempty(si) && spec.is_index_diagonal
-                        for r in eachindex(si)
-                            push!(
-                                diag_edge_atoms,
-                                TensorAtom(
-                                    :diag_edge, :δ, SymIndex[si[r], di[r]]; edge_id=eid
-                                ),
-                            )
+                    if keep_diag_skeleton && !isempty(si)
+                        if spec.is_index_diagonal
+                            for r in eachindex(si)
+                                is_mink =
+                                    si[r].space.metric ===
+                                    MetricKind.MinkowskiMostlyMinus ||
+                                    si[r].space.metric === MetricKind.MinkowskiMostlyPlus
+                                push!(
+                                    diag_edge_atoms,
+                                    TensorAtom(
+                                        :diag_edge,
+                                        is_mink ? :η : :δ,
+                                        SymIndex[si[r], di[r]];
+                                        edge_id=eid,
+                                    ),
+                                )
+                            end
+                        else
+                            for t in et
+                                t.species === :edge_prop && push!(diag_edge_atoms, t)
+                            end
                         end
                     end
                 end
@@ -2550,20 +2640,26 @@ function _accumulate_order_correlator!(
                 end
 
                 gsign = _matching_grassmann_sign(all_legs, matched) * orient_sign
-                has_edge_prop = any(t -> t.species === :edge_prop, edge_tensors)
-                t_weight, skel =
-                    if keep_diag_skeleton && !has_edge_prop && !isempty(diag_edge_atoms)
-                        (
-                            one(WeightExpr),
-                            IndexSkeleton(copy(all_tensors), diag_edge_atoms, SymIndex[]),
-                        )
-                    else
-                        _contract_site_tensors(all_tensors, edge_tensors)
-                    end
+                t_weight, skel = if keep_diag_skeleton && !isempty(diag_edge_atoms)
+                    (
+                        one(WeightExpr),
+                        IndexSkeleton(copy(all_tensors), diag_edge_atoms, SymIndex[]),
+                    )
+                else
+                    _contract_site_tensors(all_tensors, edge_tensors)
+                end
                 iszero(t_weight) && return nothing
 
                 base_fk = FactorKey(all_cfields, all_kernels, TensorAtom[], all_mom)
-                base_w = WeightExpr(base_fk, ext_coeff * prop_phase * Coeff(gsign * mult))
+                n_dis = count(e -> e.spec.role === LineRole.Disorder, edges_vec)
+                eff_prop_phase = if n_dis == 0
+                    prop_phase
+                else
+                    prop_phase * Coeff(ComplexRationals(0, -1)^n_dis)
+                end
+                base_w = WeightExpr(
+                    base_fk, ext_coeff * eff_prop_phase * Coeff(gsign * mult)
+                )
                 full_w = base_w * t_weight
                 iszero(full_w) && return nothing
 
@@ -2875,7 +2971,13 @@ function _accumulate_amputated_rec!(
             iszero(t_weight) && return nothing
 
             base_fk = FactorKey(all_cfields, all_kernels, TensorAtom[], all_mom)
-            base_w = WeightExpr(base_fk, base_coeff * amp_phase * Coeff(gsign * mult))
+            n_dis = count(e -> e.spec.role === LineRole.Disorder, edges_vec)
+            eff_amp_phase = if n_dis == 0
+                amp_phase
+            else
+                amp_phase * Coeff(ComplexRationals(0, -1)^n_dis)
+            end
+            base_w = WeightExpr(base_fk, base_coeff * eff_amp_phase * Coeff(gsign * mult))
             full_w = base_w * t_weight
             iszero(full_w) && return nothing
 

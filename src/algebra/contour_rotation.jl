@@ -654,8 +654,9 @@ function influence_action(
                 )],
             )
             # Standard Keldysh double-contour matrix in (cl, q) = ((O_+ + O_-)/2, O_+ - O_-):
-            # - ∫_C dx ∫_C dy O(x) V_C(x-y) O(y) =
-            #   - [ O_q(x) V^R(x-y) O_cl(y) + O_cl(x) V^A(x-y) O_q(y) + (1/2) O_q(x) V^K(x-y) O_q(y) ]
+            # ∫_C dx ∫_C dy O(x) V_C(x-y) O(y) =
+            #   O_q(x) V^R(x-y) O_cl(y) + O_cl(x) V^A(x-y) O_q(y) + (1/2) O_q(x) V^K(x-y) O_q(y)
+            # Matches keldysh_action(L) with no hidden negation in the instantaneous limit.
             # Note: V^A(x - y) is canonicalized to V^R(y - x)!
             Ox_cl = (1 // 2) * (at_branch(Ox, Forward) + at_branch(Ox, Backward))
             Ox_q = at_branch(Ox, Forward) - at_branch(Ox, Backward)
@@ -673,7 +674,7 @@ function influence_action(
             )
 
             pm_term =
-                -prefix * (
+                prefix * (
                     qexpr(V_R) * Ox_q * Oy_cl +
                     qexpr(V_A) * Ox_cl * Oy_q +
                     (1 // 2) * qexpr(V_K) * Ox_q * Oy_q
@@ -797,5 +798,38 @@ function lindblad_action(
             (J_plus_dag - J_minus_dag) * J_plus_m -
             parity * (J_plus_p - J_minus_p) * J_minus_dag
         )
-    return keldysh_rotate(contour_L; contour, basis)
+    rotated = keldysh_rotate(contour_L; contour, basis)
+    return _normalize_nonpoly_qexpr(rotated)
+end
+
+function _normalize_nonpoly_qexpr(e::QExpr)::QExpr
+    has_nonpoly = false
+    for (_, w) in e.terms
+        for (_, c) in w.terms
+            if !(c.tail isa ExactScalars.Poly) && !iszero(c)
+                has_nonpoly = true
+                break
+            end
+        end
+        has_nonpoly && break
+    end
+    has_nonpoly || return e
+    out = Pair{FieldMonomial,WeightExpr}[]
+    sizehint!(out, length(e.terms))
+    for (m, w) in e.terms
+        wterms = Pair{FactorKey,Coeff}[]
+        sizehint!(wterms, length(w.terms))
+        for (fk, c) in w.terms
+            nc = if !(c.tail isa ExactScalars.Poly) && !iszero(c)
+                s = SymbolicUtils.expand(SymbolicUtils.simplify(ExactScalars.to_symbolic(c)))
+                ExactScalars.ExactScalar(s)
+            else
+                c
+            end
+            iszero(nc) || push!(wterms, fk => nc)
+        end
+        nw = WeightExpr(wterms)
+        iszero(nw) || push!(out, m => nw)
+    end
+    return QExpr(out, e.contour)
 end

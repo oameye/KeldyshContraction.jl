@@ -66,21 +66,18 @@ Cg2
 #
 # ## Linear response and finite-width broadening
 #
-# Transport coefficients and collective-mode damping rates come from linearizing the
-# collision integral around a background distribution ``n_0``. Under the open
-# `BackgroundStyle` trait, plain numbers work directly without wrapper structs. Linearizing
-# `Cg2` around a uniform occupation `1.0` and projecting onto the density mode `:n` via the
-# Galerkin pair shorthand confirms particle-number conservation:
+# Transport coefficients and collective-mode damping rates come from projecting and
+# linearizing the collision integral around a background distribution ``n_0``. Under the
+# open `BackgroundStyle` trait, plain numbers work directly without wrapper structs.
+# Projecting `Cg2` onto `NumberMoment()` verifies exact symbolic particle-number
+# conservation:
 
-lin_bg = linearize(Cg2, 1.0)
-K_mat = project(lin_bg, (:n => Returns(1.0),))
-matrix(K_mat)
+iszero(project(Cg2, KeldyshContraction.NumberMoment()))
 
-# Notice that the matrix entry vanishes identically: elastic ``2 \leftrightarrow 2``
-# scattering conserves particle number, so a uniform shift of the distribution lies in the
-# zero-mode kernel of the linearized collision operator. By contrast, linearizing the
-# two-body loss kernel `Cγ` around `n_0 = 1.0` yields the nonzero density relaxation rate
-# ``-8\gamma``:
+# The projected number moment vanishes identically: elastic ``2 \leftrightarrow 2``
+# scattering conserves particle number at every momentum and dispersion. By contrast,
+# linearizing the two-body loss kernel `Cγ` around `n_0 = 1.0` and projecting onto `:n`
+# yields the nonzero density relaxation rate ``-8\gamma``:
 
 matrix(project(linearize(Cγ, 1.0), (:n => Returns(1.0),)))
 

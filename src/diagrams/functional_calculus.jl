@@ -66,13 +66,13 @@ function _rebuild_key_for_rep(
 end
 
 @inline function _has_diag_edge_skeleton(sk::IndexSkeleton)::Bool
-    return any(t -> t.species === :diag_edge, sk.edge_tensors)
+    return any(t -> t.species === :diag_edge || t.species === :edge_prop, sk.edge_tensors)
 end
 
 function _synthesize_cut_leg_indices(
     e::PropagatorEdge, id1::UInt16, id2::UInt16
 )::Tuple{Vector{SymIndex},Vector{SymIndex}}
-    if isempty(e.index_spaces) || !e.spec.is_index_diagonal
+    if isempty(e.index_spaces)
         return (EMPTY_SYM_INDICES, EMPTY_SYM_INDICES)
     end
     n_sp = length(e.index_spaces)
@@ -104,19 +104,43 @@ function _cut_diag_skeleton(
     new_ets = TensorAtom[]
     cut_slot = 0
     for t in sk.edge_tensors
-        if t.species === :diag_edge && t.edge_id == cut_eid
+        if (t.species === :diag_edge || t.species === :edge_prop) && t.edge_id == cut_eid
             cut_slot += 1
             if cut_slot <= length(idx1) && length(t.indices) == 2
                 src_i, dst_i = t.indices[1], t.indices[2]
                 if l1_is_dst
-                    push!(new_vts, to_tensor_atom(Delta(dst_i, idx1[cut_slot])))
-                    push!(new_vts, to_tensor_atom(Delta(src_i, idx2[cut_slot])))
+                    ext1 = SymIndex(
+                        idx1[cut_slot].name,
+                        idx1[cut_slot].space,
+                        dual(dst_i).variance,
+                        EXTERNAL_COPY_ID,
+                    )
+                    ext2 = SymIndex(
+                        idx2[cut_slot].name,
+                        idx2[cut_slot].space,
+                        dual(src_i).variance,
+                        EXTERNAL_COPY_ID,
+                    )
+                    push!(new_vts, to_tensor_atom(Delta(dst_i, ext1)))
+                    push!(new_vts, to_tensor_atom(Delta(src_i, ext2)))
                 else
-                    push!(new_vts, to_tensor_atom(Delta(src_i, idx1[cut_slot])))
-                    push!(new_vts, to_tensor_atom(Delta(dst_i, idx2[cut_slot])))
+                    ext1 = SymIndex(
+                        idx1[cut_slot].name,
+                        idx1[cut_slot].space,
+                        dual(src_i).variance,
+                        EXTERNAL_COPY_ID,
+                    )
+                    ext2 = SymIndex(
+                        idx2[cut_slot].name,
+                        idx2[cut_slot].space,
+                        dual(dst_i).variance,
+                        EXTERNAL_COPY_ID,
+                    )
+                    push!(new_vts, to_tensor_atom(Delta(src_i, ext1)))
+                    push!(new_vts, to_tensor_atom(Delta(dst_i, ext2)))
                 end
             end
-        elseif t.species === :diag_edge
+        elseif t.species === :diag_edge || t.species === :edge_prop
             new_eid = t.edge_id > cut_eid ? UInt16(Int(t.edge_id) - 1) : t.edge_id
             push!(
                 new_ets,
@@ -143,7 +167,11 @@ function _contract_diag_skeleton_weight(sk::IndexSkeleton)::WeightExpr
     append!(all_ts, sk.vertex_tensors)
     for t in sk.edge_tensors
         if t.species === :diag_edge && length(t.indices) == 2
-            push!(all_ts, to_tensor_atom(Delta(t.indices[1], t.indices[2])))
+            if t.name === :η
+                push!(all_ts, to_tensor_atom(Metric(t.indices[1], t.indices[2])))
+            else
+                push!(all_ts, to_tensor_atom(Delta(t.indices[1], t.indices[2])))
+            end
         else
             push!(all_ts, t)
         end
@@ -181,8 +209,12 @@ function _contract_diag_skeleton(
             tw = _contract_diag_skeleton_weight(sk)
             nw = w * tw
             iszero(nw) && continue
+            # All vertex_tensors and edge_tensors (including :edge_prop) were already
+            # folded into `nw` via `_contract_diag_skeleton_weight`; keeping them in
+            # `out_sk` would double-count them in downstream `differentiate` and display.
+            out_sk = EMPTY_INDEX_SKELETON
             ng, csgn = canonicalize_graph_signed(
-                Int(g.n_vertices), Int(g.n_sites), g.legs, g.edges, EMPTY_INDEX_SKELETON
+                Int(g.n_vertices), Int(g.n_sites), g.legs, g.edges, out_sk
             )
             nk = _rebuild_key_for_rep(Rep, ng)
             sw = csgn == Int8(1) ? nw : -nw
@@ -395,10 +427,19 @@ function _cut_edge_leg_orientations(
             isequal(e.src_field.family, handle.family2) &&
             isequal(e.dst_field.family, handle.family1)
         if swap_cross
+            # Fermionic cross-species anomalous propagator obeys F_{ab}(1,2) = -F_{ba}(2,1)
+            swap_sgn =
+                if (
+                    is_same_orient && e.src_field.family.stats === FieldStatistics.Fermionic
+                )
+                    -1
+                else
+                    1
+                end
             return Tuple{ExternalLeg,ExternalLeg,Int}[(
                 ExternalLeg(id1, e.src_site, e.src_field, idx1),
                 ExternalLeg(id2, e.dst_site, e.dst_field, idx2),
-                1,
+                swap_sgn,
             )]
         else
             return Tuple{ExternalLeg,ExternalLeg,Int}[(
@@ -1010,7 +1051,10 @@ function _default_target_family(S::QExpr, target)::FieldFamily{Mixed}
 end
 
 function _two_point_rotated_ext_pairs(
-    fam::FieldFamily{Mixed}, amputated::Bool, basis::AbstractContourBasis=SymmetricRAK()
+    fam::FieldFamily{Mixed},
+    amputated::Bool,
+    basis::AbstractContourBasis=SymmetricRAK(),
+    has_matsubara::Bool=false,
 )::Vector{Tuple{FieldAtom,FieldAtom}}
     if _is_pm_basis(basis)
         p_u = FieldAtom(
@@ -1031,15 +1075,21 @@ function _two_point_rotated_ext_pairs(
         m_u = reconstruct_atom(p_u; branch=Backward)
         p_b = fam.self_conjugate ? p_u : bar(p_u)
         m_b = fam.self_conjugate ? m_u : bar(m_u)
-        if amputated
-            return Tuple{FieldAtom,FieldAtom}[
-                (p_b, p_u), (m_b, m_u), (p_b, m_u), (m_b, p_u)
-            ]
+        pairs = if amputated
+            Tuple{FieldAtom,FieldAtom}[(p_b, p_u), (m_b, m_u), (p_b, m_u), (m_b, p_u)]
         else
-            return Tuple{FieldAtom,FieldAtom}[
-                (p_u, p_b), (m_u, m_b), (p_u, m_b), (m_u, p_b)
-            ]
+            Tuple{FieldAtom,FieldAtom}[(p_u, p_b), (m_u, m_b), (p_u, m_b), (m_u, p_b)]
         end
+        if has_matsubara
+            M_u = reconstruct_atom(p_u; branch=Matsubara)
+            M_b = fam.self_conjugate ? M_u : bar(M_u)
+            if amputated
+                push!(pairs, (M_b, M_u), (p_b, M_u), (M_b, p_u))
+            else
+                push!(pairs, (M_u, M_b), (p_u, M_b), (M_u, p_b))
+            end
+        end
+        return pairs
     end
     s1_u = FieldAtom(
         fam.name,
@@ -1060,34 +1110,62 @@ function _two_point_rotated_ext_pairs(
     s1_b = fam.self_conjugate ? s1_u : bar(s1_u)
     s2_b = fam.self_conjugate ? s2_u : bar(s2_u)
     is_fermion = fam.stats === FieldStatistics.Fermionic
-    if !is_fermion
+    pairs = if !is_fermion
         # Boson RAK (slot 1 = q, slot 2 = c):
         #   amputated Σ: (q_b, c_u)=R, (c_b, q_u)=A, (q_b, q_u)=K
         #   unamputated G: (c_u, q_b)=R, (q_u, c_b)=A, (c_u, c_b)=K
         if amputated
-            return Tuple{FieldAtom,FieldAtom}[(s1_b, s2_u), (s2_b, s1_u), (s1_b, s1_u)]
+            Tuple{FieldAtom,FieldAtom}[(s1_b, s2_u), (s2_b, s1_u), (s1_b, s1_u)]
         else
-            return Tuple{FieldAtom,FieldAtom}[(s2_u, s1_b), (s1_u, s2_b), (s2_u, s2_b)]
+            Tuple{FieldAtom,FieldAtom}[(s2_u, s1_b), (s1_u, s2_b), (s2_u, s2_b)]
         end
     elseif fam.self_conjugate || _is_majorana_basis(basis)
         # Majorana RAK:
         #   amputated Σ: (2,1)=R, (1,2)=A, (2,2)=K
         #   unamputated G: (1,2)=R, (2,1)=A, (1,1)=K
         if amputated
-            return Tuple{FieldAtom,FieldAtom}[(s2_b, s1_u), (s1_b, s2_u), (s2_b, s2_u)]
+            Tuple{FieldAtom,FieldAtom}[(s2_b, s1_u), (s1_b, s2_u), (s2_b, s2_u)]
         else
-            return Tuple{FieldAtom,FieldAtom}[(s1_u, s2_b), (s2_u, s1_b), (s1_u, s1_b)]
+            Tuple{FieldAtom,FieldAtom}[(s1_u, s2_b), (s2_u, s1_b), (s1_u, s1_b)]
         end
     else
         # Larkin-Ovchinnikov complex fermions: upper-triangular [R K; 0 A]
         #   amputated Σ: (1_b, 1_u)=R, (2_b, 2_u)=A, (1_b, 2_u)=K
         #   unamputated G: (1_u, 1_b)=R, (2_u, 2_b)=A, (1_u, 2_b)=K
         if amputated
-            return Tuple{FieldAtom,FieldAtom}[(s1_b, s1_u), (s2_b, s2_u), (s1_b, s2_u)]
+            Tuple{FieldAtom,FieldAtom}[(s1_b, s1_u), (s2_b, s2_u), (s1_b, s2_u)]
         else
-            return Tuple{FieldAtom,FieldAtom}[(s1_u, s1_b), (s2_u, s2_b), (s1_u, s2_b)]
+            Tuple{FieldAtom,FieldAtom}[(s1_u, s1_b), (s2_u, s2_b), (s1_u, s2_b)]
         end
     end
+    if has_matsubara
+        M_u = reconstruct_atom(s1_u; branch=Matsubara)
+        M_b = fam.self_conjugate ? M_u : bar(M_u)
+        if !is_fermion
+            # Boson RAK: slot 1 = q, slot 2 = c
+            if amputated
+                push!(pairs, (M_b, M_u), (s1_b, M_u), (M_b, s1_u))
+            else
+                push!(pairs, (M_u, M_b), (s2_u, M_b), (M_u, s2_b))
+            end
+        elseif fam.self_conjugate || _is_majorana_basis(basis)
+            # Majorana RAK: slot 1 = c, slot 2 = q
+            if amputated
+                push!(pairs, (M_b, M_u), (s2_b, M_u), (M_b, s2_u))
+            else
+                push!(pairs, (M_u, M_b), (s1_u, M_b), (M_u, s1_b))
+            end
+        else
+            # Larkin-Ovchinnikov complex fermions:
+            #   unbarred: slot 1 = c, slot 2 = q; barred: slot 1 = q, slot 2 = c
+            if amputated
+                push!(pairs, (M_b, M_u), (s1_b, M_u), (M_b, s2_u))
+            else
+                push!(pairs, (M_u, M_b), (s1_u, M_b), (M_u, s2_b))
+            end
+        end
+    end
+    return pairs
 end
 
 @noinline function self_energy_normalized(
@@ -1101,7 +1179,8 @@ end
     physical::Bool,
     check_charge::Bool,
 )::DiagramExpr{CoordinateRep,SelfEnergyRole}
-    pairs = _two_point_rotated_ext_pairs(fam, true, b_obj)
+    has_mat = any(b -> is_imaginary(c_obj, b), branches(c_obj))
+    pairs = _two_point_rotated_ext_pairs(fam, true, b_obj, has_mat)
     is_f, is_r = _infer_action_fermion_flags(S)
     cmeta = contour_meta(c_obj, b_obj; is_fermion=is_f, is_real=is_r)
     acc = zero(DiagramExpr{CoordinateRep,SelfEnergyRole})
@@ -1181,7 +1260,7 @@ function propagator(
 )
     _validate_rep_arg(representation)
     fam = _default_target_family(S, target)
-    pairs = _two_point_ext_pairs_for_action(fam, false, S, basis)
+    pairs = _two_point_ext_pairs_for_action(fam, false, S, basis, contour)
     acc = zero(DiagramExpr{CoordinateRep,PropagatorRole})
     for (op1, op2) in pairs
         part = _correlator_impl(
@@ -1479,6 +1558,7 @@ struct ResummedPropagator
     name::Symbol
     channel::Symbol
     bare::PropagatorLineSpec
+    bare_family::FieldFamily{Mixed}
     insertion::DiagramExpr{MomentumRep,SelfEnergyRole}
     subtract_bare::Bool
     contour::ContourMeta
@@ -1488,6 +1568,7 @@ function Base.isequal(a::ResummedPropagator, b::ResummedPropagator)::Bool
     return a.name === b.name &&
            a.channel === b.channel &&
            isequal(a.bare, b.bare) &&
+           isequal(a.bare_family, b.bare_family) &&
            isequal(a.insertion, b.insertion) &&
            a.subtract_bare == b.subtract_bare &&
            isequal(a.contour, b.contour)
@@ -1500,7 +1581,10 @@ function Base.hash(x::ResummedPropagator, h::UInt)
             x.contour,
             hash(
                 x.subtract_bare,
-                hash(x.insertion, hash(x.bare, hash(x.channel, hash(x.name, h)))),
+                hash(
+                    x.insertion,
+                    hash(x.bare_family, hash(x.bare, hash(x.channel, hash(x.name, h)))),
+                ),
             ),
         ),
     )
@@ -1544,6 +1628,20 @@ function _bare_line_from_arg(bare)::PropagatorLineSpec
     end
 end
 
+function bare_family_from_arg(bare, bare_spec::PropagatorLineSpec)::FieldFamily{Mixed}
+    if bare isa PropagatorHandle
+        return bare.family1
+    end
+    return FieldFamily{Mixed}(
+        bare_spec.name,
+        FieldIndices(),
+        FieldStatistics.Bosonic,
+        true,
+        0,
+        FieldKindTag.RealBoson,
+    )
+end
+
 """
     dyson_resum(bare, Σ::DiagramExpr{MomentumRep, SelfEnergyRole};
                 name=:G_resum, subtract_bare=false, channel=:dyson) -> ResummedPropagator
@@ -1561,154 +1659,296 @@ function dyson_resum(
     subtract_bare::Bool=false,
     channel::Symbol=:dyson,
 )::ResummedPropagator
-    return ResummedPropagator(
-        name, channel, _bare_line_from_arg(bare), Σ, subtract_bare, Σ.contour
+    bare_spec = _bare_line_from_arg(bare)
+    bfam = bare_family_from_arg(bare, bare_spec)
+    return ResummedPropagator(name, channel, bare_spec, bfam, Σ, subtract_bare, Σ.contour)
+end
+
+function bare_spec_with_component(
+    base::PropagatorLineSpec, comp::Symbol
+)::PropagatorLineSpec
+    base.is_static && return base
+    causal = if comp === :R
+        CausalDirection.Forward
+    elseif comp === :A
+        CausalDirection.Backward
+    else
+        CausalDirection.NonCausal
+    end
+    return PropagatorLineSpec(
+        base.name,
+        base.role,
+        comp,
+        causal,
+        comp === :K ? true : base.is_symmetric,
+        base.is_index_diagonal,
+        base.is_static,
     )
+end
+
+function dyson_external_legs(
+    fam::FieldFamily{Mixed}, comp::Symbol, left_site::UInt16, right_site::UInt16
+)::Tuple{ExternalLeg,ExternalLeg,FieldSpec,FieldSpec}
+    bar_or = fam.self_conjugate ? Orientation.Unbarred : Orientation.Barred
+    is_fermion = fam.stats === FieldStatistics.Fermionic
+    if !is_fermion
+        # Boson RAK PropagatorRole: (2,1)=R, (1,2)=A, (2,2)=K
+        b1, b2 = if comp === :A
+            (ROTATED_FIRST, ROTATED_SECOND)
+        elseif comp === :K
+            (ROTATED_SECOND, ROTATED_SECOND)
+        else
+            (ROTATED_SECOND, ROTATED_FIRST)
+        end
+    elseif fam.self_conjugate
+        # Majorana RAK PropagatorRole: (1,2)=R, (2,1)=A, (1,1)=K
+        b1, b2 = if comp === :A
+            (ROTATED_SECOND, ROTATED_FIRST)
+        elseif comp === :K
+            (ROTATED_FIRST, ROTATED_FIRST)
+        else
+            (ROTATED_FIRST, ROTATED_SECOND)
+        end
+    else
+        # Larkin-Ovchinnikov complex fermion PropagatorRole: (1,1)=R, (2,2)=A, (1,2)=K
+        b1, b2 = if comp === :A
+            (ROTATED_SECOND, ROTATED_SECOND)
+        elseif comp === :K
+            (ROTATED_FIRST, ROTATED_SECOND)
+        else
+            (ROTATED_FIRST, ROTATED_FIRST)
+        end
+    end
+    fl = FieldSpec(fam, Orientation.Unbarred, b1)
+    fr = FieldSpec(fam, bar_or, b2)
+    return (
+        ExternalLeg(UInt16(1), left_site, fl, SymIndex[]),
+        ExternalLeg(UInt16(2), right_site, fr, SymIndex[]),
+        fl,
+        fr,
+    )
+end
+
+function accumulate_dyson_chain!(
+    out::Dict{DiagramKey{MomentumRep},WeightExpr},
+    fam::FieldFamily{Mixed},
+    bare_base::PropagatorLineSpec,
+    out_comp::Symbol,
+    bare_comps::Vector{Symbol},
+    chosen_terms::Vector{Tuple{DiagramKey{MomentumRep},WeightExpr}},
+)
+    total_w = one(WeightExpr)
+    total_verts = 0
+    all_edges = PropagatorEdge[]
+    site_cursor = 1
+    prev_exit_site = 1
+    m = length(chosen_terms)
+    for ci in 1:m
+        k_i, w_i = chosen_terms[ci]
+        total_w = total_w * w_i
+        gi = k_i.graph
+        total_verts += Int(gi.n_vertices)
+        offset = site_cursor
+        site_cursor += Int(gi.n_sites)
+        in_site = isempty(gi.legs) ? (offset + 1) : (offset + Int(gi.legs[1].site))
+        out_site = length(gi.legs) >= 2 ? (offset + Int(gi.legs[2].site)) : in_site
+        _, _, fl_e, fr_e = dyson_external_legs(
+            fam, bare_comps[ci], UInt16(prev_exit_site), UInt16(in_site)
+        )
+        push!(
+            all_edges,
+            PropagatorEdge(
+                UInt16(prev_exit_site),
+                UInt16(in_site),
+                fl_e,
+                fr_e,
+                bare_spec_with_component(bare_base, bare_comps[ci]),
+                UInt16(0),
+            ),
+        )
+        for e in gi.edges
+            push!(
+                all_edges,
+                PropagatorEdge(
+                    UInt16(Int(e.src_site) + offset),
+                    UInt16(Int(e.dst_site) + offset),
+                    e.src_field,
+                    e.dst_field,
+                    e.spec,
+                    UInt16(0),
+                ),
+            )
+        end
+        prev_exit_site = out_site
+    end
+    site_cursor += 1
+    right_site = site_cursor
+    _, _, fl_end, fr_end = dyson_external_legs(
+        fam, bare_comps[m + 1], UInt16(prev_exit_site), UInt16(right_site)
+    )
+    push!(
+        all_edges,
+        PropagatorEdge(
+            UInt16(prev_exit_site),
+            UInt16(right_site),
+            fl_end,
+            fr_end,
+            bare_spec_with_component(bare_base, bare_comps[m + 1]),
+            UInt16(0),
+        ),
+    )
+    l1, l2, _, _ = dyson_external_legs(fam, out_comp, UInt16(1), UInt16(right_site))
+    gm, csgn = canonicalize_graph_signed(
+        total_verts, site_cursor, ExternalLeg[l1, l2], all_edges
+    )
+    km = DiagramKey{MomentumRep}(gm, route_graph_momenta(gm))
+    sw = csgn == Int8(1) ? total_w : -total_w
+    if haskey(out, km)
+        merged = out[km] + sw
+        if iszero(merged)
+            delete!(out, km)
+        else
+            out[km] = merged
+        end
+    else
+        out[km] = sw
+    end
+    return nothing
+end
+
+function expand_dyson_order_terms!(
+    out::Dict{DiagramKey{MomentumRep},WeightExpr},
+    fam::FieldFamily{Mixed},
+    bare_base::PropagatorLineSpec,
+    out_comp::Symbol,
+    bare_comps::Vector{Symbol},
+    slot_lists::Vector{Vector{Tuple{DiagramKey{MomentumRep},WeightExpr}}},
+)
+    m = length(slot_lists)
+    any(isempty, slot_lists) && return nothing
+    choice = ones(Int, m)
+    chosen = Vector{Tuple{DiagramKey{MomentumRep},WeightExpr}}(undef, m)
+    while true
+        for ci in 1:m
+            chosen[ci] = slot_lists[ci][choice[ci]]
+        end
+        accumulate_dyson_chain!(out, fam, bare_base, out_comp, bare_comps, chosen)
+        pos = m
+        while pos >= 1
+            choice[pos] += 1
+            choice[pos] <= length(slot_lists[pos]) && break
+            choice[pos] = 1
+            pos -= 1
+        end
+        pos == 0 && break
+    end
+    return nothing
 end
 
 """
     dyson_expand(R::ResummedPropagator; max_order::Int) -> DiagramExpr{MomentumRep, PropagatorRole}
 
 Expand a [`ResummedPropagator`](@ref) as a geometric Dyson chain
-`G₀ + G₀ Σ G₀ + G₀ Σ G₀ Σ G₀ + ...` up to `max_order` insertions of `R.insertion`.
+`G₀ + G₀ Σ G₀ + G₀ Σ G₀ Σ G₀ + ...` up to `max_order` insertions of `R.insertion`,
+respecting exact 2x2 Keldysh RAK Langreth matrix multiplication when `R` is on a rotated
+Keldysh basis.
 """
 function dyson_expand(
     R::ResummedPropagator; max_order::Int
 )::DiagramExpr{MomentumRep,PropagatorRole}
     max_order >= 0 || throw(ArgumentError("max_order must be non-negative, got $max_order"))
     out = Dict{DiagramKey{MomentumRep},WeightExpr}()
+    fam = R.bare_family
+    out_fams = copy(R.insertion.families)
+    fam in out_fams || pushfirst!(out_fams, fam)
 
-    # Choose a representative field family for the bare chain
-    fam = if !isempty(R.insertion.families)
-        first(R.insertion.families)
-    else
-        FieldFamily{Mixed}(
-            R.bare.name,
-            FieldIndices(),
-            FieldStatistics.Bosonic,
-            true,
-            0,
-            FieldKindTag.RealBoson,
-        )
+    # Detect whether insertion lives in rotated Keldysh RAK basis (R/A/K components)
+    ins_R = Tuple{DiagramKey{MomentumRep},WeightExpr}[]
+    ins_A = Tuple{DiagramKey{MomentumRep},WeightExpr}[]
+    ins_K = Tuple{DiagramKey{MomentumRep},WeightExpr}[]
+    ins_other = Tuple{DiagramKey{MomentumRep},WeightExpr}[]
+    for (k, w) in weighted_pairs(R.insertion)
+        comp = _two_point_component(k.graph, SelfEnergyRole)
+        if comp === :R
+            push!(ins_R, (k, w))
+        elseif comp === :A
+            push!(ins_A, (k, w))
+        elseif comp === :K
+            push!(ins_K, (k, w))
+        else
+            push!(ins_other, (k, w))
+        end
     end
-    f_cl = FieldSpec(fam, Orientation.Unbarred, ROTATED_SECOND)
-    f_q = FieldSpec(
-        fam, fam.self_conjugate ? Orientation.Unbarred : Orientation.Barred, ROTATED_FIRST
-    )
+    is_rak = isempty(ins_other) && (!isempty(ins_R) || !isempty(ins_A) || !isempty(ins_K))
 
     # Order 0 (bare line G₀), omitted if subtract_bare == true
     if !R.subtract_bare
-        legs0 = ExternalLeg[
-            ExternalLeg(UInt16(1), UInt16(1), f_cl, SymIndex[]),
-            ExternalLeg(UInt16(2), UInt16(2), f_q, SymIndex[]),
-        ]
-        edges0 = PropagatorEdge[PropagatorEdge(
-            UInt16(1), UInt16(2), f_cl, f_q, R.bare, UInt16(1)
-        )]
-        g0 = canonicalize_graph(0, 2, legs0, edges0)
-        out[DiagramKey{MomentumRep}(g0, route_graph_momenta(g0))] = one(WeightExpr)
+        bare_comps0 = if is_rak && !R.bare.is_static
+            Symbol[:R, :A, :K]
+        else
+            Symbol[R.bare.component]
+        end
+        for comp in bare_comps0
+            l1, l2, fl, fr = dyson_external_legs(fam, comp, UInt16(1), UInt16(2))
+            edges0 = PropagatorEdge[PropagatorEdge(
+                UInt16(1),
+                UInt16(2),
+                fl,
+                fr,
+                bare_spec_with_component(R.bare, comp),
+                UInt16(1),
+            )]
+            g0 = canonicalize_graph(0, 2, ExternalLeg[l1, l2], edges0)
+            out[DiagramKey{MomentumRep}(g0, route_graph_momenta(g0))] = one(WeightExpr)
+        end
     end
 
-    ins_terms = weighted_pairs(R.insertion)
-    isempty(ins_terms) && return DiagramExpr{MomentumRep,PropagatorRole}(
-        out, true, copy(R.insertion.families), R.contour, EMPTY_RESUMMED
-    )
-
-    # Order m >= 1: chain of m insertions linked by (m + 1) bare R.bare edges (zero splatting)
-    n_ins = length(ins_terms)
-    for m in 1:max_order
-        choice = ones(Int, m)
-        while true
-            total_w = one(WeightExpr)
-            total_verts = 0
-            # Site 1 is external left leg; site_cursor tracks allocated sites
-            all_edges = PropagatorEdge[]
-            site_cursor = 1
-            prev_exit_site = 1
-            for ci in 1:m
-                k_i, w_i = ins_terms[choice[ci]]
-                total_w = total_w * w_i
-                gi = k_i.graph
-                total_verts += Int(gi.n_vertices)
-                offset = site_cursor
-                site_cursor += Int(gi.n_sites)
-                # Entry and exit sites of insertion gi
-                in_site = isempty(gi.legs) ? (offset + 1) : (offset + Int(gi.legs[1].site))
-                out_site = if length(gi.legs) >= 2
-                    offset + Int(gi.legs[2].site)
-                else
-                    in_site
+    if is_rak
+        for m in 1:max_order
+            # Retarded chain: (G0 Σ ... Σ G0)^R = G0^R Σ^R ... Σ^R G0^R
+            expand_dyson_order_terms!(out, fam, R.bare, :R, fill(:R, m + 1), fill(ins_R, m))
+            # Advanced chain: (G0 Σ ... Σ G0)^A = G0^A Σ^A ... Σ^A G0^A
+            expand_dyson_order_terms!(out, fam, R.bare, :A, fill(:A, m + 1), fill(ins_A, m))
+            # Keldysh chain by exact Langreth product rule:
+            # exactly one factor in (G0_1, Σ_1, G0_2, ..., Σ_m, G0_{m+1}) is :K;
+            # all factors to its left are :R and all factors to its right are :A.
+            if !R.bare.is_static
+                for k_bare in 1:(m + 1)
+                    bcomps = Symbol[
+                        j < k_bare ? :R : (j == k_bare ? :K : :A) for j in 1:(m + 1)
+                    ]
+                    slists = Vector{Tuple{DiagramKey{MomentumRep},WeightExpr}}[
+                        j < k_bare ? ins_R : ins_A for j in 1:m
+                    ]
+                    expand_dyson_order_terms!(out, fam, R.bare, :K, bcomps, slists)
                 end
-                # Connect prev_exit_site -> in_site with a bare propagator edge
-                push!(
-                    all_edges,
-                    PropagatorEdge(
-                        UInt16(prev_exit_site),
-                        UInt16(in_site),
-                        f_cl,
-                        f_q,
-                        R.bare,
-                        UInt16(0),
-                    ),
-                )
-                # Copy internal edges of insertion gi shifted by offset
-                for e in gi.edges
-                    push!(
-                        all_edges,
-                        PropagatorEdge(
-                            UInt16(Int(e.src_site) + offset),
-                            UInt16(Int(e.dst_site) + offset),
-                            e.src_field,
-                            e.dst_field,
-                            e.spec,
-                            UInt16(0),
-                        ),
-                    )
-                end
-                prev_exit_site = out_site
             end
-            # Final bare edge to external right leg site
-            site_cursor += 1
-            right_site = site_cursor
-            push!(
-                all_edges,
-                PropagatorEdge(
-                    UInt16(prev_exit_site), UInt16(right_site), f_cl, f_q, R.bare, UInt16(0)
-                ),
+            for k_ins in 1:m
+                bcomps = Symbol[j <= k_ins ? :R : :A for j in 1:(m + 1)]
+                slists = Vector{Tuple{DiagramKey{MomentumRep},WeightExpr}}[
+                    j < k_ins ? ins_R : (j == k_ins ? ins_K : ins_A) for j in 1:m
+                ]
+                expand_dyson_order_terms!(out, fam, R.bare, :K, bcomps, slists)
+            end
+        end
+    else
+        ins_all = Tuple{DiagramKey{MomentumRep},WeightExpr}[
+            (k, w) for (k, w) in weighted_pairs(R.insertion)
+        ]
+        for m in 1:max_order
+            expand_dyson_order_terms!(
+                out,
+                fam,
+                R.bare,
+                R.bare.component,
+                fill(R.bare.component, m + 1),
+                fill(ins_all, m),
             )
-            legs_m = ExternalLeg[
-                ExternalLeg(UInt16(1), UInt16(1), f_cl, SymIndex[]),
-                ExternalLeg(UInt16(2), UInt16(right_site), f_q, SymIndex[]),
-            ]
-            gm, csgn = canonicalize_graph_signed(
-                total_verts, site_cursor, legs_m, all_edges
-            )
-            km = DiagramKey{MomentumRep}(gm, route_graph_momenta(gm))
-            sw = csgn == Int8(1) ? total_w : -total_w
-            if haskey(out, km)
-                merged = out[km] + sw
-                if iszero(merged)
-                    delete!(out, km)
-                else
-                    out[km] = merged
-                end
-            else
-                out[km] = sw
-            end
-
-            pos = m
-            while pos >= 1
-                choice[pos] += 1
-                choice[pos] <= n_ins && break
-                choice[pos] = 1
-                pos -= 1
-            end
-            pos == 0 && break
         end
     end
 
     return DiagramExpr{MomentumRep,PropagatorRole}(
-        out, true, copy(R.insertion.families), R.contour, EMPTY_RESUMMED
+        out, true, out_fams, R.contour, EMPTY_RESUMMED
     )
 end
 # Note: `Base.show(::IO, ::ResummedPropagator)` is in `src/display/display_trait.jl`.
@@ -1727,7 +1967,12 @@ function substitute(
     new_resummed = copy(d.resummed)
 
     for (lhs, rhs) in rules
-        if lhs isa PropagatorHandle && rhs isa ResummedPropagator
+        if lhs isa PropagatorHandle
+            rhs isa ResummedPropagator || throw(
+                ArgumentError(
+                    "PropagatorHandle substitution on DiagramExpr requires a ResummedPropagator on RHS, got $(typeof(rhs))",
+                ),
+            )
             push!(handle_repl, lhs => rhs)
             rdef = ResummedLineDef(
                 rhs.name,
@@ -1868,6 +2113,59 @@ function substitute(
     return DiagramExpr{Rep,Role}(
         out, d.is_physical, copy(d.families), d.contour, new_resummed
     )
+end
+
+function substitute(
+    d::DiagramExpr{Rep,Role}, rules::AbstractDict
+)::DiagramExpr{Rep,Role} where {Rep<:AbstractDiagramRep,Role<:AbstractDiagramRole}
+    return substitute(d, (Pair(k, v) for (k, v) in rules)...)
+end
+
+function substitute(
+    d::DiagramExpr{Rep,Role}, rules::AbstractVector{<:Pair}
+)::DiagramExpr{Rep,Role} where {Rep<:AbstractDiagramRep,Role<:AbstractDiagramRole}
+    return substitute(d, rules...)
+end
+
+function simplify(
+    d::DiagramExpr{Rep,Role}
+)::DiagramExpr{Rep,Role} where {Rep<:AbstractDiagramRep,Role<:AbstractDiagramRole}
+    out = Dict{DiagramKey{Rep},WeightExpr}()
+    sizehint!(out, length(d.terms))
+    for (k, w) in d.terms
+        sw = simplify(w)
+        iszero(sw) && continue
+        out[k] = sw
+    end
+    return DiagramExpr{Rep,Role}(
+        out, d.is_physical, copy(d.families), d.contour, copy(d.resummed)
+    )
+end
+
+function substitute(
+    n::NambuSelfEnergy{Rep}, rules::Pair...
+)::NambuSelfEnergy{Rep} where {Rep<:AbstractDiagramRep}
+    return NambuSelfEnergy{Rep}(
+        substitute(n.normal, rules...), substitute(n.anomalous, rules...), n.families
+    )
+end
+
+function substitute(
+    n::NambuSelfEnergy{Rep}, rules::AbstractDict
+)::NambuSelfEnergy{Rep} where {Rep<:AbstractDiagramRep}
+    return substitute(n, (Pair(k, v) for (k, v) in rules)...)
+end
+
+function substitute(
+    n::NambuSelfEnergy{Rep}, rules::AbstractVector{<:Pair}
+)::NambuSelfEnergy{Rep} where {Rep<:AbstractDiagramRep}
+    return substitute(n, rules...)
+end
+
+function simplify(
+    n::NambuSelfEnergy{Rep}
+)::NambuSelfEnergy{Rep} where {Rep<:AbstractDiagramRep}
+    return NambuSelfEnergy{Rep}(simplify(n.normal), simplify(n.anomalous), n.families)
 end
 
 #########################

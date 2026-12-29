@@ -98,8 +98,12 @@ end
 end
 
 @inline function _diagram_edge_to_kinetic_line(
-    e::PropagatorEdge, mom::LinearMomentum
-)::Tuple{KineticLine{Mixed},Int8}
+    e::PropagatorEdge,
+    mom::LinearMomentum,
+    comp_ext::Symbol=:R,
+    leg1_site::UInt16=UInt16(0),
+    leg2_site::UInt16=UInt16(0),
+)::Tuple{KineticLine{Mixed},Int8,Int8,Symbol}
     comp = e.spec.component
     p_out = Position(Int(e.src_site))
     p_in = Position(Int(e.dst_site))
@@ -107,6 +111,29 @@ end
         Int8(Int(e.src_field.reg) - Int(e.dst_field.reg))
     else
         Int8(0)
+    end
+    # For self-conjugate fields (RealBoson / Majorana), graph canonicalization folds
+    # G^A(u, v) into ±G^R(v, u). In single-pole quasiparticle kinetics, G^A(ω, p) = (G^R(ω, p))^*
+    # requires restoring backward causal edges (leg2 -> leg1, or all non-tadpole edges in Σ^A)
+    # back to KineticAdvanced so Σ^R - Σ^A and R*R + A*A cancel principal-value parts identically.
+    if comp === :R &&
+        e.src_field.family.self_conjugate &&
+        leg1_site != leg2_site &&
+        e.src_site == leg2_site &&
+        e.dst_site == leg1_site
+        flip_sgn =
+            e.src_field.family.stats === FieldStatistics.Fermionic ? Int8(-1) : Int8(1)
+        return KineticLine{Mixed}(
+            e.src_field.family,
+            p_in,
+            p_out,
+            -reg_shift,
+            -mom,
+            KineticAdvanced,
+            NoStatisticalWeight,
+        ),
+        Int8(0), flip_sgn,
+        :A
     end
     if comp === :K
         return KineticLine{Mixed}(
@@ -118,7 +145,8 @@ end
             KineticSpectral,
             DistributionWeight,
         ),
-        Int8(1)
+        Int8(1), Int8(1),
+        :K
     elseif comp === :R
         return KineticLine{Mixed}(
             e.src_field.family,
@@ -129,7 +157,8 @@ end
             KineticRetarded,
             NoStatisticalWeight,
         ),
-        Int8(0)
+        Int8(0), Int8(1),
+        :R
     elseif comp === :A
         return KineticLine{Mixed}(
             e.src_field.family,
@@ -140,7 +169,8 @@ end
             KineticAdvanced,
             NoStatisticalWeight,
         ),
-        Int8(0)
+        Int8(0), Int8(1),
+        :A
     else
         return KineticLine{Mixed}(
             e.src_field.family,
@@ -151,7 +181,8 @@ end
             KineticSpectral,
             NoStatisticalWeight,
         ),
-        Int8(0)
+        Int8(0), Int8(1),
+        comp
     end
 end
 
@@ -260,6 +291,21 @@ function _diagram_expr_to_kinetic_sectors(
                 "kinetic lowering requires diagonal external leg families, got $(leg_fam) vs $(g.legs[2].field.family)",
             ),
         )
+        if leg_fam.kind === FieldKindTag.MSR
+            throw(
+                ArgumentError(
+                    "homogeneous quantum quasiparticle collision_kernel does not support ClassicalFDT / MSRField stochastic fields (`$(leg_fam.name)`); use `compile(Σ; G=...)` or MSR/Martin-Siggia-Rose equations directly",
+                ),
+            )
+        end
+        if !leg_fam.self_conjugate &&
+            g.legs[1].field.orientation === g.legs[2].field.orientation
+            throw(
+                ArgumentError(
+                    "homogeneous normal-state quasiparticle collision_kernel does not support anomalous external self-energy legs on `$(leg_fam.name)`",
+                ),
+            )
+        end
         if target_fam === nothing
             target_fam = leg_fam
         elseif !isequal(target_fam, leg_fam)
@@ -274,6 +320,9 @@ function _diagram_expr_to_kinetic_sectors(
         lines = Vector{KineticLine{Mixed}}(undef, n_edges)
         keldysh_count = Int8(0)
         edge_scale = one(ExactNum)
+        flip_sign = Int8(1)
+        leg1_site = g.legs[1].site
+        leg2_site = g.legs[2].site
         @inbounds for i in 1:n_edges
             e = g.edges[i]
             if e.spec.role === LineRole.Disorder ||
@@ -286,16 +335,35 @@ function _diagram_expr_to_kinetic_sectors(
                     ),
                 )
             end
-            line, is_k = _diagram_edge_to_kinetic_line(e, flow.edge_flows[i].spatial)
+            if e.src_field.family.kind === FieldKindTag.MSR ||
+                e.dst_field.family.kind === FieldKindTag.MSR
+                throw(
+                    ArgumentError(
+                        "homogeneous quantum quasiparticle collision_kernel does not support ClassicalFDT / MSRField propagator edge $(e.spec.name)",
+                    ),
+                )
+            end
+            if !e.src_field.family.self_conjugate &&
+                e.src_field.orientation === e.dst_field.orientation
+                throw(
+                    ArgumentError(
+                        "homogeneous normal-state quasiparticle collision_kernel does not support anomalous propagator edge $(e.spec.name) (`F`/`Fbar`); Bogoliubov/Nambu kinetics is not yet lowered automatically",
+                    ),
+                )
+            end
+            line, is_k, fsgn, eff_comp = _diagram_edge_to_kinetic_line(
+                e, flow.edge_flows[i].spatial, comp, leg1_site, leg2_site
+            )
             lines[i] = line
             keldysh_count += is_k
+            flip_sign *= fsgn
             enorm = _family_basis_norm(Σ.contour, e.src_field.family)
-            edge_scale = edge_scale * _edge_basis_scale(enorm, e.spec.component)
+            edge_scale = edge_scale * _edge_basis_scale(enorm, eff_comp)
         end
 
         ext_norm = _family_basis_norm(Σ.contour, leg_fam)
         ext_scale = _ext_self_energy_scale(ext_norm, comp)
-        phase = (-im)^Int(keldysh_count)
+        phase = (-im)^Int(keldysh_count) * Int(flip_sign)
         vord = Int(g.n_vertices)
 
         # Split exact WeightExpr into coupling monomial sectors, preserving derivative kinematics
@@ -1022,18 +1090,20 @@ function project(
     kernel::BackgroundLinearizedCollisionKernel,
     modes::Tuple{Vararg{Pair}};
     grid=nothing,
+    params=nothing,
     value_type::Type{V}=Float64,
 ) where {V<:Number}
-    return _project_galerkin_pairs(kernel, modes, V)
+    return _project_galerkin_pairs(kernel, modes, V; params=params)
 end
 
 function project(
     response::FiniteWidthLinearization,
     modes::Tuple{Vararg{Pair}};
     grid=nothing,
+    params=nothing,
     value_type::Type{V}=Float64,
 ) where {V<:Number}
-    return _project_galerkin_pairs(response, modes, V)
+    return _project_galerkin_pairs(response, modes, V; params=params)
 end
 
 function project(
@@ -1165,4 +1235,146 @@ function collective_mode_poles(
     end
     stable_sort_by!(poles, mode_frequency)
     return poles
+end
+
+#########################
+#  `substitute` & `simplify` on CollisionKernel
+#########################
+
+function _param_rule_name(lhs)::Symbol
+    lhs isa Symbol && return lhs
+    if lhs isa Coeff
+        vs = ExactScalars.variables(lhs)
+        if length(vs) == 1 && isequal(lhs, ExactNum(only(vs)))
+            return Symbol(string(only(vs)))
+        end
+    elseif lhs isa Num || lhs isa SymbolicUtils.BasicSymbolic
+        s = Symbol(string(lhs))
+        Base.isidentifier(string(s)) && return s
+    end
+    return throw(
+        ArgumentError(
+            "unsupported CollisionKernel substitution key `$(lhs)` of type $(typeof(lhs)); expected a single parameter symbol or variable",
+        ),
+    )
+end
+
+function _substitute_param_monomial(
+    pm::ParameterMonomial,
+    num_rules::Dict{Symbol,ComplexRationals},
+    sym_rules::Dict{Symbol,Symbol},
+)::Tuple{ParameterMonomial,ComplexRationals}
+    scale = one(ComplexRationals)
+    pows = Dict{Symbol,Int}()
+    for pw in pm.powers
+        e = Int(pw.exponent)
+        if haskey(num_rules, pw.name)
+            v = num_rules[pw.name]
+            scale = scale * (v^e)
+        elseif haskey(sym_rules, pw.name)
+            dst = sym_rules[pw.name]
+            pows[dst] = get(pows, dst, 0) + e
+        else
+            pows[pw.name] = get(pows, pw.name, 0) + e
+        end
+    end
+    new_powers = ParameterPower[ParameterPower(k, v) for (k, v) in pows if v != 0]
+    sort!(new_powers)
+    return ParameterMonomial(new_powers), scale
+end
+
+function substitute(
+    kernel::CollisionKernel{C,S,G,Ctx}, rules::Pair...
+) where {C,S<:Statistics,G,Ctx<:AbstractWignerContext}
+    isempty(rules) && return kernel
+    num_rules = Dict{Symbol,ComplexRationals}()
+    sym_rules = Dict{Symbol,Symbol}()
+    for (lhs, rhs) in rules
+        name = _param_rule_name(lhs)
+        if rhs isa Union{Integer,Rational,Complex{<:Integer},Complex{<:Rational}}
+            num_rules[name] = convert(ComplexRationals, rhs)
+        elseif rhs isa Coeff
+            vs = ExactScalars.variables(rhs)
+            if isempty(vs)
+                num_rules[name] = if is_rational_scalar(rhs)
+                    to_complex_rational(rhs)
+                else
+                    z = ExactScalars.evaluate(ComplexF64, rhs)
+                    convert(
+                        ComplexRationals,
+                        rationalize(Int64, real(z)) + im * rationalize(Int64, imag(z)),
+                    )
+                end
+            elseif length(vs) == 1 && isequal(rhs, ExactNum(only(vs)))
+                sym_rules[name] = Symbol(string(only(vs)))
+            else
+                throw(
+                    ArgumentError(
+                        "CollisionKernel parameter substitution requires a rational/integer number or single parameter variable on RHS, got `$(rhs)`",
+                    ),
+                )
+            end
+        elseif rhs isa Symbol
+            sym_rules[name] = rhs
+        elseif rhs isa AbstractFloat || rhs isa Complex{<:AbstractFloat}
+            num_rules[name] = convert(
+                ComplexRationals,
+                rationalize(Int64, real(rhs)) + im * rationalize(Int64, imag(rhs)),
+            )
+        else
+            throw(
+                ArgumentError(
+                    "unsupported CollisionKernel substitution value `$(rhs)` of type $(typeof(rhs))",
+                ),
+            )
+        end
+    end
+    out = Dict{CollisionKernelSector{S},OccupationPolynomial{C,S}}()
+    for (sec, poly) in kernel.terms
+        new_pm, scale = _substitute_param_monomial(sec.parameter, num_rules, sym_rules)
+        iszero(scale) && continue
+        scaled_poly = convert(C, scale) * poly
+        iszero(scaled_poly) && continue
+        new_sec = CollisionKernelSector{S}(
+            new_pm, sec.basis, sec.external_momentum, sec.kinematic, sec.support
+        )
+        if haskey(out, new_sec)
+            merged = out[new_sec] + scaled_poly
+            if iszero(merged)
+                delete!(out, new_sec)
+            else
+                out[new_sec] = merged
+            end
+        else
+            out[new_sec] = scaled_poly
+        end
+    end
+    new_root_pm, _ = _substitute_param_monomial(kernel.parameter, num_rules, sym_rules)
+    return CollisionKernel{C,S,G,Ctx}(
+        out, kernel.order, kernel.target, new_root_pm, kernel.context
+    )
+end
+
+function substitute(kernel::CollisionKernel, rules::AbstractDict)
+    return substitute(kernel, (Pair(k, v) for (k, v) in rules)...)
+end
+
+function substitute(kernel::CollisionKernel, rules::AbstractVector{<:Pair})
+    return substitute(kernel, rules...)
+end
+
+function simplify(
+    kernel::CollisionKernel{C,S,G,Ctx}
+) where {C,S<:Statistics,G,Ctx<:AbstractWignerContext}
+    out = Dict{CollisionKernelSector{S},OccupationPolynomial{C,S}}()
+    for (sec, poly) in kernel.terms
+        cleaned = Pair{OccupationMonomial{S},C}[
+            m => c for (m, c) in poly.terms if !iszero(c)
+        ]
+        isempty(cleaned) && continue
+        out[sec] = OccupationPolynomial{C,S}(cleaned)
+    end
+    return CollisionKernel{C,S,G,Ctx}(
+        out, kernel.order, kernel.target, kernel.parameter, kernel.context
+    )
 end

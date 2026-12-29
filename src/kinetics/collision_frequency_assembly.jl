@@ -200,6 +200,25 @@ function _lower_causal_frequency_expression(
     return out
 end
 
+function has_singular_support_pinch(
+    support::FrequencySupport{S}
+)::Bool where {S<:Statistics}
+    # Collinear δ(Δε) * PV(1/Δε) is a singular distribution product (causal pinch),
+    # as is any duplicate energy shell δ(Δε)^2.
+    shells = support.shells
+    pvs = support.principal_values
+    for i in eachindex(shells)
+        ei = shells[i].energy
+        for j in (i + 1):length(shells)
+            isequal(ei, shells[j].energy) && return true
+        end
+        for pv in pvs
+            isequal(ei, pv.energy) && return true
+        end
+    end
+    return false
+end
+
 """
     reduce_frequencies(collision)
 
@@ -215,6 +234,7 @@ function reduce_frequencies(
     D = promote_type(C, ComplexRationals)
     regular = Dict{ReducedCollisionSector{S},StatisticalPolynomial{D,S}}()
     reduced = reduce_canonical_trotter_frequencies(collision)
+    blocked = copy(blocked_trotter_contributions(reduced))
 
     empty_support = _empty_frequency_support(S)
     for (sector, coefficient) in canonical_trotter_constants(reduced)
@@ -227,6 +247,20 @@ function reduce_frequencies(
     for (sector, expression) in canonical_trotter_boundary_expressions(reduced)
         lowered = _lower_causal_frequency_expression(expression)
         for (support, coefficient) in lowered
+            iszero(coefficient) && continue
+            if has_singular_support_pinch(support)
+                gkey = TrotterFrequencyGroupKey{S}(sector, Int[])
+                if !haskey(blocked, gkey)
+                    blocked[gkey] = TrotterFrequencyBlockedContribution{D,S}(
+                        gkey,
+                        expression,
+                        CausalFrequencyPinch,
+                        0,
+                        AffineSingularSupport{S}[],
+                    )
+                end
+                continue
+            end
             key = _reduced_collision_sector(sector, support)
             _push_reduced_polynomial!(
                 regular, key, statistical_monomial(sector), convert(D, coefficient)
@@ -236,7 +270,7 @@ function reduce_frequencies(
 
     return ReducedFrequencyCollision{D,S,G,Ctx}(
         regular,
-        copy(blocked_trotter_contributions(reduced)),
+        blocked,
         copy(unresolved_trotter_states(reduced)),
         collision.order,
         target_family(collision),

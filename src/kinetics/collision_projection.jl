@@ -168,4 +168,309 @@ function projected_collision_matrix(
     )
 end
 
+function int_matrix_det(cols::Vector{Vector{Int}})::Int
+    m = length(cols)
+    m == 0 && return 1
+    m == 1 && return cols[1][1]
+    if m == 2
+        return cols[1][1] * cols[2][2] - cols[1][2] * cols[2][1]
+    elseif m == 3
+        a, b, c = cols[1][1], cols[2][1], cols[3][1]
+        d, e, f = cols[1][2], cols[2][2], cols[3][2]
+        g, h, i = cols[1][3], cols[2][3], cols[3][3]
+        return a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g)
+    end
+    # Fallback exact rational Gaussian elimination for m >= 4
+    M = Rational{Int}[cols[j][i] // 1 for i in 1:m, j in 1:m]
+    det_val = 1 // 1
+    for k in 1:m
+        piv = findfirst(r -> !iszero(M[r, k]), k:m)
+        piv === nothing && return 0
+        pr = k + piv - 1
+        if pr != k
+            for c in k:m
+                M[k, c], M[pr, c] = M[pr, c], M[k, c]
+            end
+            det_val = -det_val
+        end
+        pv = M[k, k]
+        det_val *= pv
+        for r in (k + 1):m
+            fac = M[r, k] / pv
+            iszero(fac) && continue
+            for c in k:m
+                M[r, c] -= fac * M[k, c]
+            end
+        end
+    end
+    return denominator(det_val) == 1 ? numerator(det_val) : 0
+end
+
+function apply_full_basis_transform(
+    lm::LinearMomentum, cols::Vector{Vector{Int}}
+)::LinearMomentum
+    m = length(cols)
+    coeffs = zeros(MomentumCoefficient, m)
+    @inbounds for j in 1:m
+        cj = lm[j]
+        iszero(cj) && continue
+        col = cols[j]
+        for i in 1:m
+            coeffs[i] += cj * col[i]
+        end
+    end
+    return LinearMomentum(coeffs)
+end
+
+function transform_energy_form_full(
+    ef::EnergyForm{S}, cols::Vector{Vector{Int}}
+)::EnergyForm{S} where {S<:Statistics}
+    terms = Pair{DispersionAtom{S},EnergyCoefficient}[]
+    for (atom, c) in ef
+        push!(
+            terms,
+            DispersionAtom(atom.family, apply_full_basis_transform(atom.momentum, cols)) =>
+                c,
+        )
+    end
+    return _canonical_energy_form(terms, ef.basis_size)
+end
+
+function transform_occ_mono_full(
+    mono::OccupationMonomial{S}, cols::Vector{Vector{Int}}
+)::OccupationMonomial{S} where {S<:Statistics}
+    atoms = OccupationAtom{S}[
+        OccupationAtom(atom.family, apply_full_basis_transform(atom.momentum, cols)) for
+        atom in mono
+    ]
+    return OccupationMonomial{S}(stable_sort!(atoms), Val(:raw))
+end
+
+function transform_support_full(
+    supp::FrequencySupport{S}, cols::Vector{Vector{Int}}
+)::Tuple{FrequencySupport{S},Rational{Int}} where {S<:Statistics}
+    shells = EnergyShell{S}[]
+    pvs = PrincipalValueSupport{S}[]
+    fac = 1 // 1
+    for sh in supp.shells
+        nsh, sf = energy_shell(transform_energy_form_full(sh.energy, cols))
+        push!(shells, nsh)
+        fac *= sf
+    end
+    for pv in supp.principal_values
+        npv, pf = principal_value_support(transform_energy_form_full(pv.energy, cols))
+        push!(pvs, npv)
+        fac *= pf
+    end
+    return (FrequencySupport(shells, pvs), fac)
+end
+
+function collect_sector_momenta(
+    sec::CollisionKernelSector{S}, poly::OccupationPolynomial{C,S}
+)::Vector{Vector{Int}} where {C,S}
+    vecs = Vector{Int}[]
+    function add_lm!(lm::LinearMomentum)
+        all(c -> denominator(c) == 1, lm.coefficients) || return nothing
+        v = Int[numerator(c) for c in lm.coefficients]
+        all(iszero, v) && return nothing
+        # Canonicalize sign up to ±v so each ray appears once
+        first_nz = findfirst(!iszero, v)
+        if v[first_nz] < 0
+            v = -v
+        end
+        v in vecs || push!(vecs, v)
+        return nothing
+    end
+    for (mono, _) in poly
+        for atom in mono
+            add_lm!(atom.momentum)
+        end
+    end
+    supp = frequency_support(sec)
+    for sh in supp.shells
+        for (atom, _) in sh.energy
+            add_lm!(atom.momentum)
+        end
+    end
+    for pv in supp.principal_values
+        for (atom, _) in pv.energy
+            add_lm!(atom.momentum)
+        end
+    end
+    return vecs
+end
+
+function enumerate_support_preserving_unimodular(
+    sec::CollisionKernelSector{S}, poly::OccupationPolynomial{C,S}
+)::Vector{Tuple{Vector{Vector{Int}},Rational{Int}}} where {C,S}
+    basis = momentum_basis(sec)
+    m = length(basis)
+    (m == 0 || m > 3) && return Tuple{Vector{Vector{Int}},Rational{Int}}[]
+    cands = collect_sector_momenta(sec, poly)
+    length(cands) > 6 && return Tuple{Vector{Vector{Int}},Rational{Int}}[]
+    supp = frequency_support(sec)
+    kin = kinematic_factor(sec)
+    # Require trivial kinematic factor for exchange-symmetrized conservation check
+    (length(kin) == 1 && isempty(first(only(kin)))) ||
+        return Tuple{Vector{Vector{Int}},Rational{Int}}[]
+
+    out = Tuple{Vector{Vector{Int}},Rational{Int}}[]
+    nc = length(cands)
+    if m == 1
+        for i1 in 1:nc, s1 in (1, -1)
+            cols = Vector{Int}[s1 .* cands[i1]]
+            abs(int_matrix_det(cols)) == 1 || continue
+            ts, fac = transform_support_full(supp, cols)
+            ts == supp && push!(out, (cols, fac))
+        end
+    elseif m == 2
+        for i1 in 1:nc, i2 in 1:nc
+            i1 == i2 && continue
+            for s1 in (1, -1), s2 in (1, -1)
+                cols = Vector{Int}[s1 .* cands[i1], s2 .* cands[i2]]
+                abs(int_matrix_det(cols)) == 1 || continue
+                ts, fac = transform_support_full(supp, cols)
+                ts == supp && push!(out, (cols, fac))
+            end
+        end
+    elseif m == 3
+        for i1 in 1:nc, i2 in 1:nc, i3 in 1:nc
+            (i1 == i2 || i1 == i3 || i2 == i3) && continue
+            abs(int_matrix_det(Vector{Int}[cands[i1], cands[i2], cands[i3]])) == 1 ||
+                continue
+            for s1 in (1, -1), s2 in (1, -1), s3 in (1, -1)
+                cols = Vector{Int}[s1 .* cands[i1], s2 .* cands[i2], s3 .* cands[i3]]
+                ts, fac = transform_support_full(supp, cols)
+                ts == supp && push!(out, (cols, fac))
+            end
+        end
+    end
+    return out
+end
+
+function lookup_energy_coeff(
+    ef::EnergyForm{S}, atom::DispersionAtom{S}
+)::EnergyCoefficient where {S}
+    for (a, c) in ef.terms
+        isequal(a, atom) && return c
+    end
+    return zero(EnergyCoefficient)
+end
+
+function energy_form_in_shell_span(
+    ef::EnergyForm{S}, shells::Vector{EnergyShell{S}}
+)::Bool where {S<:Statistics}
+    iszero(ef) && return true
+    isempty(shells) && return false
+    # Check if ef is a scalar multiple of any shell energy (e.g. Δε = ε_k + ε_1 - ε_2 - ε_3)
+    for sh in shells
+        length(ef) == length(sh.energy) || continue
+        ratio = nothing
+        matched = true
+        for (atom, c) in ef
+            sc = lookup_energy_coeff(sh.energy, atom)
+            if iszero(sc)
+                matched = false
+                break
+            end
+            r = c / sc
+            if ratio === nothing
+                ratio = r
+            elseif ratio != r
+                matched = false
+                break
+            end
+        end
+        matched && ratio !== nothing && return true
+    end
+    return false
+end
+
+function is_zero_moment_integrand(
+    moment::Union{NumberMoment,EnergyMoment}, kernel::CollisionKernel{C,S}
+)::Bool where {C,S}
+    isempty(kernel.terms) && return true
+    target = target_family(kernel)
+    for (sec, poly) in kernel.terms
+        iszero(poly) && continue
+        transforms = enumerate_support_preserving_unimodular(sec, poly)
+        isempty(transforms) && return false
+        if moment isa NumberMoment
+            acc = Dict{OccupationMonomial{S},ComplexRationals}()
+            for (cols, fac) in transforms
+                for (mono, coeff) in poly
+                    tmono = transform_occ_mono_full(mono, cols)
+                    val = convert(ComplexRationals, coeff) * convert(ComplexRationals, fac)
+                    acc[tmono] = get(acc, tmono, zero(ComplexRationals)) + val
+                end
+            end
+            all(iszero, values(acc)) || return false
+        else
+            # EnergyMoment: sum_{T} coeff(T) * ε(T(k)) * T(mono) must vanish modulo δ(Δε)
+            ext_idx = _external_basis_index(
+                momentum_basis(sec), external_wigner_momentum(sec)
+            )
+            ext_e = EnergyForm(
+                DispersionAtom(target, basis_momentum(momentum_basis(sec), ext_idx))
+            )
+            # Group by (tmono, real/imag scalar factor): each tmono accumulates a linear
+            # combination of DispersionAtoms whose coefficients must lie in span(shells).
+            acc_re = Dict{OccupationMonomial{S},Dict{DispersionAtom{S},Rational{Int}}}()
+            acc_im = Dict{OccupationMonomial{S},Dict{DispersionAtom{S},Rational{Int}}}()
+            for (cols, fac) in transforms
+                te = transform_energy_form_full(ext_e, cols)
+                for (mono, coeff) in poly
+                    tmono = transform_occ_mono_full(mono, cols)
+                    cv = convert(ComplexRationals, coeff) * convert(ComplexRationals, fac)
+                    re_v = real(cv)
+                    im_v = imag(cv)
+                    if !iszero(re_v)
+                        d = get!(acc_re, tmono) do
+                            return Dict{DispersionAtom{S},Rational{Int}}()
+                        end
+                        for (da, ec) in te
+                            d[da] = get(d, da, 0 // 1) + re_v * ec
+                        end
+                    end
+                    if !iszero(im_v)
+                        d = get!(acc_im, tmono) do
+                            return Dict{DispersionAtom{S},Rational{Int}}()
+                        end
+                        for (da, ec) in te
+                            d[da] = get(d, da, 0 // 1) + im_v * ec
+                        end
+                    end
+                end
+            end
+            shells = frequency_support(sec).shells
+            nb = Int16(length(momentum_basis(sec)))
+            for d in values(acc_re)
+                ef = _canonical_energy_form(
+                    Pair{DispersionAtom{S},EnergyCoefficient}[
+                        k => v for (k, v) in d if !iszero(v)
+                    ],
+                    nb,
+                )
+                energy_form_in_shell_span(ef, shells) || return false
+            end
+            for d in values(acc_im)
+                ef = _canonical_energy_form(
+                    Pair{DispersionAtom{S},EnergyCoefficient}[
+                        k => v for (k, v) in d if !iszero(v)
+                    ],
+                    nb,
+                )
+                energy_form_in_shell_span(ef, shells) || return false
+            end
+        end
+    end
+    return true
+end
+
 Base.iszero(p::CollisionMomentProjection) = iszero(projected_collision(p))
+function Base.iszero(p::CollisionMomentProjection{NumberMoment,<:CollisionKernel})::Bool
+    return is_zero_moment_integrand(NumberMoment(), projected_collision(p))
+end
+function Base.iszero(p::CollisionMomentProjection{EnergyMoment,<:CollisionKernel})::Bool
+    return is_zero_moment_integrand(EnergyMoment(), projected_collision(p))
+end

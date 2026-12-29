@@ -362,9 +362,7 @@ function edge_index_tensor(
     out = TensorAtom[]
     for k in eachindex(idx1)
         i1, i2 = idx1[k], idx2[k]
-        if is_mat ||
-            i1.space.metric === MetricKind.MinkowskiMostlyMinus ||
-            i1.space.metric === MetricKind.MinkowskiMostlyPlus
+        if is_mat
             # Non-diagonal matrix propagator tensor S_0(edge_id)_{i1, i2}
             push!(
                 out,
@@ -376,6 +374,10 @@ function edge_index_tensor(
                     symmetry=TENSOR_SYM_NONE,
                 ),
             )
+        elseif i1.space.metric === MetricKind.MinkowskiMostlyMinus ||
+            i1.space.metric === MetricKind.MinkowskiMostlyPlus
+            # Diagonal Minkowski propagator carries Lorentz metric η_{μν}
+            push!(out, to_tensor_atom(Metric(i1, i2)))
         else
             # Diagonal Kronecker Delta connecting endpoint indices
             push!(out, to_tensor_atom(Delta(i1, i2)))

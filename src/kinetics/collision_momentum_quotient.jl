@@ -29,8 +29,15 @@ struct LoopMomentumTransform
         end
 
         loop_indices = Int[i for i in 1:n if i != ext]
-        determinant = if isempty(loop_indices)
+        nloop = length(loop_indices)
+        determinant = if nloop == 0
             one(MomentumCoefficient)
+        elseif nloop == 1
+            i1 = loop_indices[1]
+            matrix[i1, i1]
+        elseif nloop == 2
+            i1, i2 = loop_indices[1], loop_indices[2]
+            matrix[i1, i1] * matrix[i2, i2] - matrix[i1, i2] * matrix[i2, i1]
         else
             LinearAlgebra.det(matrix[loop_indices, loop_indices])
         end
@@ -834,13 +841,26 @@ function _vanishes_under_loop_reflection(
 
     active = _active_loop_slots(sector, monomial)
     nactive = length(active)
+    supp = frequency_support(sector)
+    has_odd_factor = !isempty(supp.principal_values) || !isempty(reference_monomial)
+    has_odd_factor || return false
     permutation = collect(1:nloops)
     shifts = zeros(Int, nloops)
     signs = ones(Int, nloops)
-    for image in Combinatorics.permutations(active), mask in 0:(2 ^ nactive - 1)
+    has_support = !(isempty(supp.shells) && isempty(supp.principal_values))
+    shift_vals = (has_support && nactive <= 2) ? (-1, 0, 1) : (0,)
+    n_shifts = length(shift_vals)^nactive
+    for image in Combinatorics.permutations(active),
+        mask in 0:(2 ^ nactive - 1),
+        smask in 0:(n_shifts - 1)
+
+        rem_s = smask
         for position in 1:nactive
-            permutation[active[position]] = image[position]
-            signs[active[position]] = isodd(mask >> (position - 1)) ? -1 : 1
+            slot = active[position]
+            permutation[slot] = image[position]
+            signs[slot] = isodd(mask >> (position - 1)) ? -1 : 1
+            shifts[slot] = shift_vals[(rem_s % length(shift_vals)) + 1]
+            rem_s ÷= length(shift_vals)
         end
         transform = loop_permutation_transform(basis, external, permutation, signs, shifts)
         transform_loop_momenta(monomial, transform) == monomial || continue
@@ -938,36 +958,400 @@ General exact unimodular transforms and external-momentum shifts remain availabl
 `LoopMomentumTransform`; automatic quotienting currently uses the universally safe signed-
 permutation subgroup.
 """
-function _stabilizer_canonical_monomial(
-    sector::CollisionKernelSector{S}, monomial::OccupationMonomial{S}
-) where {S<:Statistics}
+function _scan_stabilizer_lm!(
+    pure_present::BitVector,
+    single_loop_ext_shifts::Set{Int},
+    lm::LinearMomentum,
+    ext_idx::Int,
+    loop_idxs::Vector{Int},
+    nloops::Int,
+)
+    coeffs = lm.coefficients
+    nz_slot = 0
+    nz_count = 0
+    for s in 1:nloops
+        c = coeffs[loop_idxs[s]]
+        if !iszero(c)
+            nz_count += 1
+            nz_slot = s
+        end
+    end
+    if nz_count == 1 && abs(coeffs[loop_idxs[nz_slot]]) == 1 // 1
+        ce = coeffs[ext_idx]
+        if iszero(ce)
+            pure_present[nz_slot] = true
+        elseif denominator(ce) == 1 && abs(numerator(ce)) == 1
+            push!(single_loop_ext_shifts, 1)
+            push!(single_loop_ext_shifts, -1)
+        end
+    end
+    return nothing
+end
+
+function _allowed_stabilizer_shifts(
+    supp::FrequencySupport{S}, ext_idx::Int, loop_idxs::Vector{Int}
+)::Vector{Vector{Int}} where {S<:Statistics}
+    nloops = length(loop_idxs)
+    has_support = !(isempty(supp.shells) && isempty(supp.principal_values))
+    if !has_support || nloops > 2
+        return [Int[0] for _ in 1:nloops]
+    end
+    # Collect pure-basis loop slots present in `supp` and external shifts on 1-loop atoms
+    pure_present = falses(nloops)
+    single_loop_ext_shifts = Set{Int}((0,))
+    for sh in supp.shells
+        for (atom, _) in sh.energy
+            _scan_stabilizer_lm!(
+                pure_present,
+                single_loop_ext_shifts,
+                atom.momentum,
+                ext_idx,
+                loop_idxs,
+                nloops,
+            )
+        end
+    end
+    for pv in supp.principal_values
+        for (atom, _) in pv.energy
+            _scan_stabilizer_lm!(
+                pure_present,
+                single_loop_ext_shifts,
+                atom.momentum,
+                ext_idx,
+                loop_idxs,
+                nloops,
+            )
+        end
+    end
+    allowed_single = sort!(collect(single_loop_ext_shifts))
+    return [pure_present[s] ? allowed_single : Int[-1, 0, 1] for s in 1:nloops]
+end
+
+function sector_stabilizer_transforms(
+    sector::CollisionKernelSector{S}
+)::Vector{Tuple{LoopMomentumTransform,ComplexRationals}} where {S<:Statistics}
     basis = momentum_basis(sector)
     external = external_wigner_momentum(sector)
     nloops = length(basis) - 1
-    (iszero(nloops) || nloops > 4) && return (monomial, one(ComplexRationals))
+    out = Tuple{LoopMomentumTransform,ComplexRationals}[]
+    (iszero(nloops) || nloops > 4) && return out
 
-    best_mono = monomial
-    best_factor = one(ComplexRationals)
+    ext_idx = _external_basis_index(basis, external)
+    loop_idxs = _loop_basis_indices(basis, external)
     kin = kinematic_factor(sector)
+    has_unit_kin = length(kin) == 1 && last(only(kin)) == one(ComplexRationals)
+    ref_kin_mono = has_unit_kin ? first(only(kin)) : nothing
     supp = frequency_support(sector)
+    per_slot_shifts = _allowed_stabilizer_shifts(supp, ext_idx, loop_idxs)
     shifts = zeros(Int, nloops)
     signs = ones(Int, nloops)
-    for perm in Combinatorics.permutations(1:nloops), mask in 0:(2 ^ nloops - 1)
+    n_shifts = 1
+    for sv in per_slot_shifts
+        n_shifts *= length(sv)
+    end
+    for perm in Combinatorics.permutations(1:nloops),
+        mask in 0:(2 ^ nloops - 1),
+        smask in 0:(n_shifts - 1)
+
+        rem_s = smask
         for i in 1:nloops
             signs[i] = isodd(mask >> (i - 1)) ? -1 : 1
+            sv = per_slot_shifts[i]
+            shifts[i] = sv[(rem_s % length(sv)) + 1]
+            rem_s ÷= length(sv)
         end
         transform = loop_permutation_transform(basis, external, perm, signs, shifts)
         t_supp, s_factor = _transform_frequency_support(supp, transform)
         t_supp == supp || continue
         t_kin = transform_loop_momenta(kin, transform)
-        t_kin == kin || continue
+        if t_kin == kin
+            push!(out, (transform, convert(ComplexRationals, s_factor)))
+        elseif has_unit_kin && length(t_kin) == 1
+            t_mono, t_c = only(t_kin)
+            if t_mono == ref_kin_mono && t_c == -one(ComplexRationals)
+                push!(out, (transform, -convert(ComplexRationals, s_factor)))
+            end
+        end
+    end
+    return out
+end
+
+function _stabilizer_canonical_monomial(
+    stabilizers::Vector{Tuple{LoopMomentumTransform,ComplexRationals}},
+    monomial::OccupationMonomial{S},
+) where {S<:Statistics}
+    best_mono = monomial
+    best_factor = one(ComplexRationals)
+    for (transform, s_factor) in stabilizers
         cand = transform_loop_momenta(monomial, transform)
         if isless(cand, best_mono)
             best_mono = cand
-            best_factor = convert(ComplexRationals, s_factor)
+            best_factor = s_factor
         end
     end
     return (best_mono, best_factor)
+end
+
+function energy_form_order_key(ef::EnergyForm{S}) where {S}
+    return Tuple{Symbol,Vector{Tuple{Rational{Int},Bool}},Rational{Int}}[
+        (
+            atom.family.name,
+            Tuple{Rational{Int},Bool}[(abs(c), c < 0) for c in atom.momentum.coefficients],
+            c,
+        ) for (atom, c) in ef
+    ]
+end
+
+function support_complexity_key(supp::FrequencySupport{S}, ext_idx::Int) where {S}
+    max_ext = 0 // 1
+    l1_tot = 0 // 1
+    n_pos_pure = 0
+    n_pure = 0
+    n_pure_sign_mismatch = 0
+    for sh in supp.shells
+        pure_sign = 0
+        for (atom, ecoeff) in sh.energy
+            coeffs = atom.momentum.coefficients
+            aext = abs(coeffs[ext_idx])
+            aext > max_ext && (max_ext = aext)
+            nnz = 0
+            only_c = 0 // 1
+            for c in coeffs
+                l1_tot += abs(c)
+                if !iszero(c)
+                    nnz += 1
+                    only_c = c
+                end
+            end
+            if nnz == 1 && iszero(aext)
+                n_pure += 1
+                only_c == 1 // 1 && (n_pos_pure += 1)
+                es = ecoeff > 0 ? 1 : -1
+                if pure_sign == 0
+                    pure_sign = es
+                elseif pure_sign != es
+                    n_pure_sign_mismatch += 1
+                end
+            end
+        end
+    end
+    for pv in supp.principal_values
+        pure_sign = 0
+        for (atom, ecoeff) in pv.energy
+            coeffs = atom.momentum.coefficients
+            aext = abs(coeffs[ext_idx])
+            aext > max_ext && (max_ext = aext)
+            nnz = 0
+            only_c = 0 // 1
+            for c in coeffs
+                l1_tot += abs(c)
+                if !iszero(c)
+                    nnz += 1
+                    only_c = c
+                end
+            end
+            if nnz == 1 && iszero(aext)
+                n_pure += 1
+                only_c == 1 // 1 && (n_pos_pure += 1)
+                es = ecoeff > 0 ? 1 : -1
+                if pure_sign == 0
+                    pure_sign = es
+                elseif pure_sign != es
+                    n_pure_sign_mismatch += 1
+                end
+            end
+        end
+    end
+    return (max_ext, l1_tot, -n_pos_pure, -n_pure, n_pure_sign_mismatch)
+end
+
+function sector_canonical_order_key(sec::CollisionKernelSector{S}, ext_idx::Int) where {S}
+    supp = frequency_support(sec)
+    comp_key = support_complexity_key(supp, ext_idx)
+    sh_key = [energy_form_order_key(sh.energy) for sh in supp.shells]
+    pv_key = [energy_form_order_key(pv.energy) for pv in supp.principal_values]
+    kin_key = Tuple{
+            Vector{Tuple{Symbol,Vector{Tuple{Rational{Int},Bool}}}},
+            Tuple{Rational{Int},Rational{Int}},
+        }[
+        (
+            Tuple{Symbol,Vector{Tuple{Rational{Int},Bool}}}[
+                (
+                    mc.axis,
+                    Tuple{Rational{Int},Bool}[
+                        (abs(v), v < 0) for v in mc.momentum.coefficients
+                    ],
+                ) for mc in mono
+            ],
+            (real(c), imag(c)),
+        ) for (mono, c) in kinematic_factor(sec)
+    ]
+    return (comp_key, sh_key, pv_key, kin_key)
+end
+
+function support_internal_momenta(
+    supp::FrequencySupport{S}, ext_idx::Int
+)::Vector{Vector{Int}} where {S}
+    vecs = Vector{Int}[]
+    function add_lm!(lm::LinearMomentum)
+        all(c -> denominator(c) == 1, lm.coefficients) || return nothing
+        v = Int[numerator(c) for c in lm.coefficients]
+        # Skip pure external momentum (no loop components)
+        any(i -> i != ext_idx && v[i] != 0, eachindex(v)) || return nothing
+        v in vecs || push!(vecs, v)
+        return nothing
+    end
+    for sh in supp.shells
+        for (atom, _) in sh.energy
+            add_lm!(atom.momentum)
+        end
+    end
+    for pv in supp.principal_values
+        for (atom, _) in pv.energy
+            add_lm!(atom.momentum)
+        end
+    end
+    return vecs
+end
+
+function build_unimodular_support_transforms(
+    basis::MomentumBasis, external::MomentumVariable, supp::FrequencySupport{S}
+)::Vector{LoopMomentumTransform} where {S}
+    ext_idx = _external_basis_index(basis, external)
+    loop_idxs = _loop_basis_indices(basis, external)
+    nloops = length(loop_idxs)
+    nbasis = length(basis)
+    out = LoopMomentumTransform[]
+    seen = Set{LoopMomentumTransform}()
+    (iszero(nloops) || nloops > 2) && return out
+
+    # For 2-loop supports with >= 2 internal momenta, any transform achieving 2 pure basis
+    # loop momenta must map some pair (±v1, ±v2) of support momenta to (l1, l2).
+    if nloops == 2
+        vecs = support_internal_momenta(supp, ext_idx)
+        nv = length(vecs)
+        if 2 <= nv <= 6
+            l1, l2 = loop_idxs[1], loop_idxs[2]
+            for i in 1:nv, j in 1:nv
+                i == j && continue
+                v1, v2 = vecs[i], vecs[j]
+                for s1 in (1, -1), s2 in (1, -1)
+                    a11 = s1 * v1[l1]
+                    a12 = s1 * v1[l2]
+                    a21 = s2 * v2[l1]
+                    a22 = s2 * v2[l2]
+                    det_a = a11 * a22 - a12 * a21
+                    abs(det_a) == 1 || continue
+                    # A^{-1} = det_a * [a22 -a12; -a21 a11]
+                    inv11 = det_a * a22
+                    inv12 = -det_a * a12
+                    inv21 = -det_a * a21
+                    inv22 = det_a * a11
+                    c1 = s1 * v1[ext_idx]
+                    c2 = s2 * v2[ext_idx]
+                    sh1 = -(inv11 * c1 + inv12 * c2)
+                    sh2 = -(inv21 * c1 + inv22 * c2)
+                    M = zeros(MomentumCoefficient, nbasis, nbasis)
+                    M[ext_idx, ext_idx] = 1 // 1
+                    M[l1, l1] = inv11 // 1
+                    M[l1, l2] = inv12 // 1
+                    M[l2, l1] = inv21 // 1
+                    M[l2, l2] = inv22 // 1
+                    M[l1, ext_idx] = sh1 // 1
+                    M[l2, ext_idx] = sh2 // 1
+                    tr = LoopMomentumTransform(M, Int16(ext_idx))
+                    if !(tr in seen)
+                        push!(seen, tr)
+                        push!(out, tr)
+                    end
+                end
+            end
+            !isempty(out) && return out
+        end
+    end
+
+    # 1-loop (or degenerate 2-loop with < 2 independent support momenta):
+    # all signed permutations + unit external shifts (covers q -> k - q, etc.)
+    shifts = zeros(Int, nloops)
+    signs = ones(Int, nloops)
+    shift_vals = (-1, 0, 1)
+    n_shifts = 3^nloops
+    for perm in Combinatorics.permutations(1:nloops),
+        mask in 0:(2 ^ nloops - 1),
+        smask in 0:(n_shifts - 1)
+
+        rem_s = smask
+        for i in 1:nloops
+            signs[i] = isodd(mask >> (i - 1)) ? -1 : 1
+            shifts[i] = shift_vals[(rem_s % 3) + 1]
+            rem_s ÷= 3
+        end
+        tr = loop_permutation_transform(basis, external, perm, signs, shifts)
+        if !(tr in seen)
+            push!(seen, tr)
+            push!(out, tr)
+        end
+    end
+    return out
+end
+
+function affine_canonical_sector_transform(
+    sector::CollisionKernelSector{S}
+)::Tuple{
+    CollisionKernelSector{S},Union{Nothing,LoopMomentumTransform},Rational{Int}
+} where {S}
+    basis = momentum_basis(sector)
+    external = external_wigner_momentum(sector)
+    nloops = length(basis) - 1
+    supp = frequency_support(sector)
+    if iszero(nloops) ||
+        nloops > 2 ||
+        (isempty(supp.shells) && isempty(supp.principal_values))
+        return (sector, nothing, 1 // 1)
+    end
+    ext_idx = _external_basis_index(basis, external)
+    kin = kinematic_factor(sector)
+    best_sec = sector
+    best_key = sector_canonical_order_key(sector, ext_idx)
+    best_comp = best_key[1]
+    best_tr = nothing
+    best_fac = 1 // 1
+    for tr in build_unimodular_support_transforms(basis, external, supp)
+        t_supp, s_fac = _transform_frequency_support(supp, tr)
+        cand_comp = support_complexity_key(t_supp, ext_idx)
+        isless(best_comp, cand_comp) && continue
+        t_kin = transform_loop_momenta(kin, tr)
+        length(t_kin) == 1 || continue
+        t_mono, t_c = only(t_kin)
+        (t_c == one(ComplexRationals) || t_c == -one(ComplexRationals)) || continue
+        cand_sec = CollisionKernelSector{S}(
+            parameters(sector),
+            basis,
+            external,
+            MomentumPolynomial(t_mono, one(ComplexRationals)),
+            t_supp,
+        )
+        cand_key = sector_canonical_order_key(cand_sec, ext_idx)
+        if isless(cand_key, best_key)
+            best_sec = cand_sec
+            best_key = cand_key
+            best_comp = cand_comp
+            best_tr = tr
+            best_fac = s_fac * (t_c == one(ComplexRationals) ? (1 // 1) : (-1 // 1))
+        end
+    end
+    return (best_sec, best_tr, best_fac)
+end
+
+function _vanishes_under_stabilizers(
+    stabilizers::Vector{Tuple{LoopMomentumTransform,ComplexRationals}},
+    monomial::OccupationMonomial{S},
+)::Bool where {S<:Statistics}
+    for (tr, fac) in stabilizers
+        fac == one(ComplexRationals) && continue
+        transform_loop_momenta(monomial, tr) == monomial && return true
+    end
+    return false
 end
 
 function quotient_momenta(
@@ -976,6 +1360,13 @@ function quotient_momenta(
     D = promote_type(C, ComplexRationals, Rational{Int})
     out = Dict{CollisionKernelSector{S},OccupationPolynomial{D,S}}()
     empty_mono = OccupationMonomial{S}()
+    aff_cache = Dict{
+        CollisionKernelSector{S},
+        Tuple{CollisionKernelSector{S},Union{Nothing,LoopMomentumTransform},Rational{Int}},
+    }()
+    stab_cache = Dict{
+        CollisionKernelSector{S},Vector{Tuple{LoopMomentumTransform,ComplexRationals}}
+    }()
 
     for (sector, polynomial) in occupation_reduced_terms(expression)
         for (kinematic_monomial, kinematic_coefficient) in kinematic_factor(sector)
@@ -985,24 +1376,72 @@ function quotient_momenta(
             # (e.g. Hubbard 2->2 Pauli blocking), then quotient each monomial under the
             # stabilizer of that canonical sector.
             sec_transform = _canonical_loop_transform(atom_sector, empty_mono)
-            canon_sector, sec_support_factor = _transform_kernel_sector(
+            canon_sector0, sec_support_factor0 = _transform_kernel_sector(
                 atom_sector, sec_transform
             )
-            for (occupation_monomial, occupation_coefficient) in polynomial
-                mono_in_sec = transform_loop_momenta(occupation_monomial, sec_transform)
-                canon_mono, stab_factor = _stabilizer_canonical_monomial(
-                    canon_sector, mono_in_sec
-                )
-                transformed_coefficient =
-                    convert(D, occupation_coefficient) *
-                    convert(D, kinematic_coefficient) *
-                    convert(D, sec_support_factor) *
-                    convert(D, stab_factor)
-                contribution = Pair{OccupationMonomial{S},D}[canon_mono => transformed_coefficient]
-                _push_kernel_polynomial!(
-                    out, canon_sector, OccupationPolynomial{D,S}(contribution)
-                )
+            aff_entry = get(aff_cache, canon_sector0, nothing)
+            if aff_entry === nothing
+                aff_entry = affine_canonical_sector_transform(canon_sector0)
+                aff_cache[canon_sector0] = aff_entry
             end
+            canon_sector, aff_tr, aff_fac = aff_entry
+            # Normalize any `-1` scalar kinematic coefficient on `canon_sector` into the
+            # polynomial coefficient, matching `_push_kernel_polynomial!`.
+            kin_unit_scale = one(ComplexRationals)
+            canon_kin = kinematic_factor(canon_sector)
+            if length(canon_kin) == 1
+                ck_mono, ck_coeff = only(canon_kin)
+                if ck_coeff != one(ComplexRationals)
+                    kin_unit_scale = ck_coeff
+                    canon_sector = CollisionKernelSector{S}(
+                        parameters(canon_sector),
+                        momentum_basis(canon_sector),
+                        external_wigner_momentum(canon_sector),
+                        MomentumPolynomial(ck_mono, one(ComplexRationals)),
+                        frequency_support(canon_sector),
+                    )
+                end
+            end
+            sec_support_factor = sec_support_factor0 * aff_fac
+            stabilizers = get(stab_cache, canon_sector, nothing)
+            if stabilizers === nothing
+                stabilizers = sector_stabilizer_transforms(canon_sector)
+                stab_cache[canon_sector] = stabilizers
+            end
+            has_odd_stab = false
+            for (_, sfac) in stabilizers
+                if sfac != one(ComplexRationals)
+                    has_odd_stab = true
+                    break
+                end
+            end
+            contributions = Pair{OccupationMonomial{S},D}[]
+            sizehint!(contributions, length(polynomial))
+            scale =
+                convert(D, kinematic_coefficient) *
+                convert(D, kin_unit_scale) *
+                convert(D, sec_support_factor)
+            for (occupation_monomial, occupation_coefficient) in polynomial
+                mono_in_sec0 = transform_loop_momenta(occupation_monomial, sec_transform)
+                mono_in_sec = if aff_tr === nothing
+                    mono_in_sec0
+                else
+                    transform_loop_momenta(mono_in_sec0, aff_tr)
+                end
+                canon_mono, stab_factor = _stabilizer_canonical_monomial(
+                    stabilizers, mono_in_sec
+                )
+                has_odd_stab &&
+                    _vanishes_under_stabilizers(stabilizers, canon_mono) &&
+                    continue
+                transformed_coefficient =
+                    convert(D, occupation_coefficient) * scale * convert(D, stab_factor)
+                push!(contributions, canon_mono => transformed_coefficient)
+            end
+            isempty(contributions) && continue
+            _merge_kernel_polynomial!(
+                out, canon_sector, OccupationPolynomial{D,S}(contributions)
+            )
         end
     end
 

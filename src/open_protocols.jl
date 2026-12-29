@@ -297,15 +297,85 @@ end
     return _eval_pair_callable(Base.tail(pairs_tuple), mode, atom, T)
 end
 
+function eval_param_monomial_for_projection(pm::ParameterMonomial, params)
+    isempty(pm.powers) && return 1
+    acc = nothing
+    for pw in pm.powers
+        val = if params isa NamedTuple
+            haskey(params, pw.name) || throw(
+                KeyError(
+                    "project(..., params=...) is missing coupling parameter :$(pw.name)",
+                ),
+            )
+            getfield(params, pw.name)
+        elseif params isa AbstractDict
+            if haskey(params, pw.name)
+                params[pw.name]
+            else
+                throw(
+                    KeyError(
+                        "project(..., params=...) is missing coupling parameter :$(pw.name)",
+                    ),
+                )
+            end
+        else
+            throw(
+                ArgumentError(
+                    "params in project must be a NamedTuple or AbstractDict, got $(typeof(params))",
+                ),
+            )
+        end
+        factor = val^Int(pw.exponent)
+        acc = acc === nothing ? factor : acc * factor
+    end
+    return acc
+end
+
 function _project_galerkin_pairs(
-    kernel_or_response, modes::Tuple{Vararg{Pair}}, ::Type{V}
+    kernel_or_response, modes::Tuple{Vararg{Pair}}, ::Type{V}; params=nothing
 ) where {V<:Number}
     isempty(modes) && throw(ArgumentError("Galerkin mode tuple must be non-empty"))
+    if kernel_or_response isa BackgroundLinearizedCollisionKernel
+        terms = background_linearized_collision_terms(kernel_or_response)
+        seen_params = ParameterMonomial[]
+        for (sec, _) in terms
+            supp = frequency_support(sec)
+            if !isempty(supp.shells) || !isempty(supp.principal_values)
+                throw(
+                    ArgumentError(
+                        "Galerkin shorthand `project(lin, modes)` cannot silently drop δ(Δε) or PV(1/Δε) frequency supports; pass `projected_collision_matrix(lin, basis, closure, functional)` with an explicit quadrature functional or use a momentum-dependent linearization with `grid=MomentumGrid(...)`",
+                    ),
+                )
+            end
+            pm = parameters(sec)
+            pm in seen_params || push!(seen_params, pm)
+        end
+        if length(seen_params) > 1 && params === nothing
+            pstr = join(string.(seen_params), ", ")
+            throw(
+                ArgumentError(
+                    "Galerkin shorthand `project(lin, modes)` cannot sum distinct coupling sectors ($pstr) with implicit unit couplings; select a single sector via `C[...]` or pass `params=(...)`",
+                ),
+            )
+        end
+    end
+    fw_pscale = if params !== nothing && kernel_or_response isa FiniteWidthLinearization
+        convert(V, eval_param_monomial_for_projection(parameters(kernel_or_response), params))
+    else
+        one(V)
+    end
     labels = map(first, modes)
     closure_fn = (mode, atom) -> _eval_pair_callable(modes, mode, atom, V)
     functional_fn =
-        (mode, _sector, atom, response) -> begin
-            val = response * conj(_eval_pair_callable(modes, mode, atom, V))
+        (mode, sector, atom, response) -> begin
+            pscale = if params === nothing
+                one(V)
+            elseif sector isa CollisionKernelSector
+                convert(V, eval_param_monomial_for_projection(parameters(sector), params))
+            else
+                fw_pscale
+            end
+            val = pscale * response * conj(_eval_pair_callable(modes, mode, atom, V))
             V <: Real ? convert(V, real(val)) : convert(V, val)
         end
     return project(kernel_or_response, labels, labels, closure_fn, functional_fn, V, V)

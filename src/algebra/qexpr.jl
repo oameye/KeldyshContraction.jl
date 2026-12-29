@@ -685,6 +685,24 @@ const _SubstitutableQExpr = Union{
     QExpr,FieldAtom,CFieldAtom,FieldFamily,QField,TensorExpr,AbstractTensor,KernelAtom
 }
 
+function _is_valid_qexpr_sub_rule(lhs, rhs)::Bool
+    if (
+        lhs isa Coeff ||
+        lhs isa Num ||
+        lhs isa SymbolicUtils.BasicSymbolic ||
+        lhs isa Symbol
+    ) && _is_scalar_sub_rhs(rhs)
+        return true
+    end
+    return lhs isa Kernel ||
+           lhs isa CFieldAtom ||
+           lhs isa CFieldFamily ||
+           lhs isa FieldAtom ||
+           lhs isa Field ||
+           lhs isa FieldFamily ||
+           lhs isa Regularization.T
+end
+
 """
     substitute(expr, rules::Pair...)
 
@@ -703,6 +721,10 @@ function substitute(expr::_SubstitutableQExpr, rules::Pair...)::QExpr
             lhs isa Symbol
         ) && _is_scalar_sub_rhs(rhs)
             push!(scalar_pairs, (lhs isa Symbol ? dim_var(lhs) : lhs) => rhs)
+        elseif !_is_valid_qexpr_sub_rule(lhs, rhs)
+            throw(
+                ArgumentError("unsupported substitution rule `$(lhs) => $(rhs)` for QExpr")
+            )
         end
     end
     result = QExpr(e.contour)
@@ -958,6 +980,24 @@ end
 
 function substitute(a::Action, rules::Pair...)::Action
     return split_action(substitute(a.S_bg + a.S_lin + a.S0 + a.S_int, rules...))
+end
+function substitute(a::Action, rules::AbstractDict)::Action
+    return substitute(a, (Pair(k, v) for (k, v) in rules)...)
+end
+function substitute(a::Action, rules::AbstractVector{<:Pair})::Action
+    return substitute(a, rules...)
+end
+function substitute(expr::_SubstitutableQExpr, rules::AbstractDict)::QExpr
+    return substitute(expr, (Pair(k, v) for (k, v) in rules)...)
+end
+function substitute(expr::_SubstitutableQExpr, rules::AbstractVector{<:Pair})::QExpr
+    return substitute(expr, rules...)
+end
+function substitute(w::WeightExpr, rules::AbstractDict)::WeightExpr
+    return substitute(w, (Pair(k, v) for (k, v) in rules)...)
+end
+function substitute(w::WeightExpr, rules::AbstractVector{<:Pair})::WeightExpr
+    return substitute(w, rules...)
 end
 
 function shift(

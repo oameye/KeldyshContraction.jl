@@ -753,10 +753,11 @@ function matrix(G::ContourBlock{C,S}) where {C,S}
     Z = zero(R)
     M = promote_type(typeof(K), typeof(R), typeof(A), typeof(Z))
     k_m, r_m, a_m, z_m = convert(M, K), convert(M, R), convert(M, A), convert(M, Z)
+    ET = M <: AbstractArray ? eltype(M) : M
     if S === Fermion
-        return M[r_m k_m; z_m a_m]
+        return ET[r_m k_m; z_m a_m]
     else
-        return M[k_m r_m; a_m z_m]
+        return ET[k_m r_m; a_m z_m]
     end
 end
 
@@ -1473,6 +1474,282 @@ function langreth_convolution_slice(
     return (; retarded=c_r, lesser=c_l, greater=c_g, right_mixing=c_rm, left_mixing=c_lm)
 end
 
+function langreth_convolution_full_gregory(
+    A::ContourBlock{KeldyshContour,S,<:KeldyshStorage{<:AbstractMatrix}},
+    B::ContourBlock{KeldyshContour,S,<:KeldyshStorage{<:AbstractMatrix}},
+    grid::ContourGrid{KeldyshContour},
+    order::Int,
+) where {S<:Statistics}
+    sa, sb = A.storage, B.storage
+    nt = length(grid.times)
+    dt = grid.dt
+    T = promote_type(eltype(sa.retarded), eltype(sb.retarded), typeof(dt))
+
+    c_r = zeros(T, nt, nt)
+    c_a = zeros(T, nt, nt)
+    c_l = zeros(T, nt, nt)
+    c_g = zeros(T, nt, nt)
+
+    @inbounds for i in 1:nt, j in 1:nt
+        if i >= j
+            len_r = i - j + 1
+            if len_r >= 2
+                acc_r = zero(T)
+                for idx in 1:len_r
+                    s = j + idx - 1
+                    w = _gregory_weight_at(idx, len_r, order)
+                    acc_r += w * _retarded_val(sa, i, s) * _retarded_val(sb, s, j)
+                end
+                c_r[i, j] = dt * acc_r
+            end
+        end
+        if j >= i
+            len_a = j - i + 1
+            if len_a >= 2
+                acc_a = zero(T)
+                for idx in 1:len_a
+                    s = i + idx - 1
+                    w = _gregory_weight_at(idx, len_a, order)
+                    acc_a += w * _advanced_val(sa, i, s) * _advanced_val(sb, s, j)
+                end
+                c_a[i, j] = dt * acc_a
+            end
+        end
+
+        acc_l1 = zero(T)
+        acc_g1 = zero(T)
+        if i >= 2
+            for s in 1:i
+                w = _gregory_weight_at(s, i, order)
+                ar = _retarded_val(sa, i, s)
+                acc_l1 += w * ar * sb.lesser[s, j]
+                acc_g1 += w * ar * sb.greater[s, j]
+            end
+        end
+        acc_l2 = zero(T)
+        acc_g2 = zero(T)
+        if j >= 2
+            for s in 1:j
+                w = _gregory_weight_at(s, j, order)
+                ba = _advanced_val(sb, s, j)
+                acc_l2 += w * sa.lesser[i, s] * ba
+                acc_g2 += w * sa.greater[i, s] * ba
+            end
+        end
+        c_l[i, j] = dt * (acc_l1 + acc_l2)
+        c_g[i, j] = dt * (acc_g1 + acc_g2)
+    end
+
+    return ContourBlock(
+        KeldyshContour(), S; retarded=c_r, advanced=c_a, lesser=c_l, greater=c_g
+    )
+end
+
+@inline function matsubara_val_side(m::AbstractMatrix, i::Int, j::Int, jump, i_gt_j::Bool)
+    i != j && return @inbounds m[i, j]
+    return i_gt_j ? (@inbounds m[i, i]) : (@inbounds m[i, i] - jump)
+end
+
+function langreth_convolution_full_gregory(
+    A::ContourBlock{<:KonstantinovPerelContour,S,<:KPStorage{<:AbstractMatrix}},
+    B::ContourBlock{<:KonstantinovPerelContour,S,<:KPStorage{<:AbstractMatrix}},
+    grid::ContourGrid{<:KonstantinovPerelContour},
+    order::Int,
+    mixing_prefactor,
+) where {S<:Statistics}
+    c = _promote_same_contour(A.contour, B.contour)
+    sa, sb = A.storage, B.storage
+    nt = length(grid.times)
+    nτ = length(grid.taus)
+    dt = grid.dt
+    dtau = grid.dtau
+    ξ = kms_statistics_sign(S)
+    T = promote_type(
+        eltype(sa.retarded), eltype(sb.retarded), typeof(dt), typeof(mixing_prefactor)
+    )
+
+    jump_A = sa.matsubara[1, 1] - ξ * sa.matsubara[nτ, 1]
+    jump_B = sb.matsubara[1, 1] - ξ * sb.matsubara[nτ, 1]
+
+    c_r = zeros(T, nt, nt)
+    c_a = zeros(T, nt, nt)
+    c_l = zeros(T, nt, nt)
+    c_g = zeros(T, nt, nt)
+    c_m = zeros(T, nτ, nτ)
+    c_rm = zeros(T, nt, nτ)
+    c_lm = zeros(T, nτ, nt)
+
+    @inbounds for i in 1:nt, j in 1:nt
+        if i >= j
+            len_r = i - j + 1
+            if len_r >= 2
+                acc_r = zero(T)
+                for idx in 1:len_r
+                    s = j + idx - 1
+                    w = _gregory_weight_at(idx, len_r, order)
+                    acc_r += w * _retarded_val(sa, i, s) * _retarded_val(sb, s, j)
+                end
+                c_r[i, j] = dt * acc_r
+            end
+        end
+        if j >= i
+            len_a = j - i + 1
+            if len_a >= 2
+                acc_a = zero(T)
+                for idx in 1:len_a
+                    s = i + idx - 1
+                    w = _gregory_weight_at(idx, len_a, order)
+                    acc_a += w * _advanced_val(sa, i, s) * _advanced_val(sb, s, j)
+                end
+                c_a[i, j] = dt * acc_a
+            end
+        end
+
+        acc_l1 = zero(T)
+        acc_g1 = zero(T)
+        if i >= 2
+            for s in 1:i
+                w = _gregory_weight_at(s, i, order)
+                ar = _retarded_val(sa, i, s)
+                acc_l1 += w * ar * sb.lesser[s, j]
+                acc_g1 += w * ar * sb.greater[s, j]
+            end
+        end
+        acc_l2 = zero(T)
+        acc_g2 = zero(T)
+        if j >= 2
+            for s in 1:j
+                w = _gregory_weight_at(s, j, order)
+                ba = _advanced_val(sb, s, j)
+                acc_l2 += w * sa.lesser[i, s] * ba
+                acc_g2 += w * sa.greater[i, s] * ba
+            end
+        end
+        acc_mix = zero(T)
+        for k in 1:nτ
+            w = _gregory_weight_at(k, nτ, order)
+            acc_mix += w * sa.right_mixing[i, k] * sb.left_mixing[k, j]
+        end
+        mix = mixing_prefactor * dtau * acc_mix
+        c_l[i, j] = dt * (acc_l1 + acc_l2) + mix
+        c_g[i, j] = dt * (acc_g1 + acc_g2) + mix
+    end
+
+    @inbounds for i in 1:nt, k in 1:nτ
+        acc_rt = zero(T)
+        if i >= 2
+            for s in 1:i
+                w = _gregory_weight_at(s, i, order)
+                acc_rt += w * _retarded_val(sa, i, s) * sb.right_mixing[s, k]
+            end
+        end
+        acc_m1 = zero(T)
+        if k >= 2
+            for l in 1:(k - 1)
+                w = _gregory_weight_at(l, k, order)
+                acc_m1 += w * sa.right_mixing[i, l] * sb.matsubara[l, k]
+            end
+            acc_m1 +=
+                _gregory_weight_at(k, k, order) *
+                sa.right_mixing[i, k] *
+                (sb.matsubara[k, k] - jump_B)
+        end
+        acc_m2 = zero(T)
+        len2 = nτ - k + 1
+        if len2 >= 2
+            for idx in 1:len2
+                l = k + idx - 1
+                w = _gregory_weight_at(idx, len2, order)
+                acc_m2 += w * sa.right_mixing[i, l] * sb.matsubara[l, k]
+            end
+        end
+        c_rm[i, k] = dt * acc_rt + dtau * (acc_m1 + acc_m2)
+
+        acc_lm_rt = zero(T)
+        if i >= 2
+            for s in 1:i
+                w = _gregory_weight_at(s, i, order)
+                acc_lm_rt += w * sa.left_mixing[k, s] * _advanced_val(sb, s, i)
+            end
+        end
+        acc_lm1 = zero(T)
+        if k >= 2
+            for l in 1:k
+                w = _gregory_weight_at(l, k, order)
+                acc_lm1 += w * sa.matsubara[k, l] * sb.left_mixing[l, i]
+            end
+        end
+        acc_lm2 = zero(T)
+        if len2 >= 2
+            acc_lm2 +=
+                _gregory_weight_at(1, len2, order) *
+                (sa.matsubara[k, k] - jump_A) *
+                sb.left_mixing[k, i]
+            for idx in 2:len2
+                l = k + idx - 1
+                w = _gregory_weight_at(idx, len2, order)
+                acc_lm2 += w * sa.matsubara[k, l] * sb.left_mixing[l, i]
+            end
+        end
+        c_lm[k, i] = dt * acc_lm_rt + dtau * (acc_lm1 + acc_lm2)
+    end
+
+    # Matsubara convolution C^M(τ_i, τ_j) = ∫_0^β dτ' A^M(τ_i, τ') B^M(τ', τ_j),
+    # split at the discontinuity points min(i, j) and max(i, j) for O(h^4) Gregory accuracy.
+    @inbounds for i in 1:nτ, j in 1:nτ
+        lo = min(i, j)
+        hi = max(i, j)
+        acc = zero(T)
+        # Segment [1, lo]: l <= i and l <= j => i >= l (A+) and l <= j (B-)
+        if lo >= 2
+            for idx in 1:lo
+                l = idx
+                w = _gregory_weight_at(idx, lo, order)
+                av = matsubara_val_side(sa.matsubara, i, l, jump_A, true)
+                bv = matsubara_val_side(sb.matsubara, l, j, jump_B, false)
+                acc += w * av * bv
+            end
+        end
+        # Segment [lo, hi]: between min(i,j) and max(i,j)
+        len_mid = hi - lo + 1
+        if len_mid >= 2
+            a_gt = i >= j
+            b_gt = i >= j
+            for idx in 1:len_mid
+                l = lo + idx - 1
+                w = _gregory_weight_at(idx, len_mid, order)
+                av = matsubara_val_side(sa.matsubara, i, l, jump_A, a_gt)
+                bv = matsubara_val_side(sb.matsubara, l, j, jump_B, b_gt)
+                acc += w * av * bv
+            end
+        end
+        # Segment [hi, nτ]: l >= i and l >= j => i <= l (A-) and l >= j (B+)
+        len_top = nτ - hi + 1
+        if len_top >= 2
+            for idx in 1:len_top
+                l = hi + idx - 1
+                w = _gregory_weight_at(idx, len_top, order)
+                av = matsubara_val_side(sa.matsubara, i, l, jump_A, false)
+                bv = matsubara_val_side(sb.matsubara, l, j, jump_B, true)
+                acc += w * av * bv
+            end
+        end
+        c_m[i, j] = dtau * acc
+    end
+
+    return ContourBlock(
+        c,
+        S;
+        retarded=c_r,
+        advanced=c_a,
+        lesser=c_l,
+        greater=c_g,
+        matsubara=c_m,
+        right_mixing=c_rm,
+        left_mixing=c_lm,
+    )
+end
+
 """
     langreth_convolution(A::ContourBlock, B::ContourBlock; dt, dtau=nothing, mixing_prefactor=-im)
     langreth_convolution(A::ContourBlock, B::ContourBlock, grid::ContourGrid; slice=nothing, order=4, mixing_prefactor=-im)
@@ -1496,7 +1773,18 @@ function langreth_convolution(
     mixing_prefactor=-im,
 )
     if slice === nothing
-        return langreth_convolution(A, B; dt=grid.dt, mixing_prefactor=mixing_prefactor)
+        if grid.contour isa KeldyshContour &&
+            A.storage isa KeldyshStorage{<:AbstractMatrix} &&
+            B.storage isa KeldyshStorage{<:AbstractMatrix}
+            return langreth_convolution_full_gregory(A, B, grid, order)
+        elseif grid.contour isa KonstantinovPerelContour &&
+            A.storage isa KPStorage{<:AbstractMatrix} &&
+            B.storage isa KPStorage{<:AbstractMatrix}
+            return langreth_convolution_full_gregory(A, B, grid, order, mixing_prefactor)
+        end
+        return langreth_convolution(
+            A, B; dt=grid.dt, dtau=grid.dtau, mixing_prefactor=mixing_prefactor
+        )
     end
     return langreth_convolution_slice(
         A, B, grid, slice; order=order, mixing_prefactor=mixing_prefactor
