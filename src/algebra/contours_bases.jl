@@ -34,6 +34,15 @@ end
 function BranchId(kind::BranchKind.T, fold::Integer, slot::Integer)
     return BranchId(kind, Int16(fold), Int8(slot))
 end
+function BranchId(b::BranchId; fold::Integer=Int(b.fold))
+    if b.kind === BranchKind.Contour || b.kind === BranchKind.Rotated
+        fold >= 1 ||
+            throw(ArgumentError("real-time/rotated contour fold must be >= 1, got $fold"))
+    else
+        fold >= 0 || throw(ArgumentError("contour fold must be non-negative, got $fold"))
+    end
+    return BranchId(b.kind, Int16(fold), b.slot)
+end
 
 const UNBRANCHED_BRANCH = BranchId(BranchKind.Unbranched, Int16(0), Int8(0))
 const Forward = BranchId(BranchKind.Contour, Int16(1), Int8(1))
@@ -48,6 +57,7 @@ const ROTATED_SECOND = BranchId(BranchKind.Rotated, Int16(1), Int8(2))
 @inline is_imaginary_branch(b::BranchId)::Bool = b.kind === BranchKind.Imaginary
 
 @inline function branch_id(k::KeldyshIndex.T; fold::Integer=1)::BranchId
+    fold >= 1 || throw(ArgumentError("rotated contour fold must be >= 1, got $fold"))
     return if k === KeldyshIndex.First
         BranchId(BranchKind.Rotated, Int16(fold), Int8(1))
     else
@@ -454,6 +464,54 @@ Base.isequal(a::KonstantinovPerelContour, b::KonstantinovPerelContour) = isequal
 Base.:(==)(a::KonstantinovPerelContour, b::KonstantinovPerelContour) = isequal(a, b)
 function Base.hash(c::KonstantinovPerelContour, h::UInt)
     return hash(KonstantinovPerelContour, hash(c.β, h))
+end
+
+"""
+    OTOCContour(n_folds::Int=2)
+
+Multi-fold out-of-time-order correlator (OTOC) real-time contour with `n_folds >= 1`
+forward/backward time folds (`1+, 1-, 2+, 2-, …, k+, k-`).
+
+Implements the full 6-method [`AbstractContour`](@ref) protocol (`branches`, `branch_sign`,
+`contour_order`, `is_imaginary`, `default_basis`, `block_components`) and triggers exact
+algebraic inter-fold RAK causal pruning (all inter-fold `q`-containing propagators vanish,
+leaving purely classical-classical inter-fold Wightman functions `W_f1_f2`).
+"""
+struct OTOCContour <: AbstractContour
+    n_folds::Int
+    function OTOCContour(n_folds::Int=2)
+        n_folds >= 1 ||
+            throw(ArgumentError("OTOCContour requires n_folds >= 1, got $n_folds"))
+        return new(n_folds)
+    end
+end
+
+Base.isequal(a::OTOCContour, b::OTOCContour) = a.n_folds == b.n_folds
+Base.:(==)(a::OTOCContour, b::OTOCContour) = a.n_folds == b.n_folds
+Base.hash(c::OTOCContour, h::UInt) = hash(OTOCContour, hash(c.n_folds, h))
+Base.show(io::IO, c::OTOCContour) = write(io, "OTOCContour(", string(c.n_folds), ")")
+
+function branches(c::OTOCContour)::Vector{BranchId}
+    out = Vector{BranchId}(undef, 2 * c.n_folds)
+    for k in 1:(c.n_folds)
+        out[2 * k - 1] = BranchId(BranchKind.Contour, Int16(k), Int8(1))
+        out[2 * k] = BranchId(BranchKind.Contour, Int16(k), Int8(-1))
+    end
+    return out
+end
+
+default_basis(::OTOCContour) = DefaultBasis()
+
+function block_components(c::OTOCContour)
+    c.n_folds == 1 && return (:retarded, :advanced, :lesser, :greater)
+    c.n_folds == 2 &&
+        return (:retarded, :advanced, :lesser, :greater, :wightman_12, :wightman_21)
+    syms = Symbol[:retarded, :advanced, :lesser, :greater]
+    for i in 1:(c.n_folds), j in 1:(c.n_folds)
+        i == j && continue
+        push!(syms, Symbol(:wightman_, i, :_, j))
+    end
+    return Tuple(syms)
 end
 
 Base.show(io::IO, ::KeldyshContour) = write(io, "KeldyshContour()")

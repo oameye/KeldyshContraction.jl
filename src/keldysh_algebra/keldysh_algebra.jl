@@ -323,7 +323,12 @@ function Field(
     return Field{S}(family, canon_orientation, keldysh, pos, reg, derivative)
 end
 
-Base.getindex(family::FieldFamily, keldysh::KeldyshIndex.T) = Field(family, keldysh)
+function Base.getindex(
+    family::FieldFamily, keldysh::KeldyshIndex.T; fold::Union{Nothing,Integer}=nothing
+)
+    fold === nothing && return Field(family, keldysh)
+    return field_atom(family; branch=branch_id(keldysh; fold=fold))
+end
 
 FieldFamily(f::Field) = f.family
 

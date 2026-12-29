@@ -566,12 +566,15 @@ function partial(a::Union{CFieldFamily,CFieldAtom}, axis::Symbol, n::Integer)::C
     return out
 end
 
-"""Bind a c-number field or atom to a specific contour [`BranchId`](@ref)."""
-function at_branch(a::CFieldAtom, b::BranchId)::CFieldAtom
+"""Bind a c-number field or atom to a specific contour [`BranchId`](@ref) (optionally on `fold`)."""
+function at_branch(
+    a::CFieldAtom, b::BranchId; fold::Union{Nothing,Integer}=nothing
+)::CFieldAtom
+    tb = fold === nothing ? b : BranchId(b; fold=fold)
     return CFieldAtom(
         a.family,
         a.orientation,
-        b,
+        tb,
         copy(a.indices),
         a.coord,
         a.deriv,
@@ -579,10 +582,29 @@ function at_branch(a::CFieldAtom, b::BranchId)::CFieldAtom
         a.momentum,
     )
 end
-at_branch(f::CFieldFamily, b::BranchId)::CFieldAtom = CFieldAtom(f; branch=b)
+function at_branch(
+    f::CFieldFamily, b::BranchId; fold::Union{Nothing,Integer}=nothing
+)::CFieldAtom
+    return CFieldAtom(f; branch=fold === nothing ? b : BranchId(b; fold=fold))
+end
+function at_branch(
+    f::Union{CFieldFamily,CFieldAtom}, k::KeldyshIndex.T; fold::Integer=1
+)::CFieldAtom
+    return at_branch(f, branch_id(k; fold=fold))
+end
 
-Base.getindex(f::CFieldFamily, k::KeldyshIndex.T) = CFieldAtom(f; branch=branch_id(k))
-Base.getindex(f::CFieldFamily, b::BranchId) = CFieldAtom(f; branch=b)
+function Base.getindex(f::CFieldFamily, k::KeldyshIndex.T; fold::Integer=1)
+    return CFieldAtom(f; branch=branch_id(k; fold=fold))
+end
+function Base.getindex(f::CFieldFamily, k::KeldyshIndex.T, fold::Integer, idxs::SymIndex...)
+    return CFieldAtom(f; branch=branch_id(k; fold=fold), indices=SymIndex[idxs...])
+end
+function Base.getindex(f::CFieldFamily, b::BranchId; fold::Union{Nothing,Integer}=nothing)
+    return CFieldAtom(f; branch=fold === nothing ? b : BranchId(b; fold=fold))
+end
+function Base.getindex(f::CFieldFamily, b::BranchId, fold::Integer, idxs::SymIndex...)
+    return CFieldAtom(f; branch=BranchId(b; fold=fold), indices=SymIndex[idxs...])
+end
 Base.getindex(f::CFieldFamily, ::typeof(+)) = CFieldAtom(f; branch=Forward)
 Base.getindex(f::CFieldFamily, ::typeof(-)) = CFieldAtom(f; branch=Backward)
 Base.getindex(f::CFieldFamily, idxs::SymIndex...) = CFieldAtom(f; indices=SymIndex[idxs...])
@@ -603,6 +625,54 @@ function Base.getindex(a::CFieldAtom, idxs::SymIndex...)
         a.family,
         a.orientation,
         a.branch,
+        vcat(a.indices, SymIndex[idxs...]),
+        a.coord,
+        a.deriv,
+        copy(a.indexed_derivs),
+        a.momentum,
+    )
+end
+function Base.getindex(a::CFieldAtom, b::BranchId; fold::Union{Nothing,Integer}=nothing)
+    return CFieldAtom(
+        a.family,
+        a.orientation,
+        fold === nothing ? b : BranchId(b; fold=fold),
+        copy(a.indices),
+        a.coord,
+        a.deriv,
+        copy(a.indexed_derivs),
+        a.momentum,
+    )
+end
+function Base.getindex(a::CFieldAtom, b::BranchId, fold::Integer, idxs::SymIndex...)
+    return CFieldAtom(
+        a.family,
+        a.orientation,
+        BranchId(b; fold=fold),
+        vcat(a.indices, SymIndex[idxs...]),
+        a.coord,
+        a.deriv,
+        copy(a.indexed_derivs),
+        a.momentum,
+    )
+end
+function Base.getindex(a::CFieldAtom, k::KeldyshIndex.T; fold::Integer=1)
+    return CFieldAtom(
+        a.family,
+        a.orientation,
+        branch_id(k; fold=fold),
+        copy(a.indices),
+        a.coord,
+        a.deriv,
+        copy(a.indexed_derivs),
+        a.momentum,
+    )
+end
+function Base.getindex(a::CFieldAtom, k::KeldyshIndex.T, fold::Integer, idxs::SymIndex...)
+    return CFieldAtom(
+        a.family,
+        a.orientation,
+        branch_id(k; fold=fold),
         vcat(a.indices, SymIndex[idxs...]),
         a.coord,
         a.deriv,
@@ -655,6 +725,7 @@ function Base.show(io::IO, a::CFieldAtom)
         end
     elseif a.branch.kind === BranchKind.Rotated
         write(io, a.branch.slot == Int8(1) ? "_q" : "_c")
+        a.branch.fold != Int16(1) && write(io, "[f", string(Int(a.branch.fold)), "]")
     elseif a.branch.kind === BranchKind.Imaginary
         write(io, "[M]")
     end
@@ -1012,14 +1083,53 @@ partial(f::Field, μ::SymIndex)::FieldAtom = partial(field_atom(f), μ)
 partial(a::Union{CFieldAtom,CFieldFamily}, c::CoordExpr)::CFieldAtom =
     partial(a, _coord_axis_symbol(c))
 
-"""Bind a quantum field family or atom to a specific contour [`BranchId`](@ref)."""
-at_branch(a::FieldAtom, b::BranchId)::FieldAtom = reconstruct_atom(a; branch=b)
-at_branch(f::FieldFamily, b::BranchId)::FieldAtom = field_atom(f; branch=b)
+"""Bind a quantum field family or atom to a specific contour [`BranchId`](@ref) (optionally on `fold`)."""
+function at_branch(
+    a::FieldAtom, b::BranchId; fold::Union{Nothing,Integer}=nothing
+)::FieldAtom
+    return reconstruct_atom(a; branch=fold === nothing ? b : BranchId(b; fold=fold))
+end
+function at_branch(
+    f::FieldFamily, b::BranchId; fold::Union{Nothing,Integer}=nothing
+)::FieldAtom
+    return field_atom(f; branch=fold === nothing ? b : BranchId(b; fold=fold))
+end
+function at_branch(
+    f::Union{FieldFamily,FieldAtom}, k::KeldyshIndex.T; fold::Integer=1
+)::FieldAtom
+    return at_branch(f, branch_id(k; fold=fold))
+end
 
 # Indexing `[...]` binds contour branch and/or internal indices.
-Base.getindex(f::FieldFamily, b::BranchId) = field_atom(f; branch=b)
-Base.getindex(f::FieldFamily, ::typeof(+)) = field_atom(f; branch=Forward)
-Base.getindex(f::FieldFamily, ::typeof(-)) = field_atom(f; branch=Backward)
+function Base.getindex(f::FieldFamily, b::BranchId; fold::Union{Nothing,Integer}=nothing)
+    return field_atom(f; branch=fold === nothing ? b : BranchId(b; fold=fold))
+end
+function Base.getindex(f::FieldFamily, k::KeldyshIndex.T, fold::Integer, idxs::SymIndex...)
+    return field_atom(f; branch=branch_id(k; fold=fold), indices=SymIndex[idxs...])
+end
+function Base.getindex(f::FieldFamily, b::BranchId, fold::Integer, idxs::SymIndex...)
+    return field_atom(f; branch=BranchId(b; fold=fold), indices=SymIndex[idxs...])
+end
+function Base.getindex(f::FieldFamily, ::typeof(+); fold::Integer=1)
+    return field_atom(f; branch=BranchId(BranchKind.Contour, Int16(fold), Int8(1)))
+end
+function Base.getindex(f::FieldFamily, ::typeof(+), fold::Integer, idxs::SymIndex...)
+    return field_atom(
+        f;
+        branch=BranchId(BranchKind.Contour, Int16(fold), Int8(1)),
+        indices=SymIndex[idxs...],
+    )
+end
+function Base.getindex(f::FieldFamily, ::typeof(-); fold::Integer=1)
+    return field_atom(f; branch=BranchId(BranchKind.Contour, Int16(fold), Int8(-1)))
+end
+function Base.getindex(f::FieldFamily, ::typeof(-), fold::Integer, idxs::SymIndex...)
+    return field_atom(
+        f;
+        branch=BranchId(BranchKind.Contour, Int16(fold), Int8(-1)),
+        indices=SymIndex[idxs...],
+    )
+end
 function Base.getindex(f::FieldFamily, idx::SymIndex, rest::SymIndex...)
     return field_atom(f; indices=SymIndex[idx, rest...])
 end
@@ -1055,19 +1165,59 @@ end
 function Base.getindex(a::FieldAtom, idx::SymIndex, rest::SymIndex...)
     return reconstruct_atom(a; indices=vcat(a.indices, SymIndex[idx, rest...]))
 end
-function Base.getindex(a::FieldAtom, k::KeldyshIndex.T, idxs::SymIndex...)
+function Base.getindex(a::FieldAtom, k::KeldyshIndex.T; fold::Integer=1)
+    return reconstruct_atom(a; branch=branch_id(k; fold=fold))
+end
+function Base.getindex(a::FieldAtom, k::KeldyshIndex.T, fold::Integer, idxs::SymIndex...)
     return reconstruct_atom(
-        a; branch=branch_id(k), indices=vcat(a.indices, SymIndex[idxs...])
+        a; branch=branch_id(k; fold=fold), indices=vcat(a.indices, SymIndex[idxs...])
     )
 end
-function Base.getindex(a::FieldAtom, b::BranchId, idxs::SymIndex...)
-    return reconstruct_atom(a; branch=b, indices=vcat(a.indices, SymIndex[idxs...]))
+function Base.getindex(a::FieldAtom, k::KeldyshIndex.T, idx::SymIndex, rest::SymIndex...)
+    return reconstruct_atom(
+        a; branch=branch_id(k), indices=vcat(a.indices, SymIndex[idx, rest...])
+    )
 end
-function Base.getindex(a::FieldAtom, ::typeof(+), idxs::SymIndex...)
-    return reconstruct_atom(a; branch=Forward, indices=vcat(a.indices, SymIndex[idxs...]))
+function Base.getindex(a::FieldAtom, b::BranchId; fold::Union{Nothing,Integer}=nothing)
+    return reconstruct_atom(a; branch=fold === nothing ? b : BranchId(b; fold=fold))
 end
-function Base.getindex(a::FieldAtom, ::typeof(-), idxs::SymIndex...)
-    return reconstruct_atom(a; branch=Backward, indices=vcat(a.indices, SymIndex[idxs...]))
+function Base.getindex(a::FieldAtom, b::BranchId, fold::Integer, idxs::SymIndex...)
+    return reconstruct_atom(
+        a; branch=BranchId(b; fold=fold), indices=vcat(a.indices, SymIndex[idxs...])
+    )
+end
+function Base.getindex(a::FieldAtom, b::BranchId, idx::SymIndex, rest::SymIndex...)
+    return reconstruct_atom(a; branch=b, indices=vcat(a.indices, SymIndex[idx, rest...]))
+end
+function Base.getindex(a::FieldAtom, ::typeof(+); fold::Integer=1)
+    return reconstruct_atom(a; branch=BranchId(BranchKind.Contour, Int16(fold), Int8(1)))
+end
+function Base.getindex(a::FieldAtom, ::typeof(+), fold::Integer, idxs::SymIndex...)
+    return reconstruct_atom(
+        a;
+        branch=BranchId(BranchKind.Contour, Int16(fold), Int8(1)),
+        indices=vcat(a.indices, SymIndex[idxs...]),
+    )
+end
+function Base.getindex(a::FieldAtom, ::typeof(+), idx::SymIndex, rest::SymIndex...)
+    return reconstruct_atom(
+        a; branch=Forward, indices=vcat(a.indices, SymIndex[idx, rest...])
+    )
+end
+function Base.getindex(a::FieldAtom, ::typeof(-); fold::Integer=1)
+    return reconstruct_atom(a; branch=BranchId(BranchKind.Contour, Int16(fold), Int8(-1)))
+end
+function Base.getindex(a::FieldAtom, ::typeof(-), fold::Integer, idxs::SymIndex...)
+    return reconstruct_atom(
+        a;
+        branch=BranchId(BranchKind.Contour, Int16(fold), Int8(-1)),
+        indices=vcat(a.indices, SymIndex[idxs...]),
+    )
+end
+function Base.getindex(a::FieldAtom, ::typeof(-), idx::SymIndex, rest::SymIndex...)
+    return reconstruct_atom(
+        a; branch=Backward, indices=vcat(a.indices, SymIndex[idx, rest...])
+    )
 end
 
 # Calling `(...)` binds spacetime coordinates and/or Trotter regularization.
@@ -1103,6 +1253,7 @@ function Base.show(io::IO, a::FieldAtom)
         else
             write(io, a.branch.slot == Int8(1) ? "_1" : "_2")
         end
+        a.branch.fold != Int16(1) && write(io, "[f", string(Int(a.branch.fold)), "]")
     elseif a.branch.kind === BranchKind.Imaginary
         write(io, "[M]")
     end

@@ -920,6 +920,18 @@ function contract_tensors(
     return rebuild_sum(x, out)
 end
 
+function contract_dirac_traces(
+    w::WeightExpr; rules::Tuple{Vararg{AbstractTensorRule}}=DEFAULT_TENSOR_RULES
+)::WeightExpr
+    return contract_tensors(w; rules=rules)
+end
+
+function contract_dirac_traces(
+    x::AbstractWeightedSum{K}; rules::Tuple{Vararg{AbstractTensorRule}}=DEFAULT_TENSOR_RULES
+) where {K}
+    return contract_tensors(x; rules=rules)
+end
+
 function canonicalize_indices(x::AbstractWeightedSum{K}) where {K}
     out = Pair{K,WeightExpr}[]
     for (k, w) in weighted_pairs(x)
@@ -933,6 +945,66 @@ function simplify(
     x::AbstractWeightedSum{K}; rules::Tuple{Vararg{AbstractTensorRule}}=DEFAULT_TENSOR_RULES
 ) where {K}
     return canonicalize_indices(contract_tensors(x; rules))
+end
+
+#########################
+#  Curried `|>` Pipeline Combinators
+#########################
+
+struct ComponentSelector
+    which::Symbol
+end
+(sel::ComponentSelector)(x) = component(x, sel.which)
+
+"""
+    component(which::Symbol)
+
+Curried `|>` pipeline combinator returning `x -> component(x, which)` (e.g. `Σ |> component(:R)`).
+"""
+component(which::Symbol) = ComponentSelector(which)
+
+struct SectorSelector{M,V}
+    mono::M
+    vars::V
+end
+function (sel::SectorSelector)(x)
+    return sel.vars === nothing ? sector(x, sel.mono) : sector(x, sel.mono; vars=sel.vars)
+end
+
+"""
+    sector(mono; vars=nothing)
+
+Curried `|>` pipeline combinator returning `x -> sector(x, mono; vars=vars)` (e.g. `C |> sector(g^2)`).
+"""
+sector(mono; vars=nothing) = SectorSelector(mono, vars)
+
+struct MomentumShifter{R<:Tuple{Vararg{Pair}}}
+    rules::R
+end
+(sh::MomentumShifter)(d) = foldl(shift_momentum, sh.rules; init=d)
+
+"""
+    shift_momentum(r1::Pair, rest::Pair...)
+
+Curried `|>` pipeline combinator returning `d -> foldl(shift_momentum, (r1, rest...); init=d)`
+(e.g. `Π |> shift_momentum(:l1 => :(l1 - q))`).
+"""
+shift_momentum(r1::Pair, rest::Pair...) = MomentumShifter((r1, rest...))
+
+struct LargeNTruncator{O<:Union{Integer,Rational},D}
+    min_power::O
+    dim::D
+end
+(tr::LargeNTruncator)(x) = truncate_large_n(x, tr.min_power; dim=tr.dim)
+
+"""
+    truncate_large_n(min_power::Union{Integer,Rational}; dim=nothing)
+
+Curried `|>` pipeline combinator returning `x -> truncate_large_n(x, min_power; dim=dim)`
+(retaining all terms of order `>= min_power` in `dim`).
+"""
+function truncate_large_n(min_power::Union{Integer,Rational}; dim=nothing)
+    return LargeNTruncator(min_power, dim)
 end
 
 function _resolve_weighted_sum_dim(
@@ -977,4 +1049,54 @@ function large_n_order(
         o > best && (best = o)
     end
     return best
+end
+
+function truncate_large_n(
+    w::WeightExpr,
+    max_order::Union{Integer,Rational};
+    dim::Union{Nothing,Symbol,Coeff}=nothing,
+)::WeightExpr
+    sym = if dim isa Symbol
+        dim
+    elseif dim isa Coeff
+        _bare_dim_variable(dim, "dim argument")
+    else
+        vars = Symbol[]
+        for (_, p) in w.terms
+            for v in dim_variables(p)
+                v in vars || push!(vars, v)
+            end
+        end
+        if isempty(vars)
+            :N
+        elseif length(vars) == 1
+            only(vars)
+        else
+            throw(
+                ArgumentError(
+                    "multivariate WeightExpr with dimensions $(stable_sort!(vars)) requires an explicit `dim` keyword",
+                ),
+            )
+        end
+    end
+    out = Pair{FactorKey,Coeff}[]
+    for (fk, p) in w.terms
+        tp = truncate_large_n(p, max_order; dim=sym)
+        iszero(tp) || push!(out, fk => tp)
+    end
+    return WeightExpr(out)
+end
+
+function truncate_large_n(
+    x::AbstractWeightedSum{K},
+    max_order::Union{Integer,Rational};
+    dim::Union{Nothing,Symbol,Coeff}=nothing,
+) where {K}
+    sym = _resolve_weighted_sum_dim(x, dim)
+    out = Pair{K,WeightExpr}[]
+    for (k, w) in weighted_pairs(x)
+        tw = truncate_large_n(w, max_order; dim=sym)
+        iszero(tw) || push!(out, k => tw)
+    end
+    return rebuild_sum(x, out)
 end

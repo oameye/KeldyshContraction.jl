@@ -45,6 +45,7 @@ size(component(C_full, :lesser)), size(component(C_asym, :lesser))
 AbstractContour
 KeldyshContour
 KonstantinovPerelContour
+OTOCContour
 BranchId
 BranchKind
 branches
@@ -58,4 +59,5 @@ ContourBlock
 thermal_propagator
 restrict_contour
 langreth_convolution
+k_convolution
 ```
