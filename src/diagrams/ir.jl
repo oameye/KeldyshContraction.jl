@@ -969,14 +969,8 @@ function symmetry_factor(g::FeynmanGraph)::Rational{Int}
         end
     end
     # Internal site permutations fixing all external leg attachments and edge multisets
-    ext_by_site = Dict{UInt16,Vector{Tuple{UInt16,FieldSpec}}}()
-    for l in g.legs
-        push!(get!(ext_by_site, l.site, Tuple{UInt16,FieldSpec}[]), (l.leg_id, l.field))
-    end
-    for v in values(ext_by_site)
-        stable_sort!(v)
-    end
-    free_sites = UInt16[UInt16(s) for s in 1:n_sites if !haskey(ext_by_site, UInt16(s))]
+    ext_sites = Set{UInt16}(l.site for l in g.legs)
+    free_sites = UInt16[UInt16(s) for s in 1:n_sites if !(UInt16(s) in ext_sites)]
     if length(free_sites) >= 2 && length(free_sites) <= 7
         # Count permutations of free internal sites preserving the edge multiset
         perm_count = 0
@@ -988,10 +982,12 @@ function symmetry_factor(g::FeynmanGraph)::Rational{Int}
             for (ek, m) in edge_mult
                 s1 = get(site_map, ek[1], ek[1])
                 s2 = get(site_map, ek[2], ek[2])
+                f1, f2 = ek[3], ek[4]
                 if ek[5].is_symmetric && s1 > s2
                     s1, s2 = s2, s1
+                    f1, f2 = f2, f1
                 end
-                nk = (s1, s2, ek[3], ek[4], ek[5])
+                nk = (s1, s2, f1, f2, ek[5])
                 mapped[nk] = get(mapped, nk, 0) + m
             end
             if mapped == edge_mult
@@ -1228,6 +1224,22 @@ function Base.getindex(
 end
 
 function Base.getindex(
+    d::DiagramExpr{Rep,Role}, mask::AbstractVector{Bool}
+) where {Rep,Role}
+    ps = weighted_pairs(d)
+    length(mask) == length(ps) || throw(BoundsError(ps, mask))
+    out = Dict{DiagramKey{Rep},WeightExpr}()
+    for i in eachindex(ps)
+        mask[i] || continue
+        k, w = ps[i]
+        out[k] = w
+    end
+    return DiagramExpr{Rep,Role}(
+        out, d.is_physical, copy(d.families), d.contour, copy(d.resummed)
+    )
+end
+
+function Base.getindex(
     d::DiagramExpr{Rep,Role}, idxs::AbstractVector{<:Integer}
 ) where {Rep,Role}
     ps = weighted_pairs(d)
@@ -1235,7 +1247,7 @@ function Base.getindex(
     out = Dict{DiagramKey{Rep},WeightExpr}()
     for i in idxs
         k, w = ps[i]
-        out[k] = w
+        out[k] = haskey(out, k) ? (out[k] + w) : w
     end
     return DiagramExpr{Rep,Role}(
         out, d.is_physical, copy(d.families), d.contour, copy(d.resummed)

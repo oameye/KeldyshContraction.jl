@@ -475,13 +475,33 @@ fourier_transform(d::DiagramExpr{MomentumRep,Role}) where {Role} = d
 #  shift_momentum on DiagramExpr{MomentumRep, Role}
 #########################
 
+function _try_parse_rational_literal(ex)::Union{Nothing,MomentumCoefficient}
+    ex isa Union{Integer,Rational} && return Rational{Int}(ex)
+    if ex isa Expr && ex.head === :call
+        op = ex.args[1]
+        if op === :- && length(ex.args) == 2
+            v = _try_parse_rational_literal(ex.args[2])
+            return v === nothing ? nothing : -v
+        elseif op === :+ && length(ex.args) == 2
+            return _try_parse_rational_literal(ex.args[2])
+        elseif (op === :// || op === :/) && length(ex.args) == 3
+            a = _try_parse_rational_literal(ex.args[2])
+            b = _try_parse_rational_literal(ex.args[3])
+            return (a !== nothing && b !== nothing && !iszero(b)) ? (a / b) : nothing
+        end
+    end
+    return nothing
+end
+
 function _accumulate_expr_momentum!(
     coeffs::Vector{MomentumCoefficient},
     ex,
     labels::Vector{Symbol},
     scale::MomentumCoefficient,
 )::Nothing
-    if ex isa Symbol
+    if ex isa Union{Integer,Rational} && iszero(ex)
+        return nothing
+    elseif ex isa Symbol
         j = findfirst(==(ex), labels)
         j === nothing && throw(
             ArgumentError("unknown momentum symbol $ex in shift_momentum (basis: $labels)"),
@@ -505,19 +525,30 @@ function _accumulate_expr_momentum!(
                 _accumulate_expr_momentum!(coeffs, ex.args[3], labels, -scale)
                 return nothing
             end
-        elseif op === :* && nargs == 2
-            a, b = ex.args[2], ex.args[3]
-            if a isa Union{Integer,Rational}
-                _accumulate_expr_momentum!(coeffs, b, labels, scale * Rational{Int}(a))
+        elseif op === :* && nargs >= 2
+            num_scale = one(MomentumCoefficient)
+            sym_term = nothing
+            for i in 2:length(ex.args)
+                rv = _try_parse_rational_literal(ex.args[i])
+                if rv !== nothing
+                    num_scale *= rv
+                elseif sym_term === nothing
+                    sym_term = ex.args[i]
+                else
+                    sym_term = nothing
+                    break
+                end
+            end
+            if sym_term !== nothing
+                _accumulate_expr_momentum!(coeffs, sym_term, labels, scale * num_scale)
                 return nothing
-            elseif b isa Union{Integer,Rational}
-                _accumulate_expr_momentum!(coeffs, a, labels, scale * Rational{Int}(b))
+            elseif iszero(num_scale)
                 return nothing
             end
         elseif (op === :/ || op === ://) && nargs == 2
-            a, b = ex.args[2], ex.args[3]
-            if b isa Union{Integer,Rational} && !iszero(b)
-                _accumulate_expr_momentum!(coeffs, a, labels, scale / Rational{Int}(b))
+            b = _try_parse_rational_literal(ex.args[3])
+            if b !== nothing && !iszero(b)
+                _accumulate_expr_momentum!(coeffs, ex.args[2], labels, scale / b)
                 return nothing
             end
         end

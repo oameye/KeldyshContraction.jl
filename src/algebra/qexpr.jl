@@ -166,6 +166,13 @@ function Base.getindex(e::QExpr, r::AbstractUnitRange{<:Integer})::QExpr
     checkbounds(e.terms, r)
     return QExpr(Pair{FieldMonomial,WeightExpr}[e.terms[i] for i in r], e.contour)
 end
+function Base.getindex(e::QExpr, mask::AbstractVector{Bool})::QExpr
+    length(mask) == length(e.terms) || throw(BoundsError(e.terms, mask))
+    return QExpr(
+        Pair{FieldMonomial,WeightExpr}[e.terms[i] for i in eachindex(e.terms) if mask[i]],
+        e.contour,
+    )
+end
 function Base.getindex(e::QExpr, idxs::AbstractVector{<:Integer})::QExpr
     checkbounds(e.terms, idxs)
     return QExpr(Pair{FieldMonomial,WeightExpr}[e.terms[i] for i in idxs], e.contour)
@@ -903,20 +910,23 @@ function substitute(expr::_SubstitutableQExpr, rules::Pair...)::QExpr
     return QExpr(result.terms, e.contour)
 end
 
-"""
-    shift(expr, ψ => φ)
+function _qexpr_contains_family(e::QExpr, fam::FieldFamily)::Bool
+    for (mono, _) in e.terms
+        for fa in mono.fields
+            _matches_field_family(fa, fam) && return true
+        end
+    end
+    return false
+end
 
-Shift quantum field family `ψ` by background c-number field `φ` (`ψ -> φ + ψ`).
-
-Propagates the shift simultaneously across contour branches, orientation (`bar`), internal
-indices, spacetime coordinates, regularization, and derivatives.
-"""
 function _shift_rhs_qexpr(fam::FieldFamily, rhs)::QExpr
     if rhs isa Union{CFieldFamily,CFieldAtom}
         return qexpr(rhs) + qexpr(fam)
     elseif rhs isa QExpr
-        # Accept both `shift(S, ψ => Φ)` and explicit `shift(S, ψ => ψ + Φ)`.
-        return rhs
+        # Accept `shift(S, ψ => ψ + Φ)` verbatim (when `rhs` already contains `ψ`), while
+        # shifting pure c-field expressions like `shift(S, ψ => -Φ)` or `shift(S, ψ => 2Φ)`
+        # as `ψ -> ψ + rhs`.
+        return _qexpr_contains_family(rhs, fam) ? rhs : (qexpr(fam) + rhs)
     end
     return throw(
         ArgumentError(
@@ -925,6 +935,16 @@ function _shift_rhs_qexpr(fam::FieldFamily, rhs)::QExpr
     )
 end
 
+"""
+    shift(expr, ψ => φ)
+    shift(expr, ψ => ψ + φ)
+
+Shift quantum field family `ψ` by background c-number field expression `φ` (`ψ -> ψ + φ`).
+If the right-hand side already contains `ψ` (e.g. `ψ => ψ + Φ`), it is applied directly.
+
+Propagates the shift simultaneously across contour branches, orientation (`bar`), internal
+indices, spacetime coordinates, regularization, and derivatives.
+"""
 function shift(
     expr::Union{QExpr,Field,FieldAtom,FieldFamily,CFieldAtom,CFieldFamily},
     rules::Pair{<:FieldFamily,<:Union{CFieldFamily,CFieldAtom,QExpr}}...,

@@ -54,7 +54,12 @@ function Base.show(io::IO, ::MIME"text/latex", r::Rendered{:latex})
     return nothing
 end
 function Base.show(io::IO, ::MIME"text/typst", r::Rendered{:typst})
-    write(io, "\$", r.content, "\$")
+    s = r.content
+    if occursin('\n', s) || occursin(" \\ ", s) || occursin('&', s)
+        write(io, "\$\n", s, "\n\$")
+    else
+        write(io, "\$", s, "\$")
+    end
     return nothing
 end
 
@@ -2444,10 +2449,10 @@ function _svg_edge_path(
             t1 = (k - 0.5) / nseg
             t2 = k / nseg
             amp = isodd(k) ? 5.0 : -5.0
-            cx = x1 + t1 * dx + amp * wnx + curve * nx * 4 * t1 * (1 - t1)
-            cy = y1 + t1 * dy + amp * wny + curve * ny * 4 * t1 * (1 - t1)
-            ex = x1 + t2 * dx + curve * nx * 4 * t2 * (1 - t2)
-            ey = y1 + t2 * dy + curve * ny * 4 * t2 * (1 - t2)
+            cx = x1 + t1 * dx + amp * wnx + curve * nx * 2 * t1 * (1 - t1)
+            cy = y1 + t1 * dy + amp * wny + curve * ny * 2 * t1 * (1 - t1)
+            ex = x1 + t2 * dx + curve * nx * 2 * t2 * (1 - t2)
+            ey = y1 + t2 * dy + curve * ny * 2 * t2 * (1 - t2)
             print(
                 pbuf,
                 " Q ",
@@ -2718,8 +2723,8 @@ function export_svg(
                 xa, ya = coords[clamp(pair_key[1], 1, ns)]
                 xb, yb = coords[clamp(pair_key[2], 1, ns)]
                 cdx, cdy = xb - xa, yb - ya
-                clen = max(1e-6, hypot(cdx, cdy))
-                nx, ny = -cdy / clen, cdx / clen
+                chord_len = max(1e-6, hypot(cdx, cdy))
+                nx, ny = -cdy / chord_len, cdx / chord_len
                 dpath = _svg_edge_path(x1, y1, x2, y2, nx, ny, curve, e.role)
                 write(
                     io,

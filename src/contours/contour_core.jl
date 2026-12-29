@@ -637,11 +637,12 @@ function component(
         return s.advanced
     elseif which === :keldysh || which === :K
         return s.greater + s.lesser
-    elseif which === :lesser
+    elseif which === :lesser || which === :lt
         return s.lesser
-    elseif which === :greater
+    elseif which === :greater || which === :gt
         return s.greater
-    elseif which in (:matsubara, :M, :right_mixing, :left_mixing, Symbol("⌉"), Symbol("⌈"))
+    elseif which in
+        (:matsubara, :M, :right_mixing, :left_mixing, :rm, :lm, Symbol("⌉"), Symbol("⌈"))
         throw(
             ArgumentError(
                 "component :$which does not exist on KeldyshContour (no vertical Matsubara branch)",

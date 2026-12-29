@@ -23,8 +23,12 @@ Base.Bool(r::InvariantCheckResult) = r.passed
 function Base.show(io::IO, r::InvariantCheckResult)
     tag = r.passed ? "PASS" : "FAIL"
     print(io, "InvariantCheckResult(:", r.name, " => ", tag)
-    if r.max_error > 0.0
-        print(io, ", max_error=", round(r.max_error; sigdigits=4))
+    if !(r.max_error == 0.0)
+        print(
+            io,
+            ", max_error=",
+            isfinite(r.max_error) ? round(r.max_error; sigdigits=4) : r.max_error,
+        )
     end
     print(io, ")")
     return nothing
@@ -33,7 +37,7 @@ end
 function Base.show(io::IO, ::MIME"text/plain", r::InvariantCheckResult)
     tag = r.passed ? "PASS" : "FAIL"
     print(io, "[", tag, "] ", r.name, ": ", r.details)
-    if r.max_error > 0.0
+    if !(r.max_error == 0.0)
         print(io, " (max_error = ", r.max_error, ")")
     end
     return nothing
@@ -99,47 +103,6 @@ end
 #  1. Causality (`check_causality`)
 #########################
 
-function _graph_has_causal_cycle(g::FeynmanGraph)::Bool
-    ns = Int(g.n_sites)
-    ns <= 1 && return false
-    adj = [Int[] for _ in 1:ns]
-    for e in g.edges
-        u = Int(e.src_site)
-        v = Int(e.dst_site)
-        u == v && continue
-        if e.spec.causal === CausalDirection.Forward
-            push!(adj[u], v)
-        elseif e.spec.causal === CausalDirection.Backward
-            push!(adj[v], u)
-        end
-    end
-    # 3-color DFS (0 = unvisited, 1 = visiting, 2 = done)
-    color = zeros(Int8, ns)
-    for start in 1:ns
-        color[start] != 0 && continue
-        stack = Tuple{Int,Int}[(start, 1)]
-        color[start] = Int8(1)
-        while !isempty(stack)
-            u, idx = stack[end]
-            nbrs = adj[u]
-            if idx <= length(nbrs)
-                stack[end] = (u, idx + 1)
-                w = nbrs[idx]
-                if color[w] == Int8(1)
-                    return true
-                elseif color[w] == Int8(0)
-                    color[w] = Int8(1)
-                    push!(stack, (w, 1))
-                end
-            else
-                color[u] = Int8(2)
-                pop!(stack)
-            end
-        end
-    end
-    return false
-end
-
 """
     check_causality(x; atol=1e-10) -> InvariantCheckResult
 
@@ -154,16 +117,20 @@ Verify Keldysh causality invariants:
 function check_causality(d::DiagramExpr)::InvariantCheckResult
     formal = component(d, :formal)
     n_formal = length(formal)
+    n_unphys_edges = 0
     n_cycles = 0
     for (k, _) in d.terms
-        _graph_has_causal_cycle(k.graph) && (n_cycles += 1)
+        g = k.graph
+        any(e -> !_is_edge_physical(e.spec), g.edges) && (n_unphys_edges += 1)
+        _has_causal_cycle(Int(g.n_sites), g.edges) && (n_cycles += 1)
     end
-    passed = (n_formal == 0) && (n_cycles == 0)
-    err = Float64(n_formal + n_cycles)
+    total_formal = max(n_formal, n_unphys_edges)
+    passed = (total_formal == 0) && (n_cycles == 0)
+    err = Float64(total_formal + n_cycles)
     details = if passed
         "zero formal (c-c / q-q) terms and zero closed causal R/A loops across $(length(d)) diagram(s)"
     else
-        "found $n_formal formal term(s) and $n_cycles closed causal loop(s)"
+        "found $total_formal formal/unphysical term(s) and $n_cycles closed causal loop(s)"
     end
     return InvariantCheckResult(:causality, passed, err, details)
 end
@@ -265,8 +232,23 @@ function check_kms(
             :kms, false, Inf, "check_kms requires matrix-valued Konstantinov-Perel storage"
         )
     end
+    nτ = size(GM, 1)
     err_per = Float64(abs(GM[1, end] - ξ * GM[1, 1]))
-    err_jump = Float64(abs((GM[1, 1] - ξ * GM[end, 1]) + 1.0))
+    for k in 2:(nτ - 1)
+        err_per = max(
+            err_per,
+            Float64(abs(GM[end, k] - ξ * GM[1, k])),
+            Float64(abs(GM[k, end] - ξ * GM[k, 1])),
+        )
+    end
+    jump_val = GM[1, 1] - ξ * GM[end, 1]
+    # First-order Schrodinger/Dirac propagators satisfy G^M(0^+) - ξ G^M(β^-) = -1;
+    # second-order Klein-Gordon RealBoson propagators are continuous at τ = 0 (jump == 0).
+    err_jump = if S === Boson
+        min(Float64(abs(jump_val + 1.0)), Float64(abs(jump_val)))
+    else
+        Float64(abs(jump_val + 1.0))
+    end
     err_rm0 = maximum(i -> Float64(abs(GL[i, 1] - Grm[i, 1])), axes(GL, 1))
     err_rmβ = maximum(i -> Float64(abs(GG[i, 1] - ξ * Grm[i, end])), axes(GG, 1))
     err_lm0 = maximum(j -> Float64(abs(GG[1, j] - Glm[1, j])), axes(GG, 2))
@@ -326,6 +308,14 @@ function check_fdt(
             ),
         )
         ε = Float64(energy) - Float64(μ)
+        if S !== Fermion && abs(ε) < 1e-12
+            return InvariantCheckResult(
+                :fdt,
+                false,
+                Inf,
+                "bosonic FDT coth(β(energy - μ)/2) has a pole at energy == μ ($energy)",
+            )
+        end
         x = 0.5 * beta_val * ε
         F_eq = S === Fermion ? tanh(x) : coth(x)
         err = if GK isa AbstractArray
@@ -333,7 +323,7 @@ function check_fdt(
         else
             Float64(abs(GK - F_eq * (GR - GA)))
         end
-        passed = err <= atol
+        passed = isfinite(err) && err <= atol
         details = if passed
             "exact pointwise FDT G^K = F_eq(ε)(G^R - G^A) holds within atol=$atol"
         else
@@ -348,7 +338,7 @@ function check_fdt(
         GG = component(G, :greater)
         err_k = Float64(maximum(abs.(GK .- (GG .+ GL))))
         max_err = max(kms_res.max_error, err_k)
-        passed = max_err <= atol
+        passed = isfinite(max_err) && max_err <= atol
         details = if passed
             "KP contour KMS + Keldysh FDT consistency holds within atol=$atol"
         else
@@ -361,17 +351,15 @@ function check_fdt(
     if dt !== nothing && isfinite(beta_val) && beta_val > 0 && GR isa AbstractMatrix
         nt = size(GR, 1)
         h = Float64(dt)
-        # Stationary slice g(τ) = G(t, 0) for τ >= 0 and G(0, t) for τ < 0
-        # Build symmetric lag array of length M = 2*nt - 1 with lags -(nt-1)..(nt-1)
         n_lags = 2 * nt - 1
         dω = 2π / (n_lags * h)
-        # Evaluate spectral weights at dominant peak frequency
-        best_spec = 0.0
-        best_err = 0.0
+        s_ra_bins = Vector{ComplexF64}(undef, n_lags)
+        s_k_bins = Vector{ComplexF64}(undef, n_lags)
+        omegas = Vector{Float64}(undef, n_lags)
+        max_spec = 0.0
         for m in 0:(n_lags - 1)
             ω = (m <= n_lags ÷ 2 ? m : m - n_lags) * dω
-            ε = ω - Float64(μ)
-            abs(ε) < 1e-8 && continue
+            omegas[m + 1] = ω
             s_ra = zero(ComplexF64)
             s_k = zero(ComplexF64)
             for lag in (-(nt - 1)):(nt - 1)
@@ -385,41 +373,41 @@ function check_fdt(
                 s_ra += val_ra * w_ph
                 s_k += val_k * w_ph
             end
+            s_ra_bins[m + 1] = s_ra
+            s_k_bins[m + 1] = s_k
             mag = abs(s_ra)
-            if mag > best_spec
-                best_spec = mag
-                x = 0.5 * beta_val * ε
-                F_eq = S === Fermion ? tanh(x) : coth(x)
-                best_err = abs(s_k - F_eq * s_ra) / max(mag, 1e-15)
-            end
+            mag > max_spec && (max_spec = mag)
         end
-        passed = best_spec > 0.0 && best_err <= atol
+        max_err = 0.0
+        n_checked = 0
+        for idx in 1:n_lags
+            mag = abs(s_ra_bins[idx])
+            mag >= 0.25 * max_spec || continue
+            ε = omegas[idx] - Float64(μ)
+            abs(ε) < 1e-8 && continue
+            x = 0.5 * beta_val * ε
+            F_eq = S === Fermion ? tanh(x) : coth(x)
+            bin_err = abs(s_k_bins[idx] - F_eq * s_ra_bins[idx]) / max(mag, 1e-15)
+            bin_err > max_err && (max_err = bin_err)
+            n_checked += 1
+        end
+        passed = n_checked > 0 && isfinite(max_err) && max_err <= atol
         return InvariantCheckResult(
             :fdt,
             passed,
-            best_err,
+            max_err,
             if passed
-                "spectral DFT FDT holds at dominant mode within atol=$atol"
+                "spectral DFT FDT holds across $n_checked dominant frequency bin(s) within atol=$atol"
             else
-                "spectral DFT FDT relative error = $best_err (pass `energy=...` for exact finite-grid check)"
+                "spectral DFT FDT relative error = $max_err (pass `energy=...` for exact finite-grid check)"
             end,
         )
     end
 
-    # Fallback structural check: G^K == G^> + G^<
-    GL = component(G, :lesser)
-    GG = component(G, :greater)
-    err = Float64(maximum(abs.(GK .- (GG .+ GL))))
-    passed = err <= atol
-    return InvariantCheckResult(
-        :fdt,
-        passed,
-        err,
-        if passed
-            "Keldysh decomposition G^K = G^> + G^< holds (pass `β` and `energy` for thermal FDT)"
-        else
-            "Keldysh decomposition G^K != G^> + G^<"
-        end,
+    return throw(
+        ArgumentError(
+            "check_fdt(::ContourBlock{KeldyshContour}) requires `β` and either `energy` (exact single-mode FDT) or `dt` (spectral DFT FDT)",
+        ),
     )
 end
 
@@ -614,9 +602,9 @@ function check_detailed_balance(
                 key_index[da] = length(disp_keys)
             end
         end
-        # Default μ = 0.0 when all on-shell energies are strictly positive (works for both
-        # number-conserving 2->2 and number-non-conserving 1<->2 / real-scalar equilibria);
-        # shift μ below min_E only if a pivot energy is non-positive.
+        # Precompute a single consistent chemical potential μ across all atoms in the sector
+        # (never mutating μ mid-loop!). Default μ = 0.0 when all bosonic on-shell energies
+        # are strictly positive; otherwise shift μ below min_E before evaluating any atom.
         min_E = isempty(E_disp) ? 0.0 : minimum(E_disp)
         mu_val = if μ !== nothing
             Float64(μ)
@@ -631,10 +619,12 @@ function check_detailed_balance(
             ea = E_disp[key_index[da]]
             σ = Float64(occupation_statistics_sign(a.family))
             x = beta_val * (ea - mu_val)
-            # For bosons, ensure x > 0
-            if σ > 0 && x <= 1e-6
-                mu_val = min_E - 1.25
-                x = beta_val * (ea - mu_val)
+            if σ > 0 && x <= 1e-12
+                throw(
+                    ArgumentError(
+                        "bosonic chemical potential μ=$mu_val exceeds on-shell mode energy E=$ea in check_detailed_balance",
+                    ),
+                )
             end
             atom_occ[a] = inv(exp(x) - σ)
         end
