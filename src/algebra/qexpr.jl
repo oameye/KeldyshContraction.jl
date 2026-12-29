@@ -1,5 +1,5 @@
 # Unified expression-first Keldysh algebra (`QExpr <: AbstractWeightedSum{FieldMonomial}`)
-# and structured `Action(contour, S_bg, S_lin, S0, S_int)` backed by `ExactCoefficients.Coeff`.
+# and structured `Action(contour, S_bg, S_lin, S0, S_int)` backed by `ExactScalars.ExactScalar`.
 
 #########################
 #     FieldMonomial
@@ -1390,7 +1390,7 @@ function _show_qexpr_monomial(io::IO, mono::FieldMonomial, fk::FactorKey, c::Coe
     if !isone(c)
         if c == -one(Coeff)
             write(io, "-")
-        elseif length(ExactCoefficients.poly_terms(c)) > 1
+        elseif length(ExactScalars.terms(c)) > 1
             write(io, "(")
             show(io, c)
             write(io, ")*")

@@ -1530,7 +1530,7 @@ function _bare_line_from_arg(bare)::PropagatorLineSpec
             !bare.retarded,
         )
     elseif bare isa Coeff
-        vs = ExactCoefficients.variables(bare)
+        vs = ExactScalars.variables(bare)
         cname = length(vs) == 1 ? Symbol(string(only(vs))) : :V
         return PropagatorLineSpec(
             cname, LineRole.Kernel, :instant, CausalDirection.NonCausal, true, true, true

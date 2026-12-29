@@ -3,7 +3,7 @@ module KeldyshContraction
 using LinearAlgebra: LinearAlgebra, SingularException
 using EnumX: @enumx
 
-using ExactCoefficients: ExactCoefficients, Coeff, to_num
+using ExactScalars: ExactScalars, ExactScalar, to_num
 using SymbolicUtils: SymbolicUtils
 import SymbolicUtils: substitute, simplify
 using Symbolics: Symbolics, Num
@@ -152,7 +152,7 @@ export @qfields,
     render
 
 # Qualified Public API (user types + complete open-protocol hooks)
-public Coeff,
+public ExactScalar,
     QExpr,
     Action,
     DiagramExpr,

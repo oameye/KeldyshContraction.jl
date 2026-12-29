@@ -66,7 +66,7 @@ ComplexConjugation
 
 Attach symbolic coordinate derivatives with [`partial`](@ref) and equal-time Trotter
 regulators with [`Regularization`](@ref); see [Equal-time regularization](@ref regularisation-theory).
-Declare symbolic parameters with [`@params`](@ref) (backed by exact `ExactCoefficients.Coeff`),
+Declare symbolic parameters with [`@params`](@ref) (backed by exact `ExactScalars.ExactScalar`),
 c-number backgrounds with [`@cfields`](@ref), spacetime sites with [`@coords`](@ref), and
 non-local interaction kernels with [`@kernels`](@ref). Manipulate any [`QExpr`](@ref) or
 degree-split [`Action`](@ref) with [`substitute`](@ref), `simplify`, [`coeff`](@ref),

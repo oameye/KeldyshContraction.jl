@@ -702,62 +702,39 @@ function format_sector_var_exps(var_exps::Vector{Tuple{String,Rational{Int}}})::
     return String(take!(io))
 end
 
-@static if hasfield(ExactCoefficients.Poly, :scalars)
-    function poly_sector_label(p::ExactCoefficients.Poly)::String
-        isempty(p.scalars) && return ""
-        var_exps = Tuple{String,Rational{Int}}[]
-        for ti in 1:length(p.scalars)
-            empty!(var_exps)
-            lo = Int(p.offsets[ti])
-            hi = Int(p.offsets[ti + 1]) - 1
-            for k in lo:hi
-                v = p.vars[p.var_ids[k]]
-                (ExactCoefficients.is_radical_atom(v) || is_pi_poly_atom(v)) && continue
-                s = SymbolicUtils.issym(v) ? string(nameof(v)) : string(v)
-                push!(var_exps, (s, p.exps[k]))
-            end
-            isempty(var_exps) && continue
-            return format_sector_var_exps(var_exps)
+function poly_sector_label(p::ExactScalars.Poly)::String
+    isempty(p.scalars) && return ""
+    var_exps = Tuple{String,Rational{Int}}[]
+    for ti in 1:length(p.scalars)
+        empty!(var_exps)
+        lo = Int(p.offsets[ti])
+        hi = Int(p.offsets[ti + 1]) - 1
+        for k in lo:hi
+            v = p.vars[p.var_ids[k]]
+            (ExactScalars.is_radical_atom(v) || is_pi_poly_atom(v)) && continue
+            s = SymbolicUtils.issym(v) ? string(nameof(v)) : string(v)
+            push!(var_exps, (s, p.exps[k]))
         end
-        return ""
+        isempty(var_exps) && continue
+        return format_sector_var_exps(var_exps)
     end
-else
-    function poly_sector_label_terms(
-        terms::Vector{ExactCoefficients.Monomial{T}}
-    )::String where {T}
-        isempty(terms) && return ""
-        var_exps = Tuple{String,Rational{Int}}[]
-        for m in terms
-            empty!(var_exps)
-            for k in eachindex(m.syms)
-                v = m.syms[k]
-                (ExactCoefficients.is_radical_atom(v) || is_pi_poly_atom(v)) && continue
-                s = SymbolicUtils.issym(v) ? string(nameof(v)) : string(v)
-                push!(var_exps, (s, m.exps[k]))
-            end
-            isempty(var_exps) && continue
-            return format_sector_var_exps(var_exps)
-        end
-        return ""
-    end
-
-    poly_sector_label(p::ExactCoefficients.Poly)::String = poly_sector_label_terms(p.terms)
+    return ""
 end
 
 function _sector_label_from_weight(w::WeightExpr)::String
     for (_fk, c) in w.terms
-        ExactCoefficients.is_native(c) && continue
-        if ExactCoefficients.is_poly(c)
-            lbl = poly_sector_label(c.tail::ExactCoefficients.Poly)
+        ExactScalars.is_native(c) && continue
+        if ExactScalars.is_poly(c)
+            lbl = poly_sector_label(c.tail::ExactScalars.Poly)
             isempty(lbl) || return lbl
             continue
         end
-        for mono in ExactCoefficients.poly_terms(c)
-            vs = ExactCoefficients.variables(mono)
+        for mono in ExactScalars.terms(c)
+            vs = ExactScalars.variables(mono)
             isempty(vs) && continue
             parts = String[]
             for v in stable_sort_by!(collect(vs), string)
-                e = last(ExactCoefficients.order_bounds(mono, v))
+                e = last(ExactScalars.order_bounds(mono, v))
                 s = string(v)
                 if e == 1
                     push!(parts, s)
@@ -1054,7 +1031,7 @@ function write_positive_imag(
 end
 
 function write_scalar_standalone(
-    io::IO, fmt::AbstractMathFormat, z::ExactCoefficients.GaussianRational, need_plus::Bool
+    io::IO, fmt::AbstractMathFormat, z::ExactScalars.GaussianRational, need_plus::Bool
 )::Nothing
     if iszero(z.re) && iszero(z.im)
         need_plus && write(io, " + ")
@@ -1138,7 +1115,7 @@ end
 function write_scalar_prefix(
     io::IO,
     fmt::AbstractMathFormat,
-    z::ExactCoefficients.GaussianRational,
+    z::ExactScalars.GaussianRational,
     need_plus::Bool,
     has_num::Bool,
 )::Bool
@@ -1277,9 +1254,7 @@ function write_atom_power(
 end
 
 @inline function is_direct_poly_atom(v)::Bool
-    return SymbolicUtils.issym(v) ||
-           ExactCoefficients.is_radical_atom(v) ||
-           is_pi_poly_atom(v)
+    return SymbolicUtils.issym(v) || ExactScalars.is_radical_atom(v) || is_pi_poly_atom(v)
 end
 
 @inline poly_atom_at(vars::Vector, var_ids::Vector{UInt32}, k::Int) = vars[var_ids[k]]
@@ -1310,7 +1285,7 @@ function write_monomial_slice(
     for k in lo:hi
         v = poly_atom_at(atoms, var_ids, k)
         e = exps[k]
-        if ExactCoefficients.is_radical_atom(v)
+        if ExactScalars.is_radical_atom(v)
             if e == 1 // 2
                 has_sqrt_rad = true
                 has_num = true
@@ -1352,7 +1327,7 @@ function write_monomial_slice(
         for k in lo:hi
             v = poly_atom_at(atoms, var_ids, k)
             e = exps[k]
-            (ExactCoefficients.is_radical_atom(v) || e <= 0) && continue
+            (ExactScalars.is_radical_atom(v) || e <= 0) && continue
             first_num || write(io, mul_sep)
             first_num = false
             write_atom_power(io, fmt, emit_poly_atom(fmt, v), e)
@@ -1369,7 +1344,7 @@ function write_monomial_slice(
         for k in lo:hi
             v = poly_atom_at(atoms, var_ids, k)
             e = exps[k]
-            (ExactCoefficients.is_radical_atom(v) && e != 1 // 2 && e > 0) || continue
+            (ExactScalars.is_radical_atom(v) && e != 1 // 2 && e > 0) || continue
             first_num || write(io, mul_sep)
             first_num = false
             write_atom_power(io, fmt, string(v.val), e)
@@ -1386,7 +1361,7 @@ function write_monomial_slice(
             e >= 0 && continue
             first_den || write(io, mul_sep)
             first_den = false
-            base = if ExactCoefficients.is_radical_atom(v)
+            base = if ExactScalars.is_radical_atom(v)
                 string(v.val)
             else
                 emit_poly_atom(fmt, v)
@@ -1398,77 +1373,36 @@ function write_monomial_slice(
     return nothing
 end
 
-@static if hasfield(ExactCoefficients.Poly, :scalars)
-    function poly_is_direct_formattable(p::ExactCoefficients.Poly)::Bool
-        for v in p.vars
-            is_direct_poly_atom(v) || return false
-        end
-        return true
+function poly_is_direct_formattable(p::ExactScalars.Poly)::Bool
+    for v in p.vars
+        is_direct_poly_atom(v) || return false
     end
+    return true
+end
 
-    function write_poly_csr_terms(
-        io::IO,
-        fmt::AbstractMathFormat,
-        p::ExactCoefficients.Poly,
-        scalars::Vector{ExactCoefficients.GaussianRational{T}},
-    )::Nothing where {T}
-        nterms = length(scalars)
-        if nterms == 0
-            write(io, '0')
-            return nothing
-        end
-        for ti in 1:nterms
-            s = ExactCoefficients.unpack_scalar(scalars[ti])
-            lo = Int(p.offsets[ti])
-            hi = Int(p.offsets[ti + 1]) - 1
-            write_monomial_slice(io, fmt, s, p.vars, p.var_ids, p.exps, lo, hi, ti > 1)
-        end
+function write_poly_csr_terms(
+    io::IO,
+    fmt::AbstractMathFormat,
+    p::ExactScalars.Poly,
+    scalars::Vector{ExactScalars.GaussianRational{T}},
+)::Nothing where {T}
+    nterms = length(scalars)
+    if nterms == 0
+        write(io, '0')
         return nothing
     end
-
-    function write_poly_direct(
-        io::IO, fmt::AbstractMathFormat, p::ExactCoefficients.Poly
-    )::Nothing
-        write_poly_csr_terms(io, fmt, p, p.scalars)
-        return nothing
+    for ti in 1:nterms
+        s = ExactScalars.unpack_scalar(scalars[ti])
+        lo = Int(p.offsets[ti])
+        hi = Int(p.offsets[ti + 1]) - 1
+        write_monomial_slice(io, fmt, s, p.vars, p.var_ids, p.exps, lo, hi, ti > 1)
     end
-else
-    function poly_terms_direct_formattable(
-        terms::Vector{ExactCoefficients.Monomial{T}}
-    )::Bool where {T}
-        for m in terms
-            for v in m.syms
-                is_direct_poly_atom(v) || return false
-            end
-        end
-        return true
-    end
+    return nothing
+end
 
-    poly_is_direct_formattable(p::ExactCoefficients.Poly)::Bool =
-        poly_terms_direct_formattable(p.terms)
-
-    function write_poly_monomial_terms(
-        io::IO, fmt::AbstractMathFormat, terms::Vector{ExactCoefficients.Monomial{T}}
-    )::Nothing where {T}
-        nterms = length(terms)
-        if nterms == 0
-            write(io, '0')
-            return nothing
-        end
-        for ti in 1:nterms
-            m = terms[ti]
-            s = ExactCoefficients.unpack_scalar(m.slot)
-            write_monomial_slice(io, fmt, s, m.syms, (), m.exps, 1, length(m.syms), ti > 1)
-        end
-        return nothing
-    end
-
-    function write_poly_direct(
-        io::IO, fmt::AbstractMathFormat, p::ExactCoefficients.Poly
-    )::Nothing
-        write_poly_monomial_terms(io, fmt, p.terms)
-        return nothing
-    end
+function write_poly_direct(io::IO, fmt::AbstractMathFormat, p::ExactScalars.Poly)::Nothing
+    write_poly_csr_terms(io, fmt, p, p.scalars)
+    return nothing
 end
 
 function emit_coeff_fallback(fmt::AbstractMathFormat, c::Coeff)::String
@@ -1508,12 +1442,12 @@ function emit_coeff_fallback(fmt::AbstractMathFormat, c::Coeff)::String
 end
 
 function _emit_coeff(fmt::AbstractMathFormat, c::Coeff)::String
-    if ExactCoefficients.is_native(c)
+    if ExactScalars.is_native(c)
         io = IOBuffer()
-        write_scalar_standalone(io, fmt, ExactCoefficients.native_scalar(c), false)
+        write_scalar_standalone(io, fmt, ExactScalars.native_scalar(c), false)
         return String(take!(io))
-    elseif ExactCoefficients.is_poly(c)
-        p = c.tail::ExactCoefficients.Poly
+    elseif ExactScalars.is_poly(c)
+        p = c.tail::ExactScalars.Poly
         if poly_is_direct_formattable(p)
             io = IOBuffer()
             write_poly_direct(io, fmt, p)

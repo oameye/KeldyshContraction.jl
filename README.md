@@ -21,11 +21,11 @@ Write standard second-quantized Hamiltonians, Lindblad dissipators, nonlocal inf
 
 ## Installation
 
-The package is currently under active development (`v0.1.0-DEV`). Until `ExactCoefficients.jl` is registered in General, add both in a Julia environment:
+The package is currently under active development (`v0.1.0-DEV`). Until `ExactScalars.jl` is registered in General, add both in a Julia environment:
 
 ```julia
 import Pkg
-Pkg.add(url="https://github.com/qojulia/SecondQuantizedAlgebra.jl", rev="feat/lib-exact-coefficients", subdir="lib/ExactCoefficients")
+Pkg.add(url="https://github.com/qojulia/SecondQuantizedAlgebra.jl", rev="feat/lib-exact-coefficients", subdir="lib/ExactScalars")
 Pkg.add(url="https://github.com/oameye/KeldyshContraction.jl")
 ```
 

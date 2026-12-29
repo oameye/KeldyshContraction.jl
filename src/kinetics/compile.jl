@@ -91,7 +91,7 @@ end
 
 function CompiledCoeffTerm(scalar::ExactNum, param_powers::Vector{Tuple{Int,Int}})
     return CompiledCoeffTerm(
-        scalar, ExactCoefficients.evaluate(ComplexF64, scalar), param_powers
+        scalar, ExactScalars.evaluate(ComplexF64, scalar), param_powers
     )
 end
 
@@ -369,7 +369,7 @@ end
             end
         end
         for (_, c) in w.terms
-            for v in ExactCoefficients.variables(c)
+            for v in ExactScalars.variables(c)
                 s = Symbol(string(v))
                 if !haskey(param_index, s)
                     push!(param_syms, s)
@@ -459,12 +459,12 @@ end
             )
             scaled = c * ext_scale * edge_scale
             cterms = get!(kin_groups, fk.mom_monomial, CompiledCoeffTerm[])
-            for mono in ExactCoefficients.poly_terms(scaled)
-                vars = ExactCoefficients.variables(mono)
+            for mono in ExactScalars.terms(scaled)
+                vars = ExactScalars.variables(mono)
                 pp = Tuple{Int,Int}[]
                 prod_vars = one(ExactNum)
                 for v in vars
-                    e = last(ExactCoefficients.order_bounds(mono, v))
+                    e = last(ExactScalars.order_bounds(mono, v))
                     isone(denominator(e)) || throw(
                         ArgumentError(
                             "CompiledPlan requires integer parameter powers, got $e"
@@ -572,7 +572,7 @@ function _lookup_param(params::AbstractDict, sym::Symbol)
     haskey(params, sym) && return params[sym]
     for (k, v) in params
         if k isa Coeff
-            vs = ExactCoefficients.variables(k)
+            vs = ExactScalars.variables(k)
             if length(vs) == 1 && Symbol(string(only(vs))) === sym
                 return v
             end
@@ -3196,7 +3196,7 @@ function emit_code(
     for (ti, term) in enumerate(plan.terms)
         cparts = String[]
         for ct in term.coeff_terms
-            s = string(ExactCoefficients.evaluate(ComplexF64, ct.scalar))
+            s = string(ExactScalars.evaluate(ComplexF64, ct.scalar))
             factors = String["($s)"]
             for (pidx, pow) in ct.param_powers
                 pname = string(plan.param_vars[pidx])
@@ -3317,12 +3317,12 @@ function _extract_compiled_coeff_terms(
             )
         end
         scaled = c * scale
-        for mono in ExactCoefficients.poly_terms(scaled)
-            vars = ExactCoefficients.variables(mono)
+        for mono in ExactScalars.terms(scaled)
+            vars = ExactScalars.variables(mono)
             pp = Tuple{Int,Int}[]
             prod_vars = one(ExactNum)
             for v in vars
-                e = last(ExactCoefficients.order_bounds(mono, v))
+                e = last(ExactScalars.order_bounds(mono, v))
                 isone(denominator(e)) || throw(
                     ArgumentError(
                         "compile(::DiagramExpr, ::ContourGrid) requires integer parameter powers, got $e",
@@ -3375,7 +3375,7 @@ callable `Σ_fn(G; params=...) -> (; hf, corr)` ready for Kadanoff-Baym time-ste
     param_index = Dict{Symbol,Int}()
     for (_k, w) in Σ_pm.terms
         for (_fk, c) in w.terms
-            for v in ExactCoefficients.variables(c)
+            for v in ExactScalars.variables(c)
                 s = Symbol(string(v))
                 if !haskey(param_index, s)
                     push!(param_syms, s)

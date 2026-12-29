@@ -1,5 +1,5 @@
 # Unified exact weight ring (`FactorKey`, `WeightExpr`, 0 type parameters) powered by
-# `ExactCoefficients.Coeff`, plus universal `AbstractWeightedSum{K}` protocol shared by
+# `ExactScalars.ExactScalar`, plus universal `AbstractWeightedSum{K}` protocol shared by
 # `QExpr` and `DiagramExpr{Rep, Role}`.
 
 #########################
@@ -30,7 +30,7 @@ end
 Concrete commuting non-scalar monomial key inside a [`WeightExpr`](@ref): c-number
 background/probe fields, non-local/bilocal kernels, internal/Lorentz tensors, and routed
 momentum monomial. All scalar numbers, coupling parameters, dimensions, radicals, and
-Floquet unit phases (`expim`) live directly in the paired `ExactCoefficients.Coeff`.
+Floquet unit phases (`expim`) live directly in the paired `ExactScalars.ExactScalar`.
 """
 struct FactorKey
     cfields::Vector{CFieldAtom}
@@ -218,7 +218,7 @@ end
     WeightExpr
 
 Unified 0-parameter exact commuting weight ring shared by [`QExpr`](@ref) and `DiagramExpr`.
-Represents a canonical sorted sum of `FactorKey => ExactCoefficients.Coeff` pairs.
+Represents a canonical sorted sum of `FactorKey => ExactScalars.ExactScalar` pairs.
 """
 struct WeightExpr
     terms::Vector{Pair{FactorKey,Coeff}}
@@ -361,7 +361,7 @@ bar(w::WeightExpr) = conj(w)
 Base.adjoint(w::WeightExpr) = conj(w)
 
 #########################
-#  CAS Operations on WeightExpr (powered by ExactCoefficients)
+#  CAS Operations on WeightExpr (powered by ExactScalars)
 #########################
 
 function _to_coeff_pattern(m)::Coeff
@@ -397,7 +397,7 @@ function sector(w::WeightExpr, m; vars=nothing)::WeightExpr
     pat = _to_coeff_pattern(m)
     kept = Pair{FactorKey,Coeff}[]
     for (fk, c) in w.terms
-        sc = ExactCoefficients.sector(c, pat; vars)
+        sc = ExactScalars.coeff(c, pat; vars) * pat
         iszero(sc) || push!(kept, fk => sc)
     end
     return WeightExpr(kept)
@@ -412,7 +412,7 @@ function coeff(w::WeightExpr, m; vars=nothing)::WeightExpr
     pat = _to_coeff_pattern(m)
     kept = Pair{FactorKey,Coeff}[]
     for (fk, c) in w.terms
-        cc = ExactCoefficients.coeff(c, pat; vars)
+        cc = ExactScalars.coeff(c, pat; vars)
         iszero(cc) || push!(kept, fk => cc)
     end
     return WeightExpr(kept)
@@ -426,7 +426,7 @@ end
 function series(w::WeightExpr, p, max_order::Integer)::WeightExpr
     kept = Pair{FactorKey,Coeff}[]
     for (fk, c) in w.terms
-        tc = ExactCoefficients.truncate_order(c, p; max=max_order)
+        tc = ExactScalars.truncate_order(c, p; max=max_order)
         iszero(tc) || push!(kept, fk => tc)
     end
     return WeightExpr(kept)
@@ -435,7 +435,7 @@ end
 function series(w::WeightExpr, p, orders::UnitRange{<:Integer})::WeightExpr
     kept = Pair{FactorKey,Coeff}[]
     for (fk, c) in w.terms
-        tc = ExactCoefficients.truncate_order(c, p; min=first(orders), max=last(orders))
+        tc = ExactScalars.truncate_order(c, p; min=first(orders), max=last(orders))
         iszero(tc) || push!(kept, fk => tc)
     end
     return WeightExpr(kept)
@@ -673,7 +673,7 @@ function Base.show(io::IO, w::WeightExpr)
             if !isone(c)
                 if c == -one(Coeff)
                     write(io, "-")
-                elseif length(ExactCoefficients.poly_terms(c)) > 1
+                elseif length(ExactScalars.terms(c)) > 1
                     write(io, "(")
                     show(io, c)
                     write(io, ")*")

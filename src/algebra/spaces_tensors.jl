@@ -35,7 +35,7 @@ abstract type AbstractIndexSpace end
 
 Concrete index space with exact symbolic dimension, metric kind, and default variance.
 
-Stores exact `ExactCoefficients.Coeff` dimension, quadratic Casimir `C_R`, Dynkin index
+Stores exact `ExactScalars.ExactScalar` dimension, quadratic Casimir `C_R`, Dynkin index
 `T_R`, dual representation name, and default [`IndexVariance`](@ref).
 """
 struct IndexSpace <: AbstractIndexSpace
@@ -1013,7 +1013,7 @@ end
 """
     TensorExpr
 
-Exact linear combination of products of [`TensorAtom`](@ref)s with `ExactCoefficients.Coeff`
+Exact linear combination of products of [`TensorAtom`](@ref)s with `ExactScalars.ExactScalar`
 coefficients.
 """
 struct TensorExpr

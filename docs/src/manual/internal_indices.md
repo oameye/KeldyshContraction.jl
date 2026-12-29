@@ -11,7 +11,7 @@ convention.
 
 ## Symbolic dimensions, index spaces, and tensors
 
-Declare symbolic dimension variables with [`@dims`](@ref) (exact `ExactCoefficients.Coeff` Laurent
+Declare symbolic dimension variables with [`@dims`](@ref) (exact `ExactScalars.ExactScalar` Laurent
 expressions supporting rational powers such as `sqrt(N)`), choose or define an
 [`AbstractIndexSpace`](@ref) ([`Orthogonal`](@ref), [`FundamentalSpace`](@ref),
 [`AdjointSpace`](@ref), [`LorentzSpace`](@ref), [`SpinorSpace`](@ref)), and bind index

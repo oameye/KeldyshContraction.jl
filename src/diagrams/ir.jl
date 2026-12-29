@@ -4,7 +4,7 @@
 # vertex, and Bethe-Salpeter containers into ONE concrete parametric type:
 #   `DiagramExpr{Rep<:AbstractDiagramRep, Role<:AbstractDiagramRole} <: AbstractWeightedSum{DiagramKey{Rep}}`
 # with zero statistics/regularization type parameters and exact `WeightExpr` weights backed
-# by `ExactCoefficients.Coeff`.
+# by `ExactScalars.ExactScalar`.
 
 #########################
 #  LineRole & CausalDirection

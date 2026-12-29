@@ -9,7 +9,7 @@
 #########################
 
 function _eval_coeff(::Type{T}, c::ExactNum)::T where {T<:Number}
-    return ExactCoefficients.evaluate(T, c)
+    return ExactScalars.evaluate(T, c)
 end
 
 #########################
@@ -159,8 +159,8 @@ function _split_coeff_for_lowering(
     c::Coeff, cfields::Vector{CFieldAtom}, dim_vars::Set{Symbol}
 )::Vector{Tuple{Coeff,ParameterMonomial,Coeff}}
     out = Tuple{Coeff,ParameterMonomial,Coeff}[]
-    for term in ExactCoefficients.poly_terms(c)
-        vars = ExactCoefficients.variables(term)
+    for term in ExactScalars.terms(c)
+        vars = ExactScalars.variables(term)
         powers = ParameterPower[]
         for cf in cfields
             sym = if cf.orientation === Orientation.Barred
@@ -174,7 +174,7 @@ function _split_coeff_for_lowering(
         dim_factor = one(Coeff)
         for v in vars
             s = Symbol(string(v))
-            e = last(ExactCoefficients.order_bounds(term, v))
+            e = last(ExactScalars.order_bounds(term, v))
             cv = Coeff(v)
             if !(s in dim_vars) && isone(denominator(e)) && e > 0
                 push!(powers, ParameterPower(s, Int(numerator(e))))

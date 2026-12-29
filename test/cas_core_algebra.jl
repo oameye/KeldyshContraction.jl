@@ -2,7 +2,7 @@ using Test
 using KeldyshContraction
 import KeldyshContraction as KC
 using KeldyshContraction:
-    Coeff,
+    ExactScalar,
     Orthogonal,
     FundamentalSpace,
     AdjointSpace,
@@ -142,18 +142,20 @@ KC.block_components(::TestOTOCContour{K}) where {K} = ntuple(i -> Symbol(:fold_,
         @test KC.scalar_value(BigFloat, KC.SQRT2) ≈ sqrt(BigFloat(2))
         @test KC.scalar_value(ComplexF64, KC.INV_SQRT2 * im) ≈ im / sqrt(2.0)
 
-        # ExactCoefficients.Coeff powers DimPoly, radicals (√2, √3, √6), phases expim(Ω*t), & d => 4 - 2ε
+        # ExactScalars.ExactScalar powers DimPoly, radicals (√2, √3, √6), phases expim(Ω*t), & d => 4 - 2ε
         s2n = sqrt(2 * N)
         @test s2n * s2n == 2 * N
-        @test isequal(sqrt(KC.Coeff(2)) * sqrt(KC.Coeff(3)), sqrt(KC.Coeff(6)))
+        @test isequal(
+            sqrt(KC.ExactScalar(2)) * sqrt(KC.ExactScalar(3)), sqrt(KC.ExactScalar(6))
+        )
 
         # Exact unit phases for Floquet drives
         @params Ω t
         @qfields ϕ::Boson
-        drive = KC.ExactCoefficients.expim(Ω * t) * bar(ϕ) * ϕ
-        @test isequal(KC.ExactCoefficients.expim(-Ω * t) * drive, KC.qexpr(bar(ϕ) * ϕ))
+        drive = KC.ExactScalars.expim(Ω * t) * bar(ϕ) * ϕ
+        @test isequal(KC.ExactScalars.expim(-Ω * t) * drive, KC.qexpr(bar(ϕ) * ϕ))
 
-        # DimPoly substitution d => 4 - 2*ε stays natively in ExactCoefficients.Coeff!
+        # DimPoly substitution d => 4 - 2*ε stays natively in ExactScalars.ExactScalar!
         w = KC.WeightExpr(substitute(d^2 - d, d => 4 - 2 * ε))
         @test w isa KC.WeightExpr
         @test w == KC.WeightExpr(12) - 14 * ε + 4 * ε^2
@@ -522,8 +524,8 @@ KC.block_components(::TestOTOCContour{K}) where {K} = ntuple(i -> Symbol(:fold_,
             K_blk1
             K_blk2(retarded=true)
         end
-        @test d_blk isa Coeff && N_blk isa Coeff
-        @test p_blk1 isa Coeff && p_blk2 isa Coeff
+        @test d_blk isa ExactScalar && N_blk isa ExactScalar
+        @test p_blk1 isa ExactScalar && p_blk2 isa ExactScalar
         @test x_blk isa KC.CoordExpr && y_blk isa KC.CoordExpr
         @test Φ_blk1 isa KC.CFieldFamily && Φ_blk2 isa KC.CFieldFamily
         @test i_blk isa KC.SymIndex && j_blk isa KC.SymIndex

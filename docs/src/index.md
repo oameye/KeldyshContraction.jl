@@ -38,7 +38,7 @@ features:
     details: Contract arbitrary symbolic dimensions, O(N), SU(N), Lorentz, spinor, Pauli, and user-defined tensors, and evaluate two- and three-branch Gregory-Langreth convolutions.
   - icon: ✓
     title: Exact, type-stable Julia workflow
-    details: Keep exact rational and symbolic ExactCoefficients end to end, with LaTeX, Typst, TikZ, DOT, and SVG rendering built in.
+    details: Keep exact rational and symbolic ExactScalars end to end, with LaTeX, Typst, TikZ, DOT, and SVG rendering built in.
 ---
 ```
 
@@ -59,11 +59,11 @@ I_{\mathrm{coll}} = i\Sigma^K - F_k\, i\left(\Sigma^R - \Sigma^A\right).
 
 ## Get started
 
-Install the development version in Julia's package manager (until `ExactCoefficients.jl` is
+Install the development version in Julia's package manager (until `ExactScalars.jl` is
 registered in General, add it first from its feature branch):
 
 ```julia-repl
-pkg> add https://github.com/qojulia/SecondQuantizedAlgebra.jl#feat/lib-exact-coefficients:lib/ExactCoefficients
+pkg> add https://github.com/qojulia/SecondQuantizedAlgebra.jl#feat/lib-exact-coefficients:lib/ExactScalars
 pkg> add https://github.com/oameye/KeldyshContraction.jl
 ```
 
