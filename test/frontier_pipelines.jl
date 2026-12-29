@@ -226,11 +226,13 @@ import KeldyshContraction as KC
         @qfields φ::MSRField
         drift = -(r * φ[Classical] + u * φ[Classical]^3)
         S_ito = msr_action(drift, D_n; field=φ, response=φ, regularization=:ito)
-        S_strat = msr_action(drift, D_n; field=φ, response=φ, regularization=:stratonovich)
+        S_stratonovich = msr_action(
+            drift, D_n; field=φ, response=φ, regularization=:stratonovich
+        )
         @test !iszero(S_ito)
         @test KC.is_keldysh_real(S_ito)
-        @test S_strat != S_ito
-        @test KC.is_keldysh_real(S_strat)
+        @test S_stratonovich != S_ito
+        @test KC.is_keldysh_real(S_stratonovich)
 
         # 5b. Composable moyal_star_jet: exact jet derivatives + associativity where O(ħ^2)=0
         A_fn(X, p) = X^2 + 0.5 * X * p + 0.3 * p^2
