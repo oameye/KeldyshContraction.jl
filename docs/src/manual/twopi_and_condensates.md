@@ -62,5 +62,7 @@ eom = one_point_eom(S_shifted, φ)
 
 ```@docs
 shift
+OnePointEOM
 one_point_eom
+contract_vacuum
 ```

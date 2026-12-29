@@ -97,6 +97,8 @@ du0 = rhs!(u0)
 ```@docs
 collective_mode_poles
 MomentumGrid
+radial_momentum_grid
+NonlocalCollisionKernel
 compile
 emit_code
 ```

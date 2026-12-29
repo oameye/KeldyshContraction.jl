@@ -59,5 +59,10 @@ abs(lhs) < 1e-14
 ```@docs
 WignerJet
 moyal_star
+moyal_star_jet
 kadanoff_baym_lhs
+WignerGradientExpansion
+wigner_gradient_expand
+FDTAnsatz
+fdt_ansatz
 ```

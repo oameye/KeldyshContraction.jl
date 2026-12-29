@@ -47,4 +47,5 @@ AbstractSpectralModel
 Quasiparticle
 Lorentzian
 FiniteWidthFrequencyCollision
+MultiSectorFiniteWidthCollision
 ```
