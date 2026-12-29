@@ -12,10 +12,15 @@
     LarkinOvchinnikov = 2
 end
 
-# Role of a two-point Keldysh object when assembling its 2x2 matrix.
-abstract type AbstractTwoPointRole end
+# Role of a diagram expression (two-point roles subtype AbstractTwoPointRole <: AbstractDiagramRole).
+abstract type AbstractDiagramRole end
+abstract type AbstractTwoPointRole <: AbstractDiagramRole end
 struct PropagatorRole <: AbstractTwoPointRole end
 struct SelfEnergyRole <: AbstractTwoPointRole end
+struct CorrelatorRole <: AbstractDiagramRole end
+struct EffectiveActionRole <: AbstractDiagramRole end
+struct VertexRole <: AbstractDiagramRole end
+struct BetheSalpeterRole <: AbstractDiagramRole end
 
 # Physical Keldysh component tag used for 2PI cutting and physical projection.
 @enumx PhysicalComponent::UInt8 begin
