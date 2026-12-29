@@ -9,36 +9,43 @@
 _validate_block_shapes(r, a, l, g, m, rm, lm) = nothing
 
 function _validate_block_shapes(
-    r::AbstractMatrix,
-    a::AbstractMatrix,
-    l::AbstractMatrix,
-    g::AbstractMatrix,
-    m::AbstractMatrix,
-    rm::AbstractMatrix,
-    lm::AbstractMatrix,
-)
+    r::AbstractArray{<:Any,N},
+    a::AbstractArray{<:Any,N},
+    l::AbstractArray{<:Any,N},
+    g::AbstractArray{<:Any,N},
+    m::AbstractArray{<:Any,N},
+    rm::AbstractArray{<:Any,N},
+    lm::AbstractArray{<:Any,N},
+) where {N}
+    N >= 2 || return nothing
     sr = size(r)
     if size(a) != sr || size(l) != sr || size(g) != sr
         throw(
             DimensionMismatch(
-                "real-time components must have identical matrix sizes; got retarded=$sr, advanced=$(size(a)), lesser=$(size(l)), greater=$(size(g))",
+                "real-time components must have identical array sizes; got retarded=$sr, advanced=$(size(a)), lesser=$(size(l)), greater=$(size(g))",
             ),
         )
     end
     sm = size(m)
-    expected_rm = (sr[1], sm[2])
+    prefix = sr[1:(N - 2)]
+    sm[1:(N - 2)] == prefix || throw(
+        DimensionMismatch(
+            "matsubara leading dimensions $(sm[1:(N - 2)]) do not match real-time leading dimensions $prefix",
+        ),
+    )
+    expected_rm = (prefix..., sr[N - 1], sm[N])
     if size(rm) != expected_rm
         throw(
             DimensionMismatch(
-                "right_mixing matrix size $(size(rm)) does not match expected size $expected_rm from retarded ($sr) and matsubara ($sm)",
+                "right_mixing array size $(size(rm)) does not match expected size $expected_rm from retarded ($sr) and matsubara ($sm)",
             ),
         )
     end
-    expected_lm = (sm[1], sr[2])
+    expected_lm = (prefix..., sm[N - 1], sr[N])
     if size(lm) != expected_lm
         throw(
             DimensionMismatch(
-                "left_mixing matrix size $(size(lm)) does not match expected size $expected_lm from matsubara ($sm) and retarded ($sr)",
+                "left_mixing array size $(size(lm)) does not match expected size $expected_lm from matsubara ($sm) and retarded ($sr)",
             ),
         )
     end
@@ -48,14 +55,22 @@ end
 _default_right_mixing(retarded, matsubara) = zero(retarded)
 _default_left_mixing(retarded, matsubara) = zero(retarded)
 
-function _default_right_mixing(retarded::AbstractMatrix, matsubara::AbstractMatrix)
-    out = similar(retarded, size(retarded, 1), size(matsubara, 2))
+function _default_right_mixing(
+    retarded::AbstractArray{<:Any,N}, matsubara::AbstractArray{<:Any,N}
+) where {N}
+    N >= 2 || return zero(retarded)
+    sr, sm = size(retarded), size(matsubara)
+    out = similar(retarded, sr[1:(N - 2)]..., sr[N - 1], sm[N])
     fill!(out, zero(eltype(retarded)))
     return out
 end
 
-function _default_left_mixing(retarded::AbstractMatrix, matsubara::AbstractMatrix)
-    out = similar(retarded, size(matsubara, 1), size(retarded, 2))
+function _default_left_mixing(
+    retarded::AbstractArray{<:Any,N}, matsubara::AbstractArray{<:Any,N}
+) where {N}
+    N >= 2 || return zero(retarded)
+    sr, sm = size(retarded), size(matsubara)
+    out = similar(retarded, sr[1:(N - 2)]..., sm[N - 1], sr[N])
     fill!(out, zero(eltype(retarded)))
     return out
 end
@@ -706,6 +721,9 @@ function component(
     (b1.kind === BranchKind.Contour && b2.kind === BranchKind.Contour) || throw(
         ArgumentError("OTOCContour indexing requires Contour BranchId, got ($b1, $b2)")
     )
+    nf = G.contour.n_folds
+    (1 <= Int(b1.fold) <= nf && 1 <= Int(b2.fold) <= nf) ||
+        throw(BoundsError(G.contour, (Int(b1.fold), Int(b2.fold))))
     if b1.fold == b2.fold
         r = component(G, :retarded)
         a = component(G, :advanced)
@@ -817,11 +835,17 @@ function restrict_contour(
     )
 end
 
+@inline _default_contour_mul(x, y) = x * y
+@inline _default_contour_mul(x::AbstractArray{<:Any,3}, y::AbstractArray{<:Any,3}) =
+    _contour_block_mul(x, y, true)
+@inline _default_contour_mul(x::AbstractArray{<:Any,4}, y::AbstractArray{<:Any,4}) =
+    _contour_block_mul(x, y, true)
+
 function langreth_product(
     A::ContourBlock{KeldyshContour,S,<:KeldyshStorage},
     B::ContourBlock{KeldyshContour,S,<:KeldyshStorage};
-    real_mul::F1=*,
-    matsubara_mul::F2=*,
+    real_mul::F1=_default_contour_mul,
+    matsubara_mul::F2=_default_contour_mul,
     mixing_prefactor=-im,
 ) where {S<:Statistics,F1,F2}
     sa, sb = A.storage, B.storage
@@ -837,8 +861,8 @@ end
 function langreth_product(
     A::ContourBlock{KonstantinovPerelContour{B1},S,<:KPStorage},
     B::ContourBlock{KonstantinovPerelContour{B2},S,<:KPStorage};
-    real_mul::F1=*,
-    matsubara_mul::F2=*,
+    real_mul::F1=_default_contour_mul,
+    matsubara_mul::F2=_default_contour_mul,
     mixing_prefactor=-im,
 ) where {B1<:Real,B2<:Real,S<:Statistics,F1,F2}
     c = _promote_same_contour(A.contour, B.contour)
@@ -867,10 +891,13 @@ function langreth_product(
     )
 end
 
-function _infer_contour_dtau(c::KonstantinovPerelContour, m::AbstractMatrix)
-    nτ = size(m, 1)
+function _infer_contour_dtau(
+    c::KonstantinovPerelContour, m::AbstractArray{<:Any,N}
+) where {N}
+    N >= 2 || return c.β
+    nτ = size(m, N - 1)
     nτ >= 2 ||
-        throw(ArgumentError("KonstantinovPerelContour matsubara matrix requires nτ >= 2"))
+        throw(ArgumentError("KonstantinovPerelContour matsubara array requires nτ >= 2"))
     return c.β / (nτ - 1)
 end
 _infer_contour_dtau(c::KonstantinovPerelContour, _m) = c.β
@@ -1113,29 +1140,58 @@ function k_convolution(
     return out
 end
 
+@inline _transpose_time(x::AbstractVector) = x
+@inline _transpose_time(x::AbstractArray{<:Any,3}) = permutedims(x, (1, 3, 2))
+
 function k_convolution(
-    A::ContourBlock{KeldyshContour,S,<:KeldyshStorage},
-    B::ContourBlock{KeldyshContour,S,<:KeldyshStorage};
+    A::ContourBlock{KeldyshContour,S1,KeldyshStorage{T1}},
+    B::ContourBlock{KeldyshContour,S2,KeldyshStorage{T2}};
     mode::Symbol=:self_energy,
     normalize::Bool=true,
-) where {S<:Statistics}
+) where {S1<:Statistics,S2<:Statistics,T1<:AbstractArray,T2<:AbstractArray}
     sa, sb = A.storage, B.storage
-    # Real-time lattice Keldysh bubble / self-energy component convolution:
-    # For mode=:self_energy (e.g. sunset / GW Σ^>(k) = G^>(q)*D^>(k-q)):
-    #   G^< * D^< -> less, G^> * D^> -> greater, R = θ(t1-t2)(> - <) = R*< + >*R + R*R ...
-    # On equal-time-pair (t1, t2) lattice arrays, perform componentwise periodic k-convolution
-    # for lesser/greater and exact Keldysh retarded/advanced projections:
-    c_l = k_convolution(sa.lesser, sb.lesser; mode=mode, normalize=normalize)
-    c_g = k_convolution(sa.greater, sb.greater; mode=mode, normalize=normalize)
-    c_r =
-        k_convolution(sa.retarded, sb.greater; mode=mode, normalize=normalize) +
-        k_convolution(sa.lesser, sb.retarded; mode=mode, normalize=normalize)
-    c_a =
-        k_convolution(sa.advanced, sb.lesser; mode=mode, normalize=normalize) +
-        k_convolution(sa.greater, sb.advanced; mode=mode, normalize=normalize)
-    return ContourBlock(
-        KeldyshContour(), S; retarded=c_r, advanced=c_a, lesser=c_l, greater=c_g
-    )
+    if mode === :self_energy
+        # Sunset / GW self-energy: C(k; t1, t2) = (1/N_k) Σ_q A(q; t1, t2) B(k - q; t1, t2)
+        c_l = k_convolution(sa.lesser, sb.lesser; mode=:self_energy, normalize=normalize)
+        c_g = k_convolution(sa.greater, sb.greater; mode=:self_energy, normalize=normalize)
+        c_r =
+            k_convolution(sa.retarded, sb.greater; mode=:self_energy, normalize=normalize) +
+            k_convolution(sa.lesser, sb.retarded; mode=:self_energy, normalize=normalize)
+        c_a =
+            k_convolution(sa.advanced, sb.lesser; mode=:self_energy, normalize=normalize) +
+            k_convolution(sa.greater, sb.advanced; mode=:self_energy, normalize=normalize)
+        return ContourBlock(
+            KeldyshContour(), S1; retarded=c_r, advanced=c_a, lesser=c_l, greater=c_g
+        )
+    elseif mode === :bubble
+        # Particle-hole polarization bubble:
+        # Π(q; t1, t2) = (1/N_k) Σ_k A(k + q; t1, t2) B(k; t2, t1)
+        # Exact Langreth bubble rules (transposing time arguments on B):
+        #   Π^< = A^< * (B^>)^T,  Π^> = A^> * (B^<)^T,
+        #   Π^R = A^R * (B^<)^T + A^< * (B^A)^T,
+        #   Π^A = A^A * (B^<)^T + A^< * (B^R)^T.
+        bl_T = _transpose_time(sb.lesser)
+        bg_T = _transpose_time(sb.greater)
+        br_T = _transpose_time(sb.retarded)
+        ba_T = _transpose_time(sb.advanced)
+        c_l = k_convolution(sa.lesser, bg_T; mode=:bubble, normalize=normalize)
+        c_g = k_convolution(sa.greater, bl_T; mode=:bubble, normalize=normalize)
+        c_r =
+            k_convolution(sa.retarded, bl_T; mode=:bubble, normalize=normalize) +
+            k_convolution(sa.lesser, ba_T; mode=:bubble, normalize=normalize)
+        c_a =
+            k_convolution(sa.advanced, bl_T; mode=:bubble, normalize=normalize) +
+            k_convolution(sa.lesser, br_T; mode=:bubble, normalize=normalize)
+        return ContourBlock(
+            KeldyshContour(), Boson; retarded=c_r, advanced=c_a, lesser=c_l, greater=c_g
+        )
+    else
+        throw(
+            ArgumentError(
+                "unknown k_convolution mode :$mode; expected :self_energy or :bubble"
+            ),
+        )
+    end
 end
 
 function Base.show(io::IO, G::ContourBlock{C,S}) where {C,S}

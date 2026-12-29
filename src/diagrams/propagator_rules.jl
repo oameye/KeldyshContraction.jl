@@ -262,7 +262,11 @@ function _classify_keldysh_component(
                     s1 == Int8(2) && s2 == Int8(2)
                 end
             else
-                s1 == Int8(1) && s2 == Int8(2)
+                if f1.orientation === Orientation.Unbarred
+                    (s1 == Int8(1) && s2 == Int8(2))
+                else
+                    (s1 == Int8(2) && s2 == Int8(1))
+                end
             end
             if is_cl_cl
                 lbl = Symbol(:W_f, Int(b1.fold), :_f, Int(b2.fold))

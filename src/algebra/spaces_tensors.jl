@@ -1758,11 +1758,13 @@ function apply_tensor_rule!(
     end
     isempty(gamma_pos) && return false
 
-    # 1. Single-gamma trace: γ^μ_{αα} = 0
+    # 1. Single-gamma trace: γ^μ_{αα} = 0 (strictly when α is contracted only inside this γ)
     for idx_pos in gamma_pos
         g = atoms[idx_pos]
         r, col = g.indices[2], g.indices[3]
-        if same_index_label(r, col) && _is_contracted_label(r, contracted)
+        if same_index_label(r, col) &&
+            _is_contracted_label(r, contracted) &&
+            _sym_index_count(r, atoms) == 2
             return true
         end
     end
@@ -1828,6 +1830,69 @@ function apply_tensor_rule!(
                     push!(rem, to_tensor_atom(DiracGamma(nu, a_row, c_col)))
                     push!(worklist, (rem, c * coeff))
                     return true
+                end
+            end
+        end
+    end
+
+    # 3b. Two-intervening Lorentz contraction:
+    #     γ^μ_{αβ} γ^ν_{βγ} γ^ρ_{γδ} γ_{μ,δε} = 4 η^{νρ} δ_{αε} + (d - 4) γ^ν_{αγ} γ^ρ_{γε}
+    if length(gamma_pos) >= 4
+        for ia in gamma_pos
+            ga = atoms[ia]
+            mu1, a_row, a_col = ga.indices[1], ga.indices[2], ga.indices[3]
+            _is_contracted_label(mu1, contracted) || continue
+            _sym_index_count(mu1, atoms) == 2 || continue
+            (
+                _is_contracted_label(a_col, contracted) &&
+                _sym_index_count(a_col, atoms) == 2
+            ) || continue
+            for ib in gamma_pos
+                ib == ia && continue
+                gb = atoms[ib]
+                nu, b_row, b_col = gb.indices[1], gb.indices[2], gb.indices[3]
+                same_index_label(a_col, b_row) || continue
+                (
+                    _is_contracted_label(b_col, contracted) &&
+                    _sym_index_count(b_col, atoms) == 2
+                ) || continue
+                for ic in gamma_pos
+                    (ic == ia || ic == ib) && continue
+                    gc = atoms[ic]
+                    rho, c_row, c_col = gc.indices[1], gc.indices[2], gc.indices[3]
+                    same_index_label(b_col, c_row) || continue
+                    (
+                        _is_contracted_label(c_col, contracted) &&
+                        _sym_index_count(c_col, atoms) == 2
+                    ) || continue
+                    for id in gamma_pos
+                        (id == ia || id == ib || id == ic) && continue
+                        gd = atoms[id]
+                        mu2, d_row, d_col = gd.indices[1], gd.indices[2], gd.indices[3]
+                        same_index_label(c_col, d_row) || continue
+                        (same_index_label(mu1, mu2) && can_contract(mu1, mu2)) || continue
+                        d_dim = space_dim(mu1.space)
+                        base_rem = TensorAtom[]
+                        sizehint!(base_rem, length(atoms) - 2)
+                        for k in eachindex(atoms)
+                            (k == ia || k == ib || k == ic || k == id) && continue
+                            push!(base_rem, atoms[k])
+                        end
+                        # Term 1: 4 η^{νρ} δ_{αε}
+                        rem1 = copy(base_rem)
+                        push!(rem1, to_tensor_atom(Metric(nu, rho)))
+                        push!(rem1, to_tensor_atom(Delta(a_row, d_col)))
+                        push!(worklist, (rem1, c * DimPoly(4)))
+                        # Term 2: (d - 4) γ^ν_{αγ} γ^ρ_{γε}
+                        c2 = c * (d_dim - DimPoly(4))
+                        if !iszero(c2)
+                            rem2 = copy(base_rem)
+                            push!(rem2, to_tensor_atom(DiracGamma(nu, a_row, b_col)))
+                            push!(rem2, to_tensor_atom(DiracGamma(rho, b_col, d_col)))
+                            push!(worklist, (rem2, c2))
+                        end
+                        return true
+                    end
                 end
             end
         end

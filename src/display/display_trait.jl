@@ -823,15 +823,25 @@ end
 
 function _emit_tensor_atom(fmt::AbstractMathFormat, t::TensorAtom)::String
     if t.species === :DiracGamma && length(t.indices) == 3
-        mu = _emit_symbol(fmt, t.indices[1].name)
+        mu_idx = t.indices[1]
+        mu = _emit_symbol(fmt, mu_idx.name)
         a = _emit_symbol(fmt, t.indices[2].name)
         b = _emit_symbol(fmt, t.indices[3].name)
+        is_up = mu_idx.variance === IndexVariance.Upper
         if fmt isa PlainMath
-            return string("γ(", mu, ",", a, ",", b, ")")
+            return string("γ", is_up ? "^" : "_", mu, "(", a, ",", b, ")")
         elseif fmt isa LatexMath
-            return string("\\gamma^{", mu, "}_{", a, " ", b, "}")
+            return if is_up
+                string("\\gamma^{", mu, "}_{", a, " ", b, "}")
+            else
+                string("\\gamma_{", mu, ";", a, " ", b, "}")
+            end
         else
-            return string("gamma^(", mu, ")_(", a, " ", b, ")")
+            return if is_up
+                string("gamma^(", mu, ")_(", a, " ", b, ")")
+            else
+                string("gamma_(", mu, "; ", a, " ", b, ")")
+            end
         end
     end
     idxs = join(
@@ -843,6 +853,18 @@ function _emit_tensor_atom(fmt::AbstractMathFormat, t::TensorAtom)::String
         fmt isa PlainMath ? "η" : (fmt isa LatexMath ? "\\eta" : "eta")
     else
         _emit_symbol(fmt, t.species)
+    end
+    if t.species === :Metric &&
+        length(t.indices) == 2 &&
+        t.indices[1].variance === IndexVariance.Upper &&
+        t.indices[2].variance === IndexVariance.Upper
+        if fmt isa PlainMath
+            return string(sp, "^(", idxs, ")")
+        elseif fmt isa LatexMath
+            return string(sp, "^{", idxs, "}")
+        else
+            return string(sp, "^(", idxs, ")")
+        end
     end
     if fmt isa PlainMath
         return isempty(idxs) ? sp : string(sp, "(", idxs, ")")
@@ -2911,8 +2933,12 @@ function export_cetz(
             )
             ex = round(ex_raw; digits=2)
             ey = round(ey_raw; digits=2)
+            ldx, ldy = ex_raw - vx, ey_raw - vy
+            llen = hypot(ldx, ldy)
+            lx_ext = round(ex_raw + (llen > 1e-9 ? 0.25 * ldx / llen : 0.0); digits=2)
+            ly_ext = round(ey_raw + (llen > 1e-9 ? 0.25 * ldy / llen : 0.0); digits=2)
             println(io, "  line(($ex, $ey), \"v$(t.index)_$s\", stroke: 0.9pt)")
-            println(io, "  content(($ex, $ey), padding: 0.15, [\$$lmath\$])")
+            println(io, "  content(($lx_ext, $ly_ext), [\$$lmath\$])")
         end
         pair_totals = Dict{Tuple{Int,Int},Int}()
         for e in t.edges
@@ -2958,10 +2984,12 @@ function export_cetz(
                 dx, dy = vx - ux, vy - uy
                 elen = hypot(dx, dy)
                 nx, ny = elen > 1e-9 ? (-dy / elen, dx / elen) : (0.0, 1.0)
+                directed = !(e.role === LineRole.Kernel || e.role === LineRole.Disorder)
+                mark_opt = directed ? ", mark: (pos: 0.55, end: \">\")" : ""
                 if abs(phys_dir) < 1e-6
                     println(
                         io,
-                        "  line(\"v$(t.index)_$(e.src_site)\", \"v$(t.index)_$(e.dst_site)\", mark: (end: \">\"), stroke: $stroke)",
+                        "  line(\"v$(t.index)_$(e.src_site)\", \"v$(t.index)_$(e.dst_site)\"$(mark_opt), stroke: $stroke)",
                     )
                     lx = round(mx + 0.22 * nx; digits=2)
                     ly = round(my + 0.22 * ny; digits=2)
@@ -2972,7 +3000,7 @@ function export_cetz(
                     cy = round(my + bulge * ny; digits=2)
                     println(
                         io,
-                        "  bezier(\"v$(t.index)_$(e.src_site)\", \"v$(t.index)_$(e.dst_site)\", ($cx, $cy), mark: (end: \">\"), stroke: $stroke)",
+                        "  bezier(\"v$(t.index)_$(e.src_site)\", \"v$(t.index)_$(e.dst_site)\", ($cx, $cy)$(mark_opt), stroke: $stroke)",
                     )
                     lx = round(mx + (0.65 * bulge + sign(phys_dir) * 0.24) * nx; digits=2)
                     ly = round(my + (0.65 * bulge + sign(phys_dir) * 0.24) * ny; digits=2)
@@ -3719,10 +3747,16 @@ function typst_string(x)::String
     )
 end
 
+struct CurriedRenderer{KW<:NamedTuple}
+    format::Symbol
+    kwargs::KW
+end
+(r::CurriedRenderer)(x) = render(x, r.format; r.kwargs...)
+
 """
     render(x, format::Symbol=:plain; kwargs...) -> Rendered{format}
     render(io::IO, x, format::Symbol=:plain; kwargs...) -> Nothing
-    render(format::Symbol; kwargs...) -> Renderer
+    render(format::Symbol; kwargs...) -> CurriedRenderer
 
 Render any Keldysh CAS object to `:plain`, `:latex`, `:typst`, `:cetz`, `:svg`, `:tikz`,
 or `:dot`. Calling `render(:latex)` (single `Symbol` argument) returns a curried `|>`
@@ -3730,12 +3764,6 @@ combinator `x -> render(x, :latex; kwargs...)`.
 
 Returns a `Rendered` `AbstractString` wrapper with native rich `MIME` display in notebooks.
 """
-struct CurriedRenderer{KW<:NamedTuple}
-    format::Symbol
-    kwargs::KW
-end
-(r::CurriedRenderer)(x) = render(x, r.format; r.kwargs...)
-
 function render(format::Symbol; kwargs...)
     return CurriedRenderer(format, NamedTuple(kwargs))
 end

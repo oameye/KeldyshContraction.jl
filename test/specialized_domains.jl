@@ -25,10 +25,20 @@ const KC = KeldyshContraction
         open_gg = DiracGamma(up(μ), α, β) * DiracGamma(down(μ), β, γ)
         @test contract_dirac_traces(open_gg) == d * Delta(α, γ)
 
-        # 1d. γ^μ γ^ν γ_μ = (2 - d) γ^ν in d dimensions
+        # 1d. γ^μ γ^ν γ_μ = (2 - d) γ^ν and γ^μ γ^ν γ^ρ γ_μ = 4 η^{νρ} δ + (d - 4) γ^ν γ^ρ
         g_sand =
             DiracGamma(up(μ), α, β) * DiracGamma(up(ν), β, γ) * DiracGamma(down(μ), γ, δ)
         @test contract_dirac_traces(g_sand) == (2 - d) * DiracGamma(up(ν), α, δ)
+
+        g_sand2 =
+            DiracGamma(up(μ), α, β) *
+            DiracGamma(up(ν), β, γ) *
+            DiracGamma(up(ρ), γ, δ) *
+            DiracGamma(down(μ), δ, ε)
+        expected_sand2 =
+            4 * Metric(up(ν), up(ρ)) * Delta(α, ε) +
+            (d - 4) * DiracGamma(up(ν), α, γ) * DiracGamma(up(ρ), γ, ε)
+        @test contract_dirac_traces(g_sand2) == expected_sand2
 
         # 1e. 4-gamma trace: Tr(γ^μ γ^ν γ^ρ γ^σ) = ds (η^{μν}η^{ρσ} - η^{μρ}η^{νσ} + η^{μσ}η^{νρ})
         tr4 =
@@ -79,8 +89,17 @@ const KC = KeldyshContraction
         q_dot_Π = KC.momentum(:q)[down(μ)] * Π_qed
         @test iszero(ward_reduce(q_dot_Π, :q))
 
-        # 1i. Display formatting of DiracGamma
-        @test occursin("γ", string(DiracGamma(up(μ), α, β)))
+        # 1i. Display formatting of DiracGamma (respecting contravariant vs covariant Lorentz index)
+        @test occursin("γ(^μ", string(DiracGamma(up(μ), α, β)))
+        @test occursin("γ(μ", string(DiracGamma(down(μ), α, β)))
+        @test occursin(
+            "\\gamma^{\\mu}",
+            String(render(bar(ψ)[α] * DiracGamma(up(μ), α, β) * ψ[β], :latex)),
+        )
+        @test occursin(
+            "\\gamma_{\\mu",
+            String(render(bar(ψ)[α] * DiracGamma(down(μ), α, β) * ψ[β], :latex)),
+        )
     end
 
     @testset "2. First-Class OTOCContour(k), Algebraic Inter-Fold RAK Pruning & ContourBlock" begin
@@ -105,16 +124,21 @@ const KC = KeldyshContraction
         @test KC.branch_sign(c2, b2p) == 1
         @test KC.branch_sign(c2, b2m) == -1
 
-        # Ergonomic fold syntax: ϕ[Classical, 2], ϕ[Forward, 2], at_branch(ϕ, Forward; fold=2)
+        # Ergonomic fold syntax: ϕ[Classical, 2], bar(ψ)[Quantum, 2], ϕ[Forward, 2], at_branch(...)
         @qfields ϕ::RealBoson ψ::Fermion
         ϕ_c1 = ϕ[Classical, 1]
         ϕ_q1 = ϕ[Quantum, 1]
         ϕ_c2 = ϕ[Classical, 2]
         ϕ_q2 = ϕ[Quantum, 2]
         @test ϕ_c2.branch.fold == Int16(2)
+        @test occursin("f2", string(ϕ_c2))
         @test ϕ[Forward, 2].branch == b2p
+        @test bar(ψ)[Forward, 2].branch == b2p
+        @test bar(ψ)[Quantum, 2].branch.fold == Int16(2)
         @test at_branch(ϕ, Forward; fold=2).branch == b2p
         @test at_branch(ϕ, Classical; fold=2) == ϕ_c2
+        @test_throws ArgumentError KC.BranchId(Forward; fold=0)
+        @test_throws ArgumentError ϕ[Classical, 0]
 
         # Algebraic inter-fold RAK pruning (bosons): ONLY cl-cl Wightman survives!
         S_free = zero(KC.QExpr)
@@ -165,6 +189,7 @@ const KC = KeldyshContraction
         @test G_otoc[:wightman_12] == W12
         @test G_otoc[b1p, b2p] == W12
         @test G_otoc[b2m, b1p] == W21
+        @test_throws BoundsError G_otoc[KC.BranchId(Forward; fold=3), b1p]
         @test size(matrix(G_otoc)) == (10, 10)
         G_k = restrict_contour(G_otoc, KeldyshContour())
         @test G_k[:R] == R
@@ -239,7 +264,20 @@ const KC = KeldyshContraction
             @test isapprox(c_bub, ref_bub; atol=1e-12)
         end
 
-        # 3d. Lattice ContourBlock k_convolution
+        # 3d. Lattice ContourBlock `*`, 3D KP ContourBlock, and `k_convolution` (:self_energy & :bubble)
+        @test isapprox((G3 * S3)[:R], langreth_convolution(G3, S3; dt=1)[:R]; atol=1e-12)
+        M3 = randn(ComplexF64, nk, 5, 5)
+        G3_kp = KC.ContourBlock(
+            KonstantinovPerelContour(2.0),
+            Boson;
+            retarded=R3,
+            advanced=A3,
+            lesser=L3,
+            matsubara=M3,
+        )
+        @test size(G3_kp[:rm]) == (nk, nt, 5)
+        @test size(langreth_convolution(G3_kp, G3_kp; dt=0.1)[:M]) == (nk, 5, 5)
+
         K_blk = k_convolution(G3, S3; mode=:self_energy)
         @test K_blk isa KC.ContourBlock
         @test size(K_blk[:lesser]) == (nk, nt, nt)
@@ -248,6 +286,42 @@ const KC = KeldyshContraction
             k_convolution(L3[:, 1, 2], B_L3[:, 1, 2]; mode=:self_energy);
             atol=1e-12,
         )
+
+        # Bubble mode must transpose time on B (Π^<(t1, t2) = A^<(t1, t2) B^>(t2, t1)) and
+        # satisfy exact causal identity Π^R - Π^A == Π^> - Π^< on causal Green's functions!
+        R3_c = zeros(ComplexF64, nk, nt, nt)
+        A3_c = zeros(ComplexF64, nk, nt, nt)
+        L3_c = randn(ComplexF64, nk, nt, nt)
+        G3_gt = randn(ComplexF64, nk, nt, nt)
+        for k in 1:nk, i in 1:nt, j in 1:nt
+            if i > j
+                R3_c[k, i, j] = G3_gt[k, i, j] - L3_c[k, i, j]
+            elseif i < j
+                A3_c[k, i, j] = -(G3_gt[k, i, j] - L3_c[k, i, j])
+            else
+                R3_c[k, i, i] = 0.5 * (G3_gt[k, i, i] - L3_c[k, i, i])
+                A3_c[k, i, i] = -0.5 * (G3_gt[k, i, i] - L3_c[k, i, i])
+            end
+        end
+        G3_f = KC.ContourBlock(
+            KeldyshContour(),
+            Fermion;
+            retarded=R3_c,
+            advanced=A3_c,
+            lesser=L3_c,
+            greater=G3_gt,
+        )
+        Π_blk = k_convolution(G3_f, G3_f; mode=:bubble)
+        @test KC.statistics(Π_blk) === Boson
+        @test isapprox(
+            Π_blk[:lesser][:, 1, 3],
+            k_convolution(L3_c[:, 1, 3], G3_gt[:, 3, 1]; mode=:bubble);
+            atol=1e-12,
+        )
+        @test isapprox(Π_blk[:R] - Π_blk[:A], Π_blk[:greater] - Π_blk[:lesser]; atol=1e-12)
+        # Mixed Fermion-Boson GW self-energy k_convolution returns Fermion statistics
+        Σ_gw = k_convolution(G3_f, G3; mode=:self_energy)
+        @test KC.statistics(Σ_gw) === Fermion
     end
 
     @testset "4. Curried `|>` Pipeline Combinators" begin
@@ -266,9 +340,10 @@ const KC = KeldyshContraction
         C = collision_kernel(S, 2)
         @test (C |> sector(g^2)) == C[g ^ 2]
 
-        # Curried shift_momentum
+        # Curried shift_momentum (single and chained rules)
         Π = bubble(ψ, ψ)
         @test (Π |> shift_momentum(:l1 => :(l1 - q))) == shift_momentum(Π, :l1 => :(l1 - q))
+        @test (Π |> shift_momentum(:l1 => :(l1 + q), :l1 => :(l1 - q))) == Π
 
         # Curried truncate_large_n
         Γ2_tr = contract_vacuum(
@@ -295,12 +370,24 @@ const KC = KeldyshContraction
         @test occursin("circle(", s1)
         @test occursin("content(", s1)
 
-        # Sunset diagram (bent bezier edges + curried pipe)
+        # Sunset diagram (bent bezier edges + mid-edge arrow + curried pipe)
         cetz2 = Σ2 |> component(:R) |> render(:cetz)
         s2 = String(cetz2)
         @test occursin("bezier(", s2)
-        @test occursin("mark: (end: \">\")", s2)
+        @test occursin("mark: (pos: 0.55, end: \">\")", s2)
         @test occursin("G_0^", s2)
+
+        # Undirected disorder edges must omit arrow marks in CeTZ
+        @params u_d::Real
+        @qfields ψ_d::Fermion V_d::QuenchedDisorder
+        Σ_d = self_energy(keldysh_action(-u_d * V_d * bar(ψ_d) * ψ_d), 2; target=ψ_d)
+        s_d = String(render(Σ_d, :cetz; component=:R))
+        @test occursin("dash: \"dotted\"", s_d)
+        for line in split(s_d, '\n')
+            if occursin("dash: \"dotted\"", line)
+                @test !occursin("mark:", line)
+            end
+        end
 
         # MIME"text/typst" display emits CeTZ canvas cleanly
         typ_mime = sprint(show, MIME"text/typst"(), cetz2)

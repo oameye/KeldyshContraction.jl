@@ -35,7 +35,12 @@ function BranchId(kind::BranchKind.T, fold::Integer, slot::Integer)
     return BranchId(kind, Int16(fold), Int8(slot))
 end
 function BranchId(b::BranchId; fold::Integer=Int(b.fold))
-    fold >= 0 || throw(ArgumentError("contour fold must be non-negative, got $fold"))
+    if b.kind === BranchKind.Contour || b.kind === BranchKind.Rotated
+        fold >= 1 ||
+            throw(ArgumentError("real-time/rotated contour fold must be >= 1, got $fold"))
+    else
+        fold >= 0 || throw(ArgumentError("contour fold must be non-negative, got $fold"))
+    end
     return BranchId(b.kind, Int16(fold), b.slot)
 end
 
@@ -52,6 +57,7 @@ const ROTATED_SECOND = BranchId(BranchKind.Rotated, Int16(1), Int8(2))
 @inline is_imaginary_branch(b::BranchId)::Bool = b.kind === BranchKind.Imaginary
 
 @inline function branch_id(k::KeldyshIndex.T; fold::Integer=1)::BranchId
+    fold >= 1 || throw(ArgumentError("rotated contour fold must be >= 1, got $fold"))
     return if k === KeldyshIndex.First
         BranchId(BranchKind.Rotated, Int16(fold), Int8(1))
     else

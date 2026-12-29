@@ -963,43 +963,49 @@ Curried `|>` pipeline combinator returning `x -> component(x, which)` (e.g. `Σ 
 """
 component(which::Symbol) = ComponentSelector(which)
 
-struct SectorSelector{M}
+struct SectorSelector{M,V}
     mono::M
+    vars::V
 end
-(sel::SectorSelector)(x) = sector(x, sel.mono)
+function (sel::SectorSelector)(x)
+    return sel.vars === nothing ? sector(x, sel.mono) : sector(x, sel.mono; vars=sel.vars)
+end
 
 """
-    sector(mono)
+    sector(mono; vars=nothing)
 
-Curried `|>` pipeline combinator returning `x -> sector(x, mono)` (e.g. `C |> sector(g^2)`).
+Curried `|>` pipeline combinator returning `x -> sector(x, mono; vars=vars)` (e.g. `C |> sector(g^2)`).
 """
-sector(mono) = SectorSelector(mono)
+sector(mono; vars=nothing) = SectorSelector(mono, vars)
 
 struct MomentumShifter{R<:Tuple{Vararg{Pair}}}
     rules::R
 end
-(sh::MomentumShifter)(d) = shift_momentum(d, sh.rules...)
+(sh::MomentumShifter)(d) = foldl(shift_momentum, sh.rules; init=d)
 
 """
-    shift_momentum(rules::Pair{Symbol}...)
+    shift_momentum(r1::Pair, rest::Pair...)
 
-Curried `|>` pipeline combinator returning `d -> shift_momentum(d, rules...)`
+Curried `|>` pipeline combinator returning `d -> foldl(shift_momentum, (r1, rest...); init=d)`
 (e.g. `Π |> shift_momentum(:l1 => :(l1 - q))`).
 """
-shift_momentum(rules::Pair{Symbol}...) = MomentumShifter(rules)
+shift_momentum(r1::Pair, rest::Pair...) = MomentumShifter((r1, rest...))
 
-struct LargeNTruncator{O<:Real,D}
-    max_order::O
+struct LargeNTruncator{O<:Union{Integer,Rational},D}
+    min_power::O
     dim::D
 end
-(tr::LargeNTruncator)(x) = truncate_large_n(x, tr.max_order; dim=tr.dim)
+(tr::LargeNTruncator)(x) = truncate_large_n(x, tr.min_power; dim=tr.dim)
 
 """
-    truncate_large_n(max_order::Real; dim=nothing)
+    truncate_large_n(min_power::Union{Integer,Rational}; dim=nothing)
 
-Curried `|>` pipeline combinator returning `x -> truncate_large_n(x, max_order; dim=dim)`.
+Curried `|>` pipeline combinator returning `x -> truncate_large_n(x, min_power; dim=dim)`
+(retaining all terms of order `>= min_power` in `dim`).
 """
-truncate_large_n(max_order::Real; dim=nothing) = LargeNTruncator(max_order, dim)
+function truncate_large_n(min_power::Union{Integer,Rational}; dim=nothing)
+    return LargeNTruncator(min_power, dim)
+end
 
 function _resolve_weighted_sum_dim(
     x::AbstractWeightedSum, dim::Union{Nothing,Symbol,Coeff}
@@ -1061,7 +1067,17 @@ function truncate_large_n(
                 v in vars || push!(vars, v)
             end
         end
-        isempty(vars) ? :N : only(vars)
+        if isempty(vars)
+            :N
+        elseif length(vars) == 1
+            only(vars)
+        else
+            throw(
+                ArgumentError(
+                    "multivariate WeightExpr with dimensions $(stable_sort!(vars)) requires an explicit `dim` keyword",
+                ),
+            )
+        end
     end
     out = Pair{FactorKey,Coeff}[]
     for (fk, p) in w.terms
