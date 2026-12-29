@@ -44,9 +44,6 @@ function default_field_statistics(::Type{Mixed})
     )
 end
 
-promote_statistics(::Type{S}, ::Type{S}) where {S<:Statistics} = S
-promote_statistics(::Type{<:Statistics}, ::Type{<:Statistics}) = Mixed
-
 promote_family(::Type{S}, f::FieldFamily{S}) where {S<:Statistics} = f
 function promote_family(::Type{Mixed}, f::FieldFamily{S}) where {S<:Statistics}
     return FieldFamily{Mixed}(
@@ -183,29 +180,6 @@ function make_field_family(
     return FieldFamily{Fermion}(
         name, indices; real=false, charge, kind=FieldKindTag.PopovFedotov
     )
-end
-
-"""
-    real_field(name::Symbol, ::Type{S}=Boson; indices=FieldIndices())
-
-Construct a self-conjugate `FieldFamily` with `bar(φ) == φ` (real scalar or phonon
-for [`Boson`](@ref), Majorana fermion for [`Fermion`](@ref)).
-
-# Examples
-
-```jldoctest
-julia> φ = KeldyshContraction.real_field(:φ);
-
-julia> bar(φ[Classical]) == φ[Classical]
-true
-```
-
-See also [`bar`](@ref).
-"""
-function real_field(
-    name::Symbol, ::Type{S}=Boson; indices::FieldIndices=FieldIndices()
-) where {S<:Statistics}
-    return FieldFamily{S}(name, indices, default_field_statistics(S), true)
 end
 
 name(f::FieldFamily) = f.name
@@ -353,18 +327,6 @@ Base.getindex(family::FieldFamily, keldysh::KeldyshIndex.T) = Field(family, keld
 
 FieldFamily(f::Field) = f.family
 
-promote_field(::Type{S}, f::Field{S}) where {S<:Statistics} = f
-function promote_field(::Type{Mixed}, f::Field{S}) where {S<:Statistics}
-    return Field{Mixed}(
-        promote_family(Mixed, field_family(f)),
-        orientation(f),
-        keldysh_index(f),
-        position(f),
-        regularization(f),
-        derivative_multiindex(f),
-    )
-end
-
 """Return the physical `FieldFamily` shared by a field's Keldysh components."""
 function field_family(f::Field{S})::FieldFamily{S} where {S<:Statistics}
     return f.family
@@ -444,28 +406,9 @@ function partial(f::Field, axis::Symbol, n::Integer)
 end
 
 is_unbarred(f::Field) = orientation(f) === Orientation.Unbarred
-is_barred(f::Field) = orientation(f) === Orientation.Barred
-ladder(f::Field) = Int(is_barred(f))
-
-is_quantum(f::Field{Boson}) = keldysh_index(f) === Quantum
-is_classical(f::Field{Boson}) = keldysh_index(f) === Classical
-
-is_bulk(f::Field) = is_bulk(position(f))
-is_in(f::Field) = is_in(position(f))
-is_out(f::Field) = is_out(position(f))
 
 (f::Field)(pos::Position) = reconstruct(f; position=pos)
 (f::Field)(reg::Regularization.T) = reconstruct(f; regularization=reg)
-
-set_reg_to_zero(f::Field) = reconstruct(f; regularization=Regularization.Zero)
-function set_reg_to_zero!(v::Vector{Field{S}}) where {S}
-    for i in eachindex(v)
-        v[i] = set_reg_to_zero(v[i])
-    end
-    return v
-end
-
-contour_integers(v::Vector{Field{S}}) where {S} = Int[Int(keldysh_index(x)) for x in v]
 
 """
     bar(x)
@@ -525,35 +468,6 @@ function Base.isless(a::Field{S}, b::Field{S}) where {S}
     return Int(field_kind_tag(field_family(a))) < Int(field_kind_tag(field_family(b)))
 end
 
-"""Exchange sign for statistics `S`."""
-exchange_sign(::Type{Boson}) = Int8(1)
-
-"""Exchange sign for two fields with statistics `S`."""
-function exchange_sign(::Type{S}, ::Field{S}, ::Field{S}) where {S<:Statistics}
-    return exchange_sign(S)
-end
-
-"""Return whether all field exchanges have sign `+1`."""
-is_exchange_sign_free(::Type{S}) where {S<:Statistics} = isone(exchange_sign(S))
-
-"""Sort fields in place and return the accumulated exchange sign."""
-function canonicalize_fields!(args::Vector{Field{S}}) where {S<:Statistics}
-    if is_exchange_sign_free(S)
-        sort!(args)
-        return exchange_sign(S)
-    end
-    sign = Int8(1)
-    @inbounds for i in 2:length(args)
-        j = i
-        while j > 1 && isless(args[j], args[j - 1])
-            sign *= exchange_sign(S, args[j - 1], args[j])
-            args[j - 1], args[j] = args[j], args[j - 1]
-            j -= 1
-        end
-    end
-    return sign
-end
-
 Base.one(::Field) = one(QExpr)
 Base.zero(::Field) = zero(QExpr)
 Base.one(::Type{Field{S}}) where {S<:Statistics} = one(QExpr)
@@ -570,7 +484,7 @@ macro qfields(qs...)
     raw_qs = if length(qs) == 1 && qs[1] isa Expr && qs[1].head === :block
         filter(x -> !(x isa LineNumberNode), qs[1].args)
     else
-        collect(Any, qs)
+        Any[q for q in qs]
     end
     defs = map(raw_qs) do q
         q isa Expr && q.head == :(::) && length(q.args) == 2 ||

@@ -81,7 +81,6 @@ momentum_basis(term::SpectralDispersiveTerm) = momentum_basis(term.carrier)
 function external_wigner_momentum(term::SpectralDispersiveTerm)
     return external_wigner_momentum(term.carrier)
 end
-topology(term::SpectralDispersiveTerm) = term.carrier.topology
 
 function Base.isequal(
     a::SpectralDispersiveTerm{S1}, b::SpectralDispersiveTerm{S2}
@@ -159,7 +158,7 @@ function _spectral_dispersive_term(
         (_normalized_collision_line(line), kind) for
         (line, kind) in zip(kinetic_lines(source), kinds)
     ]
-    sort!(pairs; lt=_spectral_dispersive_pair_isless)
+    stable_sort!(pairs, _spectral_dispersive_pair_isless)
     lines = KineticLine{S}[first(pair) for pair in pairs]
     canonical_kinds = SpectralDispersiveKind[last(pair) for pair in pairs]
     carrier = KineticTerm{S}(

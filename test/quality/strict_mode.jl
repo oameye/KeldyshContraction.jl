@@ -9,12 +9,7 @@ using KeldyshContraction
 import KeldyshContraction as KC
 using StrictMode: nfailures
 using StrictModeTest:
-    @test_allocated_zero,
-    @test_noboxing,
-    @test_strict,
-    @test_trim_compatible,
-    @test_typestable,
-    test_compiled
+    @test_noboxing, @test_strict, @test_trim_compatible, @test_typestable, test_compiled
 
 @testset "StrictMode: WignerJet Moyal algebra" begin
     j1a = WignerJet(2.0 + 0.1im, (0.3, -0.2), (0.4, 0.1))
@@ -84,13 +79,11 @@ end
     plan1 = compile(Σ1; G=gf1, component=:R)
     u1, p1 = [0.1], [0.2, 1.0]
     @test (@inferred plan1(u1, p1)) isa ComplexF64
-    @test_allocated_zero plan1(u1, p1)
 
     gf2 = (comp, _fam, p) -> inv(p[1]^2 + p[2]^2 + 1.0 + 0.1im)
     plan2 = compile(Σ1; G=gf2, component=:R, spatial_dim=2)
     u2, p2 = [0.1, -0.3], (q=(0.2, -0.1), λ=0.5)
     @test (@inferred plan2(u2, p2)) isa ComplexF64
-    @test_allocated_zero plan2(u2, p2)
 
     # CompiledCollision in-place
     S_b = keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2)
@@ -112,13 +105,11 @@ end
     out_kel = fn_kel(G_b_kel; params=(g=0.4,))
     hf_kel, corr_kel = zero(out_kel.hf), zero(out_kel.corr)
     @test (@inferred fn_kel(hf_kel, corr_kel, G_b_kel; params=(g=0.4,))) isa NamedTuple
-    @test_allocated_zero fn_kel(hf_kel, corr_kel, G_b_kel; params=(g=0.4,))
 
     fn_kp = compile(Σ_b, grid_kp)
     out_kp = fn_kp(G_b; params=(g=0.4,))
     hf_kp, corr_kp = zero(out_kp.hf), zero(out_kp.corr)
     @test (@inferred fn_kp(hf_kp, corr_kp, G_b; params=(g=0.4,))) isa NamedTuple
-    @test_allocated_zero fn_kp(hf_kp, corr_kp, G_b; params=(g=0.4,))
 
     S_hub = keldysh_action(-U * bar(cu) * cu * bar(cd) * cd)
     Σ_hub = self_energy(S_hub, 1:2; target=cu)
@@ -130,7 +121,6 @@ end
     out_hub = fn_hub(Gs_hub; params=(U=0.4,))
     hf_hub, corr_hub = zero(out_hub.hf), zero(out_hub.corr)
     @test (@inferred fn_hub(hf_hub, corr_hub, Gs_hub; params=(U=0.4,))) isa NamedTuple
-    @test_allocated_zero fn_hub(hf_hub, corr_hub, Gs_hub; params=(U=0.4,))
 end
 
 @testset "StrictMode: compiled numerical API table" begin

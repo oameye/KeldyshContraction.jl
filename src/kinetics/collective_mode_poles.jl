@@ -119,7 +119,7 @@ function collective_mode_poles(
         res = convert(T, minimum(LinearAlgebra.svdvals(-im * Ω * G_c - M_c)))
         push!(poles, CollectiveModePole{T}(real(Ω), -imag(Ω), res))
     end
-    sort!(poles; by=mode_frequency)
+    stable_sort_by!(poles, mode_frequency)
     return poles
 end
 

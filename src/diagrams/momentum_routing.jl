@@ -40,8 +40,8 @@ function _solve_conservation_flows(
         ep[1] == ep[2] && continue
         mult[ep] = get(mult, ep, 0) + 1
     end
-    col_order = sort!(
-        collect(1:n_edges); by=e -> (get(mult, edge_endpoints[e], typemax(Int)), e)
+    col_order = stable_sort_by!(
+        collect(1:n_edges), e -> (get(mult, edge_endpoints[e], typemax(Int)), e)
     )
 
     # Incidence matrix A (n_sites x n_edges): +1 incoming (dst), -1 outgoing (src)
@@ -408,7 +408,7 @@ function _parse_momentum_shift(
     lhs_sym = if lhs isa Symbol
         lhs
     elseif lhs isa Coeff || lhs isa Num || lhs isa SymbolicUtils.BasicSymbolic
-        vs = ExactCoefficients.variables(Coeff(lhs))
+        vs = ExactScalars.variables(Coeff(lhs))
         length(vs) == 1 || throw(
             ArgumentError(
                 "shift_momentum LHS must be a single momentum variable, got $lhs"
@@ -433,15 +433,15 @@ function _parse_momentum_shift(
         coeffs[j] = 1 // 1
     elseif rhs isa Coeff || rhs isa Num || rhs isa SymbolicUtils.BasicSymbolic
         c = Coeff(rhs)
-        for term in ExactCoefficients.poly_terms(c)
-            vs = ExactCoefficients.variables(term)
+        for term in ExactScalars.terms(c)
+            vs = ExactScalars.variables(term)
             length(vs) == 1 || throw(
                 ArgumentError(
                     "shift_momentum RHS must be a linear combination of basis momenta, got $rhs",
                 ),
             )
             v = only(vs)
-            e = last(ExactCoefficients.order_bounds(term, v))
+            e = last(ExactScalars.order_bounds(term, v))
             e == 1 // 1 || throw(
                 ArgumentError("shift_momentum RHS must be linear in $v, got exponent $e"),
             )
@@ -665,7 +665,7 @@ function ward_reduce(
     q_sym = if q_arg isa Symbol
         q_arg
     else
-        vs = ExactCoefficients.variables(Coeff(q_arg))
+        vs = ExactScalars.variables(Coeff(q_arg))
         length(vs) == 1 ||
             throw(ArgumentError("ward_reduce expects a single momentum symbol"))
         Symbol(string(only(vs)))

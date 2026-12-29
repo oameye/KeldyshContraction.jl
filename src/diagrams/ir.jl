@@ -4,7 +4,7 @@
 # vertex, and Bethe-Salpeter containers into ONE concrete parametric type:
 #   `DiagramExpr{Rep<:AbstractDiagramRep, Role<:AbstractDiagramRole} <: AbstractWeightedSum{DiagramKey{Rep}}`
 # with zero statistics/regularization type parameters and exact `WeightExpr` weights backed
-# by `ExactCoefficients.Coeff`.
+# by `ExactScalars.ExactScalar`.
 
 #########################
 #  LineRole & CausalDirection
@@ -361,7 +361,7 @@ end
 #  Representations & Roles
 #########################
 
-"""Abstract supertype of diagram representation tags (`CoordinateRep`, `MomentumRep`, `WignerRep{O}`, `KineticRep`)."""
+"""Abstract supertype of diagram representation tags (`CoordinateRep`, `MomentumRep`, `WignerRep{O}`)."""
 abstract type AbstractDiagramRep end
 
 struct CoordinateRep <: AbstractDiagramRep end
@@ -373,7 +373,6 @@ Representation tag for Wigner-space [`DiagramExpr`](@ref) objects truncated at g
 order `O` (`0`, `1`, or `2`).
 """
 struct WignerRep{O} <: AbstractDiagramRep end
-struct KineticRep <: AbstractDiagramRep end
 
 """Abstract supertype of diagram role tags (`CorrelatorRole`, `PropagatorRole`, `SelfEnergyRole`, `EffectiveActionRole`, `VertexRole`, `BetheSalpeterRole`)."""
 abstract type AbstractDiagramRole end
@@ -619,7 +618,7 @@ end
 
 function weighted_pairs(d::DiagramExpr{Rep,Role}) where {Rep,Role}
     ps = Pair{DiagramKey{Rep},WeightExpr}[k => w for (k, w) in d.terms]
-    sort!(ps; by=first)
+    stable_sort_by!(ps, first)
     return ps
 end
 

@@ -22,7 +22,7 @@ function _prune_cancelled_support_contributions(
 ) where {C<:Number,S<:Statistics}
     isempty(contributions) && return contributions
     ordered = copy(contributions)
-    sort!(ordered; lt=_support_contribution_isless)
+    stable_sort!(ordered, _support_contribution_isless)
 
     out = CausalFrequencySupportContribution{C,S}[]
     sizehint!(out, length(ordered))
@@ -95,9 +95,6 @@ function causal_frequency_support_expression(result::CausalFrequencySupportReduc
 end
 function causal_frequency_support_kind(result::CausalFrequencySupportReductionResult)
     return result.kind
-end
-function causal_frequency_support_steps(result::CausalFrequencySupportReductionResult)
-    return result.completed_steps
 end
 function causal_frequency_support_blocked_frequency(
     result::CausalFrequencySupportReductionResult

@@ -1,5 +1,5 @@
 # Unified exact weight ring (`FactorKey`, `WeightExpr`, 0 type parameters) powered by
-# `ExactCoefficients.Coeff`, plus universal `AbstractWeightedSum{K}` protocol shared by
+# `ExactScalars.ExactScalar`, plus universal `AbstractWeightedSum{K}` protocol shared by
 # `QExpr` and `DiagramExpr{Rep, Role}`.
 
 #########################
@@ -30,7 +30,7 @@ end
 Concrete commuting non-scalar monomial key inside a [`WeightExpr`](@ref): c-number
 background/probe fields, non-local/bilocal kernels, internal/Lorentz tensors, and routed
 momentum monomial. All scalar numbers, coupling parameters, dimensions, radicals, and
-Floquet unit phases (`expim`) live directly in the paired `ExactCoefficients.Coeff`.
+Floquet unit phases (`expim`) live directly in the paired `ExactScalars.ExactScalar`.
 """
 struct FactorKey
     cfields::Vector{CFieldAtom}
@@ -87,14 +87,16 @@ function _mul_factor_keys(a::FactorKey, b::FactorKey)::Tuple{Int8,FactorKey}
     elseif isempty(b.cfields)
         a.cfields
     else
-        sort!(vcat(a.cfields, b.cfields))
+        stable_sort!(vcat(a.cfields, b.cfields))
     end
     kernels = if isempty(a.kernels)
         b.kernels
     elseif isempty(b.kernels)
         a.kernels
     else
-        sort!(KernelAtom[_canonicalize_kernel_atom(k) for k in vcat(a.kernels, b.kernels)])
+        stable_sort!(
+            KernelAtom[_canonicalize_kernel_atom(k) for k in vcat(a.kernels, b.kernels)]
+        )
     end
     tsign, tensors = if isempty(a.tensors) && isempty(b.tensors)
         (Int8(1), EMPTY_TENSORS)
@@ -143,8 +145,11 @@ end
 
 function _conj_factor_key(k::FactorKey)::Tuple{Int8,FactorKey}
     is_unit_factor_key(k) && return (Int8(1), ONE_FACTOR_KEY)
-    cfields =
-        isempty(k.cfields) ? EMPTY_CFIELDS : sort!(CFieldAtom[bar(c) for c in k.cfields])
+    cfields = if isempty(k.cfields)
+        EMPTY_CFIELDS
+    else
+        stable_sort!(CFieldAtom[bar(c) for c in k.cfields])
+    end
     ksign = Int8(1)
     kernels = if isempty(k.kernels)
         EMPTY_KERNELS
@@ -155,7 +160,7 @@ function _conj_factor_key(k::FactorKey)::Tuple{Int8,FactorKey}
             ksign *= si
             ks[i] = ki
         end
-        sort!(ks)
+        stable_sort!(ks)
     end
     tsign, tensors = if isempty(k.tensors)
         (Int8(1), EMPTY_TENSORS)
@@ -184,13 +189,13 @@ function _normalize_weight_terms(
         ks = if isempty(fk.kernels)
             EMPTY_KERNELS
         else
-            sort!(KernelAtom[_canonicalize_kernel_atom(k) for k in fk.kernels])
+            stable_sort!(KernelAtom[_canonicalize_kernel_atom(k) for k in fk.kernels])
         end
         cfk = FactorKey(fk.cfields, ks, ts, fk.mom_monomial)
         push!(canon, cfk => (tsign == 1 ? c : -c))
     end
     isempty(canon) && return canon
-    sort!(canon; by=first)
+    stable_sort_by!(canon, first)
     out = Pair{FactorKey,Coeff}[]
     sizehint!(out, length(canon))
     cur_k = canon[1].first
@@ -213,21 +218,21 @@ end
     WeightExpr
 
 Unified 0-parameter exact commuting weight ring shared by [`QExpr`](@ref) and `DiagramExpr`.
-Represents a canonical sorted sum of `FactorKey => ExactCoefficients.Coeff` pairs.
+Represents a canonical sorted sum of `FactorKey => ExactScalars.ExactScalar` pairs.
 """
 struct WeightExpr
     terms::Vector{Pair{FactorKey,Coeff}}
 
+    WeightExpr() = new(Pair{FactorKey,Coeff}[])
+    function WeightExpr(c::Coeff)
+        iszero(c) && return new(Pair{FactorKey,Coeff}[])
+        return new(Pair{FactorKey,Coeff}[ONE_FACTOR_KEY => c])
+    end
     function WeightExpr(terms::Vector{Pair{FactorKey,Coeff}})
         return new(_normalize_weight_terms(terms))
     end
 end
 
-WeightExpr() = WeightExpr(Pair{FactorKey,Coeff}[])
-function WeightExpr(c::Coeff)
-    iszero(c) && return WeightExpr()
-    return WeightExpr(Pair{FactorKey,Coeff}[ONE_FACTOR_KEY => c])
-end
 WeightExpr(c::Number) = WeightExpr(to_cnum(c))
 WeightExpr(c::SymbolicUtils.BasicSymbolic) = WeightExpr(to_cnum(c))
 function WeightExpr(fk::FactorKey, c::Coeff=one(Coeff))
@@ -356,7 +361,7 @@ bar(w::WeightExpr) = conj(w)
 Base.adjoint(w::WeightExpr) = conj(w)
 
 #########################
-#  CAS Operations on WeightExpr (powered by ExactCoefficients)
+#  CAS Operations on WeightExpr (powered by ExactScalars)
 #########################
 
 function _to_coeff_pattern(m)::Coeff
@@ -381,21 +386,6 @@ function _to_coeff_pattern(m)::Coeff
     return throw(ArgumentError("unsupported parameter monomial selector: $(typeof(m))"))
 end
 
-function _all_coeff_vars_in(w::WeightExpr)::Vector{Coeff}
-    seen = Symbol[]
-    out = Coeff[]
-    for (_, c) in w.terms
-        for v in ExactCoefficients.variables(c)
-            s = Symbol(string(v))
-            if !(s in seen)
-                push!(seen, s)
-                push!(out, Coeff(v))
-            end
-        end
-    end
-    return out
-end
-
 """
     sector(w::WeightExpr, m; vars=nothing)
     w[m]
@@ -407,7 +397,7 @@ function sector(w::WeightExpr, m; vars=nothing)::WeightExpr
     pat = _to_coeff_pattern(m)
     kept = Pair{FactorKey,Coeff}[]
     for (fk, c) in w.terms
-        sc = ExactCoefficients.sector(c, pat; vars)
+        sc = ExactScalars.coeff(c, pat; vars) * pat
         iszero(sc) || push!(kept, fk => sc)
     end
     return WeightExpr(kept)
@@ -422,7 +412,7 @@ function coeff(w::WeightExpr, m; vars=nothing)::WeightExpr
     pat = _to_coeff_pattern(m)
     kept = Pair{FactorKey,Coeff}[]
     for (fk, c) in w.terms
-        cc = ExactCoefficients.coeff(c, pat; vars)
+        cc = ExactScalars.coeff(c, pat; vars)
         iszero(cc) || push!(kept, fk => cc)
     end
     return WeightExpr(kept)
@@ -436,7 +426,7 @@ end
 function series(w::WeightExpr, p, max_order::Integer)::WeightExpr
     kept = Pair{FactorKey,Coeff}[]
     for (fk, c) in w.terms
-        tc = ExactCoefficients.truncate_order(c, p; max=max_order)
+        tc = ExactScalars.truncate_order(c, p; max=max_order)
         iszero(tc) || push!(kept, fk => tc)
     end
     return WeightExpr(kept)
@@ -445,7 +435,7 @@ end
 function series(w::WeightExpr, p, orders::UnitRange{<:Integer})::WeightExpr
     kept = Pair{FactorKey,Coeff}[]
     for (fk, c) in w.terms
-        tc = ExactCoefficients.truncate_order(c, p; min=first(orders), max=last(orders))
+        tc = ExactScalars.truncate_order(c, p; min=first(orders), max=last(orders))
         iszero(tc) || push!(kept, fk => tc)
     end
     return WeightExpr(kept)
@@ -548,7 +538,7 @@ function _resolve_weight_large_n_dim(
             v in vars || push!(vars, v)
         end
     end
-    sort!(vars)
+    stable_sort!(vars)
     isempty(vars) && return :N
     length(vars) == 1 || throw(
         ArgumentError(
@@ -569,24 +559,6 @@ function large_n_order(
         o > best && (best = o)
     end
     return best
-end
-
-function filter_large_n(
-    w::WeightExpr;
-    dim::Union{Nothing,Symbol,Coeff}=nothing,
-    max_subleading::Union{Integer,Rational}=0,
-)::WeightExpr
-    max_subleading >= 0 || throw(ArgumentError("max_subleading must be non-negative"))
-    isempty(w.terms) && return w
-    sym = _resolve_weight_large_n_dim(w, dim)
-    lead = large_n_order(w; dim=sym)
-    min_pow = lead - Rational{Int}(max_subleading)
-    kept = Pair{FactorKey,Coeff}[]
-    for (fk, p) in w.terms
-        tp = truncate_large_n(p, min_pow; dim=sym)
-        iszero(tp) || push!(kept, fk => tp)
-    end
-    return WeightExpr(kept)
 end
 
 function _to_weight_rhs(v)::WeightExpr
@@ -701,7 +673,7 @@ function Base.show(io::IO, w::WeightExpr)
             if !isone(c)
                 if c == -one(Coeff)
                     write(io, "-")
-                elseif length(ExactCoefficients.poly_terms(c)) > 1
+                elseif length(ExactScalars.terms(c)) > 1
                     write(io, "(")
                     show(io, c)
                     write(io, ")*")
@@ -778,15 +750,13 @@ end
 Universal linear-combination protocol shared by [`QExpr`](@ref) (`K = FieldMonomial`) and
 `DiagramExpr{Rep, Role}` (`K = DiagramKey{Rep}`).
 
-Subtypes implement 4 internal methods:
+Subtypes implement 2 internal methods:
 - `weighted_pairs(x)` -> iterable of `K => WeightExpr` pairs
-- `get_weight(x, k::K)::WeightExpr`
 - `rebuild_sum(template, pairs::Vector{Pair{K, WeightExpr}})`
-- `empty_sum(template)`
 
 Every universal CAS verb (`sector`, `coeff`, `x[m]`, `collect_terms`, `filter_terms`,
-`series`, `simplify`, `contract_tensors`, `canonicalize_indices`, `large_n_order`,
-`filter_large_n`) is defined once on `AbstractWeightedSum{K}`.
+`series`, `simplify`, `contract_tensors`, `canonicalize_indices`, `large_n_order`) is
+defined once on `AbstractWeightedSum{K}`.
 """
 abstract type AbstractWeightedSum{K} end
 
@@ -894,7 +864,7 @@ function _resolve_weighted_sum_dim(
             end
         end
     end
-    sort!(vars)
+    stable_sort!(vars)
     isempty(vars) && return :N
     length(vars) == 1 || throw(
         ArgumentError(
@@ -920,27 +890,4 @@ function large_n_order(
         o > best && (best = o)
     end
     return best
-end
-
-function filter_large_n(
-    x::AbstractWeightedSum{K};
-    dim::Union{Nothing,Symbol,Coeff}=nothing,
-    max_subleading::Union{Integer,Rational}=0,
-) where {K}
-    max_subleading >= 0 || throw(ArgumentError("max_subleading must be non-negative"))
-    lead = large_n_order(x; dim)
-    lead == Rational{Int}(typemin(Int32)) && return x
-    sym = _resolve_weighted_sum_dim(x, dim)
-    min_pow = lead - Rational{Int}(max_subleading)
-    out = Pair{K,WeightExpr}[]
-    for (k, w) in weighted_pairs(x)
-        kept_terms = Pair{FactorKey,Coeff}[]
-        for (fk, p) in w.terms
-            tp = truncate_large_n(p, min_pow; dim=sym)
-            iszero(tp) || push!(kept_terms, fk => tp)
-        end
-        nw = WeightExpr(kept_terms)
-        iszero(nw) || push!(out, k => nw)
-    end
-    return rebuild_sum(x, out)
 end

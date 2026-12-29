@@ -46,8 +46,6 @@ const ROTATED_SECOND = BranchId(BranchKind.Rotated, Int16(1), Int8(2))
 @inline is_contour_branch(b::BranchId)::Bool = b.kind === BranchKind.Contour
 @inline is_rotated_branch(b::BranchId)::Bool = b.kind === BranchKind.Rotated
 @inline is_imaginary_branch(b::BranchId)::Bool = b.kind === BranchKind.Imaginary
-@inline is_forward(b::BranchId)::Bool = b.kind === BranchKind.Contour && b.slot == Int8(1)
-@inline is_backward(b::BranchId)::Bool = b.kind === BranchKind.Contour && b.slot == Int8(-1)
 
 @inline function branch_id(k::KeldyshIndex.T; fold::Integer=1)::BranchId
     return if k === KeldyshIndex.First
@@ -57,24 +55,6 @@ const ROTATED_SECOND = BranchId(BranchKind.Rotated, Int16(1), Int8(2))
     end
 end
 @inline branch_id(b::BranchId)::BranchId = b
-
-@inline function _contour_branch(k::KeldyshIndex.T)::BranchId
-    return branch_id(k)
-end
-
-@inline function _keldysh_from_branch(b::BranchId)::KeldyshIndex.T
-    if b.kind === BranchKind.Rotated && b.slot == Int8(1)
-        return KeldyshIndex.First
-    elseif b.kind === BranchKind.Rotated && b.slot == Int8(2)
-        return KeldyshIndex.Second
-    else
-        throw(
-            ArgumentError(
-                "cannot lower non-rotated branch $(b); call keldysh_rotate or change_basis first",
-            ),
-        )
-    end
-end
 
 function Base.isequal(a::BranchId, b::BranchId)::Bool
     return a.kind === b.kind && a.fold == b.fold && a.slot == b.slot
@@ -167,7 +147,20 @@ Base.convert(::Type{Mat2{ExactNum}}, M::AbstractMatrix) = Mat2(M)
     isequal(x.a22, y.a22)
 Base.:(==)(x::Mat2, y::Mat2) = isequal(x, y)
 
-@inline function Base.:*(x::Mat2{T}, y::Mat2{T})::Mat2{T} where {T}
+@noinline exact_mul(a::ExactNum, b::ExactNum)::ExactNum = a * b
+@noinline exact_add(a::ExactNum, b::ExactNum)::ExactNum = a + b
+@noinline exact_sub(a::ExactNum, b::ExactNum)::ExactNum = a - b
+
+@noinline function Base.:*(x::Mat2{ExactNum}, y::Mat2{ExactNum})::Mat2{ExactNum}
+    return Mat2{ExactNum}(
+        exact_add(exact_mul(x.a11, y.a11), exact_mul(x.a12, y.a21)),
+        exact_add(exact_mul(x.a11, y.a12), exact_mul(x.a12, y.a22)),
+        exact_add(exact_mul(x.a21, y.a11), exact_mul(x.a22, y.a21)),
+        exact_add(exact_mul(x.a21, y.a12), exact_mul(x.a22, y.a22)),
+    )
+end
+
+@noinline function Base.:*(x::Mat2{T}, y::Mat2{T})::Mat2{T} where {T}
     return Mat2{T}(
         x.a11 * y.a11 + x.a12 * y.a21,
         x.a11 * y.a12 + x.a12 * y.a22,
@@ -180,11 +173,16 @@ end
     return Mat2{T}(x.a11, x.a21, x.a12, x.a22)
 end
 
-function Base.inv(x::Mat2{ExactNum})::Mat2{ExactNum}
-    det = x.a11 * x.a22 - x.a12 * x.a21
+@noinline function Base.inv(x::Mat2{ExactNum})::Mat2{ExactNum}
+    det = exact_sub(exact_mul(x.a11, x.a22), exact_mul(x.a12, x.a21))
     iszero(det) && throw(SingularException(2))
     idet = inv(det)
-    return Mat2{ExactNum}(x.a22 * idet, -x.a12 * idet, -x.a21 * idet, x.a11 * idet)
+    return Mat2{ExactNum}(
+        exact_mul(x.a22, idet),
+        exact_mul(-x.a12, idet),
+        exact_mul(-x.a21, idet),
+        exact_mul(x.a11, idet),
+    )
 end
 
 const IDENTITY_MAT2 = Mat2{ExactNum}(
@@ -266,15 +264,8 @@ basis_tag(::MajoranaRAK)::Symbol = :MajoranaRAK
 basis_tag(::ContourPM)::Symbol = :ContourPM
 basis_tag(b::AbstractContourBasis)::Symbol = nameof(typeof(b))
 
-function basis_from_tag(tag::Symbol)::AbstractContourBasis
-    tag === :DefaultBasis && return DefaultBasis()
-    tag === :SymmetricRAK && return SymmetricRAK()
-    tag === :AsymmetricRAK && return AsymmetricRAK()
-    tag === :LarkinOvchinnikov && return LarkinOvchinnikov()
-    tag === :MajoranaRAK && return MajoranaRAK()
-    tag === :ContourPM && return ContourPM()
-    return DefaultBasis()
-end
+@inline _is_pm_basis(b::AbstractContourBasis)::Bool = basis_tag(b) === :ContourPM
+@inline _is_majorana_basis(b::AbstractContourBasis)::Bool = basis_tag(b) === :MajoranaRAK
 
 # Convention:
 # Vector order for Rotated slots is ALWAYS [slot=1, slot=2]:
@@ -341,19 +332,19 @@ end
 const UNIT_BASIS_NORMALIZATION = BasisNormalization(
     one(ExactNum), one(ExactNum), one(ExactNum), one(ExactNum)
 )
+const ASYMMETRIC_RAK_BOSON_NORMALIZATION = BasisNormalization(
+    exact_scalar(1 // 2), one(ExactNum), one(ExactNum), exact_scalar(2)
+)
 
-function basis_normalization(
-    contour, basis::AbstractContourBasis; is_fermion::Bool=false, is_real::Bool=false
+@noinline function _basis_normalization_from_matrices(
+    U::Mat2{ExactNum},
+    Ubar::Mat2{ExactNum},
+    is_fermion::Bool,
+    is_real::Bool,
+    is_majorana_basis::Bool,
 )::BasisNormalization
-    basis isa ContourPM && return UNIT_BASIS_NORMALIZATION
-    U = _as_mat2(unbarred_rotation_matrix(contour, basis, is_fermion, is_real))
-    Ubar = _as_mat2(barred_rotation_matrix(contour, basis, is_fermion, is_real))
     Uinv = inv(U)
     Ubar_inv_T = transpose(inv(Ubar))
-    # Contour propagator matrix in (+, -) basis with canonical unit physical components:
-    # G^{++} = (G^K + G^R + G^A)/2, G^{+-} = (G^K - G^R + G^A)/2,
-    # G^{-+} = (G^K + G^R - G^A)/2, G^{--} = (G^K - G^R - G^A)/2.
-    # Evaluate G_rot = U^{-1} G_C (Ū^{-1})^T separately for unit G^K, G^R, G^A!
     half = exact_scalar(1 // 2)
     mhalf = exact_scalar(-1 // 2)
     G_K_pm = Mat2{ExactNum}(half, half, half, half)
@@ -364,28 +355,41 @@ function basis_normalization(
     rot_R = Uinv * G_R_pm * Ubar_inv_T
     rot_A = Uinv * G_A_pm * Ubar_inv_T
 
-    # Pick the canonical non-zero entry for each physical component
     if !is_fermion
-        # Boson slots are (1=q, 2=c): G^K = G^{cc} = (2,2), G^R = G^{cq} = (2,1), G^A = G^{qc} = (1,2)
         gk = rot_K.a22
         gr = rot_R.a21
         ga = rot_A.a12
-    elseif is_real || basis isa MajoranaRAK
-        # Majorana slots (1, 2): G^K = (1,1), G^R = (1,2), G^A = (2,1)
+    elseif is_real || is_majorana_basis
         gk = rot_K.a11
         gr = rot_R.a12
         ga = rot_A.a21
     else
-        # Larkin-Ovchinnikov slots (1, 2): G^R = (1,1), G^K = (1,2), G^A = (2,2)
         gr = rot_R.a11
         gk = rot_K.a12
         ga = rot_A.a22
     end
-    # Self-energy transforms contravariantly: Σ_rot = U^T Σ_C Ū =>
-    # Σ^K_rot / Σ^K_phys = 1 / gk_scale while Σ^R_rot / Σ^R_phys = 1 / ga_scale,
-    # and in kinetic equations Σ^K enters relative to G^R G^A / G^K => (gr * ga) / gk!
     sigmak_to_phys = (iszero(gk) ? one(ExactNum) : (gr * ga) / gk)
     return BasisNormalization(gk, gr, ga, sigmak_to_phys)
+end
+
+function basis_normalization(
+    contour, basis::AbstractContourBasis; is_fermion::Bool=false, is_real::Bool=false
+)::BasisNormalization
+    tag = basis_tag(basis)
+    if tag === :ContourPM ||
+        tag === :DefaultBasis ||
+        tag === :SymmetricRAK ||
+        tag === :LarkinOvchinnikov ||
+        tag === :MajoranaRAK
+        return UNIT_BASIS_NORMALIZATION
+    elseif tag === :AsymmetricRAK
+        return is_fermion ? UNIT_BASIS_NORMALIZATION : ASYMMETRIC_RAK_BOSON_NORMALIZATION
+    end
+    U = _as_mat2(unbarred_rotation_matrix(contour, basis, is_fermion, is_real))
+    Ubar = _as_mat2(barred_rotation_matrix(contour, basis, is_fermion, is_real))
+    return _basis_normalization_from_matrices(
+        U, Ubar, is_fermion, is_real, _is_majorana_basis(basis)
+    )
 end
 
 Base.isequal(a::BasisNormalization, b::BasisNormalization)::Bool =
@@ -517,6 +521,76 @@ end
 #########################
 
 """
+    StoredContour
+
+Concrete zero-parameter [`AbstractContour`](@ref) storing branch metadata so Wick and
+rotation kernels compile once regardless of concrete contour type (`KeldyshContour`,
+`KonstantinovPerelContour{Float64}`, or user-defined contours).
+"""
+struct StoredContour <: AbstractContour
+    tag::Symbol
+    branch_ids::Vector{BranchId}
+    branch_signs::Vector{ExactNum}
+    has_imaginary::Bool
+    β::Float64
+end
+
+contour_tag(c::AbstractContour)::Symbol = nameof(typeof(c))
+contour_tag(c::StoredContour)::Symbol = c.tag
+
+contour_beta(::AbstractContour)::Float64 = 0.0
+contour_beta(c::KonstantinovPerelContour)::Float64 = float(c.β)
+contour_beta(c::StoredContour)::Float64 = c.β
+
+branches(c::StoredContour)::Vector{BranchId} = c.branch_ids
+function branch_sign(c::StoredContour, b::BranchId)::ExactNum
+    @inbounds for i in eachindex(c.branch_ids)
+        isequal(c.branch_ids[i], b) && return c.branch_signs[i]
+    end
+    if b.kind === BranchKind.Imaginary
+        return exact_scalar(ComplexRationals(0, -1))
+    elseif b.kind === BranchKind.Contour
+        return b.slot > 0 ? one(ExactNum) : -one(ExactNum)
+    end
+    return one(ExactNum)
+end
+default_basis(::StoredContour) = DefaultBasis()
+
+const STORED_KELDYSH_CONTOUR = StoredContour(
+    :KeldyshContour,
+    BranchId[Forward, Backward],
+    ExactNum[one(ExactNum), -one(ExactNum)],
+    false,
+    0.0,
+)
+
+@inline as_stored_contour(c::StoredContour)::StoredContour = c
+@inline as_stored_contour(::KeldyshContour)::StoredContour = STORED_KELDYSH_CONTOUR
+@inline function as_stored_contour(c::KonstantinovPerelContour)::StoredContour
+    return StoredContour(
+        :KonstantinovPerelContour,
+        BranchId[Forward, Backward, Matsubara],
+        ExactNum[one(ExactNum), -one(ExactNum), exact_scalar(ComplexRationals(0, -1))],
+        true,
+        float(c.β),
+    )
+end
+@noinline function as_stored_contour(c::AbstractContour)::StoredContour
+    bs = branches(c)
+    bids = BranchId[]
+    bsigns = ExactNum[]
+    has_im = false
+    sizehint!(bids, length(bs))
+    sizehint!(bsigns, length(bs))
+    for b in bs
+        is_imaginary(c, b) && (has_im = true)
+        push!(bids, b)
+        push!(bsigns, exact_scalar(branch_sign(c, b)))
+    end
+    return StoredContour(contour_tag(c), bids, bsigns, has_im, contour_beta(c))
+end
+
+"""
     StoredContourBasis
 
 Concrete [`AbstractContourBasis`](@ref) reconstructed from the exact 2x2 rotation matrices
@@ -583,10 +657,91 @@ struct ContourMeta
 end
 
 const _DEFAULT_BOSON_U = Mat2{ExactNum}(INV_SQRT2, INV_SQRT2, -INV_SQRT2, INV_SQRT2)
+const _ASYM_BOSON_U = Mat2{ExactNum}(
+    exact_scalar(1 // 2), one(ExactNum), exact_scalar(-1 // 2), one(ExactNum)
+)
 const _DEFAULT_FERMION_U = Mat2{ExactNum}(INV_SQRT2, INV_SQRT2, INV_SQRT2, -INV_SQRT2)
 const _DEFAULT_FERMION_UBAR = Mat2{ExactNum}(INV_SQRT2, INV_SQRT2, -INV_SQRT2, INV_SQRT2)
 const _DEFAULT_BRANCH_IDS = BranchId[Forward, Backward]
 const _DEFAULT_BRANCH_SIGNS = ExactNum[one(ExactNum), -one(ExactNum)]
+
+const STORED_DEFAULT_BASIS = StoredContourBasis(
+    :DefaultBasis,
+    _DEFAULT_BOSON_U,
+    _DEFAULT_BOSON_U,
+    _DEFAULT_FERMION_U,
+    _DEFAULT_FERMION_UBAR,
+    _DEFAULT_FERMION_U,
+    _DEFAULT_FERMION_U,
+)
+const STORED_SYMMETRIC_RAK = StoredContourBasis(
+    :SymmetricRAK,
+    _DEFAULT_BOSON_U,
+    _DEFAULT_BOSON_U,
+    _DEFAULT_FERMION_U,
+    _DEFAULT_FERMION_UBAR,
+    _DEFAULT_FERMION_U,
+    _DEFAULT_FERMION_U,
+)
+const STORED_ASYMMETRIC_RAK = StoredContourBasis(
+    :AsymmetricRAK,
+    _ASYM_BOSON_U,
+    _ASYM_BOSON_U,
+    _DEFAULT_FERMION_U,
+    _DEFAULT_FERMION_UBAR,
+    _DEFAULT_FERMION_U,
+    _DEFAULT_FERMION_U,
+)
+const STORED_LARKIN_OVCHINNIKOV = StoredContourBasis(
+    :LarkinOvchinnikov,
+    _DEFAULT_BOSON_U,
+    _DEFAULT_BOSON_U,
+    _DEFAULT_FERMION_U,
+    _DEFAULT_FERMION_UBAR,
+    _DEFAULT_FERMION_U,
+    _DEFAULT_FERMION_U,
+)
+const STORED_MAJORANA_RAK = StoredContourBasis(
+    :MajoranaRAK,
+    _DEFAULT_BOSON_U,
+    _DEFAULT_BOSON_U,
+    _DEFAULT_FERMION_U,
+    _DEFAULT_FERMION_U,
+    _DEFAULT_FERMION_U,
+    _DEFAULT_FERMION_U,
+)
+const STORED_CONTOUR_PM = StoredContourBasis(
+    :ContourPM,
+    IDENTITY_MAT2,
+    IDENTITY_MAT2,
+    IDENTITY_MAT2,
+    IDENTITY_MAT2,
+    IDENTITY_MAT2,
+    IDENTITY_MAT2,
+)
+
+@inline _as_stored_basis(_contour, b::StoredContourBasis)::StoredContourBasis = b
+@inline _as_stored_basis(_contour, ::DefaultBasis)::StoredContourBasis =
+    STORED_DEFAULT_BASIS
+@inline _as_stored_basis(_contour, ::SymmetricRAK)::StoredContourBasis =
+    STORED_SYMMETRIC_RAK
+@inline _as_stored_basis(_contour, ::AsymmetricRAK)::StoredContourBasis =
+    STORED_ASYMMETRIC_RAK
+@inline _as_stored_basis(_contour, ::LarkinOvchinnikov)::StoredContourBasis =
+    STORED_LARKIN_OVCHINNIKOV
+@inline _as_stored_basis(_contour, ::MajoranaRAK)::StoredContourBasis = STORED_MAJORANA_RAK
+@inline _as_stored_basis(_contour, ::ContourPM)::StoredContourBasis = STORED_CONTOUR_PM
+@noinline function _as_stored_basis(contour, b::AbstractContourBasis)::StoredContourBasis
+    return StoredContourBasis(
+        basis_tag(b),
+        _as_mat2(unbarred_rotation_matrix(contour, b, false, false)),
+        _as_mat2(barred_rotation_matrix(contour, b, false, false)),
+        _as_mat2(unbarred_rotation_matrix(contour, b, true, false)),
+        _as_mat2(barred_rotation_matrix(contour, b, true, false)),
+        _as_mat2(unbarred_rotation_matrix(contour, b, true, true)),
+        _as_mat2(barred_rotation_matrix(contour, b, true, true)),
+    )
+end
 
 function ContourMeta(
     contour_tag::Symbol,
@@ -617,6 +772,16 @@ end
 const DEFAULT_CONTOUR_META = ContourMeta(
     :KeldyshContour, :DefaultBasis, Int16(1), false, UNIT_BASIS_NORMALIZATION, 0.0
 )
+
+function stored_contour(cm::ContourMeta)::StoredContour
+    cm.contour_tag === :KeldyshContour &&
+        !cm.has_imaginary &&
+        length(cm.branch_ids) == 2 &&
+        return STORED_KELDYSH_CONTOUR
+    return StoredContour(
+        cm.contour_tag, cm.branch_ids, cm.branch_signs, cm.has_imaginary, cm.contour_β
+    )
+end
 
 function stored_basis(cm::ContourMeta)::StoredContourBasis
     return StoredContourBasis(
@@ -650,7 +815,7 @@ function contour_meta(
         push!(bsigns, exact_scalar(branch_sign(c, b)))
     end
     norm = basis_normalization(c, basis; is_fermion, is_real)
-    β_val = c isa KonstantinovPerelContour ? float(c.β) : 0.0
+    β_val = contour_beta(c)
     u_b = _as_mat2(unbarred_rotation_matrix(c, basis, false, false))
     ub_b = _as_mat2(barred_rotation_matrix(c, basis, false, false))
     u_f = _as_mat2(unbarred_rotation_matrix(c, basis, true, false))
@@ -658,7 +823,7 @@ function contour_meta(
     u_m = _as_mat2(unbarred_rotation_matrix(c, basis, true, true))
     ub_m = _as_mat2(barred_rotation_matrix(c, basis, true, true))
     return ContourMeta(
-        nameof(typeof(c)),
+        contour_tag(c),
         basis_tag(basis),
         max_fold,
         has_im,

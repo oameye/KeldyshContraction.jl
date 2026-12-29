@@ -74,7 +74,7 @@ struct KineticMonomial{S<:Statistics}
 
     function KineticMonomial{S}(lines::AbstractVector{KineticLine{S}}) where {S<:Statistics}
         canonical = collect(lines)
-        sort!(canonical)
+        stable_sort!(canonical)
         return new{S}(canonical)
     end
 end
@@ -180,9 +180,6 @@ struct KineticSelfEnergy{C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
     meta::Ctx
 end
 
-keldysh_component(Σ::KineticSelfEnergy) = Σ.keldysh
-retarded_component(Σ::KineticSelfEnergy) = Σ.retarded
-advanced_component(Σ::KineticSelfEnergy) = Σ.advanced
 order(Σ::KineticSelfEnergy) = Σ.order
 parameters(Σ::KineticSelfEnergy) = Σ.parameter
 target_family(Σ::KineticSelfEnergy) = Σ.target

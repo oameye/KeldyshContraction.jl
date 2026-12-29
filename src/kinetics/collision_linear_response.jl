@@ -19,7 +19,7 @@ function _canonical_occupation_linearization(
     terms::Vector{Pair{OccupationAtom{S},OccupationPolynomial{C,S}}}
 ) where {C<:Number,S<:Statistics}
     isempty(terms) && return OccupationLinearization{C,S}(terms, Val(:raw))
-    sort!(terms; by=first)
+    stable_sort_by!(terms, first)
     out = Pair{OccupationAtom{S},OccupationPolynomial{C,S}}[]
     sizehint!(out, length(terms))
     for (atom, polynomial) in terms

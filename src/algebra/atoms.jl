@@ -1,6 +1,6 @@
 # Symbolic atoms of the expression-first Keldysh algebra:
 # - Discrete spacetime site coordinates & non-local / bilocal kernels (`CoordExpr`, `@coords`, `Kernel`, `BilocalKernel`, `@kernels`, `KernelAtom`)
-# - Coupling parameters (`Param`, `@params`, `ParamFactor`)
+# - Coupling parameters (`@params`, `ParamFactor`)
 # - Background / probe c-number fields (`CFieldFamily`, `CFieldAtom`, `@cfields`)
 # - Quantum field atoms (`FieldAtom`) carrying unified `BranchId`, `FieldKindTag`,
 #   symbolic internal/Lorentz indices, fixed + indexed derivatives (`partial(ψ, μ)`),
@@ -17,7 +17,7 @@ end
 
 function _normalize_coord_terms(raw::Vector{Pair{Symbol,Int8}})::Vector{Pair{Symbol,Int8}}
     isempty(raw) && return Pair{Symbol,Int8}[]
-    sorted = sort(raw; by=first)
+    sorted = stable_sort_by(raw, first)
     out = Pair{Symbol,Int8}[]
     sizehint!(out, length(sorted))
     cur_s = sorted[1].first
@@ -236,7 +236,6 @@ struct KernelAtom
     mom_args::Vector{LinearMomentum}
 end
 
-const KernelFactor = KernelAtom
 const EMPTY_MOM_ARGS = LinearMomentum[]
 
 function KernelAtom(name::Symbol, args::Vector{CoordExpr}, symmetric::Bool)
@@ -425,8 +424,6 @@ struct CFieldAtom
     momentum::LinearMomentum
 end
 
-const CFieldFactor = CFieldAtom
-
 function CFieldAtom(
     family::CFieldFamily,
     orientation::Orientation.T,
@@ -452,7 +449,7 @@ function CFieldAtom(
     momentum::LinearMomentum=ZERO_MOMENTUM,
 )
     canon_o = family.real ? Orientation.Unbarred : orientation
-    idvs = isempty(indexed_derivs) ? EMPTY_SYM_INDICES : sort(indexed_derivs)
+    idvs = isempty(indexed_derivs) ? EMPTY_SYM_INDICES : stable_sort(indexed_derivs)
     return CFieldAtom(family, canon_o, branch, indices, coord, deriv, idvs, momentum)
 end
 
@@ -546,7 +543,7 @@ function partial(a::CFieldAtom, axis::Symbol)::CFieldAtom
 end
 partial(f::CFieldFamily, axis::Symbol)::CFieldAtom = partial(CFieldAtom(f), axis)
 function partial(a::CFieldAtom, μ::SymIndex)::CFieldAtom
-    idvs = sort!(vcat(a.indexed_derivs, SymIndex[μ]))
+    idvs = stable_sort!(vcat(a.indexed_derivs, SymIndex[μ]))
     return CFieldAtom(
         a.family,
         a.orientation,
@@ -748,7 +745,7 @@ function field_atom(
     indexed_derivs::Vector{SymIndex}=SymIndex[],
 )::FieldAtom
     canon_o = is_self_conjugate(f) ? Orientation.Unbarred : orientation
-    idvs = isempty(indexed_derivs) ? EMPTY_SYM_INDICES : sort(indexed_derivs)
+    idvs = isempty(indexed_derivs) ? EMPTY_SYM_INDICES : stable_sort(indexed_derivs)
     return FieldAtom(
         name(f),
         field_statistics(f),
@@ -824,7 +821,7 @@ function reconstruct_atom(
     indexed_derivs::Vector{SymIndex}=copy(a.indexed_derivs),
 )::FieldAtom
     canon_o = a.real ? Orientation.Unbarred : orientation
-    idvs = isempty(indexed_derivs) ? EMPTY_SYM_INDICES : sort(indexed_derivs)
+    idvs = isempty(indexed_derivs) ? EMPTY_SYM_INDICES : stable_sort(indexed_derivs)
     return FieldAtom(
         a.name,
         a.stats,

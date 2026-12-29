@@ -5,10 +5,8 @@
 # - `is_keldysh_real(S)` & `is_keldysh_causal(S)`
 # - `keldysh_op(op, :cl | :q; basis=DefaultBasis())`
 # - `keldysh_action(L; contour=KeldyshContour(), basis=default_basis(contour))`
-# - `coherent_action(H; contour=KeldyshContour(), basis=default_basis(contour))`
 # - `influence_action(expr; contour=KeldyshContour(), basis=default_basis(contour))`
 # - `lindblad_action(L => γ; basis=DefaultBasis(), regularize=true)`
-# - `contour_action(H; jump_ops=[L => γ, ...], contour=KeldyshContour(), basis=..., regularize=true)`
 
 #########################
 #  Matrix-Driven Basis Rotation & Basis Change
@@ -42,7 +40,7 @@ function _rotate_cfield_to_basis(
     cf::CFieldAtom, contour::AbstractContour, basis::AbstractContourBasis
 )::QExpr
     is_contour_branch(cf.branch) || return qexpr(cf)
-    basis isa ContourPM && return qexpr(cf)
+    _is_pm_basis(basis) && return qexpr(cf)
     U = _cfield_rotation_matrix(contour, basis, cf.orientation)
     b1 = BranchId(BranchKind.Rotated, cf.branch.fold, Int8(1))
     b2 = BranchId(BranchKind.Rotated, cf.branch.fold, Int8(2))
@@ -59,7 +57,7 @@ function _rotate_field_to_basis(
     a::FieldAtom, contour::AbstractContour, basis::AbstractContourBasis
 )::QExpr
     is_contour_branch(a.branch) || return qexpr(a)
-    basis isa ContourPM && return qexpr(a)
+    _is_pm_basis(basis) && return qexpr(a)
     # Quenched disorder is strictly classical: V_imp^+ = V_imp^- = V_imp^c (V_imp^q ≡ 0).
     if a.kind === FieldKindTag.QuenchedDisorder
         b_cl = BranchId(BranchKind.Rotated, a.branch.fold, Int8(2))
@@ -134,18 +132,20 @@ function keldysh_rotate(
     basis::AbstractContourBasis=default_basis(contour),
 )::QExpr
     e = qexpr(expr)
+    sb = _as_stored_basis(contour, basis)
+    sc = as_stored_contour(contour)
     is_f, is_r = _infer_action_fermion_flags(e)
-    cm = contour_meta(contour, basis; is_fermion=is_f, is_real=is_r)
+    cm = contour_meta(sc, sb; is_fermion=is_f, is_real=is_r)
     result = QExpr(cm)
     for (mono, w) in e.terms
         for (fk, dp) in w.terms
             base_fk = FactorKey(EMPTY_CFIELDS, fk.kernels, fk.tensors, fk.mom_monomial)
             acc = qexpr(WeightExpr(base_fk, dp))
             for cf in fk.cfields
-                acc = _mul_qexpr(acc, _rotate_cfield_to_basis(cf, contour, basis))
+                acc = _mul_qexpr(acc, _rotate_cfield_to_basis(cf, sc, sb))
             end
             for fa in mono.fields
-                acc = _mul_qexpr(acc, _rotate_field_to_basis(fa, contour, basis))
+                acc = _mul_qexpr(acc, _rotate_field_to_basis(fa, sc, sb))
             end
             result = _add_qexpr(result, QExpr(acc.terms, cm))
         end
@@ -168,7 +168,7 @@ function _transform_cfield_between_bases(
     U_to = _cfield_rotation_matrix(contour, to_basis, cf.orientation)
     # [φ_pm] = U_from [φ_from] = U_to [φ_to]  =>  [φ_from] = (U_from^{-1} * U_to) [φ_to]
     M = inv(U_from) * U_to
-    if to_basis isa ContourPM
+    if _is_pm_basis(to_basis)
         b1 = BranchId(BranchKind.Contour, cf.branch.fold, Int8(1))
         b2 = BranchId(BranchKind.Contour, cf.branch.fold, Int8(-1))
     else
@@ -198,7 +198,7 @@ function _transform_field_between_bases(
         # Quenched static disorder is identical on `+` and `-` branches (`V_imp^+ = V_imp^- = V_imp^c`,
         # no `1/√2` factor): changing between ContourPM and any rotated basis preserves unit weight,
         # and preserving an existing Contour branch avoids clobbering `V_imp[-]` into `V_imp[+]`.
-        if to_basis isa ContourPM
+        if _is_pm_basis(to_basis)
             is_contour_branch(a.branch) && return qexpr(a)
             b1 = BranchId(BranchKind.Contour, a.branch.fold, Int8(1))
             return qexpr(reconstruct_atom(a; branch=b1))
@@ -214,7 +214,7 @@ function _transform_field_between_bases(
     end
     U_to = _field_rotation_matrix(contour, to_basis, a)
     M = inv(U_from) * U_to
-    if to_basis isa ContourPM
+    if _is_pm_basis(to_basis)
         b1 = BranchId(BranchKind.Contour, a.branch.fold, Int8(1))
         b2 = BranchId(BranchKind.Contour, a.branch.fold, Int8(-1))
     else
@@ -275,22 +275,14 @@ function change_basis(
     contour::AbstractContour=KeldyshContour(),
 )::QExpr
     e = qexpr(expr)
-    if from_basis !== nothing
-        return _change_basis_concrete(e, from_basis, to_basis, contour)
+    dst = _as_stored_basis(contour, to_basis)
+    src = if from_basis !== nothing
+        _as_stored_basis(contour, from_basis)
+    else
+        stored_basis(e.contour)
     end
-    tag = e.contour.basis_tag
-    tag === :DefaultBasis &&
-        return _change_basis_concrete(e, DefaultBasis(), to_basis, contour)
-    tag === :SymmetricRAK &&
-        return _change_basis_concrete(e, SymmetricRAK(), to_basis, contour)
-    tag === :AsymmetricRAK &&
-        return _change_basis_concrete(e, AsymmetricRAK(), to_basis, contour)
-    tag === :LarkinOvchinnikov &&
-        return _change_basis_concrete(e, LarkinOvchinnikov(), to_basis, contour)
-    tag === :MajoranaRAK &&
-        return _change_basis_concrete(e, MajoranaRAK(), to_basis, contour)
-    tag === :ContourPM && return _change_basis_concrete(e, ContourPM(), to_basis, contour)
-    return _change_basis_concrete(e, stored_basis(e.contour), to_basis, contour)
+    sc = as_stored_contour(contour)
+    return _change_basis_concrete(e, src, dst, sc)
 end
 
 function change_basis(
@@ -358,7 +350,7 @@ function _swap_pm_and_reg(e::QExpr)::QExpr
             new_cfs = if isempty(fk.cfields)
                 EMPTY_CFIELDS
             else
-                sort!(
+                stable_sort!(
                     CFieldAtom[
                         at_branch(cf, _swap_pm_branch(cf.branch)) for cf in fk.cfields
                     ],
@@ -461,7 +453,7 @@ function is_keldysh_causal(S::QExpr; contour::AbstractContour=KeldyshContour()):
             new_cfs = if isempty(fk.cfields)
                 EMPTY_CFIELDS
             else
-                sort!(
+                stable_sort!(
                     CFieldAtom[
                         if is_contour_branch(cf.branch)
                             at_branch(
@@ -567,29 +559,6 @@ function keldysh_action(
 end
 
 """
-    coherent_action(H_int; contour=KeldyshContour(), basis=default_basis(contour))
-
-Build the rotated contour interaction action `S_int = -∑_{b ∈ branches(contour)} s_b H_int|_b`
-from a microscopic interaction Hamiltonian `H_int`. Rejects `retarded=true` bilocal kernels
-with an informative error pointing to [`influence_action`](@ref).
-"""
-function coherent_action(
-    H_int;
-    contour::AbstractContour=KeldyshContour(),
-    basis::AbstractContourBasis=default_basis(contour),
-)::QExpr
-    h = qexpr(H_int)
-    if _contains_retarded_kernel(h)
-        throw(
-            ArgumentError(
-                "single-time `coherent_action` received a retarded double-contour kernel (`retarded=true`); use `influence_action` instead",
-            ),
-        )
-    end
-    return keldysh_action(-h; contour, basis)
-end
-
-"""
     influence_action(expr; contour=KeldyshContour(), basis=default_basis(contour))
 
 Build a double-contour Feynman-Vernon influence action from a retarded bilocal kernel
@@ -675,10 +644,14 @@ function influence_action(
 
             # Construct O_x and O_y
             Ox = QExpr(
-                Pair{FieldMonomial,WeightExpr}[mx => WeightExpr(FactorKey(sort(cfields_x)))]
+                Pair{FieldMonomial,WeightExpr}[mx => WeightExpr(
+                    FactorKey(stable_sort(cfields_x))
+                )],
             )
             Oy = QExpr(
-                Pair{FieldMonomial,WeightExpr}[my => WeightExpr(FactorKey(sort(cfields_y)))]
+                Pair{FieldMonomial,WeightExpr}[my => WeightExpr(
+                    FactorKey(stable_sort(cfields_y))
+                )],
             )
             # Standard Keldysh double-contour matrix in (cl, q) = ((O_+ + O_-)/2, O_+ - O_-):
             # - ∫_C dx ∫_C dy O(x) V_C(x-y) O(y) =
@@ -825,20 +798,4 @@ function lindblad_action(
             parity * (J_plus_p - J_minus_p) * J_minus_dag
         )
     return keldysh_rotate(contour_L; contour, basis)
-end
-
-"""
-    contour_action(H_int; jump_ops=(), contour=KeldyshContour(), basis=default_basis(contour), regularize=true)
-
-Build a combined coherent + dissipative contour action from Hamiltonian `H_int` and an
-iterable of `L => γ` jump-channel pairs (operator first).
-"""
-function contour_action(
-    H_int;
-    jump_ops=(),
-    contour::AbstractContour=KeldyshContour(),
-    basis::AbstractContourBasis=default_basis(contour),
-    regularize::Bool=true,
-)::QExpr
-    return keldysh_action(-qexpr(H_int); contour, basis, jump_ops, regularize)
 end

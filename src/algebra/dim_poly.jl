@@ -1,5 +1,5 @@
 # Exact scalar, parameter, dimension, radical, and unit-phase ring backed by
-# `ExactCoefficients.Coeff` (`SecondQuantizedAlgebra.jl/lib/ExactCoefficients`).
+# `ExactScalars.ExactScalar` (`SecondQuantizedAlgebra.jl/lib/ExactScalars`).
 #
 # One unified exact ring handles:
 # - Two-tier overflow-safe Gaussian rationals (`GaussianRational{Int}` / `BigInt`)
@@ -8,9 +8,9 @@
 # - Symbolic coupling parameters (`@params g γ u::Complex`) and `Symbolics.@variables`
 # - Exact Floquet / drive unit phases (`expim(Ω * t)`) and transcendental fallbacks.
 
-const ExactNum = Coeff
-const ExactScalar = Coeff
-const DimPoly = Coeff
+const Coeff = ExactScalar
+const ExactNum = ExactScalar
+const DimPoly = ExactScalar
 
 const SQRT2 = sqrt(Coeff(2))
 const INV_SQRT2 = inv(SQRT2)
@@ -20,24 +20,19 @@ const INV_SQRT2 = inv(SQRT2)
 @inline exact_scalar(x::Number)::Coeff = Coeff(x)
 @inline exact_scalar(x::SymbolicUtils.BasicSymbolic)::Coeff = Coeff(x)
 
-@inline is_constant_dim(c::Coeff)::Bool = isempty(ExactCoefficients.variables(c))
+@inline is_constant_dim(c::Coeff)::Bool = isempty(ExactScalars.variables(c))
 
 @inline function is_rational_scalar(c::Coeff)::Bool
-    return ExactCoefficients.is_native(c) &&
-           ExactCoefficients.native_scalar(c) isa ExactCoefficients.GaussianRational
-end
-
-function constant_dim_value(c::Coeff)::Coeff
-    is_constant_dim(c) || throw(ArgumentError("Coeff $(c) is not a scalar constant"))
-    return c
+    return ExactScalars.is_native(c) &&
+           ExactScalars.native_scalar(c) isa ExactScalars.GaussianRational
 end
 
 function to_complex_rational(c::Coeff)::ComplexRationals
     is_constant_dim(c) ||
         throw(ArgumentError("cannot convert symbolic Coeff $(c) to ComplexRationals"))
-    if ExactCoefficients.is_native(c)
-        z = ExactCoefficients.native_scalar(c)
-        if z isa ExactCoefficients.GaussianRational
+    if ExactScalars.is_native(c)
+        z = ExactScalars.native_scalar(c)
+        if z isa ExactScalars.GaussianRational
             return ComplexRationals(Rational{Int64}(real(z)), Rational{Int64}(imag(z)))
         end
     end
@@ -47,33 +42,26 @@ function to_complex_rational(c::Coeff)::ComplexRationals
 end
 
 @inline function scalar_value(::Type{T}, c::Coeff)::T where {T<:Number}
-    return ExactCoefficients.evaluate(T, c)
+    return ExactScalars.evaluate(T, c)
 end
 @inline function scalar_value(::Type{T}, c::Coeff, env::AbstractDict)::T where {T<:Number}
-    return ExactCoefficients.evaluate(T, c, env)
+    return ExactScalars.evaluate(T, c, env)
 end
 
-@inline function to_complex_float(c::Coeff)::ComplexF64
-    return scalar_value(ComplexF64, c)
-end
-
-"""Create a real symbolic dimension variable as an `ExactCoefficients.Coeff`."""
+"""Create a real symbolic dimension variable as an `ExactScalars.ExactScalar`."""
 function dim_var(name::Symbol)::Coeff
     return Coeff(Symbolics.variable(name; T=Real))
 end
 
-"""Create a real or complex symbolic coupling parameter as an `ExactCoefficients.Coeff`."""
+"""Create a real or complex symbolic coupling parameter as an `ExactScalars.ExactScalar`."""
 function param_var(name::Symbol; complex::Bool=false)::Coeff
     return Coeff(Symbolics.variable(name; T=(complex ? Complex{Real} : Real)))
 end
 
-"""Convenience constructor creating a symbolic parameter as an `ExactCoefficients.Coeff`."""
-Param(name::Symbol; complex::Bool=false)::Coeff = param_var(name; complex)
-
 """
     @dims N Nc ...
 
-Declare symbolic index-space dimension variables as `ExactCoefficients.Coeff` bindings.
+Declare symbolic index-space dimension variables as `ExactScalars.ExactScalar` bindings.
 """
 macro dims(syms...)
     defs = map(syms) do s
@@ -88,7 +76,7 @@ end
     @params g γ ...
     @params u::Complex g ...
 
-Declare symbolic coupling parameter bindings (`ExactCoefficients.Coeff`, real by default).
+Declare symbolic coupling parameter bindings (`ExactScalars.ExactScalar`, real by default).
 """
 macro params(ps...)
     defs = map(ps) do p
@@ -119,26 +107,19 @@ macro params(ps...)
 end
 
 function dim_variables(c::Coeff)::Vector{Symbol}
-    raw_vars = ExactCoefficients.variables(c)
+    raw_vars = ExactScalars.variables(c)
     out = Symbol[]
     for v in raw_vars
         s = Symbol(string(v))
         s in out || push!(out, s)
     end
-    return sort!(out)
+    return stable_sort!(out)
 end
 
 function _bare_dim_variable(d::Coeff, context::String)::Symbol
     vs = dim_variables(d)
     length(vs) == 1 && isequal(d, dim_var(only(vs))) && return only(vs)
     return throw(ArgumentError("$context must be a single bare dimension variable, got $d"))
-end
-
-function _dim_sub_key(k::Symbol)::Symbol
-    return k
-end
-function _dim_sub_key(k::Coeff)::Symbol
-    return _bare_dim_variable(k, "substitution key")
 end
 
 function _resolve_large_n_dim(c::Coeff, dim::Union{Nothing,Symbol,Coeff})::Symbol
@@ -160,7 +141,7 @@ end
 function large_n_order(c::Coeff; dim::Union{Nothing,Symbol,Coeff}=nothing)::Rational{Int}
     iszero(c) && return Rational{Int}(typemin(Int32))
     sym = _resolve_large_n_dim(c, dim)
-    return last(ExactCoefficients.order_bounds(c, dim_var(sym)))
+    return last(ExactScalars.order_bounds(c, dim_var(sym)))
 end
 
 function truncate_large_n(
@@ -168,12 +149,7 @@ function truncate_large_n(
 )::Coeff
     iszero(c) && return c
     sym = _resolve_large_n_dim(c, dim)
-    return ExactCoefficients.truncate_order(c, dim_var(sym); min=min_power)
-end
-
-function evaluate_dim(c::Coeff, subs::AbstractDict{Symbol,T}) where {T<:Real}
-    CT = Complex{float(T)}
-    return scalar_value(CT, c, subs)
+    return ExactScalars.truncate_order(c, dim_var(sym); min=min_power)
 end
 
 function _coeff_sub_pairs(subs::Tuple{Vararg{Pair}})::Vector{Pair{Any,Any}}

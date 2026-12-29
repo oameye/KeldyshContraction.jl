@@ -9,7 +9,7 @@
 #########################
 
 function _eval_coeff(::Type{T}, c::ExactNum)::T where {T<:Number}
-    return ExactCoefficients.evaluate(T, c)
+    return ExactScalars.evaluate(T, c)
 end
 
 #########################
@@ -159,8 +159,8 @@ function _split_coeff_for_lowering(
     c::Coeff, cfields::Vector{CFieldAtom}, dim_vars::Set{Symbol}
 )::Vector{Tuple{Coeff,ParameterMonomial,Coeff}}
     out = Tuple{Coeff,ParameterMonomial,Coeff}[]
-    for term in ExactCoefficients.poly_terms(c)
-        vars = ExactCoefficients.variables(term)
+    for term in ExactScalars.terms(c)
+        vars = ExactScalars.variables(term)
         powers = ParameterPower[]
         for cf in cfields
             sym = if cf.orientation === Orientation.Barred
@@ -174,7 +174,7 @@ function _split_coeff_for_lowering(
         dim_factor = one(Coeff)
         for v in vars
             s = Symbol(string(v))
-            e = last(ExactCoefficients.order_bounds(term, v))
+            e = last(ExactScalars.order_bounds(term, v))
             cv = Coeff(v)
             if !(s in dim_vars) && isone(denominator(e)) && e > 0
                 push!(powers, ParameterPower(s, Int(numerator(e))))
@@ -197,7 +197,11 @@ function _diagram_expr_to_kinetic_sectors(
     if Σ.contour.basis_tag === :ContourPM
         is_f = !isempty(Σ.families) && Σ.families[1].stats === FieldStatistics.Fermionic
         is_r = !isempty(Σ.families) && Σ.families[1].self_conjugate
-        dst = is_f ? (is_r ? MajoranaRAK() : LarkinOvchinnikov()) : SymmetricRAK()
+        dst = if is_f
+            (is_r ? STORED_MAJORANA_RAK : STORED_LARKIN_OVCHINNIKOV)
+        else
+            STORED_SYMMETRIC_RAK
+        end
         Σ = wigner_transform(
             change_basis(
                 DiagramExpr{MomentumRep,SelfEnergyRole}(
@@ -360,7 +364,7 @@ function _diagram_expr_to_kinetic_sectors(
         throw(ArgumentError("cannot lower an empty SelfEnergy DiagramExpr to kinetics"))
 
     result = KineticSelfEnergy{ComplexRationals,Mixed,0,HomogeneousWignerContext}[]
-    for pm in sort!(collect(keys(grouped)); by=string)
+    for pm in stable_sort_by!(collect(keys(grouped)), string)
         k_expr, r_expr, a_expr, vord = grouped[pm]
         push!(result, KineticSelfEnergy(k_expr, r_expr, a_expr, vord, pm, target_fam, ctx))
     end
@@ -1159,6 +1163,6 @@ function collective_mode_poles(
             push!(poles, p)
         end
     end
-    sort!(poles; by=mode_frequency)
+    stable_sort_by!(poles, mode_frequency)
     return poles
 end

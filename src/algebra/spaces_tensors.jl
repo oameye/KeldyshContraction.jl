@@ -35,7 +35,7 @@ abstract type AbstractIndexSpace end
 
 Concrete index space with exact symbolic dimension, metric kind, and default variance.
 
-Stores exact `ExactCoefficients.Coeff` dimension, quadratic Casimir `C_R`, Dynkin index
+Stores exact `ExactScalars.ExactScalar` dimension, quadratic Casimir `C_R`, Dynkin index
 `T_R`, dual representation name, and default [`IndexVariance`](@ref).
 """
 struct IndexSpace <: AbstractIndexSpace
@@ -276,10 +276,6 @@ function SymIndex(
     return SymIndex(name, as_index_space(space), variance, UInt16(copy_id))
 end
 
-function with_copy_id(idx::SymIndex, copy_id::Integer)
-    return SymIndex(idx.name, idx.space, idx.variance, UInt16(copy_id))
-end
-
 """Return the contravariant (upper) version of `idx`."""
 function up(idx::SymIndex)::SymIndex
     idx.space.default_var === IndexVariance.SelfDual && return idx
@@ -476,7 +472,6 @@ const EMPTY_SYM_INDICES = SymIndex[]
 const TENSOR_SYM_NONE = UInt8(0)
 const TENSOR_SYM_SYMMETRIC = UInt8(1)
 const TENSOR_SYM_ANTISYMMETRIC = UInt8(2)
-const TENSOR_SYM_CYCLIC = UInt8(3)
 
 function _hash_tensor_atom_fields(
     species::Symbol,
@@ -838,7 +833,6 @@ function to_tensor_atom(t::AbstractTensor)::TensorAtom
     return TensorAtom(tensor_species(t), tensor_name(t), tensor_indices(t))
 end
 to_tensor_atom(t::TensorAtom)::TensorAtom = t
-tensor_atom(t) = to_tensor_atom(t)
 
 # TermInterface v2 on TensorAtom
 TermInterface.iscall(::TensorAtom) = true
@@ -941,7 +935,7 @@ function _canonicalize_tensor_atom(t::TensorAtom)::Tuple{Int8,TensorAtom}
             ),
         )
     elseif t.symmetry == TENSOR_SYM_SYMMETRIC && length(t.indices) >= 2
-        idxs = sort(t.indices)
+        idxs = stable_sort(t.indices)
         return (
             Int8(1),
             TensorAtom(
@@ -971,7 +965,7 @@ function _canonicalize_tensor_list(
         sign *= s
         push!(out, ca)
     end
-    sort!(out)
+    stable_sort!(out)
     return (sign, out)
 end
 
@@ -997,7 +991,7 @@ function _normalize_tensor_expr_terms(
         push!(canon, ca => (s == 1 ? coeff : -coeff))
     end
     isempty(canon) && return canon
-    sort!(canon; by=first, lt=_tensor_list_isless)
+    stable_sort_by!(canon, first, _tensor_list_isless)
     out = Pair{Vector{TensorAtom},DimPoly}[]
     sizehint!(out, length(canon))
     cur_k = canon[1].first
@@ -1019,7 +1013,7 @@ end
 """
     TensorExpr
 
-Exact linear combination of products of [`TensorAtom`](@ref)s with `ExactCoefficients.Coeff`
+Exact linear combination of products of [`TensorAtom`](@ref)s with `ExactScalars.ExactScalar`
 coefficients.
 """
 struct TensorExpr
@@ -1180,19 +1174,6 @@ function contract_custom_cluster(
     return contract_custom_cluster(atoms, species, ctx)
 end
 
-function _relabel_tensor_atom(t::TensorAtom, src::SymIndex, dst::SymIndex)::TensorAtom
-    new_idxs = SymIndex[isequal(i, src) ? dst : i for i in t.indices]
-    return TensorAtom(
-        t.species,
-        t.name,
-        new_idxs;
-        edge_id=t.edge_id,
-        mom1=t.mom1,
-        mom2=t.mom2,
-        symmetry=t.symmetry,
-    )
-end
-
 function _relabel_tensor_atom_by_label(
     t::TensorAtom, src::SymIndex, dst::SymIndex
 )::TensorAtom
@@ -1255,6 +1236,30 @@ function _repeated_sym_indices(atoms::Vector{TensorAtom})::Set{SymIndex}
     return out
 end
 
+function atoms_without(atoms::Vector{TensorAtom}, i::Int)::Vector{TensorAtom}
+    n = length(atoms)
+    rem = Vector{TensorAtom}(undef, n - 1)
+    idx = 0
+    @inbounds for k in 1:n
+        k == i && continue
+        idx += 1
+        rem[idx] = atoms[k]
+    end
+    return rem
+end
+
+function atoms_without(atoms::Vector{TensorAtom}, i::Int, j::Int)::Vector{TensorAtom}
+    n = length(atoms)
+    rem = Vector{TensorAtom}(undef, n - 2)
+    idx = 0
+    @inbounds for k in 1:n
+        (k == i || k == j) && continue
+        idx += 1
+        rem[idx] = atoms[k]
+    end
+    return rem
+end
+
 function apply_tensor_rule!(
     ::DeltaRule,
     worklist::Vector{Tuple{Vector{TensorAtom},DimPoly}},
@@ -1268,7 +1273,7 @@ function apply_tensor_rule!(
         a.species === :Delta || continue
         i1, i2 = a.indices[1], a.indices[2]
         if same_index_label(i1, i2)
-            rem = TensorAtom[atoms[j] for j in eachindex(atoms) if j != i]
+            rem = atoms_without(atoms, i)
             if !_is_contracted_label(i1, contracted) ||
                 _sym_index_occurs_elsewhere(i1, atoms, i)
                 push!(worklist, (rem, c))
@@ -1282,7 +1287,7 @@ function apply_tensor_rule!(
         if !(in1 || in2)
             for j in (i + 1):length(atoms)
                 if isequal(atoms[j], a)
-                    rem = TensorAtom[atoms[k] for k in eachindex(atoms) if k != j]
+                    rem = atoms_without(atoms, j)
                     push!(worklist, (rem, c))
                     return true
                 end
@@ -1290,10 +1295,13 @@ function apply_tensor_rule!(
             continue
         end
         src, dst = in2 ? (i2, i1) : (i1, i2)
-        rem = TensorAtom[
-            _relabel_tensor_atom_by_label(atoms[j], src, dst) for
-            j in eachindex(atoms) if j != i
-        ]
+        rem = Vector{TensorAtom}(undef, length(atoms) - 1)
+        idx = 0
+        @inbounds for j in eachindex(atoms)
+            j == i && continue
+            idx += 1
+            rem[idx] = _relabel_tensor_atom_by_label(atoms[j], src, dst)
+        end
         push!(worklist, (rem, c))
         return true
     end
@@ -1314,7 +1322,7 @@ function apply_tensor_rule!(
         i1, i2 = a.indices[1], a.indices[2]
         # η^μ_μ = d (only when index variances can contract!)
         if same_index_label(i1, i2) && can_contract(i1, i2)
-            rem = TensorAtom[atoms[j] for j in eachindex(atoms) if j != i]
+            rem = atoms_without(atoms, i)
             if _is_contracted_label(i1, contracted) &&
                 !_sym_index_occurs_elsewhere(i1, atoms, i)
                 push!(worklist, (rem, c * space_dim(i1.space)))
@@ -1382,7 +1390,7 @@ function apply_tensor_rule!(
             aj.species === :MomVec || continue
             ν = aj.indices[1]
             (same_index_label(μ, ν) && can_contract(μ, ν)) || continue
-            rem = TensorAtom[atoms[k] for k in eachindex(atoms) if k != i && k != j]
+            rem = atoms_without(atoms, i, j)
             push!(rem, to_tensor_atom(MomDot(ai.mom1, aj.mom1)))
             push!(worklist, (rem, c))
             return true
@@ -1411,7 +1419,7 @@ function apply_tensor_rule!(
             aj = atoms[j]
             aj.species === :Pauli || continue
             same_index_label(ai.indices[1], aj.indices[1]) || continue
-            rem = TensorAtom[atoms[k] for k in eachindex(atoms) if k != i && k != j]
+            rem = atoms_without(atoms, i, j)
             α, β = ai.indices[2], ai.indices[3]
             γ, δ = aj.indices[2], aj.indices[3]
             t1 = vcat(
@@ -1448,7 +1456,7 @@ function apply_tensor_rule!(
             aj = atoms[j]
             aj.species === :SUNGenerator || continue
             same_index_label(ai.indices[1], aj.indices[1]) || continue
-            rem = TensorAtom[atoms[k] for k in eachindex(atoms) if k != i && k != j]
+            rem = atoms_without(atoms, i, j)
             r1, c1 = ai.indices[2], ai.indices[3]
             r2, c2 = aj.indices[2], aj.indices[3]
             inv_n = inv(space_dim(r1.space))
@@ -1500,7 +1508,7 @@ function apply_tensor_rule!(
                 same_index_label(aj.indices[3], ai.indices[2]) &&
                 _is_contracted_label(ai.indices[2], contracted) &&
                 _sym_index_count(ai.indices[2], atoms) == 2
-                rem = TensorAtom[atoms[k] for k in eachindex(atoms) if k != i && k != j]
+                rem = atoms_without(atoms, i, j)
                 push!(
                     worklist,
                     (
@@ -1530,7 +1538,7 @@ function apply_tensor_rule!(
             if same_index_label(aj.indices[3], ai.indices[2]) &&
                 _is_contracted_label(ai.indices[2], contracted) &&
                 _sym_index_count(ai.indices[2], atoms) == 2
-                rem = TensorAtom[atoms[k] for k in eachindex(atoms) if k != i && k != j]
+                rem = atoms_without(atoms, i, j)
                 push!(
                     worklist,
                     (
@@ -1543,7 +1551,7 @@ function apply_tensor_rule!(
                 )
                 return true
             end
-            rem = TensorAtom[atoms[k] for k in eachindex(atoms) if k != i && k != j]
+            rem = atoms_without(atoms, i, j)
             d_branch = vcat(
                 rem,
                 TensorAtom[
@@ -1614,7 +1622,7 @@ function apply_tensor_rule!(
             shared === nothing && continue
             a1, a2 = _cyclic_eps_other_two(ai.indices, shared)
             b1, b2 = _cyclic_eps_other_two(aj.indices, shared)
-            rem = TensorAtom[atoms[k] for k in eachindex(atoms) if k != i && k != j]
+            rem = atoms_without(atoms, i, j)
             t1 = vcat(
                 rem,
                 TensorAtom[to_tensor_atom(Delta(a1, b1)), to_tensor_atom(Delta(a2, b2))],
@@ -1699,7 +1707,7 @@ function apply_tensor_rule!(
         _is_builtin_tensor_species(a.species) && continue
         repl = contract_custom_atom(Val(a.species), a, ctx)
         if repl !== nothing
-            rem = TensorAtom[atoms[k] for k in eachindex(atoms) if k != i]
+            rem = atoms_without(atoms, i)
             return _push_replacement!(worklist, rem, c, repl)
         end
     end
@@ -1710,13 +1718,17 @@ function apply_tensor_rule!(
         _is_builtin_tensor_species(a.species) && continue
         a.species in seen_species && continue
         push!(seen_species, a.species)
-        cluster_idxs = Int[k for k in eachindex(atoms) if atoms[k].species === a.species]
-        cluster = TensorAtom[atoms[k] for k in cluster_idxs]
+        cluster = TensorAtom[]
+        for k in eachindex(atoms)
+            atoms[k].species === a.species && push!(cluster, atoms[k])
+        end
         repl = contract_custom_cluster(Val(a.species), cluster, a.species, ctx)
         if repl !== nothing
-            rem = TensorAtom[
-                atoms[k] for k in eachindex(atoms) if atoms[k].species !== a.species
-            ]
+            rem = TensorAtom[]
+            sizehint!(rem, length(atoms) - length(cluster))
+            for k in eachindex(atoms)
+                atoms[k].species !== a.species && push!(rem, atoms[k])
+            end
             return _push_replacement!(worklist, rem, c, repl)
         end
     end
@@ -1734,7 +1746,7 @@ function apply_tensor_rule!(
                     continue
                 repl = contract_custom_pair(Val(ai.species), ai, aj, cand, ctx)
                 if repl !== nothing
-                    rem = TensorAtom[atoms[k] for k in eachindex(atoms) if k != i && k != j]
+                    rem = atoms_without(atoms, i, j)
                     return _push_replacement!(worklist, rem, c, repl)
                 end
             end
@@ -1825,7 +1837,7 @@ function _resolve_tensor_large_n_dim(
             v in vars || push!(vars, v)
         end
     end
-    sort!(vars)
+    stable_sort!(vars)
     isempty(vars) && return :N
     length(vars) == 1 || throw(
         ArgumentError(
@@ -1846,24 +1858,6 @@ function large_n_order(
         o > best && (best = o)
     end
     return best
-end
-
-function filter_large_n(
-    e::TensorExpr;
-    dim::Union{Nothing,Symbol,DimPoly}=nothing,
-    max_subleading::Union{Integer,Rational}=0,
-)::TensorExpr
-    max_subleading >= 0 || throw(ArgumentError("max_subleading must be non-negative"))
-    isempty(e.terms) && return e
-    sym = _resolve_tensor_large_n_dim(e, dim)
-    lead = large_n_order(e; dim=sym)
-    min_pow = lead - Rational{Int}(max_subleading)
-    kept = Pair{Vector{TensorAtom},DimPoly}[]
-    for (atoms, p) in e.terms
-        tp = truncate_large_n(p, min_pow; dim=sym)
-        iszero(tp) || push!(kept, atoms => tp)
-    end
-    return TensorExpr(kept)
 end
 
 function evaluate(e::TensorExpr, subs::Pair...)::TensorExpr

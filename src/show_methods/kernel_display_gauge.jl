@@ -194,12 +194,12 @@ function _display_support_orbit_groups(
     end
 
     supports = collect(keys(groups))
-    sort!(supports; lt=_display_support_isless)
+    stable_sort!(supports, _display_support_isless)
     orbit_groups = Vector{Vector{Pair{CollisionKernelSector{S},OccupationPolynomial{C,S}}}}()
     sizehint!(orbit_groups, length(supports))
     for support in supports
         orbit_group = groups[support]
-        sort!(orbit_group; lt=_kernel_display_pair_isless)
+        stable_sort!(orbit_group, _kernel_display_pair_isless)
         push!(orbit_groups, orbit_group)
     end
     return orbit_groups
@@ -269,7 +269,7 @@ function _lift_kernel_group_to_support(
     end
 
     lifted = collect(rows)
-    sort!(lifted; lt=_kernel_display_pair_isless)
+    stable_sort!(lifted, _kernel_display_pair_isless)
     return true, lifted
 end
 
@@ -399,6 +399,6 @@ function _compact_physical_collision_string_impl(
             push!(rendered, _compact_group_string(orbit_group, latex, cache))
         end
     end
-    sort!(rendered)
+    stable_sort!(rendered)
     return _sum_string(rendered, latex)
 end

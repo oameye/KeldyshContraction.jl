@@ -131,7 +131,7 @@ function CausalFrequencyTerm(
         canonical_coefficient *= convert(D, factor)
         push!(canonical, normalized)
     end
-    sort!(canonical)
+    stable_sort!(canonical)
     return CausalFrequencyTerm{D,S}(canonical_coefficient, canonical, Val(:canonical))
 end
 
@@ -183,9 +183,9 @@ function CausalFrequencyExpression(
     terms::AbstractVector{CausalFrequencyTerm{C,S}}
 ) where {C<:Number,S<:Statistics}
     ordered = collect(terms)
-    sort!(
-        ordered;
-        lt=(a, b) -> _causal_denominator_vectors_isless(a.denominators, b.denominators),
+    stable_sort!(
+        ordered,
+        (a, b) -> _causal_denominator_vectors_isless(a.denominators, b.denominators),
     )
 
     merged = CausalFrequencyTerm{C,S}[]

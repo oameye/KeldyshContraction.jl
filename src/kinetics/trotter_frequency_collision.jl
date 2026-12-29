@@ -15,7 +15,7 @@ function TrotterFrequencyGroupKey(
     sector::CanonicalFrequencySector{S}, active_frequency_indices::AbstractVector{Int}
 ) where {S<:Statistics}
     active = collect(active_frequency_indices)
-    sort!(active)
+    stable_sort!(active)
     unique!(active)
     return TrotterFrequencyGroupKey{S}(sector, active)
 end
@@ -83,18 +83,6 @@ function canonical_frequency_sector(blocked::TrotterFrequencyBlockedContribution
 end
 function active_trotter_frequencies(blocked::TrotterFrequencyBlockedContribution)
     return active_trotter_frequencies(blocked.key)
-end
-function trotter_frequency_blocker_kind(blocked::TrotterFrequencyBlockedContribution)
-    return blocked.kind
-end
-function trotter_frequency_blocked_index(blocked::TrotterFrequencyBlockedContribution)
-    return blocked.blocked_frequency
-end
-function trotter_frequency_blocked_expression(blocked::TrotterFrequencyBlockedContribution)
-    return blocked.expression
-end
-function trotter_frequency_blocked_supports(blocked::TrotterFrequencyBlockedContribution)
-    return blocked.supports
 end
 
 function Base.isequal(

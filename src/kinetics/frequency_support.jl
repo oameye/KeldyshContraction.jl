@@ -39,7 +39,7 @@ function _canonical_energy_form(
         length(momentum(atom)) == basis_size ||
             throw(DimensionMismatch("dispersion atom uses a different momentum basis size"))
     end
-    sort!(terms; by=first)
+    stable_sort_by!(terms, first)
     out = Pair{DispersionAtom{S},EnergyCoefficient}[]
     sizehint!(out, length(terms))
     for (atom, coefficient) in terms
@@ -108,23 +108,69 @@ function _check_energy_dimensions(a::EnergyForm, b::EnergyForm)
     return nothing
 end
 
-function Base.:+(a::EnergyForm{S}, b::EnergyForm{S}) where {S<:Statistics}
+function merge_energy_forms(
+    a::EnergyForm{S}, b::EnergyForm{S}, subtract::Bool
+) where {S<:Statistics}
     _check_energy_dimensions(a, b)
-    terms = Pair{DispersionAtom{S},EnergyCoefficient}[]
-    sizehint!(terms, length(a) + length(b))
-    append!(terms, a.terms)
-    append!(terms, b.terms)
-    return _canonical_energy_form(terms, a.basis_size)
+    at = a.terms
+    bt = b.terms
+    isempty(bt) && return a
+    !subtract && isempty(at) && return b
+    na = length(at)
+    nb = length(bt)
+    out = Pair{DispersionAtom{S},EnergyCoefficient}[]
+    sizehint!(out, na + nb)
+    i = 1
+    j = 1
+    @inbounds while i <= na && j <= nb
+        a_atom, a_coeff = at[i]
+        b_atom, b_coeff = bt[j]
+        if isequal(a_atom, b_atom)
+            combined = subtract ? (a_coeff - b_coeff) : (a_coeff + b_coeff)
+            iszero(combined) || push!(out, a_atom => combined)
+            i += 1
+            j += 1
+        elseif isless(a_atom, b_atom)
+            push!(out, a_atom => a_coeff)
+            i += 1
+        else
+            push!(out, b_atom => (subtract ? -b_coeff : b_coeff))
+            j += 1
+        end
+    end
+    @inbounds while i <= na
+        push!(out, at[i])
+        i += 1
+    end
+    @inbounds while j <= nb
+        b_atom, b_coeff = bt[j]
+        push!(out, b_atom => (subtract ? -b_coeff : b_coeff))
+        j += 1
+    end
+    return EnergyForm{S}(out, a.basis_size, Val(:raw))
+end
+
+function Base.:+(a::EnergyForm{S}, b::EnergyForm{S}) where {S<:Statistics}
+    return merge_energy_forms(a, b, false)
 end
 Base.:-(form::EnergyForm) = (-1 // 1) * form
-Base.:-(a::EnergyForm, b::EnergyForm) = a + (-b)
+function Base.:-(a::EnergyForm{S}, b::EnergyForm{S}) where {S<:Statistics}
+    return merge_energy_forms(a, b, true)
+end
 
 function Base.:*(coefficient::Rational, form::EnergyForm{S}) where {S<:Statistics}
     c = convert(EnergyCoefficient, coefficient)
-    terms = Pair{DispersionAtom{S},EnergyCoefficient}[
-        atom => c * value for (atom, value) in form
-    ]
-    return _canonical_energy_form(terms, form.basis_size)
+    iszero(c) && return EnergyForm{S}(
+        Pair{DispersionAtom{S},EnergyCoefficient}[], form.basis_size, Val(:raw)
+    )
+    (isone(c) || isempty(form.terms)) && return form
+    n = length(form.terms)
+    terms = Vector{Pair{DispersionAtom{S},EnergyCoefficient}}(undef, n)
+    @inbounds for i in 1:n
+        atom, value = form.terms[i]
+        terms[i] = atom => c * value
+    end
+    return EnergyForm{S}(terms, form.basis_size, Val(:raw))
 end
 Base.:*(coefficient::Integer, form::EnergyForm) = (coefficient // 1) * form
 Base.:*(form::EnergyForm, coefficient::Union{Integer,Rational}) = coefficient * form
@@ -132,6 +178,7 @@ Base.:*(form::EnergyForm, coefficient::Union{Integer,Rational}) = coefficient * 
 function _canonical_energy_scale(form::EnergyForm)
     iszero(form) && throw(ArgumentError("zero energy form has no support scale"))
     scale = last(first(form.terms))
+    isone(scale) && return form, scale
     return inv(scale) * form, scale
 end
 
@@ -213,8 +260,8 @@ function FrequencySupport(
     shells::AbstractVector{EnergyShell{S}},
     principal_values::AbstractVector{PrincipalValueSupport{S}},
 ) where {S<:Statistics}
-    canonical_shells = sort!(collect(shells))
-    canonical_pv = sort!(collect(principal_values))
+    canonical_shells = stable_sort!(collect(shells))
+    canonical_pv = stable_sort!(collect(principal_values))
     return FrequencySupport{S}(canonical_shells, canonical_pv, Val(:canonical))
 end
 

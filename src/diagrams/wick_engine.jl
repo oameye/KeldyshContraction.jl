@@ -321,19 +321,22 @@ function _canonicalize_edge_direction(e::PropagatorEdge)::PropagatorEdge
     return first(_canonicalize_edge_direction_signed(e))
 end
 
+edge_tensor_sort_key(t::TensorAtom) = (t.edge_id, t.species, t.name, length(t.indices))
+
 function _canon_diag_skeleton_relabel(
     vts::Vector{TensorAtom}, ets::Vector{TensorAtom}, free_idxs::Vector{SymIndex}
 )::IndexSkeleton
-    sorted_ets = sort(ets; by=t -> (t.edge_id, t.species, t.name, length(t.indices)))
+    sorted_ets = stable_sort_by(ets, edge_tensor_sort_key)
     mapping = Dict{Tuple{Symbol,IndexSpace,UInt16},SymIndex}()
-    counter = 0
+    counter = Ref(0)
     function _remap_idx(idx::SymIndex)::SymIndex
         idx.copy_id == EXTERNAL_COPY_ID && return idx
         key = (idx.name, idx.space, idx.copy_id)
         mapped = get(mapping, key, nothing)
         if mapped === nothing
-            counter += 1
-            mapped = SymIndex(Symbol(:_k, counter), idx.space, idx.variance, UInt16(0))
+            c = counter[] + 1
+            counter[] = c
+            mapped = SymIndex(Symbol(:_k, c), idx.space, idx.variance, UInt16(0))
             mapping[key] = mapped
         else
             mapped = SymIndex(mapped.name, idx.space, idx.variance, UInt16(0))
@@ -354,7 +357,7 @@ function _canon_diag_skeleton_relabel(
             symmetry=t.symmetry,
         )
     end
-    sort!(new_ets)
+    stable_sort!(new_ets)
     new_vts = Vector{TensorAtom}(undef, length(vts))
     for i in eachindex(vts)
         t = vts[i]
@@ -369,7 +372,7 @@ function _canon_diag_skeleton_relabel(
             symmetry=t.symmetry,
         )
     end
-    sort!(new_vts)
+    stable_sort!(new_vts)
     return IndexSkeleton(new_vts, new_ets, free_idxs)
 end
 
@@ -509,7 +512,7 @@ function _apply_site_perm_signed(
     new_legs = ExternalLeg[
         ExternalLeg(l.leg_id, UInt16(perm[Int(l.site)]), l.field, l.indices) for l in legs
     ]
-    sort!(new_legs)
+    stable_sort!(new_legs)
     n_e = length(edges)
     mapped_edges = Vector{PropagatorEdge}(undef, n_e)
     net_sign = Int8(1)
@@ -531,7 +534,7 @@ function _apply_site_perm_signed(
         pf = pre_flipped === nothing ? false : pre_flipped[i]
         total_flipped[i] = pf ⊻ did_flip
     end
-    order = sortperm(mapped_edges)
+    order = stable_sortperm(mapped_edges)
     new_edges = Vector{PropagatorEdge}(undef, n_e)
     old_to_new_eid = Vector{UInt16}(undef, n_e)
     for i in 1:n_e
@@ -564,7 +567,7 @@ function _site_leg_signature(legs::Vector{ExternalLeg}, s::Int)
     for l in legs
         Int(l.site) == s && push!(sig, (l.leg_id, l.field, l.indices))
     end
-    sort!(sig)
+    stable_sort!(sig)
     return sig
 end
 
@@ -610,6 +613,20 @@ function canonical_order(colors::Vector{Int}, edges::Vector{Pair{Int,Int}})
     return collect(canonical_permutation(result)), group_order(Int, result)
 end
 
+function dedup_sorted!(v::Vector{T})::Vector{T} where {T}
+    n = length(v)
+    n <= 1 && return v
+    write_idx = 1
+    @inbounds for i in 2:n
+        if !isequal(v[i], v[write_idx])
+            write_idx += 1
+            v[write_idx] = v[i]
+        end
+    end
+    resize!(v, write_idx)
+    return v
+end
+
 function _canonicalize_graph_with_perm_signed(
     n_vertices::Int,
     n_sites::Int,
@@ -624,11 +641,30 @@ function _canonicalize_graph_with_perm_signed(
         )
         return (FeynmanGraph(n_vertices, n_sites, nl, ne, nskel, topo), site_perm, sgn)
     end
+    if n_sites == 2
+        p1 = Int[1, 2]
+        nl1, ne1, topo1, sgn1, nskel1 = _apply_site_perm_signed(
+            n_vertices, n_sites, legs, edges, p1, skeleton
+        )
+        g1 = FeynmanGraph(n_vertices, n_sites, nl1, ne1, nskel1, topo1)
+
+        p2 = Int[2, 1]
+        nl2, ne2, topo2, sgn2, nskel2 = _apply_site_perm_signed(
+            n_vertices, n_sites, legs, edges, p2, skeleton
+        )
+        g2 = FeynmanGraph(n_vertices, n_sites, nl2, ne2, nskel2, topo2)
+
+        if isless(g2, g1)
+            return (g2, p2, sgn2)
+        end
+        return (g1, p1, sgn1)
+    end
     # Exact McKay-style canonical labeling via GraphCombinations.canonicalize! on the
     # vertex-colored directed subdivision graph (exact and fast for arbitrary n_sites!).
     site_sigs = [_site_leg_signature(legs, s) for s in 1:n_sites]
-    uniq_site_sigs = unique(site_sigs)
-    sort!(uniq_site_sigs)
+    uniq_site_sigs = copy(site_sigs)
+    stable_sort!(uniq_site_sigs)
+    dedup_sorted!(uniq_site_sigs)
     n_site_colors = length(uniq_site_sigs)
 
     # Pre-canonicalize self-conjugate G^A(u,v) -> ±G^R(v,u), G^>(u,v) -> ±G^<(v,u), etc.
@@ -643,8 +679,9 @@ function _canonicalize_graph_with_perm_signed(
         s1 = Int8(s1 * sgn)
     end
     edge_keys = [_edge_subdivision_color_key(e) for e in canon_in_edges]
-    uniq_edge_keys = unique(edge_keys)
-    sort!(uniq_edge_keys)
+    uniq_edge_keys = copy(edge_keys)
+    stable_sort!(uniq_edge_keys)
+    dedup_sorted!(uniq_edge_keys)
 
     vcolors = Vector{Int}(undef, n_sites + n_edges)
     @inbounds for s in 1:n_sites
@@ -685,19 +722,6 @@ function _canonicalize_graph_with_perm_signed(
         site_perm,
         Int8(s1 * s2),
     )
-end
-
-function _canonicalize_graph_with_perm(
-    n_vertices::Int,
-    n_sites::Int,
-    legs::Vector{ExternalLeg},
-    edges::Vector{PropagatorEdge},
-    skeleton::IndexSkeleton=EMPTY_INDEX_SKELETON,
-)::Tuple{FeynmanGraph,Vector{Int}}
-    g, perm, _ = _canonicalize_graph_with_perm_signed(
-        n_vertices, n_sites, legs, edges, skeleton
-    )
-    return (g, perm)
 end
 
 function canonicalize_graph_signed(
@@ -1029,9 +1053,39 @@ end
 function _build_bosonic_slot_groups(legs::Vector{_WickLeg})::Vector{Int}
     n = length(legs)
     groups = Vector{Int}(undef, n)
-    key_map = Dict{Tuple{UInt16,FieldSpec,Vector{SymIndex},Bool,UInt16},Int}()
     next_id = 0
-    for i in 1:n
+    if n <= 16
+        @inbounds for i in 1:n
+            li = legs[i]
+            if li.field.family.stats === FieldStatistics.Fermionic
+                # Never collapse fermionic slots (exact Grassmann position required)
+                next_id += 1
+                groups[i] = next_id
+            else
+                gid = 0
+                for j in 1:(i - 1)
+                    lj = legs[j]
+                    if lj.field.family.stats !== FieldStatistics.Fermionic &&
+                        li.site == lj.site &&
+                        li.is_external == lj.is_external &&
+                        li.ext_leg_id == lj.ext_leg_id &&
+                        isequal(li.field, lj.field) &&
+                        isequal(li.indices, lj.indices)
+                        gid = groups[j]
+                        break
+                    end
+                end
+                if gid == 0
+                    next_id += 1
+                    gid = next_id
+                end
+                groups[i] = gid
+            end
+        end
+        return groups
+    end
+    key_map = Dict{Tuple{UInt16,FieldSpec,Vector{SymIndex},Bool,UInt16},Int}()
+    @inbounds for i in 1:n
         l = legs[i]
         if l.field.family.stats === FieldStatistics.Fermionic
             # Never collapse fermionic slots (exact Grassmann position required)
@@ -1327,62 +1381,46 @@ end
 #  Public `correlator` & `bubble` Entry Points
 #########################
 
-function _with_meta_basis(f::F, c_obj::AbstractContour, cm::ContourMeta) where {F}
+function _meta_canonical_basis(cm::ContourMeta)::StoredContourBasis
     basis_tag = cm.basis_tag
     (basis_tag === :DefaultBasis || basis_tag === :SymmetricRAK) &&
-        return f(c_obj, SymmetricRAK())
-    basis_tag === :AsymmetricRAK && return f(c_obj, AsymmetricRAK())
-    basis_tag === :LarkinOvchinnikov && return f(c_obj, LarkinOvchinnikov())
-    basis_tag === :MajoranaRAK && return f(c_obj, MajoranaRAK())
-    basis_tag === :ContourPM && return f(c_obj, ContourPM())
-    return f(c_obj, stored_basis(cm))
+        return STORED_SYMMETRIC_RAK
+    basis_tag === :AsymmetricRAK && return STORED_ASYMMETRIC_RAK
+    basis_tag === :LarkinOvchinnikov && return STORED_LARKIN_OVCHINNIKOV
+    basis_tag === :MajoranaRAK && return STORED_MAJORANA_RAK
+    basis_tag === :ContourPM && return STORED_CONTOUR_PM
+    return stored_basis(cm)
 end
 
 function _with_meta_cb(f::F, cm::ContourMeta) where {F}
-    if cm.contour_tag === :KonstantinovPerelContour
-        c_obj = KonstantinovPerelContour(cm.contour_β > 0 ? cm.contour_β : 1.0)
-        return _with_meta_basis(f, c_obj, cm)
-    end
-    return _with_meta_basis(f, KeldyshContour(), cm)
+    return f(stored_contour(cm), _meta_canonical_basis(cm))
 end
 
 function _with_resolved_cb(f::F, S::QExpr, contour_kw, basis_kw) where {F}
     if contour_kw !== nothing
-        if basis_kw !== nothing
-            return f(contour_kw, basis_kw)
+        b = if basis_kw !== nothing
+            _as_stored_basis(contour_kw, basis_kw)
+        else
+            _meta_canonical_basis(S.contour)
         end
-        return _with_meta_basis(f, contour_kw, S.contour)
+        return f(as_stored_contour(contour_kw), b)
     end
+    c_obj = stored_contour(S.contour)
     if basis_kw !== nothing
-        if S.contour.contour_tag === :KonstantinovPerelContour
-            c_obj = KonstantinovPerelContour(
-                S.contour.contour_β > 0 ? S.contour.contour_β : 1.0
-            )
-            return f(c_obj, basis_kw)
-        end
-        return f(KeldyshContour(), basis_kw)
+        return f(c_obj, _as_stored_basis(c_obj, basis_kw))
     end
-    return _with_meta_cb(f, S.contour)
+    return f(c_obj, _meta_canonical_basis(S.contour))
 end
 
 function _two_point_ext_pairs_for_action(
     fam::FieldFamily, is_amputated::Bool, S::QExpr, basis_kw
 )::Vector{Tuple{FieldAtom,FieldAtom}}
-    if basis_kw !== nothing
-        return _two_point_rotated_ext_pairs(fam, is_amputated, basis_kw)
+    b = if basis_kw !== nothing
+        _as_stored_basis(STORED_KELDYSH_CONTOUR, basis_kw)
+    else
+        _meta_canonical_basis(S.contour)
     end
-    tag = S.contour.basis_tag
-    (tag === :DefaultBasis || tag === :SymmetricRAK) &&
-        return _two_point_rotated_ext_pairs(fam, is_amputated, SymmetricRAK())
-    tag === :AsymmetricRAK &&
-        return _two_point_rotated_ext_pairs(fam, is_amputated, AsymmetricRAK())
-    tag === :LarkinOvchinnikov &&
-        return _two_point_rotated_ext_pairs(fam, is_amputated, LarkinOvchinnikov())
-    tag === :MajoranaRAK &&
-        return _two_point_rotated_ext_pairs(fam, is_amputated, MajoranaRAK())
-    tag === :ContourPM &&
-        return _two_point_rotated_ext_pairs(fam, is_amputated, ContourPM())
-    return _two_point_rotated_ext_pairs(fam, is_amputated, stored_basis(S.contour))
+    return _two_point_rotated_ext_pairs(fam, is_amputated, b)
 end
 
 const _DiagramRepArg = Union{
@@ -1484,6 +1522,7 @@ function _correlator_impl(
     check_charge::Bool,
 ) where {RoleT<:AbstractDiagramRole}
     _validate_rep_arg(representation)
+    orders = order isa Int ? (order:order) : UnitRange{Int}(first(order), last(order))
     coord_expr = _with_resolved_cb(S, contour, basis) do c_obj, b_obj
         is_f, is_r = _infer_action_fermion_flags(S)
         cmeta = contour_meta(c_obj, b_obj; is_fermion=is_f, is_real=is_r)
@@ -1491,7 +1530,7 @@ function _correlator_impl(
             RoleT,
             S,
             ops,
-            order,
+            orders,
             connected,
             amputated,
             onepi,
@@ -1561,6 +1600,17 @@ function correlator(
         representation,
         check_charge,
     )
+end
+
+function multinomial_coeff(exponents::Vector{Int})::Int
+    s = 0
+    res = 1
+    @inbounds for k in exponents
+        k == 0 && continue
+        s += k
+        res *= binomial(s, k)
+    end
+    return res
 end
 
 function _correlator_with_cb(
@@ -1651,7 +1701,7 @@ function _correlator_with_cb(
         nterms = length(templates)
         base_pref = Coeff(ComplexRationals(0, 1)^O // factorial(O))
         for exponents in Combinatorics.multiexponents(nterms, O)
-            mult = Combinatorics.multinomial(exponents...)
+            mult = multinomial_coeff(exponents)
             idxs = Int[]
             sizehint!(idxs, O)
             for (ti, cnt) in enumerate(exponents)
@@ -2475,7 +2525,7 @@ function bubble(
         O1 = channel === :ph ? (bar(op1) * eff_op2) : (op1 * eff_op2)
         O2 = channel === :ph ? (bar(eff_op2) * op1) : (bar(eff_op2) * bar(op1))
 
-        if basis isa ContourPM
+        if _is_pm_basis(basis)
             q1 = at_branch(O1, Forward)
             q2 = at_branch(O2, Forward)
             leg1_br = Forward
@@ -2545,7 +2595,7 @@ function bubble(
         Val(:coordinate),
         true,
     )
-    if !(basis isa ContourPM) && (op1 isa QExpr || op2 isa QExpr)
+    if !_is_pm_basis(basis) && (op1 isa QExpr || op2 isa QExpr)
         is_q1 = is_keldysh_causal(qexpr(op1); contour)
         is_q2 = is_keldysh_causal(qexpr(op2); contour)
         leg1_spec = FieldSpec(
@@ -2565,30 +2615,6 @@ end
 #########################
 #  Role-Aware Covariant / Contravariant `change_basis` on DiagramExpr
 #########################
-
-function _basis_from_meta(cm::ContourMeta)::AbstractContourBasis
-    if cm.basis_tag === :DefaultBasis || cm.basis_tag === :SymmetricRAK
-        return SymmetricRAK()
-    elseif cm.basis_tag === :AsymmetricRAK
-        return AsymmetricRAK()
-    elseif cm.basis_tag === :LarkinOvchinnikov
-        return LarkinOvchinnikov()
-    elseif cm.basis_tag === :MajoranaRAK
-        return MajoranaRAK()
-    elseif cm.basis_tag === :ContourPM
-        return ContourPM()
-    else
-        return stored_basis(cm)
-    end
-end
-
-function _contour_from_meta(cm::ContourMeta)::AbstractContour
-    if cm.contour_tag === :KonstantinovPerelContour
-        return KonstantinovPerelContour(cm.contour_β > 0 ? cm.contour_β : 1.0)
-    else
-        return KeldyshContour()
-    end
-end
 
 function _infer_families_fermion_flags(fams::Vector{FieldFamily{Mixed}})::Tuple{Bool,Bool}
     has_boson = false
@@ -2661,7 +2687,7 @@ end
 function _basis_idx_to_branch(
     idx::Int, fold::Int16, dst_basis::AbstractContourBasis
 )::BranchId
-    if dst_basis isa ContourPM
+    if _is_pm_basis(dst_basis)
         return BranchId(BranchKind.Contour, fold, idx == 1 ? Int8(1) : Int8(-1))
     end
     return BranchId(BranchKind.Rotated, fold, Int8(idx))
@@ -3012,7 +3038,7 @@ function _rotate_graph_to_basis!(
         edge_choices[ei] = eopts
     end
 
-    prune_rotated_physical = is_physical && !(dst_basis isa ContourPM)
+    prune_rotated_physical = is_physical && !_is_pm_basis(dst_basis)
     n_sites = Int(g.n_sites)
     use_bitmask = prune_rotated_physical && n_sites <= 128
     adj = use_bitmask ? zeros(UInt128, n_sites) : UInt128[]
@@ -3192,7 +3218,7 @@ function _solve_site_consistent_pm!(
                     e.dst_field.indexed_derivs,
                 )
                 comp, causal, is_sym = _classify_keldysh_component(
-                    nsf, ndf, c_obj, ContourPM()
+                    nsf, ndf, c_obj, STORED_CONTOUR_PM
                 )
                 nspec = PropagatorLineSpec(
                     e.spec.name,
@@ -3231,7 +3257,7 @@ function _solve_site_consistent_pm!(
             basis_pm[j],
             one(WeightExpr),
             c_obj,
-            ContourPM(),
+            STORED_CONTOUR_PM,
             src_basis,
             contravariant,
             true,
@@ -3344,7 +3370,9 @@ function change_basis(
     d::DiagramExpr{Rep,Role}, dst_basis::AbstractContourBasis
 )::DiagramExpr{Rep,Role} where {Rep<:AbstractDiagramRep,Role<:AbstractDiagramRole}
     return _with_meta_cb(d.contour) do c_obj, src_basis
-        return _change_basis_diagram_cb(d, c_obj, src_basis, dst_basis)
+        return _change_basis_diagram_cb(
+            d, c_obj, src_basis, _as_stored_basis(c_obj, dst_basis)
+        )
     end
 end
 
@@ -3363,7 +3391,7 @@ function _change_basis_diagram_cb(
     is_se_role = Role <: SelfEnergyRole
 
     coord_acc = Dict{FeynmanGraph,WeightExpr}()
-    if dst_basis isa ContourPM && d.is_physical && !(src_basis isa ContourPM)
+    if _is_pm_basis(dst_basis) && d.is_physical && !_is_pm_basis(src_basis)
         groups = Dict{FeynmanGraph,Vector{Tuple{FeynmanGraph,WeightExpr}}}()
         for (k, w) in d.terms
             iszero(w) && continue

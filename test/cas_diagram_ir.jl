@@ -434,9 +434,7 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
         # No term should carry any N_on or 1/N_on dependence
         for (_, w) in BS_ON.terms
             for (_, c) in w.terms
-                @test !any(
-                    v -> Symbol(string(v)) === :N_on, KC.ExactCoefficients.variables(c)
-                )
+                @test !any(v -> Symbol(string(v)) === :N_on, KC.ExactScalars.variables(c))
             end
         end
         @test all(w -> iszero(w - expected_tensor), values(BS_ON.terms))

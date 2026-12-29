@@ -1,5 +1,5 @@
 # Unified expression-first Keldysh algebra (`QExpr <: AbstractWeightedSum{FieldMonomial}`)
-# and structured `Action(contour, S_bg, S_lin, S0, S_int)` backed by `ExactCoefficients.Coeff`.
+# and structured `Action(contour, S_bg, S_lin, S0, S_int)` backed by `ExactScalars.ExactScalar`.
 
 #########################
 #     FieldMonomial
@@ -64,7 +64,7 @@ function _normalize_qexpr_pairs(
 )::Vector{Pair{FieldMonomial,WeightExpr}}
     nonzeros = Pair{FieldMonomial,WeightExpr}[(k => w) for (k, w) in raw if !iszero(w)]
     isempty(nonzeros) && return Pair{FieldMonomial,WeightExpr}[]
-    sort!(nonzeros; by=first)
+    stable_sort_by!(nonzeros, first)
     out = Pair{FieldMonomial,WeightExpr}[]
     sizehint!(out, length(nonzeros))
     cur_k = nonzeros[1].first
@@ -108,18 +108,11 @@ function QExpr(contour::ContourMeta=DEFAULT_CONTOUR_META)::QExpr
     return QExpr(Pair{FieldMonomial,WeightExpr}[], contour)
 end
 
-# 4-method AbstractWeightedSum{FieldMonomial} protocol
+# AbstractWeightedSum{FieldMonomial} protocol
 weighted_pairs(e::QExpr) = e.terms
-function get_weight(e::QExpr, k::FieldMonomial)::WeightExpr
-    for (mk, w) in e.terms
-        isequal(mk, k) && return w
-    end
-    return zero(WeightExpr)
-end
 function rebuild_sum(e::QExpr, pairs::Vector{Pair{FieldMonomial,WeightExpr}})::QExpr
     return QExpr(pairs, e.contour)
 end
-empty_sum(e::QExpr)::QExpr = QExpr(e.contour)
 
 function _make_qexpr_term(
     w::WeightExpr, fields::Vector{FieldAtom}, contour::ContourMeta=DEFAULT_CONTOUR_META
@@ -339,7 +332,7 @@ function _partial_weight(w::WeightExpr, axis)::WeightExpr
         for i in eachindex(fk.cfields)
             cfs = copy(fk.cfields)
             cfs[i] = partial(cfs[i], axis)
-            sort!(cfs)
+            stable_sort!(cfs)
             push!(raw, FactorKey(cfs, fk.kernels, fk.tensors, fk.mom_monomial) => c)
         end
     end
@@ -400,7 +393,7 @@ function partial(e::QExpr, c::CoordExpr)::QExpr
                 (is_local_coord(cf.coord) || isequal(cf.coord, c)) || continue
                 cfs = copy(fk.cfields)
                 cfs[i] = partial(cf, axis)
-                sort!(cfs)
+                stable_sort!(cfs)
                 push!(
                     dw_raw,
                     FactorKey(cfs, fk.kernels, fk.tensors, fk.mom_monomial) => cf_val,
@@ -591,7 +584,7 @@ function at_branch(e::QExpr, b::BranchId)::QExpr
             new_cfs = if isempty(fk.cfields)
                 EMPTY_CFIELDS
             else
-                sort!(
+                stable_sort!(
                     CFieldAtom[
                         is_unbranched(cf.branch) ? at_branch(cf, b) : cf for
                         cf in fk.cfields
@@ -640,7 +633,7 @@ function _apply_atom_decorators(
             new_cfs = if isempty(fk.cfields)
                 EMPTY_CFIELDS
             else
-                sort!(
+                stable_sort!(
                     CFieldAtom[
                         CFieldAtom(
                             cf.family,
@@ -1082,7 +1075,7 @@ function Base.diff(expr::QExpr, target::CFieldAtom)::QExpr
                     for r in 1:n_idx
                         push!(new_ts, to_tensor_atom(Delta(cf.indices[r], ext_idxs[r])))
                     end
-                    sort!(new_ts)
+                    stable_sort!(new_ts)
                     FactorKey(rem, fk.kernels, new_ts, fk.mom_monomial)
                 else
                     FactorKey(rem, fk.kernels, fk.tensors, fk.mom_monomial)
@@ -1397,7 +1390,7 @@ function _show_qexpr_monomial(io::IO, mono::FieldMonomial, fk::FactorKey, c::Coe
     if !isone(c)
         if c == -one(Coeff)
             write(io, "-")
-        elseif length(ExactCoefficients.poly_terms(c)) > 1
+        elseif length(ExactScalars.terms(c)) > 1
             write(io, "(")
             show(io, c)
             write(io, ")*")

@@ -1,7 +1,7 @@
 # Closed functional calculus (`δ` / `differentiate`), `physical_project`,
 # observable 2PI extractors (`self_energy`, `nambu_self_energy`, `bethe_salpeter`),
-# `ResummedPropagator` (`dyson_resum`, `rpa_propagator`, `tmatrix_propagator`,
-# `dyson_expand`), static-to-dynamic `substitute` guard, and `expand_skeleton`.
+# `ResummedPropagator` (`dyson_resum`, `dyson_expand`), static-to-dynamic `substitute`
+# guard, and `expand_skeleton`.
 
 #########################
 #  Physical Projection on DiagramExpr
@@ -330,7 +330,7 @@ function _cut_edge_leg_indices(
         dim_prod = dim_prod * Coeff(space_dim(e.index_spaces[r].space))
         push!(deltas, to_tensor_atom(Delta(e1[r], e2[r])))
     end
-    sort!(deltas)
+    stable_sort!(deltas)
     fk = FactorKey(EMPTY_CFIELDS, EMPTY_KERNELS, deltas, MomentumMonomial())
     return (e1, e2, WeightExpr(fk, inv(dim_prod)))
 end
@@ -416,7 +416,7 @@ function differentiate(
     physical::Bool=false,
 )::DiagramExpr{Rep,SelfEnergyRole} where {Rep<:AbstractDiagramRep}
     handle = _to_propagator_handle(target)
-    out = Dict{DiagramKey{Rep},WeightExpr}()
+    graph_acc = Dict{FeynmanGraph,WeightExpr}()
 
     for (k, w) in Γ.terms
         g = k.graph
@@ -448,21 +448,27 @@ function differentiate(
                 ng, csgn = canonicalize_graph_signed(
                     Int(g.n_vertices), Int(g.n_sites), new_legs, rem_edges, cut_sk
                 )
-                nk = _rebuild_key_for_rep(Rep, ng)
                 net_sgn = osgn * Int(csgn)
                 w_signed = net_sgn == 1 ? w_adj : -w_adj
-                if haskey(out, nk)
-                    merged = out[nk] + w_signed
+                if haskey(graph_acc, ng)
+                    merged = graph_acc[ng] + w_signed
                     if iszero(merged)
-                        delete!(out, nk)
+                        delete!(graph_acc, ng)
                     else
-                        out[nk] = merged
+                        graph_acc[ng] = merged
                     end
                 else
-                    out[nk] = w_signed
+                    graph_acc[ng] = w_signed
                 end
             end
         end
+    end
+
+    out = Dict{DiagramKey{Rep},WeightExpr}()
+    sizehint!(out, length(graph_acc))
+    for (ng, nw) in graph_acc
+        iszero(nw) && continue
+        out[_rebuild_key_for_rep(Rep, ng)] = nw
     end
 
     res = DiagramExpr{Rep,SelfEnergyRole}(
@@ -484,7 +490,7 @@ function differentiate(
     physical::Bool=false,
 )::DiagramExpr{Rep,BetheSalpeterRole} where {Rep<:AbstractDiagramRep}
     handle = _to_propagator_handle(target)
-    out = Dict{DiagramKey{Rep},WeightExpr}()
+    graph_acc = Dict{FeynmanGraph,WeightExpr}()
 
     for (k, w) in Σ.terms
         g = k.graph
@@ -525,22 +531,28 @@ function differentiate(
                 ng, csgn, swapped = _canonicalize_bs_pairs_signed(
                     Int(g.n_vertices), Int(g.n_sites), pair1, pair2, rem_edges, out_sk
                 )
-                nk = _rebuild_key_for_rep(Rep, ng)
                 w_eff = swapped ? _swap_bs_ext_pair_indices(w_term) : w_term
                 net_sgn = osgn * Int(csgn)
                 w_signed = net_sgn == 1 ? w_eff : -w_eff
-                if haskey(out, nk)
-                    merged = out[nk] + w_signed
+                if haskey(graph_acc, ng)
+                    merged = graph_acc[ng] + w_signed
                     if iszero(merged)
-                        delete!(out, nk)
+                        delete!(graph_acc, ng)
                     else
-                        out[nk] = merged
+                        graph_acc[ng] = merged
                     end
                 else
-                    out[nk] = w_signed
+                    graph_acc[ng] = w_signed
                 end
             end
         end
+    end
+
+    out = Dict{DiagramKey{Rep},WeightExpr}()
+    sizehint!(out, length(graph_acc))
+    for (ng, nw) in graph_acc
+        iszero(nw) && continue
+        out[_rebuild_key_for_rep(Rep, ng)] = nw
     end
 
     res = DiagramExpr{Rep,BetheSalpeterRole}(
@@ -597,7 +609,7 @@ function _differentiate_cfield_cb(
     src_real = A isa CFieldAtom ? A.family.real : A.real
     src_branch = if A isa CFieldAtom && !is_unbranched(A.branch)
         A.branch
-    elseif b_obj isa ContourPM
+    elseif _is_pm_basis(b_obj)
         Forward
     else
         ROTATED_FIRST
@@ -774,7 +786,7 @@ function _differentiate_cfield_cb(
                     end
                     push!(new_edges, e_left, e_right)
                     if (d.is_physical || physical) &&
-                        !(b_obj isa ContourPM) &&
+                        !_is_pm_basis(b_obj) &&
                         _has_causal_cycle(Int(g.n_sites) + 1, new_edges)
                         continue
                     end
@@ -1000,7 +1012,7 @@ end
 function _two_point_rotated_ext_pairs(
     fam::FieldFamily{Mixed}, amputated::Bool, basis::AbstractContourBasis=SymmetricRAK()
 )::Vector{Tuple{FieldAtom,FieldAtom}}
-    if basis isa ContourPM
+    if _is_pm_basis(basis)
         p_u = FieldAtom(
             fam.name,
             fam.stats,
@@ -1057,7 +1069,7 @@ function _two_point_rotated_ext_pairs(
         else
             return Tuple{FieldAtom,FieldAtom}[(s2_u, s1_b), (s1_u, s2_b), (s2_u, s2_b)]
         end
-    elseif fam.self_conjugate || basis isa MajoranaRAK
+    elseif fam.self_conjugate || _is_majorana_basis(basis)
         # Majorana RAK:
         #   amputated Σ: (2,1)=R, (1,2)=A, (2,2)=K
         #   unamputated G: (1,2)=R, (2,1)=A, (1,1)=K
@@ -1076,6 +1088,44 @@ function _two_point_rotated_ext_pairs(
             return Tuple{FieldAtom,FieldAtom}[(s1_u, s1_b), (s2_u, s2_b), (s1_u, s2_b)]
         end
     end
+end
+
+@noinline function self_energy_normalized(
+    S::QExpr,
+    orders::UnitRange{Int},
+    fam::FieldFamily{Mixed},
+    propagators::AbstractPropagatorRule,
+    c_obj::StoredContour,
+    b_obj::StoredContourBasis,
+    skeleton::Bool,
+    physical::Bool,
+    check_charge::Bool,
+)::DiagramExpr{CoordinateRep,SelfEnergyRole}
+    pairs = _two_point_rotated_ext_pairs(fam, true, b_obj)
+    is_f, is_r = _infer_action_fermion_flags(S)
+    cmeta = contour_meta(c_obj, b_obj; is_fermion=is_f, is_real=is_r)
+    acc = zero(DiagramExpr{CoordinateRep,SelfEnergyRole})
+    for (op1, op2) in pairs
+        part = _correlator_with_cb(
+            SelfEnergyRole,
+            S,
+            (op1, op2),
+            orders,
+            true,
+            true,
+            true,
+            false,
+            skeleton,
+            physical,
+            propagators,
+            c_obj,
+            b_obj,
+            cmeta,
+            check_charge,
+        )
+        acc = isempty(acc) ? part : (acc + part)
+    end
+    return acc
 end
 
 """
@@ -1101,28 +1151,12 @@ function self_energy(
     check_charge::Bool=true,
 )
     _validate_rep_arg(representation)
+    orders = order isa Int ? (order:order) : UnitRange{Int}(first(order), last(order))
     fam = _default_target_family(S, target)
-    pairs = _two_point_ext_pairs_for_action(fam, true, S, basis)
-    acc = zero(DiagramExpr{CoordinateRep,SelfEnergyRole})
-    for (op1, op2) in pairs
-        part = _correlator_impl(
-            SelfEnergyRole,
-            S,
-            (op1, op2),
-            order,
-            true,
-            true,
-            true,
-            false,
-            skeleton,
-            physical,
-            propagators,
-            contour,
-            basis,
-            Val(:coordinate),
-            check_charge,
+    acc = _with_resolved_cb(S, contour, basis) do c_obj, b_obj
+        return self_energy_normalized(
+            S, orders, fam, propagators, c_obj, b_obj, skeleton, physical, check_charge
         )
-        acc = isempty(acc) ? part : (acc + part)
     end
     return _finalize_diagram_rep(acc, representation)
 end
@@ -1430,7 +1464,7 @@ function effective_vertex(
 end
 
 #########################
-#  ResummedPropagator (`dyson_resum`, `rpa_propagator`, `tmatrix_propagator`, `dyson_expand`)
+#  ResummedPropagator (`dyson_resum`, `dyson_expand`)
 #########################
 
 """
@@ -1496,7 +1530,7 @@ function _bare_line_from_arg(bare)::PropagatorLineSpec
             !bare.retarded,
         )
     elseif bare isa Coeff
-        vs = ExactCoefficients.variables(bare)
+        vs = ExactScalars.variables(bare)
         cname = length(vs) == 1 ? Symbol(string(only(vs))) : :V
         return PropagatorLineSpec(
             cname, LineRole.Kernel, :instant, CausalDirection.NonCausal, true, true, true
@@ -1530,28 +1564,6 @@ function dyson_resum(
     return ResummedPropagator(
         name, channel, _bare_line_from_arg(bare), Σ, subtract_bare, Σ.contour
     )
-end
-
-"""
-    rpa_propagator(V, Π::DiagramExpr{MomentumRep, SelfEnergyRole}; name=:W, channel=:ph) -> ResummedPropagator
-
-Construct the RPA screened interaction `W = V + V Π W` in the specified channel (`:ph` or `:pp`).
-"""
-function rpa_propagator(
-    V, Π::DiagramExpr{MomentumRep,SelfEnergyRole}; name::Symbol=:W, channel::Symbol=:ph
-)::ResummedPropagator
-    return dyson_resum(V, Π; name, subtract_bare=false, channel)
-end
-
-"""
-    tmatrix_propagator(K_irr, Π::DiagramExpr{MomentumRep, SelfEnergyRole}; name=:T, channel=:pp) -> ResummedPropagator
-
-Construct the T-matrix resummed scattering amplitude `T = K + K Π T`.
-"""
-function tmatrix_propagator(
-    K_irr, Π::DiagramExpr{MomentumRep,SelfEnergyRole}; name::Symbol=:T, channel::Symbol=:pp
-)::ResummedPropagator
-    return dyson_resum(K_irr, Π; name, subtract_bare=false, channel)
 end
 
 """
@@ -1861,40 +1873,6 @@ end
 #########################
 #  Self-Contained `expand_skeleton` (Lowering Bold G -> G₀ + G₀ Σ G₀ + ...)
 #########################
-
-function _lower_full_edges_to_bare(g::FeynmanGraph)::FeynmanGraph
-    new_edges = Vector{PropagatorEdge}(undef, length(g.edges))
-    for (i, e) in enumerate(g.edges)
-        if e.spec.role === LineRole.Full
-            bname = if e.spec.name === :G
-                :G0
-            elseif e.spec.name === :F
-                :F0
-            elseif e.spec.name === :Fbar
-                :F0bar
-            else
-                e.spec.name
-            end
-            bspec = PropagatorLineSpec(
-                bname,
-                LineRole.Bare,
-                e.spec.component,
-                e.spec.causal,
-                e.spec.is_symmetric,
-                e.spec.is_index_diagonal,
-                e.spec.is_static,
-            )
-            new_edges[i] = PropagatorEdge(
-                e.src_site, e.dst_site, e.src_field, e.dst_field, bspec, e.edge_id
-            )
-        else
-            new_edges[i] = e
-        end
-    end
-    return canonicalize_graph(
-        Int(g.n_vertices), Int(g.n_sites), g.legs, new_edges, g.skeleton
-    )
-end
 
 # Given a bare edge (src_field, dst_field) and a self-energy insertion graph `ins` with 2
 # amputated external legs (leg1, leg2), determine the exact matching left & right bare edges

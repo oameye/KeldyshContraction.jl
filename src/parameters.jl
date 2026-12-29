@@ -28,7 +28,7 @@ struct ParameterMonomial
 
     function ParameterMonomial(powers::Vector{ParameterPower})
         isempty(powers) && return new(ParameterPower[])
-        sorted = sort(copy(powers))
+        sorted = stable_sort(powers)
         combined = ParameterPower[]
         current = first(sorted)
         for power in Iterators.drop(sorted, 1)

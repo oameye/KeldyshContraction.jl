@@ -3,14 +3,13 @@ module KeldyshContraction
 using LinearAlgebra: LinearAlgebra, SingularException
 using EnumX: @enumx
 
-using ExactCoefficients: ExactCoefficients, Coeff, to_num
+using ExactScalars: ExactScalars, ExactScalar, to_num
 using SymbolicUtils: SymbolicUtils
 import SymbolicUtils: substitute, simplify
 using Symbolics: Symbolics, Num
 using TermInterface: TermInterface
 using Combinatorics: Combinatorics
 using GraphCombinations:
-    GraphCombinations,
     CanonicalizationWorkspace,
     ColoredDiGraph,
     GraphBuilder,
@@ -23,6 +22,7 @@ const ComplexRationals = Complex{Rational{Int64}}
 
 # Layer 1: Core field traits, momentum algebra, exact coefficients, tensor spaces, contours/bases, and QExpr CAS
 include("utils.jl")
+include("sorting.jl")
 include("keldysh_algebra/interface.jl")
 include("algebra/field_traits.jl")
 include("keldysh_algebra/derivative_metadata.jl")
@@ -152,7 +152,7 @@ export @qfields,
     render
 
 # Qualified Public API (user types + complete open-protocol hooks)
-public Coeff,
+public ExactScalar,
     QExpr,
     Action,
     DiagramExpr,

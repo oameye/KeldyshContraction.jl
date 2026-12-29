@@ -28,14 +28,6 @@ struct WignerJet{O,V,G,H,Sig}
     signature::Sig
 end
 
-"""Backward-compatible alias for 1st-order canonical `WignerJet`."""
-const WignerPhaseSpaceJet{V,G} = WignerJet{1,V,G,Nothing,Nothing}
-
-WignerPhaseSpaceJet(value, dX, dp) = WignerJet(value, dX, dp)
-
-jet_order(::WignerJet{O}) where {O} = Val(O)
-jet_signature(j::WignerJet) = j.signature
-
 @inline _normalize_signature(::Nothing, ::Val{N}) where {N} = nothing
 @inline function _normalize_signature(sig::Symbol, ::Val{N})::NTuple{N,Int8} where {N}
     if sig === :minkowski
@@ -151,11 +143,23 @@ function WignerJet(
     )
 end
 
+@inline tuple_promoted_eltype(::Tuple{}) = Union{}
+@inline tuple_promoted_eltype(::Tuple{T}) where {T} = T
+@inline function tuple_promoted_eltype(t::Tuple)
+    return promote_type(typeof(first(t)), tuple_promoted_eltype(Base.tail(t)))
+end
+
+@inline tuple_promoted_matrix_eltype(::Tuple{}) = Union{}
+@inline tuple_promoted_matrix_eltype(t::Tuple{AbstractMatrix}) = eltype(first(t))
+@inline function tuple_promoted_matrix_eltype(t::Tuple)
+    return promote_type(eltype(first(t)), tuple_promoted_matrix_eltype(Base.tail(t)))
+end
+
 function WignerJet(
     value::V, dX::NTuple{N,Number}, dp::NTuple{N,Number}; signature=nothing
 ) where {V<:Number,N}
     N == 0 && throw(ArgumentError("phase-space gradient tuple must be non-empty"))
-    T = promote_type(typeof(dX).parameters..., typeof(dp).parameters...)
+    T = promote_type(tuple_promoted_eltype(dX), tuple_promoted_eltype(dp))
     sig = _normalize_signature(signature, Val(N))
     return WignerJet{1,V,NTuple{N,T},Nothing,typeof(sig)}(
         value,
@@ -181,7 +185,7 @@ function WignerJet(
     value::V, dX::NTuple{N,AbstractMatrix}, dp::NTuple{N,AbstractMatrix}; signature=nothing
 ) where {V<:AbstractMatrix,N}
     N == 0 && throw(ArgumentError("phase-space gradient tuple must be non-empty"))
-    T = promote_type(map(eltype, dX)..., map(eltype, dp)...)
+    T = promote_type(tuple_promoted_matrix_eltype(dX), tuple_promoted_matrix_eltype(dp))
     sig = _normalize_signature(signature, Val(N))
     return WignerJet{1,V,NTuple{N,Matrix{T}},Nothing,typeof(sig)}(
         value,
@@ -1216,19 +1220,6 @@ function _moyal_star_product(
 end
 
 """
-    moyal_star_product(A::WignerJet, B::WignerJet; gradient_order=Val(1), signature=nothing)
-    moyal_star(A::WignerJet, B::WignerJet; order=Val(1), signature=nothing)
-
-Evaluate the scalar or matrix Wigner Moyal star product `A ⋆ B` through the requested
-gradient order (`Val(0)`, `Val(1)`, or `Val(2)`).
-"""
-function moyal_star_product(
-    A::WignerJet, B::WignerJet; gradient_order::Val=Val(1), signature=nothing
-)
-    return _moyal_star_product(A, B, gradient_order, signature)
-end
-
-"""
     moyal_star(A::WignerJet, B::WignerJet; order=Val(1), signature=nothing)
 
 Evaluate the non-commutative Moyal star product ``(A \\star B)(X, p)`` of two
@@ -1240,21 +1231,6 @@ See also [`WignerJet`](@ref), [`kadanoff_baym_lhs`](@ref).
 """
 function moyal_star(A::WignerJet, B::WignerJet; order::Val=Val(1), signature=nothing)
     return _moyal_star_product(A, B, order, signature)
-end
-
-"""
-    vlasov_drift_term(H_eff::WignerJet, F::WignerJet; signature=nothing)
-    vlasov_drift_term(H0::WignerJet, Σ_re::WignerJet, F::WignerJet; signature=nothing)
-
-Evaluate the inhomogeneous quasiparticle Vlasov / streaming drift term `{F, H_eff}_PB`.
-"""
-function vlasov_drift_term(H_eff::WignerJet, F::WignerJet; signature=nothing)
-    return moyal_poisson_bracket(F, H_eff; signature=signature)
-end
-
-function vlasov_drift_term(H0::WignerJet, Σ_re::WignerJet, F::WignerJet; signature=nothing)
-    return moyal_poisson_bracket(F, H0; signature=signature) +
-           moyal_poisson_bracket(F, Σ_re; signature=signature)
 end
 
 """

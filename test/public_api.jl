@@ -64,7 +64,7 @@ const EXPECTED_EXPORTS = Set{Symbol}([
 ])
 
 const EXPECTED_QUALIFIED_PUBLIC = Set{Symbol}([
-    :Coeff,
+    :ExactScalar,
     :QExpr,
     :Action,
     :DiagramExpr,
