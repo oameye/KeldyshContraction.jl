@@ -958,6 +958,36 @@ General exact unimodular transforms and external-momentum shifts remain availabl
 `LoopMomentumTransform`; automatic quotienting currently uses the universally safe signed-
 permutation subgroup.
 """
+function _scan_stabilizer_lm!(
+    pure_present::BitVector,
+    single_loop_ext_shifts::Set{Int},
+    lm::LinearMomentum,
+    ext_idx::Int,
+    loop_idxs::Vector{Int},
+    nloops::Int,
+)
+    coeffs = lm.coefficients
+    nz_slot = 0
+    nz_count = 0
+    for s in 1:nloops
+        c = coeffs[loop_idxs[s]]
+        if !iszero(c)
+            nz_count += 1
+            nz_slot = s
+        end
+    end
+    if nz_count == 1 && abs(coeffs[loop_idxs[nz_slot]]) == 1 // 1
+        ce = coeffs[ext_idx]
+        if iszero(ce)
+            pure_present[nz_slot] = true
+        elseif denominator(ce) == 1 && abs(numerator(ce)) == 1
+            push!(single_loop_ext_shifts, 1)
+            push!(single_loop_ext_shifts, -1)
+        end
+    end
+    return nothing
+end
+
 function _allowed_stabilizer_shifts(
     supp::FrequencySupport{S}, ext_idx::Int, loop_idxs::Vector{Int}
 )::Vector{Vector{Int}} where {S<:Statistics}
@@ -969,35 +999,28 @@ function _allowed_stabilizer_shifts(
     # Collect pure-basis loop slots present in `supp` and external shifts on 1-loop atoms
     pure_present = falses(nloops)
     single_loop_ext_shifts = Set{Int}((0,))
-    function scan_lm!(lm::LinearMomentum)
-        coeffs = lm.coefficients
-        nz_slot = 0
-        nz_count = 0
-        for s in 1:nloops
-            c = coeffs[loop_idxs[s]]
-            if !iszero(c)
-                nz_count += 1
-                nz_slot = s
-            end
-        end
-        if nz_count == 1 && abs(coeffs[loop_idxs[nz_slot]]) == 1 // 1
-            ce = coeffs[ext_idx]
-            if iszero(ce)
-                pure_present[nz_slot] = true
-            elseif denominator(ce) == 1 && abs(numerator(ce)) == 1
-                push!(single_loop_ext_shifts, 1)
-                push!(single_loop_ext_shifts, -1)
-            end
-        end
-    end
     for sh in supp.shells
         for (atom, _) in sh.energy
-            scan_lm!(atom.momentum)
+            _scan_stabilizer_lm!(
+                pure_present,
+                single_loop_ext_shifts,
+                atom.momentum,
+                ext_idx,
+                loop_idxs,
+                nloops,
+            )
         end
     end
     for pv in supp.principal_values
         for (atom, _) in pv.energy
-            scan_lm!(atom.momentum)
+            _scan_stabilizer_lm!(
+                pure_present,
+                single_loop_ext_shifts,
+                atom.momentum,
+                ext_idx,
+                loop_idxs,
+                nloops,
+            )
         end
     end
     allowed_single = sort!(collect(single_loop_ext_shifts))
@@ -1022,7 +1045,10 @@ function sector_stabilizer_transforms(
     per_slot_shifts = _allowed_stabilizer_shifts(supp, ext_idx, loop_idxs)
     shifts = zeros(Int, nloops)
     signs = ones(Int, nloops)
-    n_shifts = prod(length, per_slot_shifts)
+    n_shifts = 1
+    for sv in per_slot_shifts
+        n_shifts *= length(sv)
+    end
     for perm in Combinatorics.permutations(1:nloops),
         mask in 0:(2 ^ nloops - 1),
         smask in 0:(n_shifts - 1)
@@ -1353,9 +1379,12 @@ function quotient_momenta(
             canon_sector0, sec_support_factor0 = _transform_kernel_sector(
                 atom_sector, sec_transform
             )
-            canon_sector, aff_tr, aff_fac = get!(aff_cache, canon_sector0) do
-                return affine_canonical_sector_transform(canon_sector0)
+            aff_entry = get(aff_cache, canon_sector0, nothing)
+            if aff_entry === nothing
+                aff_entry = affine_canonical_sector_transform(canon_sector0)
+                aff_cache[canon_sector0] = aff_entry
             end
+            canon_sector, aff_tr, aff_fac = aff_entry
             # Normalize any `-1` scalar kinematic coefficient on `canon_sector` into the
             # polynomial coefficient, matching `_push_kernel_polynomial!`.
             kin_unit_scale = one(ComplexRationals)
@@ -1374,10 +1403,18 @@ function quotient_momenta(
                 end
             end
             sec_support_factor = sec_support_factor0 * aff_fac
-            stabilizers = get!(stab_cache, canon_sector) do
-                return sector_stabilizer_transforms(canon_sector)
+            stabilizers = get(stab_cache, canon_sector, nothing)
+            if stabilizers === nothing
+                stabilizers = sector_stabilizer_transforms(canon_sector)
+                stab_cache[canon_sector] = stabilizers
             end
-            has_odd_stab = any(p -> last(p) != one(ComplexRationals), stabilizers)
+            has_odd_stab = false
+            for (_, sfac) in stabilizers
+                if sfac != one(ComplexRationals)
+                    has_odd_stab = true
+                    break
+                end
+            end
             contributions = Pair{OccupationMonomial{S},D}[]
             sizehint!(contributions, length(polynomial))
             scale =
