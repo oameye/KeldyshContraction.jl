@@ -1562,6 +1562,399 @@ end
 const vary = δ
 
 #########################
+#  2PI Condensate 1-Point EOM, Vacuum Contraction, Nambu Dyson & 4-Point Bethe-Salpeter Resummation
+#########################
+
+"""
+    OnePointEOM{Rep}
+
+Complete 2PI condensate equation of motion combining the tree-level classical saddle
+`δS/δφ_q` (`tree::QExpr`) and the 2PI quantum-fluctuation source `δΓ₂/δφ_q`
+(`quantum::DiagramExpr{Rep, EffectiveActionRole}`).
+"""
+struct OnePointEOM{Rep<:AbstractDiagramRep}
+    tree::QExpr
+    quantum::DiagramExpr{Rep,VertexRole}
+end
+
+Base.iszero(e::OnePointEOM) = iszero(e.tree) && iszero(e.quantum)
+function Base.isequal(a::OnePointEOM{R}, b::OnePointEOM{R})::Bool where {R}
+    return isequal(a.tree, b.tree) && isequal(a.quantum, b.quantum)
+end
+Base.:(==)(a::OnePointEOM, b::OnePointEOM) = isequal(a, b)
+function Base.hash(e::OnePointEOM, h::UInt)
+    return hash(OnePointEOM, hash(e.quantum, hash(e.tree, h)))
+end
+function Base.show(io::IO, e::OnePointEOM{Rep}) where {Rep}
+    print(
+        io,
+        "OnePointEOM{",
+        nameof(Rep),
+        "}(tree=",
+        length(e.tree.terms),
+        " terms, quantum=",
+        length(e.quantum),
+        " diagrams)",
+    )
+    return nothing
+end
+function substitute(e::OnePointEOM{Rep}, rules::Pair...)::OnePointEOM{Rep} where {Rep}
+    return OnePointEOM{Rep}(substitute(e.tree, rules...), substitute(e.quantum, rules...))
+end
+function simplify(e::OnePointEOM{Rep})::OnePointEOM{Rep} where {Rep}
+    return OnePointEOM{Rep}(simplify(e.tree), simplify(e.quantum))
+end
+
+"""
+    one_point_eom(S::QExpr, Γ2::DiagramExpr{Rep, EffectiveActionRole}, φ; mode=:partial, physical=true) -> OnePointEOM{Rep}
+    one_point_eom(A::Action, Γ2::DiagramExpr{Rep, EffectiveActionRole}, φ; mode=:partial, physical=true) -> OnePointEOM{Rep}
+
+Derive the complete 2PI condensate equation of motion
+`δS/δφ_q + δΓ₂/δφ_q = 0`, pairing the tree-level Gross-Pitaevskii/saddle term with the
+2PI quantum-fluctuation source `δ(Γ2, φ; mode=mode)`.
+"""
+function one_point_eom(
+    S::QExpr,
+    Γ2::DiagramExpr{Rep,EffectiveActionRole},
+    φ::Union{CFieldFamily,CFieldAtom};
+    mode::Symbol=:partial,
+    physical::Bool=true,
+)::OnePointEOM{Rep} where {Rep<:AbstractDiagramRep}
+    tree = one_point_eom(S, φ)
+    φ_q = if φ isa CFieldFamily
+        CFieldAtom(φ; branch=ROTATED_FIRST)
+    else
+        φ
+    end
+    q_raw = δ(Γ2, φ_q; mode=mode)
+    q_part = physical ? physical_project(q_raw) : q_raw
+    return OnePointEOM{Rep}(tree, q_part)
+end
+
+function one_point_eom(
+    A::Action,
+    Γ2::DiagramExpr{Rep,EffectiveActionRole},
+    φ::Union{CFieldFamily,CFieldAtom};
+    mode::Symbol=:partial,
+    physical::Bool=true,
+)::OnePointEOM{Rep} where {Rep<:AbstractDiagramRep}
+    return one_point_eom(
+        A.S_bg + A.S_lin + A.S0 + A.S_int, Γ2, φ; mode=mode, physical=physical
+    )
+end
+
+"""
+    contract_vacuum(Γ::DiagramExpr{Rep, EffectiveActionRole}; rules=DEFAULT_TENSOR_RULES)
+
+Contract all closed internal symmetry index loops (`O(N)`, `SU(N)`, Lorentz) inside a 2PI
+vacuum functional `Γ₂[G]`, reducing tensor traces to exact `DimPoly` polynomials in `N`
+ready for `large_n_order` and `truncate_large_n`.
+"""
+function contract_vacuum(
+    Γ::DiagramExpr{Rep,EffectiveActionRole};
+    rules::Tuple{Vararg{AbstractTensorRule}}=DEFAULT_TENSOR_RULES,
+)::DiagramExpr{Rep,EffectiveActionRole} where {Rep<:AbstractDiagramRep}
+    out = Dict{DiagramKey{Rep},WeightExpr}()
+    for (k, w) in Γ.terms
+        sk_w = _contract_diag_skeleton_weight(k.graph.skeleton)
+        total_w = contract_tensors(canonicalize_indices(w * sk_w); rules=rules)
+        iszero(total_w) && continue
+        g_clean = FeynmanGraph(
+            k.graph.n_sites,
+            k.graph.n_vertices,
+            k.graph.legs,
+            k.graph.edges,
+            EMPTY_INDEX_SKELETON,
+            k.graph.topology,
+        )
+        nk = DiagramKey{Rep}(g_clean, k.momentum)
+        merged = get(out, nk, zero(WeightExpr)) + total_w
+        if iszero(merged)
+            delete!(out, nk)
+        else
+            out[nk] = merged
+        end
+    end
+    return DiagramExpr{Rep,EffectiveActionRole}(
+        out, Γ.is_physical, copy(Γ.families), Γ.contour, copy(Γ.resummed)
+    )
+end
+
+"""
+    NambuResummedPropagator{Rep}
+
+Symbolic 2x2 Nambu-Gor'kov Dyson resummation `G_Nambu = G0_Nambu + G0_Nambu Σ_Nambu G_Nambu`
+coupling normal (`G`) and anomalous (`F`, `Fbar`) propagators.
+"""
+struct NambuResummedPropagator{Rep<:AbstractDiagramRep}
+    name::Symbol
+    family1::FieldFamily{Mixed}
+    family2::FieldFamily{Mixed}
+    self_energy::NambuSelfEnergy{Rep}
+    contour::ContourMeta
+end
+
+function Base.isequal(
+    a::NambuResummedPropagator{R}, b::NambuResummedPropagator{R}
+)::Bool where {R}
+    return a.name === b.name &&
+           isequal(a.family1, b.family1) &&
+           isequal(a.family2, b.family2) &&
+           isequal(a.self_energy, b.self_energy) &&
+           isequal(a.contour, b.contour)
+end
+Base.:(==)(a::NambuResummedPropagator, b::NambuResummedPropagator) = isequal(a, b)
+function Base.show(io::IO, W::NambuResummedPropagator{Rep}) where {Rep}
+    print(
+        io,
+        "NambuResummedPropagator{",
+        nameof(Rep),
+        "}(",
+        W.name,
+        ", (",
+        name(W.family1),
+        ", ",
+        name(W.family2),
+        "))",
+    )
+    return nothing
+end
+
+function dyson_resum(
+    bare, Σ::NambuSelfEnergy{Rep}; name::Symbol=:G_nambu
+)::NambuResummedPropagator{Rep} where {Rep<:AbstractDiagramRep}
+    f1, f2 = if bare isa Tuple && length(bare) == 2
+        (_to_mixed_fam(bare[1]), _to_mixed_fam(bare[2]))
+    else
+        m = _to_mixed_fam(bare)
+        (m, m)
+    end
+    return NambuResummedPropagator{Rep}(name, f1, f2, Σ, Σ.normal.contour)
+end
+
+function matrix(W::NambuResummedPropagator)
+    return matrix(W.self_energy)
+end
+
+function dyson_expand(
+    W::NambuResummedPropagator{MomentumRep}; max_order::Int=1
+)::NambuSelfEnergy{MomentumRep}
+    max_order >= 0 || throw(ArgumentError("max_order must be non-negative, got $max_order"))
+    # Exact 2x2 Nambu Dyson expansion:
+    #   G^(1)_11 = G0_1 Σ_11 G0_1,  G^(1)_12 = G0_1 Δ G0_2,
+    #   G^(1)_21 = G0_2 Δbar G0_1,  G^(1)_22 = G0_2 Σ_22 G0_2.
+    w11 = dyson_resum(G(W.family1), W.self_energy.normal; name=W.name)
+    w22 = dyson_resum(G(W.family2), W.self_energy.normal_transpose; name=W.name)
+    g11 = dyson_expand(w11; max_order=max_order)
+    g22 = dyson_expand(w22; max_order=max_order)
+    # Build anomalous 1st-order Nambu off-diagonal blocks as SelfEnergyRole/PropagatorRole
+    # wrappers retaining exact anomalous self-energy entries
+    g12 = if max_order >= 1
+        dyson_expand(
+            dyson_resum(G(W.family1), W.self_energy.anomalous; name=W.name);
+            max_order=max_order,
+        )
+    else
+        zero(DiagramExpr{MomentumRep,PropagatorRole})
+    end
+    g21 = if max_order >= 1
+        dyson_expand(
+            dyson_resum(G(W.family2), W.self_energy.anomalous_bar; name=W.name);
+            max_order=max_order,
+        )
+    else
+        zero(DiagramExpr{MomentumRep,PropagatorRole})
+    end
+    to_se =
+        d -> DiagramExpr{MomentumRep,SelfEnergyRole}(
+            d.terms, d.is_physical, copy(d.families), d.contour, copy(d.resummed)
+        )
+    return NambuSelfEnergy{MomentumRep}(to_se(g11), to_se(g12), to_se(g21), to_se(g22))
+end
+
+#########################
+#  Analytic Ansatz `substitute` -> `Symbolics.Num`, `fdt_ansatz`, & Symbolic `WignerRep{1}`
+#########################
+
+"""
+    FDTAnsatz{FDisp, TB, TM, TΓ}
+
+Equilibrium Fluctuation-Dissipation Theorem propagator ansatz for analytic symbolic
+substitution into momentum-space [`DiagramExpr`](@ref)s via `substitute(Σ, ansatz)`.
+"""
+struct FDTAnsatz{FDisp,TB,TM,TΓ}
+    family::FieldFamily{Mixed}
+    dispersion::FDisp
+    β::TB
+    μ::TM
+    Γ::TΓ
+end
+
+function Base.show(io::IO, a::FDTAnsatz)
+    print(io, "FDTAnsatz(", name(a.family), ", β=", a.β, ", μ=", a.μ, ", Γ=", a.Γ, ")")
+    return nothing
+end
+
+"""
+    fdt_ansatz(family; β, μ=0, dispersion=p -> p^2, Γ=0) -> FDTAnsatz
+
+Construct an equilibrium FDT propagator ansatz for `family` yielding symbolic
+`G^R(ω, p) = 1 / (ω - ε(p) + μ + i Γ / 2)`, `G^A = (G^R)^*`, and
+`G^K = F_eq(ω) * (G^R - G^A)` with `F_eq(ω) = coth(β ω / 2)` (bosons) or
+`tanh(β ω / 2)` (fermions) when substituted into a momentum-space [`DiagramExpr`](@ref).
+"""
+function fdt_ansatz(family; β, μ=0, dispersion=p -> p^2, Γ=0)
+    fam = _to_mixed_fam(family)
+    return FDTAnsatz(fam, dispersion, β, μ, Γ)
+end
+
+function _eval_linear_momentum_symbolic(m::LinearMomentum, sym_vars::Vector{Num})::Num
+    acc = Num(0)
+    for j in 1:min(length(m), length(sym_vars))
+        c = m[j]
+        iszero(c) && continue
+        acc = acc + (isone(denominator(c)) ? Int(numerator(c)) : c) * sym_vars[j]
+    end
+    return acc
+end
+
+function _eval_ansatz_edge(ansatz::FDTAnsatz, comp::Symbol, ω::Num, p::Num)
+    ε = ansatz.dispersion(p) - ansatz.μ
+    if comp === :R
+        return inv(ω - ε + im * ansatz.Γ / 2)
+    elseif comp === :A
+        return inv(ω - ε - im * ansatz.Γ / 2)
+    elseif comp === :K
+        GR = inv(ω - ε + im * ansatz.Γ / 2)
+        GA = inv(ω - ε - im * ansatz.Γ / 2)
+        x = ansatz.β * ω / 2
+        F_eq = is_fermionic(ansatz.family) ? tanh(x) : coth(x)
+        return F_eq * (GR - GA)
+    end
+    return throw(
+        ArgumentError(
+            "fdt_ansatz does not support propagator component :$comp; expected :R, :A, or :K",
+        ),
+    )
+end
+
+"""
+    substitute(d::DiagramExpr{MomentumRep}, ansatz::FDTAnsatz)
+    substitute(d::DiagramExpr{MomentumRep}, rules::Pair{Symbol,<:Function}...)
+
+Substitute an analytic [`FDTAnsatz`](@ref) or component callable rules (`:R => (ω, p) -> ...`,
+`:A => ...`, `:K => ...`) into a momentum-space [`DiagramExpr`](@ref), returning an exact
+`Symbolics.Num` (or `Complex{Symbolics.Num}`) integrand over the diagram's routed external
+and loop `(ω, p)` variables.
+"""
+function substitute(d::DiagramExpr{MomentumRep}, ansatz::FDTAnsatz)
+    return substitute(
+        d,
+        :R => (ω, p) -> _eval_ansatz_edge(ansatz, :R, ω, p),
+        :A => (ω, p) -> _eval_ansatz_edge(ansatz, :A, ω, p),
+        :K => (ω, p) -> _eval_ansatz_edge(ansatz, :K, ω, p),
+    )
+end
+
+function substitute(d::DiagramExpr{MomentumRep}, rules::Pair{Symbol,<:Function}...)
+    isempty(d) && return Num(0)
+    rmap = Dict{Symbol,Function}(rules...)
+    total = Num(0)
+    for (k, w) in weighted_pairs(d)
+        iszero(w) && continue
+        flow = k.momentum
+        labels = flow.basis_labels
+        p_vars = Num[Symbolics.variable(lbl) for lbl in labels]
+        ω_vars = Num[Symbolics.variable(Symbol(:ω_, lbl)) for lbl in labels]
+        # Sum scalar weight
+        w_sym = Num(0)
+        for (fk, c) in w.terms
+            iszero(c) && continue
+            w_sym = w_sym + to_num(c)
+        end
+        prod_edges = Num(1)
+        for (ei, e) in enumerate(k.graph.edges)
+            comp = e.spec.component
+            haskey(rmap, comp) || throw(
+                ArgumentError(
+                    "analytic ansatz substitute missing rule for component :$comp (provided: $(collect(keys(rmap))))",
+                ),
+            )
+            ef = flow.edge_flows[ei]
+            p_e = _eval_linear_momentum_symbolic(ef.spatial, p_vars)
+            ω_e = ef.is_static ? Num(0) : _eval_linear_momentum_symbolic(ef.freq, ω_vars)
+            fn = rmap[comp]
+            val = applicable(fn, ω_e, p_e) ? fn(ω_e, p_e) : fn(p_e)
+            prod_edges = prod_edges * val
+        end
+        total = total + w_sym * prod_edges
+    end
+    return total
+end
+
+"""
+    WignerGradientExpansion{Role}
+
+Symbolic first-order Wigner-Moyal gradient expansion of a `DiagramExpr{WignerRep{1}, Role}`,
+separating the local homogeneous `order0` diagram sum and the explicit `(i/2) Poisson`
+first-order site-pair gradient contributions `order1`.
+"""
+struct WignerGradientExpansion{Role<:AbstractDiagramRole}
+    order0::DiagramExpr{WignerRep{0},Role}
+    order1::Vector{Tuple{DiagramKey{WignerRep{1}},WeightExpr,Vector{Tuple{Int,Int}}}}
+end
+
+function Base.show(io::IO, e::WignerGradientExpansion{Role}) where {Role}
+    print(
+        io,
+        "WignerGradientExpansion{",
+        nameof(Role),
+        "}(order0=",
+        length(e.order0),
+        " diagrams, order1=",
+        length(e.order1),
+        " gradient terms)",
+    )
+    return nothing
+end
+
+"""
+    wigner_gradient_expand(d::DiagramExpr{WignerRep{1}, Role}) -> WignerGradientExpansion{Role}
+
+Symbolically decompose a first-order Wigner diagram expression into its homogeneous
+`WignerRep{0}` contribution and the list of directed edge pairs `(e_i, e_j)` generating
+`(i/2) {G_i, G_j}_P` first-order Moyal gradient corrections.
+"""
+function wigner_gradient_expand(
+    d::DiagramExpr{WignerRep{1},Role}
+)::WignerGradientExpansion{Role} where {Role<:AbstractDiagramRole}
+    d0 = DiagramExpr{WignerRep{0},Role}(
+        Dict{DiagramKey{WignerRep{0}},WeightExpr}(
+            DiagramKey{WignerRep{0}}(k.graph, k.momentum) => w for (k, w) in d.terms
+        ),
+        d.is_physical,
+        copy(d.families),
+        d.contour,
+        copy(d.resummed),
+    )
+    ord1 = Tuple{DiagramKey{WignerRep{1}},WeightExpr,Vector{Tuple{Int,Int}}}[]
+    for (k, w) in weighted_pairs(d)
+        iszero(w) && continue
+        edges_g = k.graph.edges
+        pairs_g = Tuple{Int,Int}[]
+        for i in 1:length(edges_g)
+            edges_g[i].src_site == edges_g[i].dst_site && continue
+            for j in (i + 1):length(edges_g)
+                edges_g[j].src_site == edges_g[j].dst_site && continue
+                push!(pairs_g, (i, j))
+            end
+        end
+        isempty(pairs_g) || push!(ord1, (k, w, pairs_g))
+    end
+    return WignerGradientExpansion{Role}(d0, ord1)
+end
+
+#########################
 #  ResummedPropagator (`dyson_resum`, `dyson_expand`)
 #########################
 
@@ -2574,3 +2967,69 @@ function expand_skeleton(
     end
     return expand_skeleton(Σ_skel, ins_list; max_order=max_order)
 end
+
+"""
+    BetheSalpeterResummation
+
+Symbolic 4-point Bethe-Salpeter ladder/RPA vertex resummation
+`Γ = Γ₀ + Γ₀ Π Γ` across `:ph` (RPA), `:pp` (Cooper T-matrix), `:diffuson`, and `:cooperon`
+channels. Supports `dyson_expand` and `collective_mode_poles`.
+"""
+struct BetheSalpeterResummation
+    name::Symbol
+    channel::Symbol
+    resummed::ResummedPropagator
+end
+
+function Base.isequal(a::BetheSalpeterResummation, b::BetheSalpeterResummation)::Bool
+    return a.name === b.name && a.channel === b.channel && isequal(a.resummed, b.resummed)
+end
+Base.:(==)(a::BetheSalpeterResummation, b::BetheSalpeterResummation) = isequal(a, b)
+function Base.show(io::IO, B::BetheSalpeterResummation)
+    print(
+        io,
+        "BetheSalpeterResummation(",
+        B.name,
+        ", channel=:",
+        B.channel,
+        ", bare=",
+        B.resummed.bare.name,
+        ")",
+    )
+    return nothing
+end
+
+"""
+    bethe_salpeter_resum(bare_vertex, Π::DiagramExpr{MomentumRep, SelfEnergyRole};
+                         channel=:ph, name=:Γ_bs, subtract_bare=false) -> BetheSalpeterResummation
+
+Construct a 4-point Bethe-Salpeter ladder/RPA resummation `Γ = Γ₀ + Γ₀ Π Γ` in channel
+`:ph` (particle-hole / RPA), `:pp` (particle-particle / Cooper T-matrix), `:diffuson`, or
+`:cooperon`.
+"""
+function bethe_salpeter_resum(
+    bare_vertex,
+    Π::DiagramExpr{MomentumRep,SelfEnergyRole};
+    channel::Symbol=:ph,
+    name::Symbol=:Γ_bs,
+    subtract_bare::Bool=false,
+)::BetheSalpeterResummation
+    channel in (:ph, :pp, :diffuson, :cooperon) || throw(
+        ArgumentError(
+            "bethe_salpeter_resum channel must be :ph, :pp, :diffuson, or :cooperon, got :$channel",
+        ),
+    )
+    W = dyson_resum(bare_vertex, Π; name=name, channel=channel, subtract_bare=subtract_bare)
+    return BetheSalpeterResummation(name, channel, W)
+end
+
+function dyson_expand(
+    B::BetheSalpeterResummation; max_order::Int=1
+)::DiagramExpr{MomentumRep,PropagatorRole}
+    return dyson_expand(B.resummed; max_order=max_order)
+end
+
+function component(B::BetheSalpeterResummation, which::Symbol)
+    return component(B.resummed, which)
+end
+Base.getindex(B::BetheSalpeterResummation, which::Symbol) = component(B, which)

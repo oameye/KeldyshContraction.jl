@@ -58,12 +58,17 @@ function PropagatorRule(;
     matrix::Bool=false,
     mixing::Bool=false,
     anomalous_pairs=(),
+    spin_singlet=nothing,
     matrix_families=(),
     bare_action::Union{Nothing,QExpr}=nothing,
 )
     ap = Tuple{FieldFamily{Mixed},FieldFamily{Mixed}}[
         _normalize_family_pair(p) for p in anomalous_pairs
     ]
+    if spin_singlet !== nothing
+        p = _normalize_family_pair(spin_singlet)
+        p in ap || push!(ap, p)
+    end
     mf = FieldFamily{Mixed}[
         promote_family(Mixed, f isa FieldFamily ? f : field_family(f)) for
         f in matrix_families

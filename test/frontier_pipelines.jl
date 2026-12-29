@@ -1,0 +1,237 @@
+using Test
+using LinearAlgebra
+using KeldyshContraction
+import KeldyshContraction as KC
+
+@testset "PR 3: Frontier Many-Body, Non-Markovian & Kinetic Pipelines" begin
+    @testset "1. Periodic Brillouin-Zone & 2D/3D Radial MomentumGrid" begin
+        # Periodic 1D lattice Brillouin zone conserves total number strictly (including umklapp!)
+        @params g::Real
+        @qfields ψ::Boson
+        C_el = collision_kernel(keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2), 2)
+        ks_bz = collect(range(-pi, pi; length=13))[1:12] # uniform 12-site BZ [-π, π)
+        grid_bz = MomentumGrid(ks_bz; periodic=true)
+        @test grid_bz.periodic
+        cc_bz = compile(
+            C_el; grid=grid_bz, dispersion=k -> -2.0 * cos(k), params=(g=0.5,), width=0.25
+        )
+        u0 = [0.4 + 0.3 * cos(k) + 0.1 * sin(2k) for k in ks_bz]
+        du = cc_bz(u0)
+        @test length(du) == length(ks_bz)
+        @test isapprox(sum(grid_bz.weights .* du), 0.0; atol=1e-11)
+
+        # 2D and 3D radial momentum grids carry exact spherical shell Jacobian weights
+        ks_r = collect(range(0.0, 2.0; length=9))
+        g2d = radial_momentum_grid(ks_r; dim=2)
+        g3d = MomentumGrid(:radial, ks_r; dim=3)
+        @test g2d.measure_factor == 1.0
+        @test g3d.measure_factor == 1.0
+        # ∫_0^2 (k dk / 2π) = 2^2 / (4π) = 1/π; ∫_0^2 (k^2 dk / 2π^2) = 8 / (6π^2) = 4/(3π^2)
+        @test isapprox(sum(g2d.weights), 1 / pi; rtol=0.05)
+        @test isapprox(sum(g3d.weights), 4 / (3 * pi^2); rtol=0.08)
+    end
+
+    @testset "2. Elastic Quenched Disorder, Colored Bath & Non-Local V(q) Kinetics" begin
+        @params u_imp::Real g::Real
+        @qfields ψ::Fermion V_imp::QuenchedDisorder
+        @coords x y
+        @kernels V_stat D_bath(retarded=true)
+
+        # 2a. Elastic quenched disorder Born collision kernel
+        S_imp = keldysh_action(-u_imp * V_imp * bar(ψ) * ψ)
+        Σ_imp = self_energy(S_imp, 2; target=ψ)
+        C_imp = collision_kernel(Σ_imp)
+        @test !isempty(C_imp)
+        @test check_conservation(C_imp; moments=(:number, :energy)).passed
+        @test check_detailed_balance(C_imp).passed
+
+        # 2b. Colored-bath D(ω, q) Golden-Rule collision kernel from influence_action
+        S_bath = influence_action(D_bath(x - y) * bar(ψ(x)) * ψ(x) * bar(ψ(y)) * ψ(y))
+        Σ_bath = self_energy(S_bath, 1; target=ψ)
+        C_bath = collision_kernel(Σ_bath)
+        @test !isempty(C_bath)
+
+        # 2c. Non-local static potential V(x - y) -> NonlocalCollisionKernel & compile(..., V=q->...)
+        S_v = keldysh_action(-g * V_stat(x - y) * bar(ψ(x)) * ψ(x) * bar(ψ(y)) * ψ(y))
+        Σ_v2 = self_energy(S_v, 2; target=ψ)
+        C_nl = collision_kernel(Σ_v2; pinch=:regular)
+        @test C_nl isa KC.NonlocalCollisionKernel
+        @test !isempty(C_nl)
+        grid_v = MomentumGrid(collect(range(-1.0, 1.0; length=5)))
+        cc_nl = compile(
+            C_nl;
+            grid=grid_v,
+            dispersion=k -> k^2,
+            V=q -> 1.0 / (q^2 + 0.5),
+            params=(g=0.2,),
+            width=0.2,
+        )
+        u_f = [0.2, 0.4, 0.6, 0.4, 0.2]
+        du_nl = cc_nl(u_f)
+        @test length(du_nl) == 5
+        @test all(isfinite, du_nl)
+    end
+
+    @testset "3. Complete 2PI, BEC/Nambu Dyson, 1/N contract_vacuum, Full RAK bubble & 4-Point bethe_salpeter_resum" begin
+        @params g::Real λ::Real U::Real
+        @dims N
+        @indices (a, b) in O(N)
+        @qfields ψ::Boson ϕ::RealBoson c_up::Fermion c_dn::Fermion
+        @cfields Φ
+
+        # 3a. Complete 2PI condensate one_point_eom(S, Γ2, Φ)
+        S_bec = shift(keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2), ψ => Φ)
+        Γ2_bec = twopi_action(S_bec, 1; anomalous=true)
+        eom_2pi = one_point_eom(S_bec, Γ2_bec, Φ)
+        @test eom_2pi isa KC.OnePointEOM
+        @test !iszero(eom_2pi.tree)
+        @test !iszero(eom_2pi)
+
+        # 3b. O(N) 2PI vacuum trace contraction -> DimPoly in N for 1/N expansion
+        S_on = keldysh_action(-(λ / 24) * (ϕ[a] * ϕ[a]) * (ϕ[b] * ϕ[b]))
+        Γ2_on = twopi_action(S_on, 1)
+        Γ2_tr = contract_vacuum(Γ2_on)
+        @test !isempty(Γ2_tr)
+        @test KC.large_n_order(Γ2_tr; dim=N) == 2 // 1
+
+        # 3c. Spin-singlet PropagatorRule + 2x2 Nambu dyson_resum & dyson_expand
+        S_hub = keldysh_action(-U * bar(c_up) * bar(c_dn) * c_dn * c_up)
+        rule_ss = PropagatorRule(; spin_singlet=(c_up, c_dn))
+        Γ_bcs = twopi_action(S_hub, 1, rule_ss)
+        Σ_nambu = nambu_self_energy(Γ_bcs, (c_up, c_dn))
+        W_nambu = dyson_resum((c_up, c_dn), Σ_nambu; name=:G_bcs)
+        @test W_nambu isa KC.NambuResummedPropagator
+        @test size(matrix(W_nambu)) == (2, 2)
+        W_nambu_exp = dyson_expand(W_nambu; max_order=1)
+        @test !isempty(W_nambu_exp[:normal])
+        @test !isempty(W_nambu_exp[:anomalous])
+
+        # 3d. Full (:R, :A, :K) bubble + causality invariant
+        Π_ph = bubble(c_up, c_up; channel=:ph)
+        @test !isempty(Π_ph[:R])
+        @test !isempty(Π_ph[:A])
+        @test !isempty(Π_ph[:K])
+        @test check_causality(Π_ph).passed
+        @test size(matrix(Π_ph)) == (2, 2)
+
+        # 3e. 4-point bethe_salpeter_resum + dyson_expand + collective_mode_poles
+        @kernels V_int(retarded=true)
+        Γ_rpa = bethe_salpeter_resum(V_int, Π_ph; channel=:ph, name=:Γ_rpa)
+        Γ_diff = bethe_salpeter_resum(V_int, Π_ph; channel=:diffuson, name=:D_diff)
+        @test Γ_rpa isa KC.BetheSalpeterResummation
+        @test Γ_diff.channel === :diffuson
+        @test !isempty(dyson_expand(Γ_rpa; max_order=1))
+        poles = collective_mode_poles(
+            Γ_rpa; denominator=Ω -> 1.0 - 0.5 / (Ω - (1.0 - 0.2im)), guesses=[1.4 - 0.2im]
+        )
+        @test length(poles) == 1
+        @test isapprox(poles[1].frequency, 1.5; atol=1e-9)
+        @test isapprox(poles[1].damping, 0.2; atol=1e-9)
+    end
+
+    @testset "4. Multi-Coupling Finite-Width Lorentzian Compiler & Physical Chapman-Enskog Projection" begin
+        @params g::Real γ::Real
+        @qfields ψ::Boson
+
+        # 4a. Multi-coupling finite-width Lorentzian collision_kernel + evaluate + compile
+        S_mix = keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2; jump_ops=[ψ^2 => γ])
+        mfw = collision_kernel(S_mix, 1; spectral=Lorentzian)
+        @test mfw isa KC.MultiSectorFiniteWidthCollision
+        @test length(mfw) == 2
+        # Clean (family, momentum) callback works in Lorentzian!
+        lor_clean = Lorentzian((fam, p) -> 1.0, (fam, p) -> 0.3)
+        ev_map = evaluate(mfw, lor_clean)
+        @test length(ev_map) == 1 # order-1 Hartree `g` sector has zero spectral collision; `γ` sector evaluates cleanly
+
+        grid_fw = MomentumGrid(collect(range(-1.0, 1.0; length=5)))
+        cfw = compile(mfw; grid=grid_fw, model=lor_clean, params=(g=0.5, γ=0.2))
+        du_fw = cfw([0.3, 0.4, 0.5, 0.4, 0.3])
+        @test length(du_fw) == 5
+        @test all(isfinite, du_fw)
+
+        # Single-sector compile(::FiniteWidthFrequencyCollision)
+        fw1 = collision_kernel(lindblad_action(ψ^2 => γ), 1; spectral=Lorentzian)
+        cfw1 = compile(fw1; grid=grid_fw, model=Lorentzian(1.0, 0.25), params=(γ=0.4,))
+        @test all(isfinite, cfw1(fill(0.5, 5)))
+
+        # 4b. Physical Chapman-Enskog Galerkin projection with exact conserved zero mode
+        C_el = collision_kernel(keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2), 2)
+        ks_ce = collect(range(-pi, pi; length=11))[1:10]
+        grid_ce = MomentumGrid(ks_ce; periodic=true)
+        proj = project(
+            C_el,
+            k -> inv(exp(1.5 + 0.5 * (1 - cos(k))) - 1.0),
+            (:n => k -> 1.0, :cos => k -> cos(k));
+            grid=grid_ce,
+            dispersion=k -> 1.0 - cos(k),
+            params=(g=0.5,),
+            width=0.3,
+        )
+        M_ce = matrix(proj)
+        @test size(M_ce) == (2, 2)
+        # Number conservation: row 1 (projection onto φ=1) vanishes identically!
+        @test abs(M_ce[1, 1]) < 1e-10
+        @test abs(M_ce[1, 2]) < 1e-10
+    end
+
+    @testset "5. Native msr_action, Composable moyal_star_jet, Symbolic WignerRep{1} & Analytic Ansatz substitute" begin
+        # 5a. Native msr_action (Ito vs Stratonovich) for Model A / KPZ
+        @params r::Real u::Real D_n::Real
+        @qfields φ::MSRField
+        drift = -(r * φ[Classical] + u * φ[Classical]^3)
+        S_ito = msr_action(drift, D_n; field=φ, response=φ, regularization=:ito)
+        S_strat = msr_action(drift, D_n; field=φ, response=φ, regularization=:stratonovich)
+        @test !iszero(S_ito)
+        @test S_strat != S_ito
+
+        # 5b. Composable moyal_star_jet: exact jet derivatives + associativity where O(ħ^2)=0
+        A_fn(X, p) = X^2 + 0.5 * X * p + 0.3 * p^2
+        B_fn(X, p) = 0.7 * X^2 - 0.4 * X * p + p^2
+        C_fn(X, p) = 0.2 * X + 0.9 * p
+        jA = WignerJet(
+            A_fn(1.1, 0.7), 2 * 1.1 + 0.5 * 0.7, 0.5 * 1.1 + 0.6 * 0.7, 2.0, 0.5, 0.6
+        )
+        jB = WignerJet(
+            B_fn(1.1, 0.7), 1.4 * 1.1 - 0.4 * 0.7, -0.4 * 1.1 + 2 * 0.7, 1.4, -0.4, 2.0
+        )
+        jC = WignerJet(C_fn(1.1, 0.7), 0.2, 0.9, 0.0, 0.0, 0.0)
+        jAB = moyal_star_jet(jA, jB)
+        jBC = moyal_star_jet(jB, jC)
+        @test jAB isa WignerJet{1}
+        # Exact O(ħ) imaginary part matches on quadratic functions
+        @test isapprox(
+            imag(moyal_star(jAB, jC; order=1)),
+            imag(moyal_star(jA, jBC; order=1));
+            atol=1e-11,
+        )
+        # Strict associativity for linear phase-space functions (where O(ħ^2) vanishes)
+        L1 = WignerJet(0.3 * 1.1 + 0.8 * 0.7 + 0.1, 0.3, 0.8, 0.0, 0.0, 0.0)
+        L2 = WignerJet(-0.5 * 1.1 + 0.4 * 0.7 + 0.2, -0.5, 0.4, 0.0, 0.0, 0.0)
+        L3 = WignerJet(0.2 * 1.1 + 0.9 * 0.7 - 0.3, 0.2, 0.9, 0.0, 0.0, 0.0)
+        @test isapprox(
+            moyal_star(moyal_star_jet(L1, L2), L3; order=1),
+            moyal_star(L1, moyal_star_jet(L2, L3); order=1);
+            atol=1e-12,
+        )
+
+        # 5c. Symbolic WignerRep{1} gradient expansion
+        @params g::Real
+        @qfields ψ::Boson
+        Σ2_w1 = wigner_transform(
+            self_energy(keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2), 2); gradient_order=1
+        )
+        wexp = KC.wigner_gradient_expand(Σ2_w1)
+        @test wexp isa KC.WignerGradientExpansion
+        @test length(wexp.order0) == length(Σ2_w1)
+        @test !isempty(wexp.order1)
+
+        # 5d. Analytic ansatz substitute(Σ, fdt_ansatz(...)) -> Symbolics.Num
+        β_s = KC.Symbolics.variable(:β_s)
+        Γ_s = KC.Symbolics.variable(:Γ_s)
+        Σ1 = self_energy(keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2), 1)
+        ans = fdt_ansatz(ψ; β=β_s, Γ=Γ_s, dispersion=p -> p^2)
+        num_R = substitute(Σ1[:R], ans)
+        @test num_R isa Union{KC.Num,Complex{KC.Num}}
+        @test !iszero(num_R)
+    end
+end
