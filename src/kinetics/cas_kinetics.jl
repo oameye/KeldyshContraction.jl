@@ -1250,7 +1250,7 @@ function _param_rule_name(lhs)::Symbol
         end
     elseif lhs isa Num || lhs isa SymbolicUtils.BasicSymbolic
         s = Symbol(string(lhs))
-        isidentifier(string(s)) && return s
+        Base.isidentifier(string(s)) && return s
     end
     return throw(
         ArgumentError(
