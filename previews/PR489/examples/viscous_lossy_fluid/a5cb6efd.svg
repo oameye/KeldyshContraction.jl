@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 880" width="720" height="880">
+  <rect x="2.0" y="2.0" width="356.0" height="216.0" rx="8" fill="#ffffff" stroke="#e5e7eb" stroke-width="1"/>
+  <path d="M 246.88 101.0 Q 180.0 82.0 113.12 101.0" fill="none" stroke="#2563eb" stroke-width="2" stroke-dasharray="6,4"/>
+  <polygon points="175.0,91.5 184.0,88.0 184.0,95.0" fill="#2563eb"/>
+  <text x="180.0" y="79.5" font-family="monospace" font-size="11" fill="#2563eb" text-anchor="middle">ψ^A</text>
+  <path d="M 113.12 101.0 Q 180.0 120.0 246.88 101.0" fill="none" stroke="#2563eb" stroke-width="2" stroke-dasharray="6,4"/>
+  <polygon points="185.0,110.5 176.0,114.0 176.0,107.0" fill="#2563eb"/>
+  <text x="180.0" y="122.5" font-family="monospace" font-size="11" fill="#2563eb" text-anchor="middle">χ^K</text>
+  <circle cx="113.12" cy="101.0" r="11" fill="#1f2937"/>
+  <text x="113.12" y="105.0" font-family="sans-serif" font-size="10" fill="#ffffff" text-anchor="middle">v1</text>
+  <circle cx="246.88" cy="101.0" r="11" fill="#1f2937"/>
+  <text x="246.88" y="105.0" font-family="sans-serif" font-size="10" fill="#ffffff" text-anchor="middle">v2</text>
+  <text x="180.0" y="208.0" font-family="monospace" font-size="11" fill="#4b5563" text-anchor="middle">R [1]: coeff = -4//1i</text>
+  <rect x="362.0" y="2.0" width="356.0" height="216.0" rx="8" fill="#ffffff" stroke="#e5e7eb" stroke-width="1"/>
+  <path d="M 606.88 101.0 Q 540.0 82.0 473.12 101.0" fill="none" stroke="#2563eb" stroke-width="2" stroke-dasharray="6,4"/>
+  <polygon points="535.0,91.5 544.0,88.0 544.0,95.0" fill="#2563eb"/>
+  <text x="540.0" y="79.5" font-family="monospace" font-size="11" fill="#2563eb" text-anchor="middle">ψ^K</text>
+  <path d="M 473.12 101.0 Q 540.0 120.0 606.88 101.0" fill="none" stroke="#2563eb" stroke-width="2" stroke-dasharray="6,4"/>
+  <polygon points="545.0,110.5 536.0,114.0 536.0,107.0" fill="#2563eb"/>
+  <text x="540.0" y="122.5" font-family="monospace" font-size="11" fill="#2563eb" text-anchor="middle">χ^R</text>
+  <circle cx="473.12" cy="101.0" r="11" fill="#1f2937"/>
+  <text x="473.12" y="105.0" font-family="sans-serif" font-size="10" fill="#ffffff" text-anchor="middle">v1</text>
+  <circle cx="606.88" cy="101.0" r="11" fill="#1f2937"/>
+  <text x="606.88" y="105.0" font-family="sans-serif" font-size="10" fill="#ffffff" text-anchor="middle">v2</text>
+  <text x="540.0" y="208.0" font-family="monospace" font-size="11" fill="#4b5563" text-anchor="middle">R [2]: coeff = -4//1i</text>
+  <rect x="2.0" y="222.0" width="356.0" height="216.0" rx="8" fill="#ffffff" stroke="#e5e7eb" stroke-width="1"/>
+  <path d="M 246.88 321.0 Q 180.0 302.0 113.12 321.0" fill="none" stroke="#2563eb" stroke-width="2" stroke-dasharray="6,4"/>
+  <polygon points="175.0,311.5 184.0,308.0 184.0,315.0" fill="#2563eb"/>
+  <text x="180.0" y="299.5" font-family="monospace" font-size="11" fill="#2563eb" text-anchor="middle">ψ^K</text>
+  <path d="M 113.12 321.0 Q 180.0 340.0 246.88 321.0" fill="none" stroke="#2563eb" stroke-width="2" stroke-dasharray="6,4"/>
+  <polygon points="185.0,330.5 176.0,334.0 176.0,327.0" fill="#2563eb"/>
+  <text x="180.0" y="342.5" font-family="monospace" font-size="11" fill="#2563eb" text-anchor="middle">χ^A</text>
+  <circle cx="113.12" cy="321.0" r="11" fill="#1f2937"/>
+  <text x="113.12" y="325.0" font-family="sans-serif" font-size="10" fill="#ffffff" text-anchor="middle">v1</text>
+  <circle cx="246.88" cy="321.0" r="11" fill="#1f2937"/>
+  <text x="246.88" y="325.0" font-family="sans-serif" font-size="10" fill="#ffffff" text-anchor="middle">v2</text>
+  <text x="180.0" y="428.0" font-family="monospace" font-size="11" fill="#4b5563" text-anchor="middle">A [1]: coeff = -4//1i</text>
+  <rect x="362.0" y="222.0" width="356.0" height="216.0" rx="8" fill="#ffffff" stroke="#e5e7eb" stroke-width="1"/>
+  <path d="M 606.88 321.0 Q 540.0 302.0 473.12 321.0" fill="none" stroke="#2563eb" stroke-width="2" stroke-dasharray="6,4"/>
+  <polygon points="535.0,311.5 544.0,308.0 544.0,315.0" fill="#2563eb"/>
+  <text x="540.0" y="299.5" font-family="monospace" font-size="11" fill="#2563eb" text-anchor="middle">ψ^R</text>
+  <path d="M 473.12 321.0 Q 540.0 340.0 606.88 321.0" fill="none" stroke="#2563eb" stroke-width="2" stroke-dasharray="6,4"/>
+  <polygon points="545.0,330.5 536.0,334.0 536.0,327.0" fill="#2563eb"/>
+  <text x="540.0" y="342.5" font-family="monospace" font-size="11" fill="#2563eb" text-anchor="middle">χ^K</text>
+  <circle cx="473.12" cy="321.0" r="11" fill="#1f2937"/>
+  <text x="473.12" y="325.0" font-family="sans-serif" font-size="10" fill="#ffffff" text-anchor="middle">v1</text>
+  <circle cx="606.88" cy="321.0" r="11" fill="#1f2937"/>
+  <text x="606.88" y="325.0" font-family="sans-serif" font-size="10" fill="#ffffff" text-anchor="middle">v2</text>
+  <text x="540.0" y="428.0" font-family="monospace" font-size="11" fill="#4b5563" text-anchor="middle">A [2]: coeff = -4//1i</text>
+  <rect x="2.0" y="442.0" width="356.0" height="216.0" rx="8" fill="#ffffff" stroke="#e5e7eb" stroke-width="1"/>
+  <path d="M 246.88 541.0 Q 180.0 522.0 113.12 541.0" fill="none" stroke="#2563eb" stroke-width="2" stroke-dasharray="6,4"/>
+  <polygon points="175.0,531.5 184.0,528.0 184.0,535.0" fill="#2563eb"/>
+  <text x="180.0" y="519.5" font-family="monospace" font-size="11" fill="#2563eb" text-anchor="middle">ψ^A</text>
+  <path d="M 113.12 541.0 Q 180.0 560.0 246.88 541.0" fill="none" stroke="#2563eb" stroke-width="2" stroke-dasharray="6,4"/>
+  <polygon points="185.0,550.5 176.0,554.0 176.0,547.0" fill="#2563eb"/>
+  <text x="180.0" y="562.5" font-family="monospace" font-size="11" fill="#2563eb" text-anchor="middle">χ^R</text>
+  <circle cx="113.12" cy="541.0" r="11" fill="#1f2937"/>
+  <text x="113.12" y="545.0" font-family="sans-serif" font-size="10" fill="#ffffff" text-anchor="middle">v1</text>
+  <circle cx="246.88" cy="541.0" r="11" fill="#1f2937"/>
+  <text x="246.88" y="545.0" font-family="sans-serif" font-size="10" fill="#ffffff" text-anchor="middle">v2</text>
+  <text x="180.0" y="648.0" font-family="monospace" font-size="11" fill="#4b5563" text-anchor="middle">K [1]: coeff = -1//1i</text>
+  <rect x="362.0" y="442.0" width="356.0" height="216.0" rx="8" fill="#ffffff" stroke="#e5e7eb" stroke-width="1"/>
+  <path d="M 606.88 541.0 Q 540.0 522.0 473.12 541.0" fill="none" stroke="#2563eb" stroke-width="2" stroke-dasharray="6,4"/>
+  <polygon points="535.0,531.5 544.0,528.0 544.0,535.0" fill="#2563eb"/>
+  <text x="540.0" y="519.5" font-family="monospace" font-size="11" fill="#2563eb" text-anchor="middle">ψ^K</text>
+  <path d="M 473.12 541.0 Q 540.0 560.0 606.88 541.0" fill="none" stroke="#2563eb" stroke-width="2" stroke-dasharray="6,4"/>
+  <polygon points="545.0,550.5 536.0,554.0 536.0,547.0" fill="#2563eb"/>
+  <text x="540.0" y="562.5" font-family="monospace" font-size="11" fill="#2563eb" text-anchor="middle">χ^K</text>
+  <circle cx="473.12" cy="541.0" r="11" fill="#1f2937"/>
+  <text x="473.12" y="545.0" font-family="sans-serif" font-size="10" fill="#ffffff" text-anchor="middle">v1</text>
+  <circle cx="606.88" cy="541.0" r="11" fill="#1f2937"/>
+  <text x="606.88" y="545.0" font-family="sans-serif" font-size="10" fill="#ffffff" text-anchor="middle">v2</text>
+  <text x="540.0" y="648.0" font-family="monospace" font-size="11" fill="#4b5563" text-anchor="middle">K [2]: coeff = -4//1i</text>
+  <rect x="2.0" y="662.0" width="356.0" height="216.0" rx="8" fill="#ffffff" stroke="#e5e7eb" stroke-width="1"/>
+  <path d="M 246.88 761.0 Q 180.0 742.0 113.12 761.0" fill="none" stroke="#2563eb" stroke-width="2" stroke-dasharray="6,4"/>
+  <polygon points="175.0,751.5 184.0,748.0 184.0,755.0" fill="#2563eb"/>
+  <text x="180.0" y="739.5" font-family="monospace" font-size="11" fill="#2563eb" text-anchor="middle">ψ^R</text>
+  <path d="M 113.12 761.0 Q 180.0 780.0 246.88 761.0" fill="none" stroke="#2563eb" stroke-width="2" stroke-dasharray="6,4"/>
+  <polygon points="185.0,770.5 176.0,774.0 176.0,767.0" fill="#2563eb"/>
+  <text x="180.0" y="782.5" font-family="monospace" font-size="11" fill="#2563eb" text-anchor="middle">χ^A</text>
+  <circle cx="113.12" cy="761.0" r="11" fill="#1f2937"/>
+  <text x="113.12" y="765.0" font-family="sans-serif" font-size="10" fill="#ffffff" text-anchor="middle">v1</text>
+  <circle cx="246.88" cy="761.0" r="11" fill="#1f2937"/>
+  <text x="246.88" y="765.0" font-family="sans-serif" font-size="10" fill="#ffffff" text-anchor="middle">v2</text>
+  <text x="180.0" y="868.0" font-family="monospace" font-size="11" fill="#4b5563" text-anchor="middle">K [3]: coeff = -1//1i</text>
+</svg>
