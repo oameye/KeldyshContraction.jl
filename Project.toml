@@ -1,7 +1,7 @@
 name = "KeldyshContraction"
 uuid = "da6be1f2-7f61-475e-9253-2fea1ca4beca"
-authors = ["Orjan Ameye <orjan.ameye@hotmail.com>"]
 version = "0.1.0-DEV"
+authors = ["Orjan Ameye <orjan.ameye@hotmail.com>"]
 
 [deps]
 Combinatorics = "861a8166-3701-5b0c-9a16-15d98fcdc6aa"
@@ -14,11 +14,12 @@ SymbolicUtils = "d1185830-fcd6-423d-90d6-eec64667417b"
 Symbolics = "0c5d862f-8b57-4792-8d23-62f2024744c7"
 TermInterface = "8ea1fca8-c5ef-4a55-8b96-4e9afe9c9a3c"
 
-[sources]
-ExactScalars = {url = "https://github.com/qojulia/SecondQuantizedAlgebra.jl", rev = "feat/lib-exact-coefficients", subdir = "lib/ExactScalars"}
-
 [weakdeps]
 ForwardDiff = "f6369f11-7733-5829-9624-2563aa707210"
+
+[sources]
+ExactScalars = {url = "https://github.com/qojulia/SecondQuantizedAlgebra.jl", rev = "feat/lib-exact-coefficients", subdir = "lib/ExactScalars"}
+GraphCombinations = {url = "https://github.com/oameye/GraphCombinations.jl", rev = "main"}
 
 [extensions]
 KeldyshForwardDiffExt = "ForwardDiff"
@@ -28,7 +29,7 @@ Combinatorics = "1"
 EnumX = "1"
 ExactScalars = "0.1"
 ForwardDiff = "1"
-GraphCombinations = "0.7"
+GraphCombinations = "0.8"
 LinearAlgebra = "1.10"
 PrecompileTools = "1"
 SymbolicUtils = "4.30"

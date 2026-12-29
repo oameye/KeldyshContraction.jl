@@ -463,4 +463,157 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
         q_w = KC.basis_momentum(KC.MomentumBasis(1), 1)
         @test iszero(ward_reduce(q_w[down(μ_w)] * Π_kel_qed, :q))
     end
+
+    @testset "GraphCombinations v0.8 edge_ccp vs Direct Wick Parity" begin
+        function gc_vs_direct(
+            S,
+            ops,
+            O;
+            connected=true,
+            amputated=false,
+            onepi=false,
+            twopi=false,
+            skeleton=false,
+            physical=true,
+            role=KC.CorrelatorRole,
+        )
+            c_obj = KC.stored_contour(S.contour)
+            b_obj = KC._meta_canonical_basis(S.contour)
+            templates, _ = KC._extract_vertex_templates(S; check_charge=true)
+            op_list = collect(ops)
+            parsed_ops = Vector{Vector{KC._ExternalOpSite}}(undef, length(op_list))
+            for (idx, op) in enumerate(op_list)
+                parsed_ops[idx] = KC._parse_external_op(op, idx, 1000 + idx)
+            end
+            ext_combos = KC._cartesian_ext_ops(parsed_ops)
+            edge_role = (twopi || skeleton) ? KC.LineRole.Full : KC.LineRole.Bare
+            role_flag = if role <: KC.PropagatorRole
+                UInt8(1)
+            elseif role <: KC.SelfEnergyRole
+                UInt8(2)
+            elseif role <: KC.VertexRole
+                UInt8(3)
+            elseif role <: KC.EffectiveActionRole
+                UInt8(4)
+            else
+                UInt8(0)
+            end
+            acc_gc = Dict{KC.DiagramKey{KC.CoordinateRep},KC.WeightExpr}()
+            acc_dir = Dict{KC.DiagramKey{KC.CoordinateRep},KC.WeightExpr}()
+            base_pref = KC.Coeff(KC.ComplexRationals(0, 1)^O // factorial(O))
+            for exponents in KC.Combinatorics.multiexponents(length(templates), O)
+                mult = KC.multinomial_coeff(exponents)
+                idxs = Int[]
+                for (ti, cnt) in enumerate(exponents), _ in 1:cnt
+                    push!(idxs, ti)
+                end
+                chosen = [templates[i] for i in idxs]
+                pref = base_pref * KC.Coeff(mult)
+                KC._accumulate_order_correlator!(
+                    acc_gc,
+                    chosen,
+                    idxs,
+                    ext_combos,
+                    O,
+                    pref,
+                    connected,
+                    amputated,
+                    onepi,
+                    twopi,
+                    skeleton,
+                    physical,
+                    KC.DefaultPropagatorRule(),
+                    c_obj,
+                    b_obj,
+                    edge_role,
+                    role_flag,
+                    1,
+                )
+                KC._accumulate_order_correlator!(
+                    acc_dir,
+                    chosen,
+                    idxs,
+                    ext_combos,
+                    O,
+                    pref,
+                    connected,
+                    amputated,
+                    onepi,
+                    twopi,
+                    skeleton,
+                    physical,
+                    KC.DefaultPropagatorRule(),
+                    c_obj,
+                    b_obj,
+                    edge_role,
+                    role_flag,
+                    -1,
+                )
+            end
+            return acc_gc == acc_dir
+        end
+
+        @qfields ϕ_g::RealBoson a_g::Boson cu_g::Fermion cd_g::Fermion χ1_g::Majorana χ2_g::Majorana
+        @params λ_g::Real g_g::Real U_g::Real γ_g::Real y_g::Real
+
+        S_p4 = keldysh_action(-(λ_g / 24) * ϕ_g^4)
+        S_bo = keldysh_action(-(g_g / 2) * bar(a_g)^2 * a_g^2)
+        S_ls = lindblad_action(sqrt(γ_g) * a_g^2)
+        S_hb = keldysh_action(-U_g * bar(cu_g) * cu_g * bar(cd_g) * cd_g)
+        S_yk = keldysh_action(-y_g * ϕ_g * bar(cu_g) * cu_g)
+        S_mj = keldysh_action(-y_g * ϕ_g * χ1_g * χ2_g; basis=KC.MajoranaRAK())
+
+        for (S, fam, ord) in
+            ((S_p4, ϕ_g, 1:3), (S_bo, a_g, 1:2), (S_ls, a_g, 1:2), (S_hb, cu_g, 1:2))
+            mfam = KC.promote_family(KC.Mixed, fam)
+            for O in ord
+                for (f1, f2) in KC._two_point_ext_pairs_for_action(mfam, false, S, nothing)
+                    @test gc_vs_direct(S, (f1, f2), O; role=KC.PropagatorRole)
+                end
+                for (f1, f2) in KC._two_point_ext_pairs_for_action(mfam, true, S, nothing)
+                    @test gc_vs_direct(
+                        S, (f1, f2), O; amputated=true, onepi=true, role=KC.SelfEnergyRole
+                    )
+                    @test gc_vs_direct(
+                        S,
+                        (f1, f2),
+                        O;
+                        amputated=true,
+                        onepi=true,
+                        skeleton=true,
+                        role=KC.SelfEnergyRole,
+                    )
+                end
+                @test gc_vs_direct(S, (), O; twopi=true, role=KC.EffectiveActionRole)
+            end
+        end
+
+        # Mixed Boson-Fermion Yukawa and Majorana Pfaffian signs
+        for (S, fam) in ((S_yk, ϕ_g), (S_yk, cu_g), (S_mj, ϕ_g), (S_mj, χ1_g))
+            mfam = KC.promote_family(KC.Mixed, fam)
+            for (f1, f2) in KC._two_point_ext_pairs_for_action(mfam, true, S, nothing)
+                @test gc_vs_direct(
+                    S, (f1, f2), 2; amputated=true, onepi=true, role=KC.SelfEnergyRole
+                )
+            end
+        end
+
+        # 4-point amputated vertex (Boson and Fermion)
+        @test gc_vs_direct(
+            S_p4,
+            (ϕ_g[Classical], ϕ_g[Classical], ϕ_g[Classical], ϕ_g[Quantum]),
+            2;
+            amputated=true,
+            onepi=true,
+            role=KC.VertexRole,
+        )
+        @test gc_vs_direct(
+            S_hb,
+            (bar(cu_g)[One], cu_g[One], bar(cd_g)[Two], cd_g[One]),
+            2;
+            amputated=true,
+            onepi=true,
+            role=KC.VertexRole,
+        )
+    end
 end

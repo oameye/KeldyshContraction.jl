@@ -10,13 +10,26 @@ using Symbolics: Symbolics, Num
 using TermInterface: TermInterface
 using Combinatorics: Combinatorics
 using GraphCombinations:
+    AnyConnectivity,
     CanonicalizationWorkspace,
     ColoredDiGraph,
+    ColoredPortEdge,
+    Connected,
     GraphBuilder,
+    GraphConstraints,
+    Multiplicities,
+    PfaffianSigns,
+    PrunedMultiplicities,
+    PrunedPfaffianSigns,
+    UndirectedPortMatching,
+    UndirectedPortState,
     canonical_permutation,
     canonicalize!,
+    foreach_graph,
     group_order,
+    port_edges,
     push_vertex!
+import GraphCombinations: keep
 
 const ComplexRationals = Complex{Rational{Int64}}
 

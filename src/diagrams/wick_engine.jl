@@ -659,13 +659,12 @@ function _canonicalize_graph_with_perm_signed(
         end
         return (g1, p1, sgn1)
     end
-    # Exact McKay-style canonical labeling via GraphCombinations.canonicalize! on the
-    # vertex-colored directed subdivision graph (exact and fast for arbitrary n_sites!).
+    # Exact McKay-style canonical labeling via GraphCombinations.canonicalize! using
+    # native multi-edge-color ColoredDiGraph (zero subdivision vertices).
     site_sigs = [_site_leg_signature(legs, s) for s in 1:n_sites]
     uniq_site_sigs = copy(site_sigs)
     stable_sort!(uniq_site_sigs)
     dedup_sorted!(uniq_site_sigs)
-    n_site_colors = length(uniq_site_sigs)
 
     # Pre-canonicalize self-conjugate G^A(u,v) -> ±G^R(v,u), G^>(u,v) -> ±G^<(v,u), etc.
     n_edges = length(edges)
@@ -683,36 +682,28 @@ function _canonicalize_graph_with_perm_signed(
     stable_sort!(uniq_edge_keys)
     dedup_sorted!(uniq_edge_keys)
 
-    vcolors = Vector{Int}(undef, n_sites + n_edges)
+    scratch = _canonical_order_scratch()
+    builder = scratch.builder
+    empty!(builder)
     @inbounds for s in 1:n_sites
-        vcolors[s] = searchsortedfirst(uniq_site_sigs, site_sigs[s])
+        push_vertex!(builder, searchsortedfirst(uniq_site_sigs, site_sigs[s]))
     end
-    @inbounds for i in 1:n_edges
-        vcolors[n_sites + i] =
-            n_site_colors + searchsortedfirst(uniq_edge_keys, edge_keys[i])
-    end
-
-    g_edges = Pair{Int,Int}[]
-    sizehint!(g_edges, 2 * n_edges)
     @inbounds for i in 1:n_edges
         e = canon_in_edges[i]
         u = Int(e.src_site)
         v = Int(e.dst_site)
-        ev = n_sites + i
-        if _is_edge_graph_undirected(e)
-            push!(g_edges, u => ev, ev => u, v => ev, ev => v)
-        else
-            push!(g_edges, u => ev, ev => v)
+        ec = searchsortedfirst(uniq_edge_keys, edge_keys[i])
+        push!(builder, (u, v, ec))
+        if _is_edge_graph_undirected(e) && u != v
+            push!(builder, (v, u, ec))
         end
     end
 
-    perm, _ = canonical_order(vcolors, g_edges)
-    site_perm = zeros(Int, n_sites)
-    rank = 0
-    @inbounds for orig in perm
-        orig <= n_sites || continue
-        rank += 1
-        site_perm[orig] = rank
+    result = canonicalize!(scratch.workspace, builder)
+    perm = canonical_permutation(result)
+    site_perm = Vector{Int}(undef, n_sites)
+    @inbounds for rank in 1:n_sites
+        site_perm[perm[rank]] = rank
     end
     best_legs, best_edges, best_topo, s2, best_skel = _apply_site_perm_signed(
         n_vertices, n_sites, legs, canon_in_edges, site_perm, skeleton, pre_flipped
@@ -1738,10 +1729,530 @@ function _correlator_with_cb(
     )
 end
 
+struct KeldyshCausalRule
+    pair_causal::Matrix{Int8}
+end
+
+@inline function causal_reaches(
+    edges::AbstractVector{ColoredPortEdge},
+    pair_causal::Matrix{Int8},
+    start::Int,
+    target::Int,
+)::Bool
+    reached = UInt128(1) << (start - 1)
+    target_bit = UInt128(1) << (target - 1)
+    m = length(edges) - 1
+    @inbounds while true
+        changed = false
+        for i in 1:m
+            e = edges[i]
+            d = pair_causal[e.source_port_color, e.target_port_color]
+            d == Int8(0) && continue
+            eu = e.source
+            ev = e.target
+            eu == ev && continue
+            s, t = d == Int8(1) ? (eu, ev) : (ev, eu)
+            if !iszero(reached & (UInt128(1) << (s - 1)))
+                tbit = UInt128(1) << (t - 1)
+                if iszero(reached & tbit)
+                    !iszero(tbit & target_bit) && return true
+                    reached |= tbit
+                    changed = true
+                end
+            end
+        end
+        changed || return false
+    end
+end
+
+function keep(
+    rule::KeldyshCausalRule, state::UndirectedPortState, edge::ColoredPortEdge
+)::Bool
+    d = @inbounds rule.pair_causal[edge.source_port_color, edge.target_port_color]
+    d == Int8(0) && return true
+    u = edge.source
+    v = edge.target
+    u == v && return true
+    src, dst = d == Int8(1) ? (u, v) : (v, u)
+    return !causal_reaches(port_edges(state), rule.pair_causal, dst, src)
+end
+
+@inline function port_field_less(a::FieldSpec, b::FieldSpec)::Bool
+    oa = a.orientation === Orientation.Unbarred ? 0 : 1
+    ob = b.orientation === Orientation.Unbarred ? 0 : 1
+    oa != ob && return oa < ob
+    return isless(a, b)
+end
+
+@inline function strip_disorder_branch(f::FieldSpec, spec::PropagatorLineSpec)::FieldSpec
+    spec.role === LineRole.Disorder || return f
+    return FieldSpec(
+        f.family, f.orientation, UNBRANCHED_BRANCH, f.reg, f.deriv, f.indexed_derivs
+    )
+end
+
+@inline function bigint_to_coeff(x::BigInt)::Coeff
+    return Coeff(Int64(x))
+end
+
+function vertex_symmetry_order(template_idxs::Vector{Int})::Int
+    n = length(template_idxs)
+    n <= 1 && return 1
+    sym = 1
+    run = 1
+    @inbounds for i in 2:n
+        if template_idxs[i] == template_idxs[i - 1]
+            run += 1
+            sym *= run
+        else
+            run = 1
+        end
+    end
+    return sym
+end
+
+function should_use_gc_wick(
+    gc_mode::Int,
+    template_idxs::Vector{Int},
+    chosen::Vector{_VertexTemplate},
+    twopi::Bool,
+    n_ext::Int,
+)::Bool
+    gc_mode == -1 && return false
+    gc_mode == 1 && return true
+    s_vert = vertex_symmetry_order(template_idxs)
+    twopi && n_ext == 0 && length(chosen) >= 3 && s_vert >= 4 && return true
+    s_vert < 6 && return false
+    has_fermions = false
+    seen = FieldSpec[]
+    for vt in chosen
+        for sl in vt.slots
+            sl.field.family.stats === FieldStatistics.Fermionic && (has_fermions = true)
+            sl.field in seen || push!(seen, sl.field)
+        end
+    end
+    if !has_fermions
+        return length(seen) <= 2 || s_vert >= 24
+    end
+    return s_vert >= 48
+end
+
+function ports_count_feasible(
+    ports::Matrix{Int}, allowed::BitArray{4}, loops::BitArray{3}
+)::Bool
+    n, np = size(ports)
+    num_colors = size(allowed, 1)
+    totals = zeros(Int, np)
+    @inbounds for p in 1:np, v in 1:n
+        totals[p] += ports[v, p]
+    end
+    @inbounds for p1 in 1:np
+        need = totals[p1]
+        need == 0 && continue
+        avail = 0
+        for p2 in 1:np
+            t2 = totals[p2]
+            t2 == 0 && continue
+            compat = false
+            for c1 in 1:num_colors
+                if loops[c1, p1, p2]
+                    compat = true
+                    break
+                end
+                for c2 in 1:num_colors
+                    if allowed[c1, p1, c2, p2]
+                        compat = true
+                        break
+                    end
+                end
+                compat && break
+            end
+            compat && (avail += t2)
+        end
+        avail < need && return false
+    end
+    return true
+end
+
+function can_use_gc_wick(
+    O::Int,
+    fixed_edges::Vector{PropagatorEdge},
+    all_tensors::Vector{TensorAtom},
+    bulk_legs::Vector{_WickLeg},
+    ext_ops::Vector{_ExternalOpSite},
+)::Bool
+    O >= 1 || return false
+    isempty(fixed_edges) || return false
+    isempty(all_tensors) || return false
+    length(ext_ops) + O <= 128 || return false
+    @inbounds for bl in bulk_legs
+        isempty(bl.indices) || return false
+    end
+    @inbounds for eo in ext_ops
+        for sl in eo.slots
+            isempty(sl.indices) || return false
+        end
+    end
+    return true
+end
+
+function accumulate_gc_wick!(
+    acc::Dict{DiagramKey{CoordinateRep},WeightExpr},
+    chosen::Vector{_VertexTemplate},
+    template_idxs::Vector{Int},
+    ext_ops::Vector{_ExternalOpSite},
+    O::Int,
+    base_coeff::Coeff,
+    all_cfields::Vector{CFieldAtom},
+    all_kernels::Vector{KernelAtom},
+    all_mom::MomentumMonomial,
+    connected::Bool,
+    is_amputated::Bool,
+    onepi::Bool,
+    twopi::Bool,
+    skeleton::Bool,
+    physical::Bool,
+    propagators::AbstractPropagatorRule,
+    contour::AbstractContour,
+    basis::AbstractContourBasis,
+    edge_role::LineRole.T,
+    role_flag::UInt8,
+)::Bool
+    n_ext = length(ext_ops)
+    n_bulk_legs = 0
+    @inbounds for vt in chosen
+        n_bulk_legs += length(vt.slots)
+    end
+    if is_amputated
+        (n_bulk_legs < n_ext || isodd(n_bulk_legs - n_ext)) && return true
+        n_int_pairs = (n_bulk_legs - n_ext) ÷ 2
+    else
+        total_half = n_bulk_legs
+        @inbounds for eo in ext_ops
+            total_half += length(eo.slots)
+        end
+        (isodd(total_half) || total_half == 0) && return true
+        n_int_pairs = total_half ÷ 2
+    end
+
+    # Collect unique real FieldSpecs and sort Unbarred before Barred so normal
+    # contractions have p1 < p2 in canonical Unbarred -> Barred orientation.
+    real_fields = FieldSpec[]
+    if !is_amputated
+        for eo in ext_ops
+            for sl in eo.slots
+                sl.field in real_fields || push!(real_fields, sl.field)
+            end
+        end
+    end
+    for vt in chosen
+        for sl in vt.slots
+            sl.field in real_fields || push!(real_fields, sl.field)
+        end
+    end
+    sort!(real_fields; lt=port_field_less)
+
+    n_dummy = is_amputated ? n_ext : 0
+    n_real = length(real_fields)
+    np = n_dummy + n_real
+    field_to_port = Dict{FieldSpec,Int}()
+    sizehint!(field_to_port, n_real)
+    for (i, fs) in enumerate(real_fields)
+        field_to_port[fs] = n_dummy + i
+    end
+
+    # Remap vertex colors contiguously: external vertices get 1..n_ext,
+    # bulk vertices are grouped by template index in template_idxs.
+    n_verts_gc = n_ext + O
+    vcolors = Vector{Int}(undef, n_verts_gc)
+    for m in 1:n_ext
+        vcolors[m] = m
+    end
+    bulk_color_map = Dict{Int,Int}()
+    next_color = n_ext
+    for v in 1:O
+        ti = template_idxs[v]
+        c = get(bulk_color_map, ti, 0)
+        if c == 0
+            next_color += 1
+            bulk_color_map[ti] = next_color
+            c = next_color
+        end
+        vcolors[n_ext + v] = c
+    end
+    num_vcolors = next_color
+
+    # Build vertex x port-color count matrix and check for fermionic slots.
+    ports = zeros(Int, n_verts_gc, np)
+    has_fermions = false
+    if is_amputated
+        for m in 1:n_ext
+            ports[m, m] = 1
+            if ext_ops[m].slots[1].field.family.stats === FieldStatistics.Fermionic
+                has_fermions = true
+            end
+        end
+    else
+        for m in 1:n_ext
+            for sl in ext_ops[m].slots
+                pc = field_to_port[sl.field]
+                ports[m, pc] += 1
+                if sl.field.family.stats === FieldStatistics.Fermionic
+                    has_fermions = true
+                end
+            end
+        end
+    end
+    for v in 1:O
+        for sl in chosen[v].slots
+            pc = field_to_port[sl.field]
+            ports[n_ext + v, pc] += 1
+            if sl.field.family.stats === FieldStatistics.Fermionic
+                has_fermions = true
+            end
+        end
+    end
+
+    # Build admissibility matrices, precomputed propagator specs, and causal direction table.
+    allowed = falses(num_vcolors, np, num_vcolors, np)
+    loops = falses(num_vcolors, np, np)
+    pair_causal = zeros(Int8, np, np)
+    pair_spec = Matrix{PropagatorLineSpec}(undef, np, np)
+    pair_sf = Matrix{FieldSpec}(undef, np, np)
+    pair_df = Matrix{FieldSpec}(undef, np, np)
+    has_causal = false
+
+    for i1 in 1:n_real
+        p1 = n_dummy + i1
+        f1 = real_fields[i1]
+        for i2 in i1:n_real
+            p2 = n_dummy + i2
+            f2 = real_fields[i2]
+            can_contract(propagators, f1, f2) || continue
+            spec = propagator_spec(propagators, f1, f2, contour, basis; role=edge_role)
+            if physical && !_is_edge_physical(spec)
+                continue
+            end
+            sf = strip_disorder_branch(f1, spec)
+            df = strip_disorder_branch(f2, spec)
+            if p1 == p2
+                probe = PropagatorEdge(UInt16(1), UInt16(2), sf, df, spec, UInt16(0))
+                # Anomalous complex F^K is directed in KC's DiagramIR; fall back to direct matcher.
+                _is_edge_graph_undirected(probe) || return false
+            end
+            pair_spec[p1, p2] = spec
+            pair_sf[p1, p2] = sf
+            pair_df[p1, p2] = df
+
+            dir = if spec.causal === CausalDirection.Forward
+                has_causal = true
+                Int8(1)
+            elseif spec.causal === CausalDirection.Backward
+                has_causal = true
+                Int8(-1)
+            else
+                Int8(0)
+            end
+            pair_causal[p1, p2] = dir
+            pair_causal[p2, p1] = dir
+
+            c_start = is_amputated ? (n_ext + 1) : 1
+            for c1 in c_start:num_vcolors, c2 in c_start:num_vcolors
+                allowed[c1, p1, c2, p2] = true
+                allowed[c2, p2, c1, p1] = true
+            end
+
+            loop_ok = if !physical || dir == Int8(0)
+                true
+            elseif dir == Int8(1)
+                subtraction((f1.reg, f2.reg)) > 0
+            else
+                subtraction((f1.reg, f2.reg)) < 0
+            end
+            if loop_ok
+                for c in c_start:num_vcolors
+                    if !is_amputated && connected && O > 0 && c <= n_ext
+                        continue
+                    end
+                    loops[c, p1, p2] = true
+                    loops[c, p2, p1] = true
+                end
+            end
+        end
+    end
+
+    # Amputated mode: wire each dummy boundary vertex m (port color m) to matching bulk ports.
+    if is_amputated
+        for m in 1:n_ext
+            ef = ext_ops[m].slots[1].field
+            matched_any = false
+            for i_b in 1:n_real
+                bf = real_fields[i_b]
+                if isequal(bf.family, ef.family) &&
+                    bf.orientation === ef.orientation &&
+                    isequal(bf.branch, ef.branch)
+                    pb = n_dummy + i_b
+                    matched_any = true
+                    for cb in (n_ext + 1):num_vcolors
+                        allowed[m, m, cb, pb] = true
+                        allowed[cb, pb, m, m] = true
+                    end
+                end
+            end
+            matched_any || return true
+        end
+    end
+
+    # Fast O(np) global port-count feasibility check (eliminates impossible branch sectors).
+    ports_count_feasible(ports, allowed, loops) || return true
+
+    # Build signed port ordering in exact Grassmann slot order when fermions are present.
+    signed_ports = NTuple{2,Int}[]
+    n_ferm_ext = 0
+    if has_fermions
+        if is_amputated
+            for m in 1:n_ext
+                if ext_ops[m].slots[1].field.family.stats === FieldStatistics.Fermionic
+                    push!(signed_ports, (m, m))
+                    n_ferm_ext += 1
+                end
+            end
+        else
+            for m in 1:n_ext
+                for sl in ext_ops[m].slots
+                    if sl.field.family.stats === FieldStatistics.Fermionic
+                        push!(signed_ports, (m, field_to_port[sl.field]))
+                    end
+                end
+            end
+        end
+        for v in 1:O
+            for sl in chosen[v].slots
+                if sl.field.family.stats === FieldStatistics.Fermionic
+                    push!(signed_ports, (n_ext + v, field_to_port[sl.field]))
+                end
+            end
+        end
+    end
+    ext_dummy_sign = is_amputated && isodd(div(n_ferm_ext * (n_ferm_ext - 1), 2)) ? -1 : 1
+
+    # Structural connectivity constraints enforced in-flight inside GC edge_ccp.
+    min_ec = if twopi || (onepi && skeleton)
+        3
+    elseif onepi
+        2
+    else
+        0
+    end
+    conn = (connected || min_ec > 0) ? Connected : AnyConnectivity
+    constraints = GraphConstraints(; connectivity=conn, min_edge_connectivity=min_ec)
+    boundary_verts = is_amputated ? collect(1:n_ext) : Int[]
+
+    problem = UndirectedPortMatching(ports, vcolors, allowed, loops)
+    use_causal_prune = physical && has_causal
+    transport = if has_fermions
+        signs = PfaffianSigns(signed_ports)
+        if use_causal_prune
+            PrunedPfaffianSigns(signs, KeldyshCausalRule(pair_causal))
+        else
+            signs
+        end
+    else
+        if use_causal_prune
+            PrunedMultiplicities(KeldyshCausalRule(pair_causal))
+        else
+            Multiplicities()
+        end
+    end
+
+    phase = if is_amputated
+        amp_pref = if role_flag == UInt8(3)
+            Coeff(ComplexRationals(0, -1))
+        else
+            Coeff(ComplexRationals(0, 1))
+        end
+        amp_pref * Coeff(ComplexRationals(0, 1)^n_int_pairs)
+    else
+        role_phase = role_flag == UInt8(1) ? Coeff(ComplexRationals(0, -1)) : one(Coeff)
+        role_phase * Coeff(ComplexRationals(0, 1)^n_int_pairs)
+    end
+    coeff_pref = base_coeff * phase
+    base_fk = FactorKey(all_cfields, all_kernels, TensorAtom[], all_mom)
+    n_sites_out = is_amputated ? O : n_verts_gc
+    n_verts_out = O
+    need_leaf_skeleton = skeleton && !onepi && !twopi
+
+    fixed_ext_legs = if is_amputated
+        ExternalLeg[]
+    else
+        ExternalLeg[
+            ExternalLeg(eo.leg_id, UInt16(m), eo.slots[1].field, EMPTY_SYM_INDICES) for
+            (m, eo) in enumerate(ext_ops)
+        ]
+    end
+
+    foreach_graph(problem, constraints; transport, boundary_vertices=boundary_verts) do res
+        w_gc = res.weight
+        iszero(w_gc) && return nothing
+        pedges = res.port_edges
+        edges_vec = Vector{PropagatorEdge}(undef, n_int_pairs)
+        ext_legs = is_amputated ? Vector{ExternalLeg}(undef, n_ext) : fixed_ext_legs
+        ei = 0
+        @inbounds for pe in pedges
+            p1 = pe.source_port_color
+            p2 = pe.target_port_color
+            if is_amputated && p1 <= n_dummy
+                bulk_site = UInt16(pe.target - n_ext)
+                bf = real_fields[p2 - n_dummy]
+                ext_legs[p1] = ExternalLeg(UInt16(p1), bulk_site, bf, EMPTY_SYM_INDICES)
+            else
+                ei += 1
+                u_site = UInt16(is_amputated ? (pe.source - n_ext) : pe.source)
+                v_site = UInt16(is_amputated ? (pe.target - n_ext) : pe.target)
+                edges_vec[ei] = PropagatorEdge(
+                    u_site,
+                    v_site,
+                    pair_sf[p1, p2],
+                    pair_df[p1, p2],
+                    pair_spec[p1, p2],
+                    UInt16(ei),
+                    EMPTY_SYM_INDICES,
+                )
+            end
+        end
+
+        if need_leaf_skeleton &&
+            !is_skeleton(FeynmanGraph(n_verts_out, n_sites_out, ext_legs, edges_vec))
+            return nothing
+        end
+
+        g, canon_sgn = canonicalize_graph_signed(
+            n_verts_out, n_sites_out, ext_legs, edges_vec, EMPTY_INDEX_SKELETON
+        )
+        total_sgn = ext_dummy_sign * Int(canon_sgn)
+        signed_mult = total_sgn < 0 ? -w_gc : w_gc
+        full_w = WeightExpr(base_fk, coeff_pref * bigint_to_coeff(signed_mult))
+        iszero(full_w) && return nothing
+        dk = DiagramKey{CoordinateRep}(g)
+        if haskey(acc, dk)
+            merged = acc[dk] + full_w
+            if iszero(merged)
+                delete!(acc, dk)
+            else
+                acc[dk] = merged
+            end
+        else
+            acc[dk] = full_w
+        end
+        return nothing
+    end
+    return true
+end
+
 function _accumulate_order_correlator!(
     acc::Dict{DiagramKey{CoordinateRep},WeightExpr},
     chosen::Vector{_VertexTemplate},
-    _idxs::Vector{Int},
+    idxs::Vector{Int},
     ext_combos,
     O::Int,
     order_pref::Coeff,
@@ -1756,6 +2267,7 @@ function _accumulate_order_correlator!(
     basis::AbstractContourBasis,
     edge_role::LineRole.T,
     role_flag::UInt8=UInt8(0),
+    gc_mode::Int=0,
 )
     # Build bulk site offsets and kernel edges
     bulk_coeff = order_pref
@@ -1807,6 +2319,32 @@ function _accumulate_order_correlator!(
         # (matching against bulk fields without creating external propagator edges).
         # Otherwise (unamputated / composite ops): each external op occupies its own external site!
         if amputated && !isempty(ext_ops) && all(eo -> !eo.is_composite, ext_ops)
+            if should_use_gc_wick(gc_mode, idxs, chosen, twopi, length(ext_ops)) &&
+                can_use_gc_wick(O, fixed_edges, all_tensors, bulk_legs, ext_ops) &&
+                accumulate_gc_wick!(
+                    acc,
+                    chosen,
+                    idxs,
+                    ext_ops,
+                    O,
+                    ext_coeff,
+                    all_cfields,
+                    all_kernels,
+                    all_mom,
+                    connected,
+                    true,
+                    onepi,
+                    twopi,
+                    skeleton,
+                    physical,
+                    propagators,
+                    contour,
+                    basis,
+                    edge_role,
+                    role_flag,
+                )
+                continue
+            end
             _accumulate_amputated!(
                 acc,
                 ext_ops,
@@ -1856,6 +2394,32 @@ function _accumulate_order_correlator!(
 
         total = length(all_legs)
         (iszero(ext_coeff) || isodd(total) || total == 0) && continue
+        if should_use_gc_wick(gc_mode, idxs, chosen, twopi, length(ext_ops)) &&
+            can_use_gc_wick(O, fixed_edges, all_tensors, bulk_legs, ext_ops) &&
+            accumulate_gc_wick!(
+                acc,
+                chosen,
+                idxs,
+                ext_ops,
+                O,
+                ext_coeff,
+                all_cfields,
+                all_kernels,
+                all_mom,
+                connected,
+                false,
+                onepi,
+                twopi,
+                skeleton,
+                physical,
+                propagators,
+                contour,
+                basis,
+                edge_role,
+                role_flag,
+            )
+            continue
+        end
         n_pairs = total ÷ 2
 
         # Build admissible partner lists with precomputed causal arcs (pruning dead equal-time pairs upfront!)
