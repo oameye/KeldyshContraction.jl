@@ -1474,20 +1474,6 @@ function langreth_convolution_slice(
     return (; retarded=c_r, lesser=c_l, greater=c_g, right_mixing=c_rm, left_mixing=c_lm)
 end
 
-"""
-    langreth_convolution(A::ContourBlock, B::ContourBlock; dt, dtau=nothing, mixing_prefactor=-im)
-    langreth_convolution(A::ContourBlock, B::ContourBlock, grid::ContourGrid; slice=nothing, order=4, mixing_prefactor=-im)
-
-Compute the generalized Langreth contour convolution ``(A \\circ_{\\mathcal{C}} B)(z, z')``
-for two [`ContourBlock`](@ref) Green's functions.
-
-Supports both [`KeldyshContour`](@ref) and [`KonstantinovPerelContour`](@ref). When
-`slice::Int` is provided with a [`ContourGrid`](@ref), evaluates only the time slice `n`
-using high-order Gregory quadrature (`order` up to 4). Otherwise computes the full contour
-block convolution.
-
-See also [`ContourGrid`](@ref), [`ContourBlock`](@ref), [`restrict_contour`](@ref).
-"""
 function langreth_convolution_full_gregory(
     A::ContourBlock{KeldyshContour,S,<:KeldyshStorage{<:AbstractMatrix}},
     B::ContourBlock{KeldyshContour,S,<:KeldyshStorage{<:AbstractMatrix}},
@@ -1764,6 +1750,20 @@ function langreth_convolution_full_gregory(
     )
 end
 
+"""
+    langreth_convolution(A::ContourBlock, B::ContourBlock; dt, dtau=nothing, mixing_prefactor=-im)
+    langreth_convolution(A::ContourBlock, B::ContourBlock, grid::ContourGrid; slice=nothing, order=4, mixing_prefactor=-im)
+
+Compute the generalized Langreth contour convolution ``(A \\circ_{\\mathcal{C}} B)(z, z')``
+for two [`ContourBlock`](@ref) Green's functions.
+
+Supports both [`KeldyshContour`](@ref) and [`KonstantinovPerelContour`](@ref). When
+`slice::Int` is provided with a [`ContourGrid`](@ref), evaluates only the time slice `n`
+using high-order Gregory quadrature (`order` up to 4). Otherwise computes the full contour
+block convolution.
+
+See also [`ContourGrid`](@ref), [`ContourBlock`](@ref), [`restrict_contour`](@ref).
+"""
 function langreth_convolution(
     A::ContourBlock,
     B::ContourBlock,
@@ -1773,12 +1773,18 @@ function langreth_convolution(
     mixing_prefactor=-im,
 )
     if slice === nothing
-        if grid.contour isa KeldyshContour
+        if grid.contour isa KeldyshContour &&
+            A.storage isa KeldyshStorage{<:AbstractMatrix} &&
+            B.storage isa KeldyshStorage{<:AbstractMatrix}
             return langreth_convolution_full_gregory(A, B, grid, order)
-        elseif grid.contour isa KonstantinovPerelContour
+        elseif grid.contour isa KonstantinovPerelContour &&
+            A.storage isa KPStorage{<:AbstractMatrix} &&
+            B.storage isa KPStorage{<:AbstractMatrix}
             return langreth_convolution_full_gregory(A, B, grid, order, mixing_prefactor)
         end
-        return langreth_convolution(A, B; dt=grid.dt, mixing_prefactor=mixing_prefactor)
+        return langreth_convolution(
+            A, B; dt=grid.dt, dtau=grid.dtau, mixing_prefactor=mixing_prefactor
+        )
     end
     return langreth_convolution_slice(
         A, B, grid, slice; order=order, mixing_prefactor=mixing_prefactor

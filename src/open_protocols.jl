@@ -298,7 +298,8 @@ end
 end
 
 function eval_param_monomial_for_projection(pm::ParameterMonomial, params)
-    acc = 1.0
+    isempty(pm.powers) && return 1
+    acc = nothing
     for pw in pm.powers
         val = if params isa NamedTuple
             haskey(params, pw.name) || throw(
@@ -324,7 +325,8 @@ function eval_param_monomial_for_projection(pm::ParameterMonomial, params)
                 ),
             )
         end
-        acc = acc * (val^Int(pw.exponent))
+        factor = val^Int(pw.exponent)
+        acc = acc === nothing ? factor : acc * factor
     end
     return acc
 end
@@ -357,14 +359,21 @@ function _project_galerkin_pairs(
             )
         end
     end
+    fw_pscale = if params !== nothing && kernel_or_response isa FiniteWidthLinearization
+        convert(V, eval_param_monomial_for_projection(parameters(kernel_or_response), params))
+    else
+        one(V)
+    end
     labels = map(first, modes)
     closure_fn = (mode, atom) -> _eval_pair_callable(modes, mode, atom, V)
     functional_fn =
         (mode, sector, atom, response) -> begin
-            pscale = if params === nothing || !(sector isa CollisionKernelSector)
+            pscale = if params === nothing
                 one(V)
-            else
+            elseif sector isa CollisionKernelSector
                 convert(V, eval_param_monomial_for_projection(parameters(sector), params))
+            else
+                fw_pscale
             end
             val = pscale * response * conj(_eval_pair_callable(modes, mode, atom, V))
             V <: Real ? convert(V, real(val)) : convert(V, val)

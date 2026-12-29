@@ -209,18 +209,10 @@ function _contract_diag_skeleton(
             tw = _contract_diag_skeleton_weight(sk)
             nw = w * tw
             iszero(nw) && continue
-            surviving_ets = TensorAtom[
-                t for t in sk.edge_tensors if t.species === :edge_prop
-            ]
-            out_sk = if isempty(surviving_ets)
-                EMPTY_INDEX_SKELETON
-            else
-                vts = TensorAtom[
-                    t for t in sk.vertex_tensors if
-                    t.species !== :Delta && t.species !== :delta
-                ]
-                IndexSkeleton(vts, surviving_ets, copy(sk.free_indices))
-            end
+            # All vertex_tensors and edge_tensors (including :edge_prop) were already
+            # folded into `nw` via `_contract_diag_skeleton_weight`; keeping them in
+            # `out_sk` would double-count them in downstream `differentiate` and display.
+            out_sk = EMPTY_INDEX_SKELETON
             ng, csgn = canonicalize_graph_signed(
                 Int(g.n_vertices), Int(g.n_sites), g.legs, g.edges, out_sk
             )
@@ -1149,10 +1141,28 @@ function _two_point_rotated_ext_pairs(
     if has_matsubara
         M_u = reconstruct_atom(s1_u; branch=Matsubara)
         M_b = fam.self_conjugate ? M_u : bar(M_u)
-        if amputated
-            push!(pairs, (M_b, M_u), (s1_b, M_u), (M_b, s1_u))
+        if !is_fermion
+            # Boson RAK: slot 1 = q, slot 2 = c
+            if amputated
+                push!(pairs, (M_b, M_u), (s1_b, M_u), (M_b, s1_u))
+            else
+                push!(pairs, (M_u, M_b), (s2_u, M_b), (M_u, s2_b))
+            end
+        elseif fam.self_conjugate || _is_majorana_basis(basis)
+            # Majorana RAK: slot 1 = c, slot 2 = q
+            if amputated
+                push!(pairs, (M_b, M_u), (s2_b, M_u), (M_b, s2_u))
+            else
+                push!(pairs, (M_u, M_b), (s1_u, M_b), (M_u, s1_b))
+            end
         else
-            push!(pairs, (M_u, M_b), (s2_u, M_b), (M_u, s2_b))
+            # Larkin-Ovchinnikov complex fermions:
+            #   unbarred: slot 1 = c, slot 2 = q; barred: slot 1 = q, slot 2 = c
+            if amputated
+                push!(pairs, (M_b, M_u), (s1_b, M_u), (M_b, s2_u))
+            else
+                push!(pairs, (M_u, M_b), (s1_u, M_b), (M_u, s2_b))
+            end
         end
     end
     return pairs

@@ -882,11 +882,15 @@ end
 end
 
 @inline function combine_freq_spatial(
-    p_freq::AbstractVector{T}, p_spatial::AbstractVector{T}, ::Val{SD}
-) where {T,SD}
-    if length(p_spatial) == SD + 1
-        out = copy(p_spatial)
-        @inbounds out[1] = p_freq[1]
+    p_freq::AbstractVector{T1}, p_spatial::AbstractVector{T2}, ::Val{SD}
+) where {T1,T2,SD}
+    if length(p_spatial) == SD + 1 && !isempty(p_freq)
+        T = promote_type(T1, T2)
+        out = Vector{T}(undef, length(p_spatial))
+        @inbounds out[1] = convert(T, p_freq[1])
+        @inbounds for i in 2:length(p_spatial)
+            out[i] = convert(T, p_spatial[i])
+        end
         return out
     end
     return p_spatial

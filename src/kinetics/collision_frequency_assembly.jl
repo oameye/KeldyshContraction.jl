@@ -200,15 +200,6 @@ function _lower_causal_frequency_expression(
     return out
 end
 
-"""
-    reduce_frequencies(collision)
-
-Compile one complete canonical collision through the certified Trotter/frequency reducer.
-Scalar constants become regular contributions with empty frequency support. Terminal finite
-causal boundary expressions are lowered to exact shell/PV support only after all
-frequency-stage joins and canonical cancellations have occurred. Typed pinch/deferred branches
-remain explicit and are never assigned a finite strict-quasiparticle value.
-"""
 function has_singular_support_pinch(
     support::FrequencySupport{S}
 )::Bool where {S<:Statistics}
@@ -228,6 +219,15 @@ function has_singular_support_pinch(
     return false
 end
 
+"""
+    reduce_frequencies(collision)
+
+Compile one complete canonical collision through the certified Trotter/frequency reducer.
+Scalar constants become regular contributions with empty frequency support. Terminal finite
+causal boundary expressions are lowered to exact shell/PV support only after all
+frequency-stage joins and canonical cancellations have occurred. Typed pinch/deferred branches
+remain explicit and are never assigned a finite strict-quasiparticle value.
+"""
 function reduce_frequencies(
     collision::CanonicalFrequencyCollision{C,S,G,Ctx}
 ) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}

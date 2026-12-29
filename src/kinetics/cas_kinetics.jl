@@ -1245,13 +1245,16 @@ function _param_rule_name(lhs)::Symbol
     lhs isa Symbol && return lhs
     if lhs isa Coeff
         vs = ExactScalars.variables(lhs)
-        length(vs) == 1 && return Symbol(string(only(vs)))
+        if length(vs) == 1 && isequal(lhs, ExactNum(only(vs)))
+            return Symbol(string(only(vs)))
+        end
     elseif lhs isa Num || lhs isa SymbolicUtils.BasicSymbolic
-        return Symbol(string(lhs))
+        s = Symbol(string(lhs))
+        isidentifier(string(s)) && return s
     end
     return throw(
         ArgumentError(
-            "unsupported CollisionKernel substitution key `$(lhs)` of type $(typeof(lhs))"
+            "unsupported CollisionKernel substitution key `$(lhs)` of type $(typeof(lhs)); expected a single parameter symbol or variable",
         ),
     )
 end
@@ -1293,9 +1296,15 @@ function substitute(
         elseif rhs isa Coeff
             vs = ExactScalars.variables(rhs)
             if isempty(vs)
-                num_rules[name] = convert(
-                    ComplexRationals, ExactScalars.evaluate(ComplexF64, rhs)
-                )
+                num_rules[name] = if is_rational_scalar(rhs)
+                    to_complex_rational(rhs)
+                else
+                    z = ExactScalars.evaluate(ComplexF64, rhs)
+                    convert(
+                        ComplexRationals,
+                        rationalize(Int64, real(z)) + im * rationalize(Int64, imag(z)),
+                    )
+                end
             elseif length(vs) == 1 && isequal(rhs, ExactNum(only(vs)))
                 sym_rules[name] = Symbol(string(only(vs)))
             else

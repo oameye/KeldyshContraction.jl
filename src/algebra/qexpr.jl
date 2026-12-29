@@ -685,12 +685,6 @@ const _SubstitutableQExpr = Union{
     QExpr,FieldAtom,CFieldAtom,FieldFamily,QField,TensorExpr,AbstractTensor,KernelAtom
 }
 
-"""
-    substitute(expr, rules::Pair...)
-
-Simultaneous algebraic homomorphism replacing fields, field families, c-fields, parameters,
-symbolic dimensions (`d => 4 - 2*ε`), phases, kernels, or Trotter regulators across `expr`.
-"""
 function _is_valid_qexpr_sub_rule(lhs, rhs)::Bool
     if (
         lhs isa Coeff ||
@@ -709,6 +703,12 @@ function _is_valid_qexpr_sub_rule(lhs, rhs)::Bool
            lhs isa Regularization.T
 end
 
+"""
+    substitute(expr, rules::Pair...)
+
+Simultaneous algebraic homomorphism replacing fields, field families, c-fields, parameters,
+symbolic dimensions (`d => 4 - 2*ε`), phases, kernels, or Trotter regulators across `expr`.
+"""
 function substitute(expr::_SubstitutableQExpr, rules::Pair...)::QExpr
     e = qexpr(expr)
     isempty(rules) && return e

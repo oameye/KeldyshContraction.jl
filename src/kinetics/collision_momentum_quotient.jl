@@ -1011,42 +1011,76 @@ function _stabilizer_canonical_monomial(
 end
 
 function energy_form_order_key(ef::EnergyForm{S}) where {S}
-    return Tuple{Symbol,Vector{Rational{Int}},Rational{Int}}[
-        (atom.family.name, collect(atom.momentum.coefficients), c) for (atom, c) in ef
+    return Tuple{Symbol,Vector{Tuple{Rational{Int},Bool}},Rational{Int}}[
+        (
+            atom.family.name,
+            Tuple{Rational{Int},Bool}[(abs(c), c < 0) for c in atom.momentum.coefficients],
+            c,
+        ) for (atom, c) in ef
     ]
 end
 
 function support_complexity_key(supp::FrequencySupport{S}, ext_idx::Int) where {S}
     max_ext = 0 // 1
     l1_tot = 0 // 1
+    n_pos_pure = 0
     n_pure = 0
+    n_pure_sign_mismatch = 0
     for sh in supp.shells
-        for (atom, _) in sh.energy
+        pure_sign = 0
+        for (atom, ecoeff) in sh.energy
             coeffs = atom.momentum.coefficients
             aext = abs(coeffs[ext_idx])
             aext > max_ext && (max_ext = aext)
             nnz = 0
+            only_c = 0 // 1
             for c in coeffs
                 l1_tot += abs(c)
-                !iszero(c) && (nnz += 1)
+                if !iszero(c)
+                    nnz += 1
+                    only_c = c
+                end
             end
-            (nnz == 1 && iszero(aext)) && (n_pure += 1)
+            if nnz == 1 && iszero(aext)
+                n_pure += 1
+                only_c == 1 // 1 && (n_pos_pure += 1)
+                es = ecoeff > 0 ? 1 : -1
+                if pure_sign == 0
+                    pure_sign = es
+                elseif pure_sign != es
+                    n_pure_sign_mismatch += 1
+                end
+            end
         end
     end
     for pv in supp.principal_values
-        for (atom, _) in pv.energy
+        pure_sign = 0
+        for (atom, ecoeff) in pv.energy
             coeffs = atom.momentum.coefficients
             aext = abs(coeffs[ext_idx])
             aext > max_ext && (max_ext = aext)
             nnz = 0
+            only_c = 0 // 1
             for c in coeffs
                 l1_tot += abs(c)
-                !iszero(c) && (nnz += 1)
+                if !iszero(c)
+                    nnz += 1
+                    only_c = c
+                end
             end
-            (nnz == 1 && iszero(aext)) && (n_pure += 1)
+            if nnz == 1 && iszero(aext)
+                n_pure += 1
+                only_c == 1 // 1 && (n_pos_pure += 1)
+                es = ecoeff > 0 ? 1 : -1
+                if pure_sign == 0
+                    pure_sign = es
+                elseif pure_sign != es
+                    n_pure_sign_mismatch += 1
+                end
+            end
         end
     end
-    return (max_ext, l1_tot, -n_pure)
+    return (max_ext, l1_tot, -n_pos_pure, -n_pure, n_pure_sign_mismatch)
 end
 
 function sector_canonical_order_key(sec::CollisionKernelSector{S}, ext_idx::Int) where {S}
@@ -1054,12 +1088,20 @@ function sector_canonical_order_key(sec::CollisionKernelSector{S}, ext_idx::Int)
     comp_key = support_complexity_key(supp, ext_idx)
     sh_key = [energy_form_order_key(sh.energy) for sh in supp.shells]
     pv_key = [energy_form_order_key(pv.energy) for pv in supp.principal_values]
-    kin_key = Tuple{Vector{Tuple{Symbol,Vector{Rational{Int}}}},ComplexRationals}[
+    kin_key = Tuple{
+            Vector{Tuple{Symbol,Vector{Tuple{Rational{Int},Bool}}}},
+            Tuple{Rational{Int},Rational{Int}},
+        }[
         (
-            Tuple{Symbol,Vector{Rational{Int}}}[
-                (mc.axis, collect(mc.momentum.coefficients)) for mc in mono
+            Tuple{Symbol,Vector{Tuple{Rational{Int},Bool}}}[
+                (
+                    mc.axis,
+                    Tuple{Rational{Int},Bool}[
+                        (abs(v), v < 0) for v in mc.momentum.coefficients
+                    ],
+                ) for mc in mono
             ],
-            c,
+            (real(c), imag(c)),
         ) for (mono, c) in kinematic_factor(sec)
     ]
     return (comp_key, sh_key, pv_key, kin_key)
@@ -1098,6 +1140,7 @@ function build_unimodular_support_transforms(
     nloops = length(loop_idxs)
     nbasis = length(basis)
     out = LoopMomentumTransform[]
+    seen = Set{LoopMomentumTransform}()
     (iszero(nloops) || nloops > 2) && return out
 
     # 1. All signed permutations + unit external shifts (covers q -> k - q, etc.)
@@ -1115,7 +1158,11 @@ function build_unimodular_support_transforms(
             shifts[i] = shift_vals[(rem_s % 3) + 1]
             rem_s ÷= 3
         end
-        push!(out, loop_permutation_transform(basis, external, perm, signs, shifts))
+        tr = loop_permutation_transform(basis, external, perm, signs, shifts)
+        if !(tr in seen)
+            push!(seen, tr)
+            push!(out, tr)
+        end
     end
 
     # 2. For 2-loop supports (e.g. 4-species Majorana / multi-species sunset), also include
@@ -1152,7 +1199,11 @@ function build_unimodular_support_transforms(
                     M[l2, l2] = inv22 // 1
                     M[l1, ext_idx] = sh1 // 1
                     M[l2, ext_idx] = sh2 // 1
-                    push!(out, LoopMomentumTransform(M, Int16(ext_idx)))
+                    tr = LoopMomentumTransform(M, Int16(ext_idx))
+                    if !(tr in seen)
+                        push!(seen, tr)
+                        push!(out, tr)
+                    end
                 end
             end
         end
