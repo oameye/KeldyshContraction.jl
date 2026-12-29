@@ -53,6 +53,10 @@ function Base.show(io::IO, ::MIME"text/latex", r::Rendered{:latex})
     end
     return nothing
 end
+function Base.show(io::IO, ::MIME"text/typst", r::Rendered{:typst})
+    write(io, "\$", r.content, "\$")
+    return nothing
+end
 
 #########################
 #  Unified ~80-LOC Display Projection Trait
@@ -2143,7 +2147,14 @@ function emit_math(io::IO, fmt::PlainMath, doc::DisplayDocument)::Nothing
         return pat != first_pat
     end
 
-    # Group terms by coupling sector
+    # Group terms by coupling sector with IOContext(:limit => true) REPL pagination
+    limit_on = get(io, :limit, false)::Bool
+    max_terms = if limit_on
+        rows = first(displaysize(io))::Int
+        max(6, min(16, rows - 6))
+    else
+        typemax(Int)
+    end
     sectors = Dict{String,Vector{DisplayTerm}}()
     sec_order = String[]
     for t in doc.terms
@@ -2153,9 +2164,14 @@ function emit_math(io::IO, fmt::PlainMath, doc::DisplayDocument)::Nothing
         end
         push!(sectors[t.sector_label], t)
     end
+    shown = 0
+    total_terms = length(doc.terms)
     for s in sec_order
+        shown >= max_terms && break
         write(io, "\n  Sector ", s, ":")
         for t in sectors[s]
+            shown >= max_terms && break
+            shown += 1
             comp_tag = if t.component === :general && length(t.legs) >= 3
                 ch_lbl = _term_leg_channel_label(fmt, t, vary_fields)
                 isempty(ch_lbl) ? string(t.component) : ch_lbl
@@ -2172,6 +2188,17 @@ function emit_math(io::IO, fmt::PlainMath, doc::DisplayDocument)::Nothing
                 write(io, " ", ch.label, "[", tstr, "]")
             end
         end
+    end
+    if shown < total_terms
+        rem = total_terms - shown
+        write(
+            io,
+            "\n  ... (",
+            string(rem),
+            " more diagram",
+            rem == 1 ? "" : "s",
+            "; use render(d, :plain) to show all)",
+        )
     end
     return nothing
 end
@@ -2331,11 +2358,75 @@ function _filter_doc_terms(doc::DisplayDocument, comp::Symbol)::Vector{DisplayTe
     return DisplayTerm[t for t in doc.terms if t.component === norm]
 end
 
+function _planar_vertex_coords(
+    ns::Int, cx::Float64, cy::Float64, rx::Float64, ry::Float64; y_down::Bool=true
+)::Vector{Tuple{Float64,Float64}}
+    ns <= 1 && return Tuple{Float64,Float64}[(cx, cy)]
+    if ns == 2
+        return Tuple{Float64,Float64}[(cx - rx, cy), (cx + rx, cy)]
+    elseif ns == 3
+        s = y_down ? 1.0 : -1.0
+        return Tuple{Float64,Float64}[
+            (cx - 0.85 * rx, cy + 0.55 * s * ry),
+            (cx + 0.85 * rx, cy + 0.55 * s * ry),
+            (cx, cy - 0.80 * s * ry),
+        ]
+    elseif ns == 4
+        s = y_down ? 1.0 : -1.0
+        return Tuple{Float64,Float64}[
+            (cx - 0.75 * rx, cy + 0.65 * s * ry),
+            (cx - 0.75 * rx, cy - 0.65 * s * ry),
+            (cx + 0.75 * rx, cy - 0.65 * s * ry),
+            (cx + 0.75 * rx, cy + 0.65 * s * ry),
+        ]
+    end
+    coords = Vector{Tuple{Float64,Float64}}(undef, ns)
+    for k in 1:ns
+        θ = pi + 2 * pi * (k - 1) / ns
+        y_off = ry * sin(θ)
+        coords[k] = (cx + rx * cos(θ), cy + (y_down ? y_off : -y_off))
+    end
+    return coords
+end
+
+function _planar_leg_endpoint(
+    vx::Float64,
+    vy::Float64,
+    cx::Float64,
+    cy::Float64,
+    slot_idx::Int,
+    slot_count::Int,
+    ns::Int,
+    len_x::Float64,
+    len_y::Float64;
+    y_down::Bool=true,
+)::Tuple{Float64,Float64}
+    base_ang = if ns <= 1
+        # Point legs downward away from upper tadpole loop
+        y_down ? (pi / 2) : (-pi / 2)
+    else
+        dx = vx - cx
+        dy = vy - cy
+        (hypot(dx, dy) < 1e-6) ? pi : atan(dy, dx)
+    end
+    spread = ns <= 1 ? 0.85 : 0.48
+    offset = slot_count <= 1 ? 0.0 : spread * ((slot_idx - 1) - (slot_count - 1) / 2.0)
+    ang = base_ang + offset
+    return (vx + len_x * cos(ang), vy + len_y * sin(ang))
+end
+
 function _svg_edge_path(
-    x1::Float64, y1::Float64, x2::Float64, y2::Float64, curve::Float64, role::LineRole.T
+    x1::Float64,
+    y1::Float64,
+    x2::Float64,
+    y2::Float64,
+    nx::Float64,
+    ny::Float64,
+    curve::Float64,
+    role::LineRole.T,
 )::String
-    mx = (x1 + x2) / 2
-    my = (y1 + y2) / 2 + curve
+    mx = (x1 + x2) / 2 + curve * nx
+    my = (y1 + y2) / 2 + curve * ny
     pbuf = IOBuffer()
     if role === LineRole.Kernel
         # Wavy sine-like SVG path for bilocal interaction kernel V(q)
@@ -2346,17 +2437,17 @@ function _svg_edge_path(
             print(pbuf, "M ", x1, ' ', y1, " L ", x2, ' ', y2)
             return String(take!(pbuf))
         end
-        nx, ny = -dy / len, dx / len
+        wnx, wny = -dy / len, dx / len
         nseg = 8
         print(pbuf, "M ", round(x1; digits=1), ' ', round(y1; digits=1))
         for k in 1:nseg
             t1 = (k - 0.5) / nseg
             t2 = k / nseg
             amp = isodd(k) ? 5.0 : -5.0
-            cx = x1 + t1 * dx + amp * nx
-            cy = y1 + t1 * dy + amp * ny + curve * 4 * t1 * (1 - t1)
-            ex = x1 + t2 * dx
-            ey = y1 + t2 * dy + curve * 4 * t2 * (1 - t2)
+            cx = x1 + t1 * dx + amp * wnx + curve * nx * 4 * t1 * (1 - t1)
+            cy = y1 + t1 * dy + amp * wny + curve * ny * 4 * t1 * (1 - t1)
+            ex = x1 + t2 * dx + curve * nx * 4 * t2 * (1 - t2)
+            ey = y1 + t2 * dy + curve * ny * 4 * t2 * (1 - t2)
             print(
                 pbuf,
                 " Q ",
@@ -2492,21 +2583,29 @@ function export_svg(
             write(io, "</text>\n")
         end
 
-        # Lay out vertex sites horizontally across the panel
+        # Planar 2D vertex layout across the panel
         ns = max(1, t.n_sites)
-        coords = Tuple{Float64,Float64}[
-            (
-                ns == 1 ? width / 2.0 : (70.0 + (s - 1) * (width - 140.0) / (ns - 1)),
-                height / 2.0 + 14.0,
-            ) for s in 1:ns
-        ]
+        cx_p = width / 2.0
+        cy_p = height / 2.0 + 16.0
+        rx_p = max(48.0, (width - 170.0) / 2.0)
+        ry_p = max(34.0, (height - 120.0) / 2.0)
+        coords = _planar_vertex_coords(ns, cx_p, cy_p, rx_p, ry_p; y_down=true)
 
-        # Open N-point external stubs (preserving bar(...) orientation!)
-        for (li, leg) in enumerate(t.legs)
-            vx, vy = coords[clamp(leg.site, 1, ns)]
-            ang = pi + (li - 1) * pi / max(1, length(t.legs) - 1)
-            ex = vx + 42.0 * cos(ang)
-            ey = vy + 28.0 * sin(ang)
+        # Open N-point external stubs fanning radially outward from each vertex
+        legs_per_site = Dict{Int,Int}()
+        for leg in t.legs
+            s = clamp(leg.site, 1, ns)
+            legs_per_site[s] = get(legs_per_site, s, 0) + 1
+        end
+        seen_per_site = Dict{Int,Int}()
+        for leg in t.legs
+            s = clamp(leg.site, 1, ns)
+            slot_i = get(seen_per_site, s, 0) + 1
+            seen_per_site[s] = slot_i
+            vx, vy = coords[s]
+            ex, ey = _planar_leg_endpoint(
+                vx, vy, cx_p, cy_p, slot_i, legs_per_site[s], ns, 44.0, 32.0; y_down=true
+            )
             print(
                 io,
                 "    <line x1=\"",
@@ -2524,7 +2623,7 @@ function export_svg(
                 "    <text x=\"",
                 round(ex; digits=1),
                 "\" y=\"",
-                round(ey - 4; digits=1),
+                round(ey + (ey >= vy ? 12.0 : -5.0); digits=1),
                 "\" text-anchor=\"middle\" font-family=\"monospace\" font-size=\"10\" fill=\"#222\">",
             )
             if leg.is_barred
@@ -2541,12 +2640,18 @@ function export_svg(
             write(io, "</text>\n")
         end
 
-        # Propagator / kernel / disorder edges
+        # Propagator / kernel / disorder edges with canonical perpendicular offsets
+        pair_totals = Dict{Tuple{Int,Int},Int}()
+        for e in t.edges
+            e.src_site == e.dst_site && continue
+            pk = (min(e.src_site, e.dst_site), max(e.src_site, e.dst_site))
+            pair_totals[pk] = get(pair_totals, pk, 0) + 1
+        end
         edge_counts = Dict{Tuple{Int,Int},Int}()
         for e in t.edges
             pair_key = (min(e.src_site, e.dst_site), max(e.src_site, e.dst_site))
-            cnt = get(edge_counts, pair_key, 0)
-            edge_counts[pair_key] = cnt + 1
+            cnt = get(edge_counts, pair_key, 0) + 1
+            edge_counts[pair_key] = cnt
             x1, y1 = coords[clamp(e.src_site, 1, ns)]
             x2, y2 = coords[clamp(e.dst_site, 1, ns)]
             stroke = if e.role === LineRole.Kernel
@@ -2573,7 +2678,7 @@ function export_svg(
 
             if e.src_site == e.dst_site
                 # Tadpole loop above vertex
-                r = 22.0 + 8.0 * cnt
+                r = 20.0 + 8.0 * (cnt - 1)
                 cy = y1 - r
                 print(
                     io,
@@ -2605,12 +2710,17 @@ function export_svg(
                 write_xml_escaped(io, elbl)
                 write(io, "</text>\n")
             else
-                curve = if cnt == 0
-                    0.0
-                else
-                    (isodd(cnt) ? 28.0 * ((cnt + 1) ÷ 2) : -28.0 * (cnt ÷ 2))
-                end
-                dpath = _svg_edge_path(x1, y1, x2, y2, curve, e.role)
+                m_tot = pair_totals[pair_key]
+                # Symmetric canonical offset in the fixed min(u,v) -> max(u,v) frame so
+                # anti-parallel edges (u -> v and v -> u) never overlap!
+                offset_step = m_tot <= 1 ? 0.0 : ((m_tot + 1) / 2.0 - cnt)
+                curve = 36.0 * offset_step
+                xa, ya = coords[clamp(pair_key[1], 1, ns)]
+                xb, yb = coords[clamp(pair_key[2], 1, ns)]
+                cdx, cdy = xb - xa, yb - ya
+                clen = max(1e-6, hypot(cdx, cdy))
+                nx, ny = -cdy / clen, cdx / clen
+                dpath = _svg_edge_path(x1, y1, x2, y2, nx, ny, curve, e.role)
                 write(
                     io,
                     "    <path d=\"",
@@ -2632,8 +2742,8 @@ function export_svg(
                         "\" fill=\"none\" stroke=\"#fafafa\" stroke-width=\"1.0\"/>\n",
                     )
                 end
-                lx = (x1 + x2) / 2
-                ly = (y1 + y2) / 2 + curve * 0.65 - 4.0
+                lx = (x1 + x2) / 2 + curve * nx * 0.65
+                ly = (y1 + y2) / 2 + curve * ny * 0.65 - 4.0
                 elbl = _emit_edge(PlainMath(), e)
                 print(
                     io,
@@ -2745,21 +2855,37 @@ function export_tikz(
                 "    % Diagram [$(t.index)] ($(t.component)) sector $(_ascii_tikz_comment(t.sector_label))",
             )
             ns = max(1, t.n_sites)
-            site_xs = Float64[(s - 1) * 2.8 for s in 1:ns]
-            for s in 1:t.n_sites
-                sx = round(site_xs[s]; digits=2)
-                println(io, "    \\vertex (v$(t.index)_$s) at ($sx, 0);")
+            coords = _planar_vertex_coords(ns, 0.0, 0.0, 1.5, 1.3; y_down=false)
+            wtex = join([_emit_weight(LatexMath(), w) for w in t.weights], " + ")
+            if !isempty(wtex)
+                println(io, "    % weight = $(_ascii_tikz_comment(wtex))")
+                println(io, "    \\node[anchor=west] at (-2.4, 1.85) {\$$wtex\$};")
             end
-            nlegs = length(t.legs)
-            for (li, leg) in enumerate(t.legs)
+            for s in 1:t.n_sites
+                sx = round(coords[s][1]; digits=2)
+                sy = round(coords[s][2]; digits=2)
+                println(io, "    \\vertex (v$(t.index)_$s) at ($sx, $sy);")
+            end
+            legs_per_site = Dict{Int,Int}()
+            for leg in t.legs
+                s = clamp(leg.site, 1, ns)
+                legs_per_site[s] = get(legs_per_site, s, 0) + 1
+            end
+            seen_per_site = Dict{Int,Int}()
+            for leg in t.legs
+                s = clamp(leg.site, 1, ns)
+                slot_i = get(seen_per_site, s, 0) + 1
+                seen_per_site[s] = slot_i
                 lsym = _emit_symbol(LatexMath(), Symbol(leg.label))
                 lbase = leg.is_barred ? _bar_math_symbol(LatexMath(), lsym) : lsym
                 bl = _format_branch_math(LatexMath(), leg.branch_label)
                 lmath = _append_math_subscript(LatexMath(), lbase, bl)
-                vx = site_xs[clamp(leg.site, 1, ns)]
-                ang = pi + (li - 1) * pi / max(1, nlegs - 1)
-                ex = round(vx + 1.5 * cos(ang); digits=2)
-                ey = round(1.0 * sin(ang); digits=2)
+                vx, vy = coords[s]
+                ex_raw, ey_raw = _planar_leg_endpoint(
+                    vx, vy, 0.0, 0.0, slot_i, legs_per_site[s], ns, 1.4, 1.1; y_down=false
+                )
+                ex = round(ex_raw; digits=2)
+                ey = round(ey_raw; digits=2)
                 println(
                     io,
                     "    \\vertex (ext$(t.index)_$(leg.leg_id)) at ($ex, $ey) {\$$lmath\$};",
@@ -2770,6 +2896,12 @@ function export_tikz(
                 println(
                     io, "      (ext$(t.index)_$(leg.leg_id)) -- (v$(t.index)_$(leg.site)),"
                 )
+            end
+            pair_totals = Dict{Tuple{Int,Int},Int}()
+            for e in t.edges
+                e.src_site == e.dst_site && continue
+                pk = (min(e.src_site, e.dst_site), max(e.src_site, e.dst_site))
+                pair_totals[pk] = get(pair_totals, pk, 0) + 1
             end
             edge_counts = Dict{Tuple{Int,Int},Int}()
             self_counts = Dict{Int,Int}()
@@ -2795,14 +2927,20 @@ function export_tikz(
                     )
                 else
                     pair_key = (min(e.src_site, e.dst_site), max(e.src_site, e.dst_site))
-                    cnt = get(edge_counts, pair_key, 0)
-                    edge_counts[pair_key] = cnt + 1
-                    bend_opt = if cnt == 0
+                    cnt = get(edge_counts, pair_key, 0) + 1
+                    edge_counts[pair_key] = cnt
+                    m_tot = pair_totals[pair_key]
+                    # Canonical physical bend side in min(u,v) -> max(u,v) frame, flipped
+                    # when e.src_site > e.dst_site so reversed edges never collide.
+                    offset_step = m_tot <= 1 ? 0.0 : ((m_tot + 1) / 2.0 - cnt)
+                    phys_dir = e.src_site < e.dst_site ? offset_step : -offset_step
+                    bend_opt = if abs(phys_dir) < 1e-6
                         ""
-                    elseif isodd(cnt)
-                        ", half left"
+                    elseif m_tot == 2
+                        phys_dir > 0 ? ", half left" : ", half right"
                     else
-                        ", half right"
+                        ang = round(Int, min(80.0, 32.0 * abs(phys_dir)))
+                        phys_dir > 0 ? ", bend left=$ang" : ", bend right=$ang"
                     end
                     println(
                         io,
@@ -2923,6 +3061,30 @@ end
 function Base.show(io::IO, ::MIME"text/latex", Σ::NambuSelfEnergy)
     show(io, MIME"text/latex"(), Rendered{:latex}(latex_string(Σ)))
     return nothing
+end
+
+for T in (QExpr, Action, ResummedPropagator, WignerJet, ContourBlock, PropagatorHandle)
+    @eval function Base.show(io::IO, ::MIME"text/latex", x::$T)
+        show(io, MIME"text/latex"(), Rendered{:latex}(latex_string(x)))
+        return nothing
+    end
+end
+
+for T in (
+    QExpr,
+    Action,
+    DiagramExpr,
+    NambuSelfEnergy,
+    ResummedPropagator,
+    CollisionKernel,
+    WignerJet,
+    ContourBlock,
+    PropagatorHandle,
+)
+    @eval function Base.show(io::IO, ::MIME"text/typst", x::$T)
+        show(io, MIME"text/typst"(), Rendered{:typst}(typst_string(x)))
+        return nothing
+    end
 end
 
 function _join_signed_terms(parts::Vector{String})::String

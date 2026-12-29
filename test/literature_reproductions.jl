@@ -3,32 +3,7 @@ using LinearAlgebra
 using ForwardDiff
 using KeldyshContraction
 import KeldyshContraction as KC
-using KeldyshContraction:
-    Orthogonal,
-    FundamentalSpace,
-    AdjointSpace,
-    LorentzSpace,
-    SpinorSpace,
-    Delta,
-    Metric,
-    SUNGenerator,
-    up,
-    down,
-    Ghost,
-    KonstantinovPerelContour,
-    LarkinOvchinnikov,
-    MomentumGrid,
-    NumberMoment,
-    EnergyMoment,
-    moyal_star,
-    kadanoff_baym_lhs,
-    thermal_propagator,
-    langreth_convolution,
-    collective_mode_poles,
-    expand_skeleton,
-    bubble,
-    ward_reduce,
-    component
+using KeldyshContraction: G, F, One, Two, Ghost, NumberMoment, EnergyMoment, component
 
 @testset "Famous Literature Paper Reproductions" begin
     @testset "1. Kamenev (2011) & Keldysh (1965): Causality, PM<->RAK Equivalence & Thermal FDT" begin

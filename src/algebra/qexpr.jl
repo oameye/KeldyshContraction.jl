@@ -156,6 +156,20 @@ function Base.one(e::QExpr)::QExpr
     )
 end
 Base.iszero(e::QExpr) = isempty(e.terms)
+Base.isempty(e::QExpr) = isempty(e.terms)
+Base.lastindex(e::QExpr) = length(e.terms)
+function Base.getindex(e::QExpr, i::Int)::QExpr
+    checkbounds(e.terms, i)
+    return QExpr(Pair{FieldMonomial,WeightExpr}[e.terms[i]], e.contour)
+end
+function Base.getindex(e::QExpr, r::AbstractUnitRange{<:Integer})::QExpr
+    checkbounds(e.terms, r)
+    return QExpr(Pair{FieldMonomial,WeightExpr}[e.terms[i] for i in r], e.contour)
+end
+function Base.getindex(e::QExpr, idxs::AbstractVector{<:Integer})::QExpr
+    checkbounds(e.terms, idxs)
+    return QExpr(Pair{FieldMonomial,WeightExpr}[e.terms[i] for i in idxs], e.contour)
+end
 function Base.isone(e::QExpr)::Bool
     return length(e.terms) == 1 && isempty(e.terms[1].first) && isone(e.terms[1].second)
 end
@@ -897,11 +911,25 @@ Shift quantum field family `ψ` by background c-number field `φ` (`ψ -> φ + �
 Propagates the shift simultaneously across contour branches, orientation (`bar`), internal
 indices, spacetime coordinates, regularization, and derivatives.
 """
+function _shift_rhs_qexpr(fam::FieldFamily, rhs)::QExpr
+    if rhs isa Union{CFieldFamily,CFieldAtom}
+        return qexpr(rhs) + qexpr(fam)
+    elseif rhs isa QExpr
+        # Accept both `shift(S, ψ => Φ)` and explicit `shift(S, ψ => ψ + Φ)`.
+        return rhs
+    end
+    return throw(
+        ArgumentError(
+            "shift expects `field => background` (CFieldFamily/CFieldAtom) or `field => expr` (QExpr), got $(typeof(rhs))",
+        ),
+    )
+end
+
 function shift(
     expr::Union{QExpr,Field,FieldAtom,FieldFamily,CFieldAtom,CFieldFamily},
-    rules::Pair{<:FieldFamily,<:Union{CFieldFamily,CFieldAtom}}...,
+    rules::Pair{<:FieldFamily,<:Union{CFieldFamily,CFieldAtom,QExpr}}...,
 )::QExpr
-    sub_rules = Pair[fam => (qexpr(bg) + qexpr(fam)) for (fam, bg) in rules]
+    sub_rules = Pair[fam => _shift_rhs_qexpr(fam, bg) for (fam, bg) in rules]
     return substitute(expr, sub_rules...)
 end
 
@@ -1001,9 +1029,19 @@ function substitute(w::WeightExpr, rules::AbstractVector{<:Pair})::WeightExpr
 end
 
 function shift(
-    a::Action, rules::Pair{<:FieldFamily,<:Union{CFieldFamily,CFieldAtom}}...
+    a::Action, rules::Pair{<:FieldFamily,<:Union{CFieldFamily,CFieldAtom,QExpr}}...
 )::Action
     return split_action(shift(a.S_bg + a.S_lin + a.S0 + a.S_int, rules...))
+end
+
+function map_coefficients(f, a::Action)::Action
+    return Action(
+        a.contour,
+        map_coefficients(f, a.S_bg),
+        map_coefficients(f, a.S_lin),
+        map_coefficients(f, a.S0),
+        map_coefficients(f, a.S_int),
+    )
 end
 
 function simplify(a::Action)::Action

@@ -39,8 +39,6 @@ Backward
 Matsubara
 Classical
 Quantum
-One
-Two
 bar
 at_branch
 AbstractFieldKind

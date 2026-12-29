@@ -62,7 +62,7 @@ with [`matrix`](@ref), and export any symbolic expression or diagram to plain te
 Typst, TikZ, Graphviz DOT, or standalone SVG with [`render`](@ref).
 
 ```@example propagators
-G_res = dyson_resum(G(ϕ), Σ1)
+G_res = dyson_resum(Propagator(ϕ), Σ1)
 (Σ1[:R], render(Σ1[:R], :latex))
 ```
 

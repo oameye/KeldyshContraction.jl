@@ -368,9 +368,26 @@ macro indices(args...)
     all_syms = Symbol[]
     pending = Symbol[]
 
+    function _resolve_index_space_expr(ex)
+        if ex isa Expr && ex.head === :call && length(ex.args) == 2
+            fn = ex.args[1]
+            arg1 = ex.args[2]
+            if fn === :O
+                return :(Orthogonal($(esc(arg1))))
+            elseif fn === :SU
+                return :(FundamentalSpace($(esc(arg1))))
+            elseif fn === :Lorentz
+                return :(LorentzSpace($(esc(arg1))))
+            end
+        end
+        return esc(ex)
+    end
+
     function _emit_group!(syms::Vector{Symbol}, space_expr)
         space_var = gensym(:space)
-        inits = Expr[:($space_var = as_index_space($(esc(space_expr))))]
+        inits = Expr[:(
+            $space_var = as_index_space($(_resolve_index_space_expr(space_expr)))
+        )]
         vals = Expr[
             :(SymIndex($(QuoteNode(s)), $space_var, $space_var.default_var, UInt16(0))) for
             s in syms
@@ -798,6 +815,21 @@ Base.isequal(a::MomVec, b::MomVec) = isequal(a.mom, b.mom) && isequal(a.index, b
 Base.:(==)(a::MomVec, b::MomVec) = isequal(a, b)
 Base.hash(m::MomVec, h::UInt) = hash(MomVec, hash(m.index, hash(m.mom, h)))
 Base.show(io::IO, m::MomVec) = show(io, to_tensor_atom(m))
+
+"""
+    momentum(name::Symbol)
+
+Construct a symbolic momentum handle supporting Lorentz/spatial indexing `momentum(:q)[down(μ)]`
+for Ward-Takahashi reductions (`ward_reduce(momentum(:q)[down(μ)] * Π, :q)`) and tensor weights.
+"""
+struct MomentumSymbol
+    name::Symbol
+end
+momentum(sym::Symbol) = MomentumSymbol(sym)
+function Base.getindex(m::MomentumSymbol, μ::SymIndex)::TensorAtom
+    return TensorAtom(:MomVec, m.name, SymIndex[μ])
+end
+Base.show(io::IO, m::MomentumSymbol) = print(io, "momentum(:", m.name, ")")
 
 """Lorentz/Euclidean scalar dot product `p · q` of two `LinearMomentum` vectors."""
 struct MomDot <: AbstractTensor

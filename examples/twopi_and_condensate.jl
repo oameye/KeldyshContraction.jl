@@ -31,8 +31,8 @@ S = keldysh_action(-(g // 2) * bar(ψ)^2 * ψ^2)
 
 Γ2_1 = twopi_action(S, 1)
 Γ2_2 = twopi_action(S, 2)
-Σ_2pi_1 = self_energy(Γ2_1, G(ψ))
-Λ_bs_1 = bethe_salpeter(Γ2_1, G(ψ), G(ψ))
+Σ_2pi_1 = self_energy(Γ2_1, Propagator(ψ))
+Λ_bs_1 = bethe_salpeter(Γ2_1, Propagator(ψ), Propagator(ψ))
 (Σ_2pi_1, Λ_bs_1, length(Γ2_2))
 
 # ## Anomalous pairing and Nambu–Gor'kov self-energy
@@ -79,7 +79,7 @@ S_beliaev = substitute(
     sector(S_shifted, 3), φ[Quantum] => 0, φ[Classical] => 1, bar(φ[Classical]) => 1
 )
 Γ2_beliaev = twopi_action(S_beliaev, 2; anomalous=true)
-self_energy(Γ2_beliaev, G(ψ))
+self_energy(Γ2_beliaev, Propagator(ψ))
 
 # ## Auxiliary charge-2 pair fields
 #
@@ -92,7 +92,7 @@ self_energy(Γ2_beliaev, G(ψ))
 
 S_cubic = keldysh_action(-im * h * (ψ_p^2 * bar(χ) + adjoint(ψ_p^2 * bar(χ))))
 Γ2_cubic = twopi_action(S_cubic, 2)
-(Σ_ψ=self_energy(Γ2_cubic, G(ψ_p)), Σ_χ=self_energy(Γ2_cubic, G(χ)))
+(Σ_ψ=self_energy(Γ2_cubic, Propagator(ψ_p)), Σ_χ=self_energy(Γ2_cubic, Propagator(χ)))
 
 # For a full worked application of this Hubbard–Stratonovich 2PI construction to
 # dissipative hydrodynamics, see

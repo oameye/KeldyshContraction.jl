@@ -12,13 +12,33 @@ const EXPECTED_EXPORTS = Set{Symbol}([
     :RealBoson,
     :Fermion,
     :Majorana,
+    :MSRField,
+    :QuenchedDisorder,
     :Forward,
     :Backward,
     :Matsubara,
     :Classical,
     :Quantum,
-    :One,
-    :Two,
+    :at_branch,
+    :SymmetricRAK,
+    :AsymmetricRAK,
+    :LarkinOvchinnikov,
+    :MajoranaRAK,
+    :ContourPM,
+    :KeldyshContour,
+    :KonstantinovPerelContour,
+    :Orthogonal,
+    :FundamentalSpace,
+    :AdjointSpace,
+    :LorentzSpace,
+    :SpinorSpace,
+    :Delta,
+    :Metric,
+    :Epsilon,
+    :Pauli,
+    :SUNGenerator,
+    :up,
+    :down,
     :bar,
     :partial,
     :keldysh_action,
@@ -26,40 +46,71 @@ const EXPECTED_EXPORTS = Set{Symbol}([
     :influence_action,
     :split_action,
     :change_basis,
-    :SymmetricRAK,
-    :AsymmetricRAK,
-    :ContourPM,
-    :KeldyshContour,
     :substitute,
     :simplify,
+    :map_coefficients,
     :coeff,
     :sector,
     :shift,
+    :shift_momentum,
+    :momenta,
     :contract_tensors,
     :correlator,
     :propagator,
     :self_energy,
+    :nambu_self_energy,
     :twopi_action,
     :effective_vertex,
     :bethe_salpeter,
+    :bubble,
     :δ,
+    :vary,
     :physical_project,
     :one_point_eom,
     :dyson_resum,
-    :G,
-    :F,
+    :dyson_expand,
+    :expand_skeleton,
+    :ward_reduce,
+    :Propagator,
+    :Anomalous,
     :PropagatorRule,
+    :component,
+    :matrix,
+    :terms,
+    :edges,
+    :weight,
+    :loop_order,
+    :vertex_order,
+    :is_tadpole,
+    :is_hartree,
+    :is_fock,
+    :is_skeleton,
+    :is_sunset,
+    :group_by_topology,
+    :symmetry_factor,
     :fourier_transform,
     :wigner_transform,
+    :moyal_star,
+    :kadanoff_baym_lhs,
     :collision_kernel,
+    :collective_mode_poles,
     :evaluate,
     :linearize,
     :project,
     :compile,
     :Lorentzian,
     :WignerJet,
+    :MomentumGrid,
     :ContourGrid,
-    :matrix,
+    :thermal_propagator,
+    :langreth_convolution,
+    :restrict_contour,
+    :check_causality,
+    :check_fdt,
+    :check_kms,
+    :check_detailed_balance,
+    :check_conservation,
+    :check_invariants,
     :render,
 ])
 
@@ -77,48 +128,31 @@ const EXPECTED_QUALIFIED_PUBLIC = Set{Symbol}([
     :Quasiparticle,
     :DefaultBasis,
     :Ghost,
-    :QuenchedDisorder,
-    :MSRField,
     :PopovFedotov,
-    :KonstantinovPerelContour,
-    :LarkinOvchinnikov,
-    :MajoranaRAK,
     :Regularization,
-    :Orthogonal,
-    :FundamentalSpace,
-    :AdjointSpace,
-    :LorentzSpace,
-    :SpinorSpace,
-    :Delta,
-    :Metric,
-    :Epsilon,
-    :Pauli,
-    :SUNGenerator,
-    :up,
-    :down,
-    :at_branch,
+    :G,
+    :G0,
+    :F,
+    :Fbar,
+    :AnomalousBar,
+    :MatrixPropagatorRule,
+    :keldysh_op,
+    :covariant_partial,
+    :large_n_order,
+    :truncate_large_n,
+    :series,
+    :momentum,
+    :InvariantCheckResult,
+    :InvariantReport,
     :to_contour_basis,
-    :nambu_self_energy,
-    :bubble,
-    :dyson_expand,
-    :expand_skeleton,
-    :ward_reduce,
     :rewrite,
-    :component,
     :emit_code,
-    :MomentumGrid,
     :NumberMoment,
     :EnergyMoment,
     :dilute_limit,
     :classical_limit,
     :regular_branch,
     :pinch_branch,
-    :moyal_star,
-    :kadanoff_baym_lhs,
-    :thermal_propagator,
-    :restrict_contour,
-    :langreth_convolution,
-    :collective_mode_poles,
     :AbstractFieldKind,
     :exchange_statistics,
     :kms_statistics,
@@ -188,7 +222,7 @@ const EXPECTED_QUALIFIED_PUBLIC = Set{Symbol}([
     :AbstractSpectralModel,
 ])
 
-@testset "Minimal Effective Public API Contract" begin
+@testset "Zero-Orphan Public API Contract" begin
     exported = Set(
         filter(
             s -> s !== :KeldyshContraction && Base.isexported(KeldyshContraction, s),
@@ -203,11 +237,15 @@ const EXPECTED_QUALIFIED_PUBLIC = Set{Symbol}([
     )
     qualified_public = setdiff(all_public, exported)
 
-    # Hard quantitative caps preventing future API bloat
-    @test length(exported) <= 60
-    @test length(all_public) <= 185
     @test exported == EXPECTED_EXPORTS
     @test qualified_public == EXPECTED_QUALIFIED_PUBLIC
+
+    # Dropped colliding / redundant bare exports must not be exported
+    for dropped in (:One, :Two, :G, :F)
+        @test !(dropped in exported)
+    end
+    @test Base.ispublic(KeldyshContraction, :G)
+    @test Base.ispublic(KeldyshContraction, :F)
 
     # Zero hollow stubs, zero side-doors, zero legacy containers, American -ize spelling
     for forbidden in (
@@ -246,7 +284,7 @@ end
     @test !isempty(Σ[:R])
     @test !isempty(Σ[:K])
     @test !isempty(sector(Σ, g))
-    @test !isempty(sector(Σ, γ))
+    @test !isempty(sector(Σ, :γ))
     @test size(matrix(Σ)) == (2, 2)
     @test !isempty(String(render(Σ, :latex)))
     @test occursin("<svg", String(render(Σ, :svg)))
@@ -258,22 +296,24 @@ end
     @test !isempty(lin.terms)
     fw = collision_kernel(S_loss, 1; spectral=Lorentzian)
     ev = evaluate(fw, Lorentzian(1.0, 0.25))
-    @test !isempty(ev.distribution_coefficient.resolved)
+    @test !isempty(ev[:distribution].resolved)
 
-    # 3. 2PI effective action, functional derivative δ, physical_project, Bethe-Salpeter
+    # 3. 2PI effective action, functional derivative δ/vary, physical_project, Bethe-Salpeter
     @qfields ϕ::RealBoson
     @params λ::Real
     S_phi4 = keldysh_action(-(λ / 24) * ϕ^4)
     Γ2 = twopi_action(S_phi4, 2)
-    Σ_2pi = self_energy(Γ2, G(ϕ))
+    Σ_2pi = self_energy(Γ2, Propagator(ϕ))
+    @test self_energy(Γ2, ϕ) == Σ_2pi
     Σ_dir = self_energy(S_phi4, 2; skeleton=true)
     @test Σ_2pi == Σ_dir
-    @test !isempty(physical_project(δ(Γ2, G(ϕ))))
-    @test !isempty(bethe_salpeter(Γ2, G(ϕ)))
+    @test !isempty(physical_project(vary(Γ2, Propagator(ϕ))))
+    @test !isempty(bethe_salpeter(Γ2, Propagator(ϕ)))
 
-    # 4. Condensate shift and Gross-Pitaevskii 1-point EOM
+    # 4. Condensate shift (both ψ => Φ and ψ => ψ + Φ) and Gross-Pitaevskii 1-point EOM
     @cfields Φ
     S_shift = shift(keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2), ψ => Φ)
+    @test S_shift == shift(keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2), ψ => ψ + Φ)
     eom = one_point_eom(S_shift, Φ)
     @test !iszero(eom)
 
@@ -282,4 +322,16 @@ end
     @test change_basis(S_asym, SymmetricRAK()) == keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2)
     A = split_action(keldysh_action(bar(ψ) * ψ - (g / 2) * bar(ψ)^2 * ψ^2))
     @test self_energy(A, 1) == self_energy(keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2), 1)
+
+    # 6. Zero-orphan indexing, contours, bubbles, and invariants with ONLY `using KeldyshContraction`
+    @dims N_o
+    @indices (a, b) in O(N_o)
+    @qfields φ::RealBoson
+    S_on = keldysh_action(-(λ / 24) * (φ[a] * φ[a])^2)
+    Σ_on = self_energy(S_on, 1)
+    @test Bool(check_invariants(Σ_on))
+
+    cg = ContourGrid(KonstantinovPerelContour(1.5); nt=6, dt=0.1, nτ=8)
+    G_th = thermal_propagator(cg, Boson; energy=1.2)
+    @test Bool(check_invariants(G_th; energy=1.2))
 end

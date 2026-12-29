@@ -188,7 +188,12 @@ function _physical_basis_occupation_string(
     end
     stable_sort_by!(rendered, compacted_term_sort_key)
     physical = _wrap_sum(_inline_sum_string(rendered), length(rendered), latex)
-    _display_cost(physical) < _display_cost(expanded) ||
+    # Prefer the textbook Boltzmann gain/loss form whenever it collapses to 1-2 physical
+    # terms strictly fewer than the expanded monomial sum, or has strictly lower display cost.
+    prefer_physical =
+        (length(rendered) <= 2 && length(rendered) < length(polynomial)) ||
+        _display_cost(physical) < _display_cost(expanded)
+    prefer_physical ||
         return _expanded_polynomial_parts(polynomial, basis, external, latex, D)
     length(rendered) == 1 && return convert(D, only(scalars)), only(bodies)
     return one(D), physical
@@ -237,7 +242,12 @@ function _physical_basis_statistical_string(
     end
     stable_sort_by!(rendered, compacted_term_sort_key)
     physical = _wrap_sum(_inline_sum_string(rendered), length(rendered), latex)
-    _display_cost(physical) < _display_cost(expanded) ||
+    # Prefer the textbook Boltzmann gain/loss form whenever it collapses to 1-2 physical
+    # terms strictly fewer than the expanded monomial sum, or has strictly lower display cost.
+    prefer_physical =
+        (length(rendered) <= 2 && length(rendered) < length(polynomial)) ||
+        _display_cost(physical) < _display_cost(expanded)
+    prefer_physical ||
         return _expanded_polynomial_parts(polynomial, basis, external, latex, D)
     length(rendered) == 1 && return convert(D, only(scalars)), only(bodies)
     return one(D), physical

@@ -27,13 +27,22 @@ Preserves exact contour provenance ([`BasisNormalization`](@ref)), symbolic weig
 tensors, and graph topology.
 """
 function wigner_transform(
-    d::DiagramExpr{MomentumRep,Role}; gradient_order::Val{O}=Val(0)
-)::DiagramExpr{WignerRep{O},Role} where {Role<:AbstractDiagramRole,O}
+    d::DiagramExpr{MomentumRep,Role}; gradient_order::Union{Val,Integer}=Val(0)
+) where {Role<:AbstractDiagramRole}
+    O = gradient_order isa Val ? _val_int(gradient_order) : Int(gradient_order)
     (O == 0 || O == 1 || O == 2) || throw(
         ArgumentError(
-            "unsupported Wigner gradient order $O; supported orders are Val(0), Val(1), Val(2)",
+            "unsupported Wigner gradient order $O; supported orders are 0, 1, 2 (or Val(0), Val(1), Val(2))",
         ),
     )
+    return _wigner_transform_momentum(d, Val(O))
+end
+
+@inline _val_int(::Val{O}) where {O} = Int(O)
+
+function _wigner_transform_momentum(
+    d::DiagramExpr{MomentumRep,Role}, ::Val{O}
+)::DiagramExpr{WignerRep{O},Role} where {Role<:AbstractDiagramRole,O}
     out = Dict{DiagramKey{WignerRep{O}},WeightExpr}()
     sizehint!(out, length(d.terms))
     for (k, w) in d.terms
@@ -46,7 +55,7 @@ function wigner_transform(
 end
 
 function wigner_transform(
-    d::DiagramExpr{CoordinateRep,Role}; gradient_order::Val=Val(0)
+    d::DiagramExpr{CoordinateRep,Role}; gradient_order::Union{Val,Integer}=Val(0)
 ) where {Role<:AbstractDiagramRole}
     return wigner_transform(fourier_transform(d); gradient_order=gradient_order)
 end
@@ -552,6 +561,10 @@ Base.:*(a::CollisionKernel, c::Number) = c * a
 function _target_param_monomial(x)::ParameterMonomial
     x isa ParameterMonomial && return x
     x isa Symbol && return ParameterMonomial(x)
+    if x isa Number
+        isone(x) && return one(ParameterMonomial)
+        throw(ArgumentError("expected coupling monomial or `1`, got number $x"))
+    end
     if x isa Coeff
         pieces = _split_coeff_for_lowering(x, CFieldAtom[], Set{Symbol}())
         length(pieces) == 1 ||
@@ -559,6 +572,32 @@ function _target_param_monomial(x)::ParameterMonomial
         return pieces[1][2]
     end
     return parameter_monomial(x)
+end
+
+function map_coefficients(
+    f, C::CollisionKernel{T,S,G,Ctx}
+) where {T<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
+    mapped_entries = Tuple{
+        CollisionKernelSector{S},Vector{Pair{OccupationMonomial{S},Any}}
+    }[]
+    VT = Union{}
+    for (sec, poly) in C.terms
+        pairs_sec = Pair{OccupationMonomial{S},Any}[]
+        for (m, v) in poly
+            nv = f(v)
+            iszero(nv) && continue
+            VT = VT === Union{} ? typeof(nv) : promote_type(VT, typeof(nv))
+            push!(pairs_sec, m => nv)
+        end
+        isempty(pairs_sec) || push!(mapped_entries, (sec, pairs_sec))
+    end
+    RT = VT === Union{} ? T : VT
+    out = Dict{CollisionKernelSector{S},OccupationPolynomial{RT,S}}()
+    for (sec, pairs_sec) in mapped_entries
+        typed = Pair{OccupationMonomial{S},RT}[m => convert(RT, v) for (m, v) in pairs_sec]
+        out[sec] = OccupationPolynomial{RT,S}(typed)
+    end
+    return CollisionKernel{RT,S,G,Ctx}(out, C.order, C.target, C.parameter, C.context)
 end
 
 """

@@ -85,7 +85,7 @@ const KC = KeldyshContraction
         @test simplify(C) == C
 
         # 2c. Unsupported LHS rules throw ArgumentError instead of silent no-op
-        @test_throws ArgumentError substitute(Σ, G(a) => 1)
+        @test_throws ArgumentError substitute(Σ, Propagator(a) => 1)
         @test_throws ArgumentError substitute(S, 1 => 2)
     end
 
@@ -158,7 +158,7 @@ const KC = KeldyshContraction
         γ_mu = KC.TensorAtom(:gamma, :γ, KC.SymIndex[KC.up(μ), α, β])
         S_qed = keldysh_action(e_q * bar(ψ[α]) * γ_mu * ψ[β] * A[KC.down(μ)])
         Γ_qed = twopi_action(S_qed, 2; propagators=KC.MatrixPropagatorRule(ψ))
-        Π_2pi = self_energy(Γ_qed, G(A))
+        Π_2pi = self_energy(Γ_qed, Propagator(A))
         @test !isempty(Π_2pi[:R])
         for w in values(Π_2pi[:R].terms)
             for (fk, _) in w.terms
@@ -217,9 +217,9 @@ const KC = KeldyshContraction
         @test all(poly -> all(p -> iszero(imag(p.second)), poly), values(C_maj.terms))
 
         # 6d. Anomalous F/Fbar and MSRField throw ArgumentError in normal quantum collision_kernel
-        Δ_anom = self_energy(twopi_action(Sg, 1; anomalous=true), F(b))
+        Δ_anom = self_energy(twopi_action(Sg, 1; anomalous=true), Anomalous(b))
         @test_throws ArgumentError collision_kernel(Δ_anom)
-        Σ_anom2 = self_energy(twopi_action(Sg, 2; anomalous=true), G(b))
+        Σ_anom2 = self_energy(twopi_action(Sg, 2; anomalous=true), Propagator(b))
         @test_throws ArgumentError collision_kernel(Σ_anom2)
         @qfields φ_msr::KC.MSRField
         S_msr = keldysh_action(-(g / 2) * φ_msr^4)

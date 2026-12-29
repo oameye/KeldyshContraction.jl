@@ -453,6 +453,40 @@ Fbar(f) = (m=_to_mixed_fam(f); PropagatorHandle(HandleKind.AnomalousBar, m, m))
 function Fbar(f1, f2)
     return PropagatorHandle(HandleKind.AnomalousBar, _to_mixed_fam(f1), _to_mixed_fam(f2))
 end
+"""
+    Propagator(f)
+    Propagator(f1, f2)
+
+Collision-safe constructor for a normal propagator handle ``G = -i\\langle f\\,\\bar{f}\\rangle``
+(or off-diagonal ``-i\\langle f_1\\,\\bar{f}_2\\rangle``), equivalent to `KeldyshContraction.G(f)`.
+
+Used as a target for [`δ`](@ref), [`self_energy`](@ref), [`bethe_salpeter`](@ref), and
+[`dyson_resum`](@ref).
+"""
+Propagator(f) = G(f)
+Propagator(f1, f2) = G(f1, f2)
+
+"""
+    Anomalous(f)
+    Anomalous(f1, f2)
+
+Collision-safe constructor for an anomalous propagator handle ``F = -i\\langle f\\,f\\rangle``
+(or cross-species pairing ``-i\\langle f_1\\,f_2\\rangle``), equivalent to
+`KeldyshContraction.F(f)`. Use `bar(Anomalous(f))` or `AnomalousBar(f)` for ``\\bar{F}``.
+"""
+Anomalous(f) = F(f)
+Anomalous(f1, f2) = F(f1, f2)
+
+"""
+    AnomalousBar(f)
+    AnomalousBar(f1, f2)
+
+Collision-safe constructor for the conjugate anomalous propagator handle
+``\\bar{F} = -i\\langle \\bar{f}\\,\\bar{f}\\rangle``, equivalent to `bar(Anomalous(f))`.
+"""
+AnomalousBar(f) = Fbar(f)
+AnomalousBar(f1, f2) = Fbar(f1, f2)
+
 function bar(h::PropagatorHandle)::PropagatorHandle
     if h.kind === HandleKind.Anomalous
         return PropagatorHandle(HandleKind.AnomalousBar, h.family1, h.family2)

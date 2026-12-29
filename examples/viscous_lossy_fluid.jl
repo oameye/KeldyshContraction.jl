@@ -50,13 +50,13 @@ S_hs = keldysh_action(-H_hs; basis=AsymmetricRAK())
 # projecting onto the physical Keldysh manifold yields the matter self-energy
 # ``\Sigma_\psi`` (SM Eq. (18) of [Mikheev2026](@cite)):
 
-Σ_ψ = self_energy(Γ2, G(ψ))
+Σ_ψ = self_energy(Γ2, Propagator(ψ))
 Σ_ψ
 
 # Differentiating the same functional ``\Gamma_2[G, D]`` with respect to the pair propagator
 # ``D`` yields the pair-bubble self-energy ``\Omega_\chi``:
 
-Ω_χ = self_energy(Γ2, G(χ))
+Ω_χ = self_energy(Γ2, Propagator(χ))
 Ω_χ
 
 # Counting the surviving physical Keldysh diagrams confirms all 7 components of

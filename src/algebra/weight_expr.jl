@@ -264,6 +264,9 @@ Base.zero(::WeightExpr) = WeightExpr()
 Base.one(::Type{WeightExpr}) = WeightExpr(one(Coeff))
 Base.one(::WeightExpr) = WeightExpr(one(Coeff))
 Base.iszero(w::WeightExpr) = isempty(w.terms)
+Base.isempty(w::WeightExpr) = isempty(w.terms)
+Base.iterate(w::WeightExpr) = iterate(w.terms)
+Base.iterate(w::WeightExpr, state) = iterate(w.terms, state)
 function Base.isone(w::WeightExpr)::Bool
     return length(w.terms) == 1 &&
            is_unit_factor_key(w.terms[1].first) &&
@@ -366,6 +369,7 @@ Base.adjoint(w::WeightExpr) = conj(w)
 
 function _to_coeff_pattern(m)::Coeff
     m isa Coeff && return m
+    m isa Symbol && return param_var(m)
     m isa Number && return to_cnum(m)
     m isa SymbolicUtils.BasicSymbolic && return to_cnum(m)
     if m isa WeightExpr
@@ -420,6 +424,23 @@ end
 
 function Base.getindex(w::WeightExpr, m::Union{Coeff,Num,WeightExpr,ParameterMonomial})
     return sector(w, m)
+end
+
+"""
+    map_coefficients(f, x)
+
+Apply scalar transformation `f` to every exact scalar coefficient in `x` (dropping any zero
+results and maintaining canonical form). Works uniformly across `WeightExpr`, `QExpr`,
+`Action`, `DiagramExpr`, `NambuSelfEnergy`, and `CollisionKernel`.
+"""
+function map_coefficients(f, w::WeightExpr)::WeightExpr
+    kept = Pair{FactorKey,Coeff}[]
+    sizehint!(kept, length(w.terms))
+    for (fk, c) in w.terms
+        nc = to_cnum(f(c))
+        iszero(nc) || push!(kept, fk => nc)
+    end
+    return WeightExpr(kept)
 end
 
 """Keep terms in `w` whose power in `p` is at most `max_order` (or within `orders`)."""
@@ -802,6 +823,52 @@ function Base.getindex(
     x::AbstractWeightedSum, m::Union{Coeff,Num,WeightExpr,ParameterMonomial}
 )
     return sector(x, m)
+end
+
+function map_coefficients(f, x::AbstractWeightedSum{K}) where {K}
+    out = Pair{K,WeightExpr}[]
+    for (k, w) in weighted_pairs(x)
+        nw = map_coefficients(f, w)
+        iszero(nw) || push!(out, k => nw)
+    end
+    return rebuild_sum(x, out)
+end
+
+Base.firstindex(::AbstractWeightedSum) = 1
+function Base.iterate(x::AbstractWeightedSum)
+    ps = weighted_pairs(x)
+    isempty(ps) && return nothing
+    return (ps[1], (ps, 2))
+end
+function Base.iterate(::AbstractWeightedSum, state)
+    ps, idx = state
+    idx > length(ps) && return nothing
+    return (ps[idx], (ps, idx + 1))
+end
+
+function Base.filter(pred, x::AbstractWeightedSum{K}) where {K}
+    out = Pair{K,WeightExpr}[]
+    for p in weighted_pairs(x)
+        pred(p) && push!(out, p)
+    end
+    return rebuild_sum(x, out)
+end
+
+function Base.map(f, x::AbstractWeightedSum{K}) where {K}
+    ps = weighted_pairs(x)
+    isempty(ps) && return rebuild_sum(x, Pair{K,WeightExpr}[])
+    mapped = [f(p) for p in ps]
+    if all(v -> v isa Pair{K,WeightExpr}, mapped)
+        out = Pair{K,WeightExpr}[v for v in mapped if !iszero(v.second)]
+        return rebuild_sum(x, out)
+    elseif all(v -> v isa typeof(x), mapped)
+        acc = rebuild_sum(x, Pair{K,WeightExpr}[])
+        for v in mapped
+            acc = acc + v
+        end
+        return acc
+    end
+    return mapped
 end
 
 function filter_terms(pred, x::AbstractWeightedSum{K}) where {K}
