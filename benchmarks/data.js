@@ -1,44 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798549599854,
+  "lastUpdate": 1798570300450,
   "repoUrl": "https://github.com/oameye/KeldyshContraction.jl",
   "entries": {
     "Benchmark Results": [
-      {
-        "commit": {
-          "author": {
-            "email": "orjan.ameye@hotmail.com",
-            "name": "Orjan Ameye",
-            "username": "oameye"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "04f5bd7501d45c0f83a5ad04a5e4f33fc44f7b36",
-          "message": "docs: add docs convention (#23)",
-          "timestamp": "2025-04-23T18:42:40+02:00",
-          "tree_id": "a1867b51d2873a61f4002cad7d34598c25598112",
-          "url": "https://github.com/oameye/KeldyshContraction.jl/commit/04f5bd7501d45c0f83a5ad04a5e4f33fc44f7b36"
-        },
-        "date": 1745426640195,
-        "tool": "julia",
-        "benches": [
-          {
-            "name": "Two body loss/Self-energy",
-            "value": 548809,
-            "unit": "ns",
-            "extra": "gctime=0\nmemory=116400\nallocs=2459\nparams={\"gctrial\":true,\"time_tolerance\":0.05,\"evals_set\":false,\"samples\":10000,\"evals\":1,\"gcsample\":false,\"seconds\":5,\"overhead\":0,\"memory_tolerance\":0.01}"
-          },
-          {
-            "name": "Two body loss/Green's function",
-            "value": 6115293.5,
-            "unit": "ns",
-            "extra": "gctime=0\nmemory=2363592\nallocs=49772\nparams={\"gctrial\":true,\"time_tolerance\":0.05,\"evals_set\":false,\"samples\":10000,\"evals\":1,\"gcsample\":false,\"seconds\":5,\"overhead\":0,\"memory_tolerance\":0.01}"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -8310,6 +8274,132 @@ window.BENCHMARK_DATA = {
           {
             "name": "wigner/moyal_star_O2_2D",
             "value": 18.311935807422266,
+            "unit": "ns",
+            "extra": "gctime=0\nmemory=0\nallocs=0\nparams={\"evals\":997,\"evals_set\":false,\"gcsample\":false,\"gctrial\":true,\"memory_tolerance\":0.01,\"overhead\":0,\"samples\":10000,\"seconds\":5,\"time_tolerance\":0.05}"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "orjan.ameye@hotmail.com",
+            "name": "Orjan Ameye",
+            "username": "oameye"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "0428701e886a9d9dfdf1e5db4f42ccbc27e4ee86",
+          "message": "feat: Dirac Clifford traces, OTOCContour, lattice FFT convolution, curried pipes, and CeTZ (#508)\n\n* feat: add Dirac traces, OTOCContour, lattice FFT convolution, curried pipes, and CeTZ\n\n* Address PR #508 review findings across k_convolution, Dirac traces, OTOC, combinators, and CeTZ\n\n* Avoid Documenter @ref to internal WeightExpr in contract_dirac_traces docstring",
+          "timestamp": "2026-12-29T19:43:28+01:00",
+          "tree_id": "2f5b5c619d06f1402c62157aea4d8e2239e40481",
+          "url": "https://github.com/oameye/KeldyshContraction.jl/commit/0428701e886a9d9dfdf1e5db4f42ccbc27e4ee86"
+        },
+        "date": 1798570298527,
+        "tool": "julia",
+        "benches": [
+          {
+            "name": "boson/collision_kernel_O2",
+            "value": 1198846.5,
+            "unit": "ns",
+            "extra": "gctime=0\nmemory=2130136\nallocs=22401\nparams={\"evals\":1,\"evals_set\":false,\"gcsample\":false,\"gctrial\":true,\"memory_tolerance\":0.01,\"overhead\":0,\"samples\":10000,\"seconds\":5,\"time_tolerance\":0.05}"
+          },
+          {
+            "name": "boson/fourier_transform_O2",
+            "value": 30965.5,
+            "unit": "ns",
+            "extra": "gctime=0\nmemory=68632\nallocs=1031\nparams={\"evals\":1,\"evals_set\":false,\"gcsample\":false,\"gctrial\":true,\"memory_tolerance\":0.01,\"overhead\":0,\"samples\":10000,\"seconds\":5,\"time_tolerance\":0.05}"
+          },
+          {
+            "name": "boson/self_energy_O1",
+            "value": 27382.5,
+            "unit": "ns",
+            "extra": "gctime=0\nmemory=83200\nallocs=1039\nparams={\"evals\":1,\"evals_set\":false,\"gcsample\":false,\"gctrial\":true,\"memory_tolerance\":0.01,\"overhead\":0,\"samples\":10000,\"seconds\":5,\"time_tolerance\":0.05}"
+          },
+          {
+            "name": "boson/self_energy_O2",
+            "value": 247351.5,
+            "unit": "ns",
+            "extra": "gctime=0\nmemory=513392\nallocs=6065\nparams={\"evals\":1,\"evals_set\":false,\"gcsample\":false,\"gctrial\":true,\"memory_tolerance\":0.01,\"overhead\":0,\"samples\":10000,\"seconds\":5,\"time_tolerance\":0.05}"
+          },
+          {
+            "name": "boson/two_body_loss_O1",
+            "value": 132048,
+            "unit": "ns",
+            "extra": "gctime=0\nmemory=296352\nallocs=3989\nparams={\"evals\":1,\"evals_set\":false,\"gcsample\":false,\"gctrial\":true,\"memory_tolerance\":0.01,\"overhead\":0,\"samples\":10000,\"seconds\":5,\"time_tolerance\":0.05}"
+          },
+          {
+            "name": "compile/boltzmann_rhs_N11",
+            "value": 28036,
+            "unit": "ns",
+            "extra": "gctime=0\nmemory=0\nallocs=0\nparams={\"evals\":1,\"evals_set\":false,\"gcsample\":false,\"gctrial\":true,\"memory_tolerance\":0.01,\"overhead\":0,\"samples\":10000,\"seconds\":5,\"time_tolerance\":0.05}"
+          },
+          {
+            "name": "compile/plan_O2_R",
+            "value": 198.4573268921095,
+            "unit": "ns",
+            "extra": "gctime=0\nmemory=0\nallocs=0\nparams={\"evals\":621,\"evals_set\":false,\"gcsample\":false,\"gctrial\":true,\"memory_tolerance\":0.01,\"overhead\":0,\"samples\":10000,\"seconds\":5,\"time_tolerance\":0.05}"
+          },
+          {
+            "name": "contour/compile_second_born_KP16_inplace",
+            "value": 3462.625,
+            "unit": "ns",
+            "extra": "gctime=0\nmemory=0\nallocs=0\nparams={\"evals\":8,\"evals_set\":false,\"gcsample\":false,\"gctrial\":true,\"memory_tolerance\":0.01,\"overhead\":0,\"samples\":10000,\"seconds\":5,\"time_tolerance\":0.05}"
+          },
+          {
+            "name": "contour/langreth_slice_KP16",
+            "value": 6859.2,
+            "unit": "ns",
+            "extra": "gctime=0\nmemory=1632\nallocs=10\nparams={\"evals\":5,\"evals_set\":false,\"gcsample\":false,\"gctrial\":true,\"memory_tolerance\":0.01,\"overhead\":0,\"samples\":10000,\"seconds\":5,\"time_tolerance\":0.05}"
+          },
+          {
+            "name": "hubbard/collision_kernel_O2",
+            "value": 1789402,
+            "unit": "ns",
+            "extra": "gctime=0\nmemory=3106688\nallocs=32735\nparams={\"evals\":1,\"evals_set\":false,\"gcsample\":false,\"gctrial\":true,\"memory_tolerance\":0.01,\"overhead\":0,\"samples\":10000,\"seconds\":5,\"time_tolerance\":0.05}"
+          },
+          {
+            "name": "hubbard/self_energy_O2",
+            "value": 349479,
+            "unit": "ns",
+            "extra": "gctime=0\nmemory=908520\nallocs=11538\nparams={\"evals\":1,\"evals_set\":false,\"gcsample\":false,\"gctrial\":true,\"memory_tolerance\":0.01,\"overhead\":0,\"samples\":10000,\"seconds\":5,\"time_tolerance\":0.05}"
+          },
+          {
+            "name": "hubbard/twopi_action_O2",
+            "value": 407664,
+            "unit": "ns",
+            "extra": "gctime=0\nmemory=890304\nallocs=10647\nparams={\"evals\":1,\"evals_set\":false,\"gcsample\":false,\"gctrial\":true,\"memory_tolerance\":0.01,\"overhead\":0,\"samples\":10000,\"seconds\":5,\"time_tolerance\":0.05}"
+          },
+          {
+            "name": "phi4/ON_contract_tensors_O2",
+            "value": 19540,
+            "unit": "ns",
+            "extra": "gctime=0\nmemory=44536\nallocs=268\nparams={\"evals\":1,\"evals_set\":false,\"gcsample\":false,\"gctrial\":true,\"memory_tolerance\":0.01,\"overhead\":0,\"samples\":10000,\"seconds\":5,\"time_tolerance\":0.05}"
+          },
+          {
+            "name": "phi4/expand_skeleton_O3",
+            "value": 1762047,
+            "unit": "ns",
+            "extra": "gctime=0\nmemory=2217688\nallocs=15147\nparams={\"evals\":1,\"evals_set\":false,\"gcsample\":false,\"gctrial\":true,\"memory_tolerance\":0.01,\"overhead\":0,\"samples\":10000,\"seconds\":5,\"time_tolerance\":0.05}"
+          },
+          {
+            "name": "phi4/self_energy_O3",
+            "value": 4285233,
+            "unit": "ns",
+            "extra": "gctime=0\nmemory=3268128\nallocs=23354\nparams={\"evals\":1,\"evals_set\":false,\"gcsample\":false,\"gctrial\":true,\"memory_tolerance\":0.01,\"overhead\":0,\"samples\":10000,\"seconds\":5,\"time_tolerance\":0.05}"
+          },
+          {
+            "name": "phi4/twopi_action_O3",
+            "value": 3502456.5,
+            "unit": "ns",
+            "extra": "gctime=0\nmemory=5779056\nallocs=60210\nparams={\"evals\":1,\"evals_set\":false,\"gcsample\":false,\"gctrial\":true,\"memory_tolerance\":0.01,\"overhead\":0,\"samples\":10000,\"seconds\":5,\"time_tolerance\":0.05}"
+          },
+          {
+            "name": "wigner/moyal_star_O2_2D",
+            "value": 20.523570712136408,
             "unit": "ns",
             "extra": "gctime=0\nmemory=0\nallocs=0\nparams={\"evals\":997,\"evals_set\":false,\"gcsample\":false,\"gctrial\":true,\"memory_tolerance\":0.01,\"overhead\":0,\"samples\":10000,\"seconds\":5,\"time_tolerance\":0.05}"
           }
