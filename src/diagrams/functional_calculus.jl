@@ -610,32 +610,31 @@ end
 
 """
     differentiate(Σ::DiagramExpr{Rep, Role}, A::Union{CFieldAtom,CFieldFamily};
-                  mode=TotalVariation(), physical=false)
+                  mode=VariationMode.Total, physical=false)
 
 Functional derivative of a diagram expression with respect to an external background /
 gauge source field `A`:
-- `mode = PartialVariation()` (or `PartialVariation`): explicit derivative `∂Σ/∂A|_G`
-  acting only on explicit `CFieldAtom` factors in diagram weights.
-- `mode = TotalVariation()` (default): full Dyson chain rule `∂Σ/∂A|_G + (δΣ/δG) ∘ (G Λ_A G)`,
-  inserting a 3-point source vertex onto every internal propagator line in addition to the
-  explicit partial derivative.
+- `mode = VariationMode.Partial`: explicit derivative `∂Σ/∂A|_G` acting only on explicit
+  `CFieldAtom` factors in diagram weights.
+- `mode = VariationMode.Total` (default): full Dyson chain rule
+  `∂Σ/∂A|_G + (δΣ/δG) ∘ (G Λ_A G)`, inserting a 3-point source vertex onto every internal
+  propagator line in addition to the explicit partial derivative.
 """
 function differentiate(
     d::DiagramExpr{Rep,Role},
     A::Union{CFieldAtom,CFieldFamily};
-    mode::VariationModeArg=TotalVariation(),
+    mode::VariationMode.T=VariationMode.Total,
     physical::Bool=false,
 )::DiagramExpr{Rep,VertexRole} where {Rep<:AbstractDiagramRep,Role<:AbstractDiagramRole}
-    m = as_variation_mode(mode)
     return _with_meta_cb(d.contour) do c_obj, b_obj
-        return _differentiate_cfield_cb(d, A, m, physical, c_obj, b_obj)
+        return _differentiate_cfield_cb(d, A, mode, physical, c_obj, b_obj)
     end
 end
 
 function _differentiate_cfield_cb(
     d::DiagramExpr{Rep,Role},
     A::Union{CFieldAtom,CFieldFamily},
-    mode::AbstractVariationMode,
+    mode::VariationMode.T,
     physical::Bool,
     c_obj::AbstractContour,
     b_obj::AbstractContourBasis,
@@ -716,7 +715,7 @@ function _differentiate_cfield_cb(
         # 2. Implicit Dyson chain-rule term (δΣ/δG) ∘ (G Λ_A G)
         # Compute exact basis-covariant 3-point source vertex matrix Λ_A^{(s)} from
         # Λ_A^{(s)}_{m_dst, m_src} = ∑_{b ∈ {+, -}} s_b (U_A)_{b,s} (U_dst)_{b,m_dst} (U_src)_{b,m_src}.
-        if mode isa TotalVariation
+        if mode === VariationMode.Total
             U_A = _as_mat2(
                 if src_orient === Orientation.Barred
                     barred_rotation_matrix(c_obj, b_obj, false, src_real)
@@ -1621,8 +1620,8 @@ function simplify(e::OnePointEOM{Rep})::OnePointEOM{Rep} where {Rep}
 end
 
 """
-    one_point_eom(S::QExpr, Γ2::DiagramExpr{Rep, EffectiveActionRole}, φ; mode=PartialVariation(), physical=true) -> OnePointEOM{Rep}
-    one_point_eom(A::Action, Γ2::DiagramExpr{Rep, EffectiveActionRole}, φ; mode=PartialVariation(), physical=true) -> OnePointEOM{Rep}
+    one_point_eom(S::QExpr, Γ2::DiagramExpr{Rep, EffectiveActionRole}, φ; mode=VariationMode.Partial, physical=true) -> OnePointEOM{Rep}
+    one_point_eom(A::Action, Γ2::DiagramExpr{Rep, EffectiveActionRole}, φ; mode=VariationMode.Partial, physical=true) -> OnePointEOM{Rep}
 
 Derive the complete 2PI condensate equation of motion
 `δS/δφ_q + δΓ₂/δφ_q = 0`, pairing the tree-level Gross-Pitaevskii/saddle term with the
@@ -1632,7 +1631,7 @@ function one_point_eom(
     S::QExpr,
     Γ2::DiagramExpr{Rep,EffectiveActionRole},
     φ::Union{CFieldFamily,CFieldAtom};
-    mode::VariationModeArg=PartialVariation(),
+    mode::VariationMode.T=VariationMode.Partial,
     physical::Bool=true,
 )::OnePointEOM{Rep} where {Rep<:AbstractDiagramRep}
     tree = one_point_eom(S, φ)
@@ -1663,7 +1662,7 @@ function one_point_eom(
     A::Action,
     Γ2::DiagramExpr{Rep,EffectiveActionRole},
     φ::Union{CFieldFamily,CFieldAtom};
-    mode::VariationModeArg=PartialVariation(),
+    mode::VariationMode.T=VariationMode.Partial,
     physical::Bool=true,
 )::OnePointEOM{Rep} where {Rep<:AbstractDiagramRep}
     return one_point_eom(
@@ -2046,9 +2045,9 @@ Symbolic Dyson, RPA, or T-matrix resummed propagator representing `G = G₀ + G�
 
 Carries its bare [`PropagatorLineSpec`](@ref) and irreducible self-energy insertion.
 """
-struct ResummedPropagator{Ch<:AbstractChannel}
+struct ResummedPropagator
     name::Symbol
-    channel::Ch
+    channel::ChannelKind.T
     bare::PropagatorLineSpec
     bare_family::FieldFamily{Mixed}
     insertion::DiagramExpr{MomentumRep,SelfEnergyRole}
@@ -2167,7 +2166,7 @@ Base.getindex(W::ResummedPropagator, which::ComponentArg) = component(W, which)
 
 """
     dyson_resum(bare, Σ::DiagramExpr{MomentumRep, SelfEnergyRole};
-                name=:G_resum, subtract_bare=false, channel=DysonChannel()) -> ResummedPropagator
+                name=:G_resum, subtract_bare=false, channel=ChannelKind.Dyson) -> ResummedPropagator
 
 Construct a Dyson-resummed propagator `G = G₀ + G₀ Σ G` from a bare propagator handle or
 kernel and an irreducible self-energy `Σ`.
@@ -2180,12 +2179,11 @@ function dyson_resum(
     Σ::DiagramExpr{MomentumRep,SelfEnergyRole};
     name::Symbol=:G_resum,
     subtract_bare::Bool=false,
-    channel::ChannelArg=DysonChannel(),
+    channel::ChannelKind.T=ChannelKind.Dyson,
 )::ResummedPropagator
-    ch = as_channel(channel)
     bare_spec = _bare_line_from_arg(bare)
     bfam = bare_family_from_arg(bare, bare_spec)
-    return ResummedPropagator(name, ch, bare_spec, bfam, Σ, subtract_bare, Σ.contour)
+    return ResummedPropagator(name, channel, bare_spec, bfam, Σ, subtract_bare, Σ.contour)
 end
 
 function bare_spec_with_component(
@@ -2539,7 +2537,7 @@ function substitute(
             push!(handle_repl, lhs => rhs)
             rdef = ResummedLineDef(
                 rhs.name,
-                to_channel_kind(rhs.channel),
+                rhs.channel,
                 rhs.bare,
                 rhs.subtract_bare,
                 weighted_pairs(rhs.insertion),
@@ -2557,7 +2555,7 @@ function substitute(
                 kernel_repl[lhs.name] = rhs
                 rdef = ResummedLineDef(
                     rhs.name,
-                    to_channel_kind(rhs.channel),
+                    rhs.channel,
                     rhs.bare,
                     rhs.subtract_bare,
                     weighted_pairs(rhs.insertion),
@@ -3120,14 +3118,13 @@ end
     BetheSalpeterResummation
 
 Symbolic 4-point Bethe-Salpeter ladder/RPA vertex resummation
-`Γ = Γ₀ + Γ₀ Π Γ` across [`ParticleHole`](@ref) (RPA), [`ParticleParticle`](@ref) (Cooper
-T-matrix), [`Diffuson`](@ref), and [`Cooperon`](@ref) channels. Supports `dyson_expand` and
-`collective_mode_poles`.
+`Γ = Γ₀ + Γ₀ Π Γ` across [`ChannelKind`](@ref) (`ParticleHole`, `ParticleParticle`,
+`Diffuson`, `Cooperon`) channels. Supports `dyson_expand` and `collective_mode_poles`.
 """
-struct BetheSalpeterResummation{Ch<:AbstractChannel}
+struct BetheSalpeterResummation
     name::Symbol
-    channel::Ch
-    resummed::ResummedPropagator{Ch}
+    channel::ChannelKind.T
+    resummed::ResummedPropagator
 end
 
 function Base.isequal(a::BetheSalpeterResummation, b::BetheSalpeterResummation)::Bool
@@ -3145,7 +3142,7 @@ function Base.show(io::IO, B::BetheSalpeterResummation)
         "BetheSalpeterResummation(",
         B.name,
         ", channel=",
-        nameof(typeof(B.channel)),
+        B.channel,
         ", bare=",
         B.resummed.bare.name,
         ")",
@@ -3155,27 +3152,26 @@ end
 
 """
     bethe_salpeter_resum(bare_vertex, Π::DiagramExpr{MomentumRep, SelfEnergyRole};
-                         channel=ParticleHole(), name=:Γ_bs, subtract_bare=false) -> BetheSalpeterResummation
+                         channel=ChannelKind.ParticleHole, name=:Γ_bs, subtract_bare=false) -> BetheSalpeterResummation
 
 Construct a 4-point Bethe-Salpeter ladder/RPA resummation `Γ = Γ₀ + Γ₀ Π Γ` in channel
-[`ParticleHole`](@ref) (RPA), [`ParticleParticle`](@ref) (Cooper T-matrix),
-[`Diffuson`](@ref), or [`Cooperon`](@ref).
+`ChannelKind.ParticleHole` (RPA), `ChannelKind.ParticleParticle` (Cooper T-matrix),
+`ChannelKind.Diffuson`, or `ChannelKind.Cooperon`.
 """
 function bethe_salpeter_resum(
     bare_vertex,
     Π::DiagramExpr{MomentumRep,SelfEnergyRole};
-    channel::ChannelArg=ParticleHole(),
+    channel::ChannelKind.T=ChannelKind.ParticleHole,
     name::Symbol=:Γ_bs,
     subtract_bare::Bool=false,
 )::BetheSalpeterResummation
-    ch = as_channel(channel)
-    ch isa Union{ParticleHole,ParticleParticle,Diffuson,Cooperon} || throw(
+    channel !== ChannelKind.Dyson || throw(
         ArgumentError(
-            "bethe_salpeter_resum channel must be ParticleHole, ParticleParticle, Diffuson, or Cooperon, got $(typeof(ch))",
+            "bethe_salpeter_resum channel must be ParticleHole, ParticleParticle, Diffuson, or Cooperon, got $(channel)",
         ),
     )
-    W = dyson_resum(bare_vertex, Π; name=name, channel=ch, subtract_bare=subtract_bare)
-    return BetheSalpeterResummation(name, ch, W)
+    W = dyson_resum(bare_vertex, Π; name=name, channel=channel, subtract_bare=subtract_bare)
+    return BetheSalpeterResummation(name, channel, W)
 end
 
 function dyson_expand(

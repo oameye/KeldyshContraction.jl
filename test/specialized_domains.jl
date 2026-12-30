@@ -1,5 +1,28 @@
 using Test
 using KeldyshContraction
+using KeldyshContraction:
+    BubbleMode,
+    CeTZ,
+    ContourPM,
+    Delta,
+    DiracGamma,
+    LaTeX,
+    Metric,
+    OTOCContour,
+    QuenchedDisorder,
+    RightMixing,
+    SelfEnergyMode,
+    Wightman,
+    contract_vacuum,
+    down,
+    edges,
+    k_convolution,
+    restrict_contour,
+    sector,
+    shift_momentum,
+    terms,
+    up,
+    ward_reduce
 
 const KC = KeldyshContraction
 
@@ -9,26 +32,26 @@ const KC = KeldyshContraction
         @indices (μ, ν, ρ, σ, τ, λ) in Lorentz(d) (α, β, γ, δ, ε, ζ) in Spinor(ds)
 
         # 1a. Odd Dirac traces vanish identically in every dimension
-        @test iszero(contract_dirac_traces(DiracGamma(up(μ), α, α)))
+        @test iszero(contract_tensors(DiracGamma(up(μ), α, α)))
         tr3 = DiracGamma(up(μ), α, β) * DiracGamma(up(ν), β, γ) * DiracGamma(up(ρ), γ, α)
-        @test iszero(contract_dirac_traces(tr3))
+        @test iszero(contract_tensors(tr3))
 
         # 1b. Tr(γ^μ γ^ν) = ds * η^{μν}
         tr2 = DiracGamma(up(μ), α, β) * DiracGamma(up(ν), β, α)
-        res2 = contract_dirac_traces(tr2)
+        res2 = contract_tensors(tr2)
         @test res2 == ds * Metric(up(μ), up(ν))
 
         # 1c. Tr(γ^μ γ_μ) = d * ds and γ^μ γ_μ = d * δ
         tr2_c = DiracGamma(up(μ), α, β) * DiracGamma(down(μ), β, α)
-        @test contract_dirac_traces(tr2_c) == KC.TensorExpr(d * ds)
+        @test contract_tensors(tr2_c) == KC.TensorExpr(d * ds)
 
         open_gg = DiracGamma(up(μ), α, β) * DiracGamma(down(μ), β, γ)
-        @test contract_dirac_traces(open_gg) == d * Delta(α, γ)
+        @test contract_tensors(open_gg) == d * Delta(α, γ)
 
         # 1d. γ^μ γ^ν γ_μ = (2 - d) γ^ν and γ^μ γ^ν γ^ρ γ_μ = 4 η^{νρ} δ + (d - 4) γ^ν γ^ρ
         g_sand =
             DiracGamma(up(μ), α, β) * DiracGamma(up(ν), β, γ) * DiracGamma(down(μ), γ, δ)
-        @test contract_dirac_traces(g_sand) == (2 - d) * DiracGamma(up(ν), α, δ)
+        @test contract_tensors(g_sand) == (2 - d) * DiracGamma(up(ν), α, δ)
 
         g_sand2 =
             DiracGamma(up(μ), α, β) *
@@ -38,7 +61,7 @@ const KC = KeldyshContraction
         expected_sand2 =
             4 * Metric(up(ν), up(ρ)) * Delta(α, ε) +
             (d - 4) * DiracGamma(up(ν), α, γ) * DiracGamma(up(ρ), γ, ε)
-        @test contract_dirac_traces(g_sand2) == expected_sand2
+        @test contract_tensors(g_sand2) == expected_sand2
 
         # 1e. 4-gamma trace: Tr(γ^μ γ^ν γ^ρ γ^σ) = ds (η^{μν}η^{ρσ} - η^{μρ}η^{νσ} + η^{μσ}η^{νρ})
         tr4 =
@@ -46,7 +69,7 @@ const KC = KeldyshContraction
             DiracGamma(up(ν), β, γ) *
             DiracGamma(up(ρ), γ, δ) *
             DiracGamma(up(σ), δ, α)
-        res4 = contract_dirac_traces(tr4)
+        res4 = contract_tensors(tr4)
         expected4 =
             ds * (
                 Metric(up(μ), up(ν)) * Metric(up(ρ), up(σ)) -
@@ -63,7 +86,7 @@ const KC = KeldyshContraction
             DiracGamma(down(ρ), δ, ε) *
             DiracGamma(up(τ), ε, ζ) *
             DiracGamma(down(τ), ζ, α)
-        @test contract_dirac_traces(tr6) == KC.TensorExpr(d^3 * ds)
+        @test contract_tensors(tr6) == KC.TensorExpr(d^3 * ds)
 
         # 1g. Exact 6-gamma uncontracted trace has 15 pairings (5!! = 15)
         tr6_free =
@@ -73,7 +96,7 @@ const KC = KeldyshContraction
             DiracGamma(up(σ), δ, ε) *
             DiracGamma(up(τ), ε, ζ) *
             DiracGamma(up(λ), ζ, α)
-        res6_free = contract_dirac_traces(tr6_free)
+        res6_free = contract_tensors(tr6_free)
         @test length(res6_free.terms) == 15
 
         # 1h. Seamless QED Ward-Takahashi identity with built-in DiracGamma

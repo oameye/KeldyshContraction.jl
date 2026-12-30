@@ -30,14 +30,12 @@ end
 
 @inline _normalize_signature(::Nothing, ::Val{N}) where {N} = nothing
 @inline function _normalize_signature(
-    ::Union{MinkowskiSignature,Type{MinkowskiSignature}}, ::Val{N}
+    sig::MetricSignature.T, ::Val{N}
 )::NTuple{N,Int8} where {N}
-    N >= 1 || throw(ArgumentError("MinkowskiSignature requires dimension >= 1"))
-    return ntuple(i -> i == 1 ? Int8(1) : Int8(-1), Val(N))
-end
-@inline function _normalize_signature(
-    ::Union{CanonicalSignature,Type{CanonicalSignature}}, ::Val{N}
-)::NTuple{N,Int8} where {N}
+    if sig === MetricSignature.Minkowski
+        N >= 1 || throw(ArgumentError("MetricSignature.Minkowski requires dimension >= 1"))
+        return ntuple(i -> i == 1 ? Int8(1) : Int8(-1), Val(N))
+    end
     return ntuple(_ -> Int8(1), Val(N))
 end
 @inline function _normalize_signature(
@@ -69,15 +67,12 @@ end
     return out
 end
 @inline _normalize_signature_vec(::Nothing, ::Int) = nothing
-@inline function _normalize_signature_vec(
-    ::Union{MinkowskiSignature,Type{MinkowskiSignature}}, dim::Int
-)::Vector{Int8}
-    dim >= 1 || throw(ArgumentError("MinkowskiSignature requires dimension >= 1"))
-    return Int8[i == 1 ? Int8(1) : Int8(-1) for i in 1:dim]
-end
-@inline function _normalize_signature_vec(
-    ::Union{CanonicalSignature,Type{CanonicalSignature}}, dim::Int
-)::Vector{Int8}
+@inline function _normalize_signature_vec(sig::MetricSignature.T, dim::Int)::Vector{Int8}
+    if sig === MetricSignature.Minkowski
+        dim >= 1 ||
+            throw(ArgumentError("MetricSignature.Minkowski requires dimension >= 1"))
+        return Int8[i == 1 ? Int8(1) : Int8(-1) for i in 1:dim]
+    end
     return fill(Int8(1), dim)
 end
 @inline function _normalize_signature_vec(

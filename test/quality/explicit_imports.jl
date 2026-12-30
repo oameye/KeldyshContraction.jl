@@ -30,6 +30,9 @@ using KeldyshContraction
         KeldyshContraction.PropagatorComponent,
         KeldyshContraction.PropagatorPairing,
         KeldyshContraction.ChannelKind,
+        KeldyshContraction.VariationMode,
+        KeldyshContraction.StochasticCalculus,
+        KeldyshContraction.MetricSignature,
         KeldyshContraction.InvariantKind,
     )
 

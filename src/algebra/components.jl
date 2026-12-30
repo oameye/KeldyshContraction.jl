@@ -147,9 +147,17 @@ const RenderFormatArg = Union{AbstractRenderFormat,Type{<:AbstractRenderFormat}}
 @inline as_render_format(::Type{F}) where {F<:AbstractRenderFormat} = F()
 
 #########################
-#  Typed Policy Singletons (Channels, Pinch, Convolution, Variation, Stochastic, Metric, Backend)
+#  Typed Policies (Closed Enums & Return-Type-Determining Singletons)
 #########################
 
+"""
+    ChannelKind
+
+Closed 1-byte enum selecting scattering and resummation channels in [`bubble`](@ref),
+[`dyson_resum`](@ref), and [`bethe_salpeter_resum`](@ref):
+`ChannelKind.Dyson`, `ChannelKind.ParticleHole`, `ChannelKind.ParticleParticle`,
+`ChannelKind.Diffuson`, `ChannelKind.Cooperon`.
+"""
 @enumx ChannelKind::UInt8 begin
     Dyson = 1
     ParticleHole = 2
@@ -159,40 +167,45 @@ const RenderFormatArg = Union{AbstractRenderFormat,Type{<:AbstractRenderFormat}}
 end
 
 """
-    AbstractChannel
+    VariationMode
 
-Open abstract supertype for scattering and resummation channel selectors passed to
-[`bubble`](@ref), [`dyson_resum`](@ref), and [`bethe_salpeter_resum`](@ref).
-
-All built-in channels accept both the type (`ParticleHole`) and an instance (`ParticleHole()`).
+Closed 1-byte enum selecting functional variation mode in [`δ`](@ref), [`vary`](@ref),
+and [`one_point_eom`](@ref):
+- `VariationMode.Partial`: explicit partial derivative `∂/∂A|_G` acting only on explicit
+  background-field factors.
+- `VariationMode.Total`: full Dyson chain rule `∂/∂A|_G + (δ/δG) ∘ (G Λ_A G)`.
 """
-abstract type AbstractChannel end
+@enumx VariationMode::UInt8 begin
+    Partial = 1
+    Total = 2
+end
 
-"""Particle-hole (RPA / density-response) channel selector."""
-struct ParticleHole <: AbstractChannel end
+"""
+    StochasticCalculus
 
-"""Particle-particle (Cooper / T-matrix pairing) channel selector."""
-struct ParticleParticle <: AbstractChannel end
+Closed 1-byte enum selecting the stochastic-integral discretization convention in
+[`msr_action`](@ref):
+- `StochasticCalculus.Ito`: Ito discretization (zero functional Jacobian).
+- `StochasticCalculus.Stratonovich`: Stratonovich midpoint discretization (adds Jacobian
+  `+(i/2) ∂F/∂ϕ`).
+"""
+@enumx StochasticCalculus::UInt8 begin
+    Ito = 1
+    Stratonovich = 2
+end
 
-"""Disorder diffuson ladder channel selector."""
-struct Diffuson <: AbstractChannel end
+"""
+    MetricSignature
 
-"""Disorder maximally-crossed Cooperon channel selector."""
-struct Cooperon <: AbstractChannel end
-
-"""Default Dyson self-energy resummation channel selector."""
-struct DysonChannel <: AbstractChannel end
-
-const ChannelArg = Union{AbstractChannel,Type{<:AbstractChannel}}
-
-@inline as_channel(c::AbstractChannel) = c
-@inline as_channel(::Type{C}) where {C<:AbstractChannel} = C()
-
-to_channel_kind(::DysonChannel)::ChannelKind.T = ChannelKind.Dyson
-to_channel_kind(::ParticleHole)::ChannelKind.T = ChannelKind.ParticleHole
-to_channel_kind(::ParticleParticle)::ChannelKind.T = ChannelKind.ParticleParticle
-to_channel_kind(::Diffuson)::ChannelKind.T = ChannelKind.Diffuson
-to_channel_kind(::Cooperon)::ChannelKind.T = ChannelKind.Cooperon
+Closed 1-byte enum selecting standard spacetime metric signatures in [`WignerJet`](@ref),
+[`moyal_star`](@ref), and [`moyal_star_jet`](@ref):
+- `MetricSignature.Canonical`: Euclidean `(+1, +1, ..., +1)`.
+- `MetricSignature.Minkowski`: Lorentzian `(+1, -1, ..., -1)`.
+"""
+@enumx MetricSignature::UInt8 begin
+    Canonical = 1
+    Minkowski = 2
+end
 
 """
     AbstractPinchPolicy
@@ -238,78 +251,8 @@ const ConvolutionModeArg = Union{AbstractConvolutionMode,Type{<:AbstractConvolut
 @inline as_convolution_mode(m::AbstractConvolutionMode) = m
 @inline as_convolution_mode(::Type{M}) where {M<:AbstractConvolutionMode} = M()
 
-"""
-    AbstractVariationMode
-
-Open abstract supertype for functional variation modes passed to [`δ`](@ref),
-[`vary`](@ref), and [`one_point_eom`](@ref).
-"""
-abstract type AbstractVariationMode end
-
-"""Explicit partial variation `∂/∂A|_G` acting only on explicit background-field factors."""
-struct PartialVariation <: AbstractVariationMode end
-
-"""Full Dyson chain-rule variation `∂/∂A|_G + (δ/δG) ∘ (G Λ_A G)`."""
-struct TotalVariation <: AbstractVariationMode end
-
-const VariationModeArg = Union{AbstractVariationMode,Type{<:AbstractVariationMode}}
-
-@inline as_variation_mode(m::AbstractVariationMode) = m
-@inline as_variation_mode(::Type{M}) where {M<:AbstractVariationMode} = M()
-
-"""
-    AbstractStochasticCalculus
-
-Open abstract supertype for stochastic-integral discretization conventions passed to
-[`msr_action`](@ref).
-"""
-abstract type AbstractStochasticCalculus end
-
-"""Ito discretization convention (zero functional Jacobian) for [`msr_action`](@ref)."""
-struct Ito <: AbstractStochasticCalculus end
-
-"""Stratonovich discretization convention (midpoint Jacobian `+(i/2) ∂F/∂ϕ`) for [`msr_action`](@ref)."""
-struct Stratonovich <: AbstractStochasticCalculus end
-
-const StochasticCalculusArg = Union{
-    AbstractStochasticCalculus,Type{<:AbstractStochasticCalculus}
-}
-
-@inline as_stochastic_calculus(s::AbstractStochasticCalculus) = s
-@inline as_stochastic_calculus(::Type{S}) where {S<:AbstractStochasticCalculus} = S()
-
-"""
-    AbstractMetricSignature
-
-Open abstract supertype for spacetime metric signatures passed to [`WignerJet`](@ref).
-"""
-abstract type AbstractMetricSignature end
-
-"""Canonical / Euclidean signature `(+1, +1, ..., +1)` for [`WignerJet`](@ref)."""
-struct CanonicalSignature <: AbstractMetricSignature end
-
-"""Minkowski signature `(+1, -1, ..., -1)` for [`WignerJet`](@ref)."""
-struct MinkowskiSignature <: AbstractMetricSignature end
-
-const MetricSignatureArg = Union{AbstractMetricSignature,Type{<:AbstractMetricSignature}}
-
-"""Fundamental `SU(N)` gauge generator policy for [`covariant_partial`](@ref)."""
+# Internal default sentinel for `covariant_partial` fundamental SU(N) generators.
 struct FundamentalGenerator end
-
-"""
-    AbstractCompileBackend
-
-Open abstract supertype for compilation backends passed to [`compile`](@ref).
-"""
-abstract type AbstractCompileBackend end
-
-"""Default concrete AD-safe `CompiledPlan` backend for [`compile`](@ref)."""
-struct PlanBackend <: AbstractCompileBackend end
-
-const CompileBackendArg = Union{AbstractCompileBackend,Type{<:AbstractCompileBackend}}
-
-@inline as_compile_backend(b::AbstractCompileBackend) = b
-@inline as_compile_backend(::Type{B}) where {B<:AbstractCompileBackend} = B()
 
 """
     BackgroundStyle

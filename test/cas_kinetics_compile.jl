@@ -21,7 +21,14 @@ using KeldyshContraction:
     keldysh_ansatz,
     bubble,
     collective_mode_poles,
-    emit_code
+    emit_code,
+    sector,
+    coeff,
+    RightMixing,
+    LeftMixing,
+    ContourPM,
+    ChannelKind,
+    MetricSignature
 
 # Custom AD-safe momentum background struct
 struct ADBoseDist{T<:Real}
@@ -135,15 +142,17 @@ end
         Vp = 0.7
         p_val = 1.4
         G0_inv_mink = WignerJet(
-            0.5, (0.0, -Vp), (1.0, -p_val); signature=MinkowskiSignature()
+            0.5, (0.0, -Vp), (1.0, -p_val); signature=MetricSignature.Minkowski
         )
-        F_mink = WignerJet(2.0, (0.3, -0.4), (0.1, 0.8); signature=MinkowskiSignature())
+        F_mink = WignerJet(
+            2.0, (0.3, -0.4), (0.1, 0.8); signature=MetricSignature.Minkowski
+        )
         pb_mink = poisson_bracket(G0_inv_mink, F_mink)
         @test isapprox(pb_mink, 0.3 + p_val * (-0.4) - Vp * 0.8; atol=1e-13)
         G0_inv_vec = WignerJet(
-            0.5, [0.0, -Vp], [1.0, -p_val]; signature=MinkowskiSignature()
+            0.5, [0.0, -Vp], [1.0, -p_val]; signature=MetricSignature.Minkowski
         )
-        F_vec = WignerJet(2.0, [0.3, -0.4], [0.1, 0.8]; signature=MinkowskiSignature())
+        F_vec = WignerJet(2.0, [0.3, -0.4], [0.1, 0.8]; signature=MetricSignature.Minkowski)
         @test isapprox(poisson_bracket(G0_inv_vec, F_vec), pb_mink; atol=1e-13)
         @test isapprox(
             moyal_star(G0_inv_vec, F_vec; order=Val(1)),
@@ -229,7 +238,7 @@ end
         @qfields ψ::Fermion
         @kernels V
         Π = bubble(ψ, ψ)
-        W = dyson_resum(V, Π; name=:W, channel=ParticleHole())
+        W = dyson_resum(V, Π; name=:W, channel=ChannelKind.ParticleHole)
         # Analytic pole: 1 - 0.5 / (Ω - (1.0 - 0.2im)) = 0 => Ω = 1.5 - 0.2im
         poles = collective_mode_poles(
             W; denominator=Ω -> 1 - 0.5 / (Ω - (1.0 - 0.2im)), guesses=[1.4 - 0.1im]

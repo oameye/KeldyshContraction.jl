@@ -2201,20 +2201,6 @@ function contract_tensors(
     return TensorExpr(raw)
 end
 
-"""
-    contract_dirac_traces(expr; rules=DEFAULT_TENSOR_RULES)
-
-Evaluate `d`-dimensional Dirac Clifford algebra traces and contractions (`Tr(γ^{μ_1} … γ^{μ_k})`,
-`γ^μ γ_μ = d I`, `γ^μ γ^ν γ_μ = (2 - d) γ^ν`, odd traces = 0) on a [`TensorExpr`](@ref),
-[`AbstractTensor`](@ref), `WeightExpr`, [`QExpr`](@ref), or [`DiagramExpr`](@ref).
-"""
-function contract_dirac_traces(
-    x::Union{AbstractTensor,TensorAtom,TensorExpr};
-    rules::Tuple{Vararg{AbstractTensorRule}}=DEFAULT_TENSOR_RULES,
-)::TensorExpr
-    return contract_tensors(x; rules=rules)
-end
-
 function _resolve_tensor_large_n_dim(
     e::TensorExpr, dim::Union{Nothing,Symbol,DimPoly}
 )::Symbol

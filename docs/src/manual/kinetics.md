@@ -90,7 +90,7 @@ numeric evaluators with [`compile`](@ref), or export standalone Julia source via
 [`emit_code`](@ref).
 
 ```@example kinetics
-using KeldyshContraction: MomentumGrid, emit_code
+using KeldyshContraction: emit_code
 
 kgrid = MomentumGrid(collect(range(-2.0, 2.0; length=9)))
 rhs! = compile(Cg2; grid=kgrid, dispersion=k -> 0.5 * k^2, params=(g=0.5,), width=0.25)
@@ -106,7 +106,5 @@ MomentumGrid
 radial_momentum_grid
 NonlocalCollisionKernel
 compile
-AbstractCompileBackend
-PlanBackend
 emit_code
 ```

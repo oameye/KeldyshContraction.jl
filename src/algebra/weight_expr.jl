@@ -923,18 +923,6 @@ function contract_tensors(
     return rebuild_sum(x, out)
 end
 
-function contract_dirac_traces(
-    w::WeightExpr; rules::Tuple{Vararg{AbstractTensorRule}}=DEFAULT_TENSOR_RULES
-)::WeightExpr
-    return contract_tensors(w; rules=rules)
-end
-
-function contract_dirac_traces(
-    x::AbstractWeightedSum{K}; rules::Tuple{Vararg{AbstractTensorRule}}=DEFAULT_TENSOR_RULES
-) where {K}
-    return contract_tensors(x; rules=rules)
-end
-
 function canonicalize_indices(x::AbstractWeightedSum{K}) where {K}
     out = Pair{K,WeightExpr}[]
     for (k, w) in weighted_pairs(x)

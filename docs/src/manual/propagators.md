@@ -63,6 +63,8 @@ to plain text, LaTeX, Typst, CeTZ, TikZ, Graphviz DOT, or standalone SVG with [`
 (returning a [`Rendered`](@ref) string wrapper).
 
 ```@example propagators
+using KeldyshContraction: LaTeX
+
 G_res = dyson_resum(Propagator(ϕ), Σ1)
 (Σ1[Retarded], render(Σ1[Retarded], LaTeX))
 ```
@@ -73,12 +75,7 @@ NambuResummedPropagator
 BetheSalpeterResummation
 dyson_resum
 bethe_salpeter_resum
-AbstractChannel
-ParticleHole
-ParticleParticle
-Diffuson
-Cooperon
-DysonChannel
+ChannelKind
 dyson_expand
 expand_skeleton
 component

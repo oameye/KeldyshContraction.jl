@@ -450,8 +450,8 @@ end
     covariant_partial(field, μ, gauge; coupling=1, generator=nothing, adjoint_index=nothing, contracted_index=nothing)
 
 Gauge-covariant derivative `D_μ φ = ∂_μ φ - i g A_μ φ` (Abelian when `generator === nothing`),
-`D_μ ψ_i = ∂_μ ψ_i - i g A^a_μ T^a_{ij} ψ_j` (`generator = FundamentalGenerator` or
-`FundamentalGenerator()`), or custom 3-index generator constructor `generator(a, i, j)`.
+`D_μ ψ_i = ∂_μ ψ_i - i g A^a_μ T^a_{ij} ψ_j` (default fundamental `SU(N)` generator,
+or a custom 3-index generator constructor `generator(a, i, j)`).
 """
 function covariant_partial(
     field,

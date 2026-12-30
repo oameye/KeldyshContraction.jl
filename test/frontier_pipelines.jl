@@ -22,8 +22,8 @@ import KeldyshContraction as KC
 
         # 2D and 3D radial momentum grids carry exact spherical shell Jacobian weights
         ks_r = collect(range(0.0, 2.0; length=9))
-        g2d = radial_momentum_grid(ks_r; dim=2)
-        g3d = radial_momentum_grid(ks_r; dim=3)
+        g2d = KC.radial_momentum_grid(ks_r; dim=2)
+        g3d = KC.radial_momentum_grid(ks_r; dim=3)
         @test g2d.measure_factor == 1.0
         @test g3d.measure_factor == 1.0
         # ∫_0^2 (k dk / 2π) = 2^2 / (4π) = 1/π; ∫_0^2 (k^2 dk / 2π^2) = 8 / (6π^2) = 4/(3π^2)
@@ -33,7 +33,7 @@ import KeldyshContraction as KC
 
     @testset "2. Elastic Quenched Disorder, Colored Bath & Non-Local V(q) Kinetics" begin
         @params u_imp::Real g::Real
-        @qfields ψ::Fermion V_imp::QuenchedDisorder
+        @qfields ψ::Fermion V_imp::KC.QuenchedDisorder
         @coords x y
         @kernels V_stat D_bath(retarded=true)
 
@@ -42,15 +42,15 @@ import KeldyshContraction as KC
         Σ_imp = self_energy(S_imp, 2; target=ψ)
         C_imp = collision_kernel(Σ_imp)
         @test !isempty(C_imp)
-        @test check_conservation(C_imp; moments=(KC.NumberMoment(), KC.EnergyMoment())).passed
-        @test check_detailed_balance(C_imp).passed
+        @test KC.check_conservation(C_imp; moments=(KC.NumberMoment(), KC.EnergyMoment())).passed
+        @test KC.check_detailed_balance(C_imp).passed
 
         # 2b. Colored-bath D(ω, q) Golden-Rule collision kernel from influence_action
         S_bath = influence_action(D_bath(x - y) * bar(ψ(x)) * ψ(x) * bar(ψ(y)) * ψ(y))
         Σ_bath = self_energy(S_bath, 1; target=ψ)
         C_bath = collision_kernel(Σ_bath)
         @test !isempty(C_bath)
-        @test check_detailed_balance(C_bath).passed
+        @test KC.check_detailed_balance(C_bath).passed
 
         # 2c. Non-local static potential V(x - y) -> NonlocalCollisionKernel & compile(..., V=q->...)
         S_v = keldysh_action(-g * V_stat(x - y) * bar(ψ(x)) * ψ(x) * bar(ψ(y)) * ψ(y))
@@ -118,7 +118,7 @@ import KeldyshContraction as KC
         # 3b. O(N) 2PI vacuum trace contraction -> DimPoly in N for 1/N expansion
         S_on = keldysh_action(-(λ / 24) * (ϕ[a] * ϕ[a]) * (ϕ[b] * ϕ[b]))
         Γ2_on = twopi_action(S_on, 1)
-        Γ2_tr = contract_vacuum(Γ2_on)
+        Γ2_tr = KC.contract_vacuum(Γ2_on)
         @test !isempty(Γ2_tr)
         @test KC.large_n_order(Γ2_tr; dim=N) == 2 // 1
 
@@ -135,24 +135,28 @@ import KeldyshContraction as KC
         @test !isempty(W_nambu_exp[:anomalous])
         # Off-diagonal anomalous Nambu expansion must contain no bare 0-vertex propagator
         @test all(((k, _),) -> k.graph.n_sites >= 1, W_nambu_exp[:anomalous].terms)
-        @test check_causality(W_nambu_exp[:normal]).passed
+        @test KC.check_causality(W_nambu_exp[:normal]).passed
 
         # 3d. Full (Retarded, Advanced, Keldysh) bubble + causality invariant
-        Π_ph = bubble(c_up, c_up; channel=ParticleHole())
+        Π_ph = bubble(c_up, c_up; channel=KC.ChannelKind.ParticleHole)
         @test !isempty(Π_ph[Retarded])
         @test !isempty(Π_ph[Advanced])
         @test !isempty(Π_ph[Keldysh])
-        @test check_causality(Π_ph).passed
+        @test KC.check_causality(Π_ph).passed
         @test size(matrix(Π_ph)) == (2, 2)
 
         # 3e. 4-point bethe_salpeter_resum + dyson_expand + collective_mode_poles
         @kernels V_int(retarded=true)
-        Γ_rpa = bethe_salpeter_resum(V_int, Π_ph; channel=ParticleHole(), name=:Γ_rpa)
-        Γ_diff = bethe_salpeter_resum(V_int, Π_ph; channel=Diffuson(), name=:D_diff)
+        Γ_rpa = KC.bethe_salpeter_resum(
+            V_int, Π_ph; channel=KC.ChannelKind.ParticleHole, name=:Γ_rpa
+        )
+        Γ_diff = KC.bethe_salpeter_resum(
+            V_int, Π_ph; channel=KC.ChannelKind.Diffuson, name=:D_diff
+        )
         @test Γ_rpa isa KC.BetheSalpeterResummation
-        @test Γ_diff.channel === Diffuson()
+        @test Γ_diff.channel === KC.ChannelKind.Diffuson
         @test !isempty(dyson_expand(Γ_rpa; max_order=1))
-        poles = collective_mode_poles(
+        poles = KC.collective_mode_poles(
             Γ_rpa; denominator=Ω -> 1.0 - 0.5 / (Ω - (1.0 - 0.2im)), guesses=[1.4 - 0.2im]
         )
         @test length(poles) == 1
@@ -223,11 +227,17 @@ import KeldyshContraction as KC
     @testset "5. Native msr_action, Composable moyal_star_jet, Symbolic WignerRep{1} & Analytic Ansatz substitute" begin
         # 5a. Native msr_action (Ito vs Stratonovich) for Model A / KPZ
         @params r::Real u::Real D_n::Real
-        @qfields φ::MSRField
+        @qfields φ::KC.MSRField
         drift = -(r * φ[Classical] + u * φ[Classical]^3)
-        S_ito = msr_action(drift, D_n; field=φ, response=φ, regularization=Ito())
+        S_ito = msr_action(
+            drift, D_n; field=φ, response=φ, regularization=KC.StochasticCalculus.Ito
+        )
         S_stratonovich = msr_action(
-            drift, D_n; field=φ, response=φ, regularization=Stratonovich()
+            drift,
+            D_n;
+            field=φ,
+            response=φ,
+            regularization=KC.StochasticCalculus.Stratonovich,
         )
         @test !iszero(S_ito)
         @test KC.is_keldysh_real(S_ito)
@@ -245,8 +255,8 @@ import KeldyshContraction as KC
             B_fn(1.1, 0.7), 1.4 * 1.1 - 0.4 * 0.7, -0.4 * 1.1 + 2 * 0.7, 1.4, -0.4, 2.0
         )
         jC = WignerJet(C_fn(1.1, 0.7), 0.2, 0.9, 0.0, 0.0, 0.0)
-        jAB = moyal_star_jet(jA, jB)
-        jBC = moyal_star_jet(jB, jC)
+        jAB = KC.moyal_star_jet(jA, jB)
+        jBC = KC.moyal_star_jet(jB, jC)
         @test jAB isa WignerJet{1}
         # Exact O(ħ) imaginary part matches on quadratic functions
         @test isapprox(
@@ -259,11 +269,11 @@ import KeldyshContraction as KC
         L2 = WignerJet(-0.5 * 1.1 + 0.4 * 0.7 + 0.2, -0.5, 0.4, 0.0, 0.0, 0.0)
         L3 = WignerJet(0.2 * 1.1 + 0.9 * 0.7 - 0.3, 0.2, 0.9, 0.0, 0.0, 0.0)
         @test isapprox(
-            moyal_star(moyal_star_jet(L1, L2), L3; order=1),
-            moyal_star(L1, moyal_star_jet(L2, L3); order=1);
+            moyal_star(KC.moyal_star_jet(L1, L2), L3; order=1),
+            moyal_star(L1, KC.moyal_star_jet(L2, L3); order=1);
             atol=1e-12,
         )
-        # 2D Minkowski signature (MinkowskiSignature() -> (+1, -1)) matches moyal_star and satisfies associativity
+        # 2D Minkowski signature (MetricSignature.Minkowski -> (+1, -1)) matches moyal_star and satisfies associativity
         M1 = WignerJet(
             1.2,
             (0.3, -0.4),
@@ -271,7 +281,7 @@ import KeldyshContraction as KC
             zeros(2, 2),
             zeros(2, 2),
             zeros(2, 2);
-            signature=MinkowskiSignature(),
+            signature=KC.MetricSignature.Minkowski,
         )
         M2 = WignerJet(
             0.8,
@@ -280,7 +290,7 @@ import KeldyshContraction as KC
             zeros(2, 2),
             zeros(2, 2),
             zeros(2, 2);
-            signature=MinkowskiSignature(),
+            signature=KC.MetricSignature.Minkowski,
         )
         M3 = WignerJet(
             -0.5,
@@ -289,25 +299,25 @@ import KeldyshContraction as KC
             zeros(2, 2),
             zeros(2, 2),
             zeros(2, 2);
-            signature=MinkowskiSignature(),
+            signature=KC.MetricSignature.Minkowski,
         )
         @test isapprox(
-            moyal_star_jet(M1, M2; signature=MinkowskiSignature()).value,
-            moyal_star(M1, M2; order=1, signature=MinkowskiSignature());
+            KC.moyal_star_jet(M1, M2; signature=KC.MetricSignature.Minkowski).value,
+            moyal_star(M1, M2; order=1, signature=KC.MetricSignature.Minkowski);
             atol=1e-12,
         )
         @test isapprox(
             moyal_star(
-                moyal_star_jet(M1, M2; signature=MinkowskiSignature()),
+                KC.moyal_star_jet(M1, M2; signature=KC.MetricSignature.Minkowski),
                 M3;
                 order=1,
-                signature=MinkowskiSignature(),
+                signature=KC.MetricSignature.Minkowski,
             ),
             moyal_star(
                 M1,
-                moyal_star_jet(M2, M3; signature=MinkowskiSignature());
+                KC.moyal_star_jet(M2, M3; signature=KC.MetricSignature.Minkowski);
                 order=1,
-                signature=MinkowskiSignature(),
+                signature=KC.MetricSignature.Minkowski,
             );
             atol=1e-12,
         )
@@ -335,7 +345,7 @@ import KeldyshContraction as KC
         β_s = KC.Symbolics.variable(:β_s)
         Γ_s = KC.Symbolics.variable(:Γ_s)
         Σ1 = self_energy(keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2), 1)
-        ans = fdt_ansatz(ψ; β=β_s, Γ=Γ_s, dispersion=p -> p^2)
+        ans = KC.fdt_ansatz(ψ; β=β_s, Γ=Γ_s, dispersion=p -> p^2)
         num_R = substitute(Σ1[Retarded], ans)
         @test num_R isa Union{KC.Num,Complex{KC.Num}}
         @test !iszero(num_R)

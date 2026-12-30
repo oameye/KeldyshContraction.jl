@@ -854,7 +854,7 @@ function _normalize_nonpoly_qexpr(e::QExpr)::QExpr
 end
 
 """
-    msr_action(drift, noise; field, response, regularization=Ito, time_axis=:t) -> QExpr
+    msr_action(drift, noise; field, response, regularization=StochasticCalculus.Ito, time_axis=:t) -> QExpr
 
 Construct the Martin-Siggia-Rose-Janssen-De Dominicis (MSRJD) stochastic path-integral
 action for a Langevin equation ``\\partial_t \\phi = F[\\phi] + \\xi`` with noise
@@ -869,19 +869,18 @@ S_{\\mathrm{MSR}}[\\phi, \\tilde\\phi]
 
 - `field`: classical stochastic field (e.g. `ϕ[Classical]` or `FieldFamily` of kind `MSRField` / `RealBoson`).
 - `response`: response field (e.g. `ϕ[Quantum]` or a separate response `FieldFamily`).
-- `regularization`: [`Ito`](@ref) (default, zero Jacobian) or [`Stratonovich`](@ref) (adds
-  the exact Stratonovich Jacobian term `+(i/2) * diff(drift, field)` under the `e^{i S}`
-  convention).
+- `regularization`: `StochasticCalculus.Ito` (default, zero Jacobian) or
+  `StochasticCalculus.Stratonovich` (adds the exact Stratonovich Jacobian term
+  `+(i/2) * diff(drift, field)` under the `e^{i S}` convention).
 """
 function msr_action(
     drift,
     noise;
     field,
     response,
-    regularization::StochasticCalculusArg=Ito(),
+    regularization::StochasticCalculus.T=StochasticCalculus.Ito,
     time_axis::Symbol=:t,
 )::QExpr
-    reg = as_stochastic_calculus(regularization)
     phi_expr = field isa FieldFamily ? qexpr(field[Classical]) : qexpr(field)
     resp_expr = response isa FieldFamily ? qexpr(response[Quantum]) : qexpr(response)
     drift_expr = qexpr(drift)
@@ -889,7 +888,7 @@ function msr_action(
     S =
         resp_expr * (partial(phi_expr, time_axis) - drift_expr) +
         ComplexRationals(0, 1 // 2) * resp_expr * noise_expr * resp_expr
-    if reg isa Stratonovich
+    if regularization === StochasticCalculus.Stratonovich
         phi_target = if field isa FieldFamily
             field[Classical]
         elseif field isa FieldAtom

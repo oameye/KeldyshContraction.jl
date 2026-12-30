@@ -391,7 +391,6 @@ function compile(
     D=NoEdgeEvaluator(),
     W=NoEdgeEvaluator(),
     component::ComponentArg=AllComponents(),
-    backend::CompileBackendArg=PlanBackend(),
     spatial_dim::Int=1,
     include_measure::Bool=false,
 ) where {O,Role<:AbstractDiagramRole}
@@ -409,7 +408,7 @@ function compile(
         ),
     )
     return _compile_diagram_plan(
-        Σ, Val(O), G, F, Fbar, K, D, W, component, backend, spatial_dim, include_measure
+        Σ, Val(O), G, F, Fbar, K, D, W, component, spatial_dim, include_measure
     )
 end
 
@@ -424,7 +423,6 @@ function compile(
     D=NoEdgeEvaluator(),
     W=NoEdgeEvaluator(),
     component::ComponentArg=AllComponents(),
-    backend::CompileBackendArg=PlanBackend(),
     spatial_dim::Int=1,
     include_measure::Bool=false,
 ) where {Role<:AbstractDiagramRole}
@@ -442,7 +440,7 @@ function compile(
         ),
     )
     return _compile_diagram_plan(
-        Σ, Val(0), G, F, Fbar, K, D, W, component, backend, spatial_dim, include_measure
+        Σ, Val(0), G, F, Fbar, K, D, W, component, spatial_dim, include_measure
     )
 end
 
@@ -455,17 +453,8 @@ end
 # Closure-independent IR builder for CompiledPlan so `compile(Σ; G=user_fn)` does not
 # recompile the diagram-lowering pipeline for every new propagator closure type.
 @noinline function _build_plan_ir(
-    Σ::DiagramExpr{Rep,Role},
-    ::Val{O},
-    component::ComponentArg,
-    backend::CompileBackendArg,
-    spatial_dim::Int,
+    Σ::DiagramExpr{Rep,Role}, ::Val{O}, component::ComponentArg, spatial_dim::Int
 ) where {Rep<:AbstractDiagramRep,Role<:AbstractDiagramRole,O}
-    as_compile_backend(backend) isa PlanBackend || throw(
-        ArgumentError(
-            "unsupported compile backend $(backend); supported backend is PlanBackend()"
-        ),
-    )
     spatial_dim >= 1 || throw(ArgumentError("spatial_dim must be >= 1"))
     norm_comp = _normalize_compile_component(component)
     norm_comp === PropagatorComponent.Formal &&
@@ -751,12 +740,11 @@ function _compile_diagram_plan(
     D,
     W,
     component::ComponentArg,
-    backend::CompileBackendArg,
     spatial_dim::Int,
     include_measure::Bool,
 ) where {Rep<:AbstractDiagramRep,Role<:AbstractDiagramRole,O}
     (compiled_terms, terms_R, terms_A, terms_K, families, ext_syms, loop_syms, param_syms, norm_comp, scalar_mode, is_empty) = _build_plan_ir(
-        Σ, Val(O), component, backend, spatial_dim
+        Σ, Val(O), component, spatial_dim
     )
     validate_plan_evaluators(compiled_terms, F, Fbar, K, D, W)
     ek = Tuple(ext_syms)
@@ -2136,18 +2124,12 @@ end
 
 function compile(
     K::CollisionKernel{C,S};
-    backend::CompileBackendArg=PlanBackend(),
     grid::MomentumGrid{D,T},
     dispersion,
     params::P=NamedTuple(),
     width::Real=0.05,
     measure_factor::Union{Nothing,Real}=nothing,
 ) where {C<:Number,S<:Statistics,D,T<:Real,P}
-    as_compile_backend(backend) isa PlanBackend || throw(
-        ArgumentError(
-            "unsupported compile backend $(backend); supported backend is PlanBackend()"
-        ),
-    )
     mf = if measure_factor === nothing
         inv((2 * convert(T, pi))^D)
     else

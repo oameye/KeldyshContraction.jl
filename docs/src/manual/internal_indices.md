@@ -68,7 +68,6 @@ ContractionContext
 fresh_index!
 DEFAULT_TENSOR_RULES
 contract_tensors
-contract_dirac_traces
 truncate_large_n
 ```
 
