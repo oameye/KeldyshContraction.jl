@@ -1,5 +1,33 @@
 using Test
 using KeldyshContraction
+using KeldyshContraction:
+    Orthogonal,
+    FundamentalSpace,
+    LorentzSpace,
+    Delta,
+    Metric,
+    up,
+    down,
+    split_action,
+    map_coefficients,
+    terms,
+    sector,
+    is_tadpole,
+    is_hartree,
+    is_sunset,
+    loop_order,
+    group_by_topology,
+    symmetry_factor,
+    momenta,
+    shift_momentum,
+    ChannelKind,
+    WignerRep,
+    check_causality,
+    check_fdt,
+    check_conservation,
+    check_detailed_balance,
+    TikZ,
+    SVG
 
 @testset "PR 2: API Coherence, Collection Protocols, Invariants & Display" begin
     @testset "1. Zero-Orphan Exports, @indices O(N)/SU(N)/Lorentz(d), & Propagator/Anomalous" begin
@@ -98,13 +126,13 @@ using KeldyshContraction
 
         # momenta & Expr DSL shift_momentum
         @qfields c::Fermion
-        Π = bubble(c, c; channel=ParticleHole())
+        Π = bubble(c, c; channel=ChannelKind.ParticleHole)
         @test momenta(Π) == [:q, :l1]
         Π_sh = shift_momentum(Π, :l1 => :(l1 - q))
         @test length(Π_sh) == length(Π)
 
         # ResummedPropagator bare FieldFamily & [Retarded] indexing
-        W = dyson_resum(c, Π; name=:W_test, channel=ParticleHole())
+        W = dyson_resum(c, Π; name=:W_test, channel=ChannelKind.ParticleHole)
         @test !isempty(W[Retarded])
         @test !isempty(W[Keldysh])
 

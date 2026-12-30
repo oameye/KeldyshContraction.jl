@@ -1,6 +1,32 @@
 using KeldyshContraction
 import KeldyshContraction as KC
-using KeldyshContraction: MomVec, G, G0, F, One, Two, topologies
+using KeldyshContraction:
+    MomVec,
+    G,
+    G0,
+    F,
+    One,
+    Two,
+    topologies,
+    ContourPM,
+    QuenchedDisorder,
+    LorentzSpace,
+    SpinorSpace,
+    up,
+    down,
+    terms,
+    edges,
+    loop_order,
+    vertex_order,
+    is_tadpole,
+    is_hartree,
+    is_fock,
+    sector,
+    expand_skeleton,
+    ward_reduce,
+    check_causality,
+    ChannelKind,
+    VariationMode
 using Test
 
 # External user-defined Dirac gamma tensor for QED 1-loop Ward identity stress test
@@ -139,7 +165,7 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
         end
     end
 
-    @testset "Kubo 2-Pt Density Correlator, 3-Pt Vertex & Dyson Chain-Rule δ(Σ, A; mode=TotalVariation())" begin
+    @testset "Kubo 2-Pt Density Correlator, 3-Pt Vertex & Dyson Chain-Rule δ(Σ, A; mode=VariationMode.Total)" begin
         @params g_k
         @qfields b::Boson
         @cfields A_ext
@@ -160,11 +186,11 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
         @test V3 isa KC.DiagramExpr{KC.MomentumRep,KC.VertexRole}
         @test !isempty(V3)
 
-        # Dyson chain rule δ(Σ, A; mode=TotalVariation()) vs explicit δ(Σ, A; mode=PartialVariation())
+        # Dyson chain rule δ(Σ, A; mode=VariationMode.Total) vs explicit δ(Σ, A; mode=VariationMode.Partial)
         S_bg = keldysh_action(-g_k * A_ext * bar(b) * b - (g_k // 2) * bar(b)^2 * b^2)
         Σ_bg = self_energy(S_bg, 1; check_charge=false)
-        d_partial = δ(Σ_bg, A_ext; mode=PartialVariation())
-        d_total = δ(Σ_bg, A_ext; mode=TotalVariation())
+        d_partial = δ(Σ_bg, A_ext; mode=VariationMode.Partial)
+        d_total = δ(Σ_bg, A_ext; mode=VariationMode.Total)
         @test d_partial isa KC.DiagramExpr{KC.MomentumRep,KC.VertexRole}
         @test d_total isa KC.DiagramExpr{KC.MomentumRep,KC.VertexRole}
         # Total derivative contains both explicit ∂Σ/∂A and implicit chain-rule G Λ_A G insertions
@@ -219,8 +245,8 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
         @test !isempty(Σ_gw_bare[Keldysh])
 
         # 3. RPA / T-matrix / Dyson ResummedPropagator + dyson_expand
-        Π_ph = bubble(ψ, ψ; channel=ParticleHole())
-        W = dyson_resum(V_ret, Π_ph; name=:W, channel=ParticleHole())
+        Π_ph = bubble(ψ, ψ; channel=ChannelKind.ParticleHole)
+        W = dyson_resum(V_ret, Π_ph; name=:W, channel=ChannelKind.ParticleHole)
         @test W isa KC.ResummedPropagator
         W_exp = dyson_expand(W; max_order=2)
         @test W_exp isa KC.DiagramExpr{KC.MomentumRep,KC.PropagatorRole}
@@ -228,11 +254,11 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
 
         T_pp = dyson_resum(
             V_ret,
-            bubble(ψ, ψ; channel=ParticleParticle());
+            bubble(ψ, ψ; channel=ChannelKind.ParticleParticle);
             name=:T,
-            channel=ParticleParticle(),
+            channel=ChannelKind.ParticleParticle,
         )
-        @test T_pp.channel === ParticleParticle()
+        @test T_pp.channel === ChannelKind.ParticleParticle
 
         D_reg = dyson_resum(G0(ψ), Π_ph; name=:D_reg, subtract_bare=true)
         D_exp = dyson_expand(D_reg; max_order=1)
@@ -381,11 +407,11 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
         # 1. All 5 bubble channels return full physical (Retarded, Advanced, Keldysh) Keldysh components
         @qfields cu::Fermion cd::Fermion ψ_b::Boson
         for (f1, f2, ch) in (
-            (cu, cu, ParticleHole()),
-            (cu, cu, ParticleParticle()),
-            (cu, cd, ParticleParticle()),
-            (ψ_b, ψ_b, ParticleHole()),
-            (ψ_b, ψ_b, ParticleParticle()),
+            (cu, cu, ChannelKind.ParticleHole),
+            (cu, cu, ChannelKind.ParticleParticle),
+            (cu, cd, ChannelKind.ParticleParticle),
+            (ψ_b, ψ_b, ChannelKind.ParticleHole),
+            (ψ_b, ψ_b, ChannelKind.ParticleParticle),
         )
             Π_ch = bubble(f1, f2; channel=ch)
             @test !isempty(Π_ch)

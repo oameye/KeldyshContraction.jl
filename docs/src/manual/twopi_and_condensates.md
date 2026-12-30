@@ -42,9 +42,7 @@ AnomalousBarBlock
 NormalTransposeBlock
 δ
 vary
-AbstractVariationMode
-PartialVariation
-TotalVariation
+VariationMode
 Propagator
 G
 Anomalous
@@ -61,6 +59,8 @@ degrees with [`sector`](@ref) and derive the Gross–Pitaevskii equation of moti
 with [`one_point_eom`](@ref).
 
 ```@example twopi
+using KeldyshContraction: sector
+
 @cfields φ
 S_shifted = shift(S, ϕ => φ)
 S_cubic = sector(S_shifted, 3)

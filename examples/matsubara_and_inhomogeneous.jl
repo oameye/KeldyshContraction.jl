@@ -18,14 +18,7 @@
 # `restrict_contour`, `langreth_convolution`, and `WignerJet` arithmetic.
 
 using KeldyshContraction
-using KeldyshContraction:
-    KonstantinovPerelContour,
-    thermal_propagator,
-    restrict_contour,
-    langreth_convolution,
-    moyal_star,
-    kadanoff_baym_lhs,
-    component
+using KeldyshContraction: RightMixing, restrict_contour
 using LinearAlgebra: norm
 
 # ## Thermal initial state on the Konstantinov–Perel contour

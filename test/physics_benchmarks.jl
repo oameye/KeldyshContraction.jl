@@ -13,7 +13,7 @@ using KeldyshContraction: G, F, NumberMoment, EnergyMoment, dilute_limit, classi
         # Exact order-3 skeleton expansion matches bare perturbation theory diagram-for-diagram
         Σ_bare_123 = self_energy(S, 1:3)
         Σ_skel_123 = self_energy(S, 1:3; skeleton=true)
-        Σ_exp_123 = expand_skeleton(Σ_skel_123; max_order=3)
+        Σ_exp_123 = KC.expand_skeleton(Σ_skel_123; max_order=3)
         @test Σ_exp_123 == Σ_bare_123
         @test length(Σ_bare_123) == 61
 
@@ -54,7 +54,7 @@ using KeldyshContraction: G, F, NumberMoment, EnergyMoment, dilute_limit, classi
         poly = only(values(C_sym.terms))
         @test sort(real.(last.(poly.terms))) == [-4 // 1, -2 // 1, 2 // 1, 2 // 1, 2 // 1]
         @test all(iszero ∘ imag ∘ last, poly.terms)
-        @test coeff(C_sym, g^2) != sector(C_sym, g^2)
+        @test KC.coeff(C_sym, g^2) != KC.sector(C_sym, g^2)
 
         # Exact discrete particle-number conservation sum(du) == 0 to machine precision
         kgrid = MomentumGrid(collect(range(-2.0, 2.0; length=17)); weights=fill(0.25, 17))
@@ -146,8 +146,8 @@ using KeldyshContraction: G, F, NumberMoment, EnergyMoment, dilute_limit, classi
 
         # Combined action sector isolation preserves exact R/A/K diagram counts
         Σ_comb = self_energy(S_comb, 1)
-        Σ_g = sector(Σ_comb, g)
-        Σ_γ = sector(Σ_comb, γ)
+        Σ_g = KC.sector(Σ_comb, g)
+        Σ_γ = KC.sector(Σ_comb, γ)
         @test length(Σ_g[Retarded]) == 1 &&
             length(Σ_g[Advanced]) == 1 &&
             length(Σ_g[Keldysh]) == 0
@@ -322,7 +322,7 @@ using KeldyshContraction: G, F, NumberMoment, EnergyMoment, dilute_limit, classi
             [0.0 1.0; 1.0 0.0],
             zeros(2, 2),
             zeros(2, 2);
-            signature=MinkowskiSignature(),
+            signature=KC.MetricSignature.Minkowski,
         )
         B2_m = WignerJet(
             0.0,
@@ -331,7 +331,7 @@ using KeldyshContraction: G, F, NumberMoment, EnergyMoment, dilute_limit, classi
             zeros(2, 2),
             zeros(2, 2),
             [0.0 1.0; 1.0 0.0];
-            signature=MinkowskiSignature(),
+            signature=KC.MetricSignature.Minkowski,
         )
         @test isapprox(moyal_star(B1_m, B2_m; order=Val(2)), +0.25; atol=1e-12)
     end
@@ -372,10 +372,10 @@ using KeldyshContraction: G, F, NumberMoment, EnergyMoment, dilute_limit, classi
             im * 0.5 * G_eval(Retarded(), b, 1.2)^2 * G_eval(Keldysh(), b, 0.7);
             rtol=1e-12,
         )
-        A_b = split_action(S_b)
+        A_b = KC.split_action(S_b)
         A_b_asym = change_basis(A_b, AsymmetricRAK())
         @test A_b_asym isa KC.Action
-        @test A_b_asym == split_action(change_basis(S_b, AsymmetricRAK()))
+        @test A_b_asym == KC.split_action(change_basis(S_b, AsymmetricRAK()))
         @test change_basis(A_b_asym, KC.DefaultBasis()) == A_b
         Σ_w0 = wigner_transform(self_energy(S_b, 1))
         Σ_w0_asym = change_basis(Σ_w0, AsymmetricRAK())
@@ -390,7 +390,7 @@ using KeldyshContraction: G, F, NumberMoment, EnergyMoment, dilute_limit, classi
         @params h::Real
         S_hs = keldysh_action(-im * h * (b^2 * bar(χ) + adjoint(b^2 * bar(χ))))
         Ω_χ = self_energy(twopi_action(S_hs, 2), G(χ))
-        W_pp = dyson_resum(G(χ), Ω_χ; channel=ParticleParticle())
+        W_pp = dyson_resum(G(χ), Ω_χ; channel=KC.ChannelKind.ParticleParticle)
         lgrid = MomentumGrid([0.0]; weights=[1.0], measure_factor=1.0)
         G_simple =
             (comp, fam, p) -> begin
@@ -403,7 +403,7 @@ using KeldyshContraction: G, F, NumberMoment, EnergyMoment, dilute_limit, classi
                     1.0 / (ω - 1.0 + 0.2im)
                 end
             end
-        poles = collective_mode_poles(
+        poles = KC.collective_mode_poles(
             W_pp;
             G=G_simple,
             loop_grid=lgrid,

@@ -1,13 +1,6 @@
 using BenchmarkTools
 using KeldyshContraction
-using KeldyshContraction:
-    KonstantinovPerelContour,
-    MomentumGrid,
-    Orthogonal,
-    expand_skeleton,
-    langreth_convolution,
-    moyal_star,
-    thermal_propagator
+using KeldyshContraction: CoordinateRep, Orthogonal, expand_skeleton
 
 const SUITE = BenchmarkGroup()
 

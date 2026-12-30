@@ -15,7 +15,7 @@ using PrecompileTools: @compile_workload
                 render(Σ1, LaTeX)
                 render(Σ1, Typst)
                 render(Σ1, SVG)
-                plan_ir = _build_plan_ir(Σ1, Val(0), Retarded(), PlanBackend(), 1)
+                plan_ir = _build_plan_ir(Σ1, Val(0), Retarded(), 1)
                 t1 = plan_ir[1][1]
                 _eval_coeff_terms(t1.coeff_terms, (1.0,), ComplexF64)
                 _eval_term_kinematic(t1, (0.2,), [0.1], 1, ComplexF64)

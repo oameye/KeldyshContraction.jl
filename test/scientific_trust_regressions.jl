@@ -75,7 +75,7 @@ const KC = KeldyshContraction
         S = keldysh_action(-(g / 2) * bar(a)^2 * a^2)
         @test substitute(S, Dict(g => 2)) == substitute(S, g => 2)
         @test substitute(S, [g => 2]) == substitute(S, g => 2)
-        A = split_action(S)
+        A = KC.split_action(S)
         @test substitute(A, Dict(g => 2)) == substitute(A, g => 2)
         Σ = self_energy(S, 1)
         @test substitute(Σ, Dict(g => 2)) == substitute(Σ, g => 2)
@@ -123,8 +123,8 @@ const KC = KeldyshContraction
         S_x = keldysh_action(-(λ / 2) * partial(φ, :x)^2 * φ^2)
         Σ_x = self_energy(S_x, 1)[Retarded]
         @test occursin("_x", repr(MIME"text/plain"(), Σ_x))
-        @test occursin("_{x}", String(render(Σ_x, LaTeX)))
-        @test occursin("_(x)", String(render(Σ_x, Typst)))
+        @test occursin("_{x}", String(render(Σ_x, KC.LaTeX)))
+        @test occursin("_(x)", String(render(Σ_x, KC.Typst)))
     end
 
     @testset "4. Cross-species BCS Grassmann sign & canonical anomalous edges" begin
@@ -183,8 +183,8 @@ const KC = KeldyshContraction
         @coords x y
         @kernels V_ret(retarded=true)
         @qfields c::Fermion
-        Π_ph = KC.bubble(c, c; channel=ParticleHole())
-        W = dyson_resum(V_ret, Π_ph; name=:W, channel=ParticleHole())
+        Π_ph = KC.bubble(c, c; channel=KC.ChannelKind.ParticleHole)
+        W = dyson_resum(V_ret, Π_ph; name=:W, channel=KC.ChannelKind.ParticleHole)
         W_exp = KC.dyson_expand(W; max_order=1)
         @test W.bare_family.name === :V_ret
         @test !isempty(W_exp[Retarded]) &&
@@ -199,7 +199,7 @@ const KC = KeldyshContraction
             bar(φ_s) *
             KC.TensorAtom(:arbitrary_nonconserved, :T, KC.SymIndex[KC.up(ν)]) *
             φ_s;
-            basis=ContourPM(),
+            basis=KC.ContourPM(),
         )
         q_mom = KC.basis_momentum(KC.MomentumBasis(1), 1)
         @test !iszero(KC.ward_reduce(q_mom[KC.down(μ)] * Π_sc, :q))
@@ -284,12 +284,12 @@ const KC = KeldyshContraction
         @params g::Real
         C_kp = KC.KonstantinovPerelContour(1.0)
         S_kp = keldysh_action(
-            -(g / 2) * bar(b_kp)^2 * b_kp^2; contour=C_kp, basis=ContourPM()
+            -(g / 2) * bar(b_kp)^2 * b_kp^2; contour=C_kp, basis=KC.ContourPM()
         )
-        Σ_kp = self_energy(S_kp, 1:2; contour=C_kp, basis=ContourPM())
+        Σ_kp = self_energy(S_kp, 1:2; contour=C_kp, basis=KC.ContourPM())
         @test !isempty(Σ_kp[Matsubara])
-        @test !isempty(Σ_kp[RightMixing])
-        @test !isempty(Σ_kp[LeftMixing])
+        @test !isempty(Σ_kp[KC.RightMixing])
+        @test !isempty(Σ_kp[KC.LeftMixing])
     end
 
     @testset "8. Sign conventions (influence_action, QuenchedDisorder, V(x,y)) & Display fixes" begin

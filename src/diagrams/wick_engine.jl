@@ -3164,35 +3164,35 @@ function _retag_bubble_legs(
 end
 
 """
-    bubble(op1, op2; channel=ParticleHole, propagators=DefaultPropagatorRule(),
+    bubble(op1, op2; channel=ChannelKind.ParticleHole, propagators=DefaultPropagatorRule(),
            contour=KeldyshContour(), basis=SymmetricRAK()) -> DiagramExpr{MomentumRep, SelfEnergyRole}
 
-Construct the 1-loop polarization (`channel=ParticleHole`) or Cooper-pair
-(`channel=ParticleParticle`) bubble from either two composite `QExpr` operators (e.g.
-currents `j_μ, j_ν`) or two `FieldFamily`s.
+Construct the 1-loop polarization (`channel=ChannelKind.ParticleHole`) or Cooper-pair
+(`channel=ChannelKind.ParticleParticle`) bubble from either two composite `QExpr` operators
+(e.g. currents `j_μ, j_ν`) or two `FieldFamily`s.
 """
 function bubble(
     op1,
     op2;
-    channel::ChannelArg=ParticleHole(),
+    channel::ChannelKind.T=ChannelKind.ParticleHole,
     propagators::AbstractPropagatorRule=DefaultPropagatorRule(),
     anomalous::Bool=false,
     contour::AbstractContour=KeldyshContour(),
     basis::AbstractContourBasis=SymmetricRAK(),
 )::DiagramExpr{MomentumRep,SelfEnergyRole}
     propagators = _resolve_anomalous_propagators(propagators, anomalous)
-    ch = as_channel(channel)
-    (ch isa ParticleHole || ch isa ParticleParticle) || throw(
-        ArgumentError(
-            "bubble channel must be ParticleHole or ParticleParticle, got $(typeof(ch))"
-        ),
-    )
-    is_ph = ch isa ParticleHole
+    (channel === ChannelKind.ParticleHole || channel === ChannelKind.ParticleParticle) ||
+        throw(
+            ArgumentError(
+                "bubble channel must be ChannelKind.ParticleHole or ChannelKind.ParticleParticle, got $(channel)",
+            ),
+        )
+    is_ph = channel === ChannelKind.ParticleHole
     if op1 isa PropagatorHandle && op2 isa PropagatorHandle
         return bubble(
             op1.family1,
             op2.family1;
-            channel=ch,
+            channel=channel,
             propagators=propagators,
             contour=contour,
             basis=basis,

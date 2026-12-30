@@ -1,7 +1,8 @@
 using Test
 using KeldyshContraction
 import KeldyshContraction as KC
-using KeldyshContraction: G
+using KeldyshContraction:
+    G, LaTeX, Typst, SVG, TikZ, DOT, QuenchedDisorder, split_action, ChannelKind
 
 @testset "Phase 4: Unified Display Projection Trait, Shared Math/Graph Exporters & Rendered" begin
     @testset "Unified DisplayDocument & Plain/LaTeX/Typst/SVG/TikZ/DOT/HTML on DiagramExpr" begin
@@ -108,7 +109,7 @@ using KeldyshContraction: G
         # ResummedPropagator and CompiledPlan clean show
         @qfields ψ::Fermion
         Π = bubble(ψ, ψ)
-        W = dyson_resum(V, Π; name=:W, channel=ParticleHole())
+        W = dyson_resum(V, Π; name=:W, channel=ChannelKind.ParticleHole)
         @test occursin("ResummedPropagator(W)", repr(W))
         @test occursin("channel=ParticleHole", repr(W))
     end
@@ -127,8 +128,8 @@ using KeldyshContraction: G
         @qfields ψ_r::Fermion
         @kernels V_eff
         Π_r = bubble(ψ_r, ψ_r)
-        W_eff = dyson_resum(V_eff, Π_r; name=:W_eff, channel=ParticleHole())
-        W_greek = dyson_resum(V_eff, Π_r; name=:Γ_ph, channel=ParticleHole())
+        W_eff = dyson_resum(V_eff, Π_r; name=:W_eff, channel=ChannelKind.ParticleHole)
+        W_greek = dyson_resum(V_eff, Π_r; name=:Γ_ph, channel=ChannelKind.ParticleHole)
         w_eff_tex = String(render(W_eff, LaTeX))
         w_greek_tex = String(render(W_greek, LaTeX))
         @test occursin("W_{\\text{eff}}", w_eff_tex)

@@ -2057,7 +2057,7 @@ function project_display(W::ResummedPropagator)::DisplayDocument
         "ResummedPropagator($(W.name))",
         "ResummedPropagator",
         false,
-        "channel=$(nameof(typeof(W.channel))), bare=$(W.bare.name), subtract_bare=$(W.subtract_bare)",
+        "channel=$(W.channel), bare=$(W.bare.name), subtract_bare=$(W.subtract_bare)",
         DisplayTerm[],
     )
 end
