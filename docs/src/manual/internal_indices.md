@@ -16,7 +16,10 @@ expressions supporting rational powers such as `sqrt(N)`), choose or define an
 [`AbstractIndexSpace`](@ref) ([`Orthogonal`](@ref), [`FundamentalSpace`](@ref),
 [`AdjointSpace`](@ref), [`LorentzSpace`](@ref), [`SpinorSpace`](@ref)), and bind index
 variables with [`@indices`](@ref) (raising or lowering metric indices with [`up`](@ref) and
-[`down`](@ref)).
+[`down`](@ref)). Inside [`@indices`](@ref), concise space shorthands are available:
+`O(N)` for [`Orthogonal`](@ref), `SU(N)` for [`FundamentalSpace`](@ref), `Adjoint(N)` for
+[`AdjointSpace`](@ref), `Lorentz(4)` for [`LorentzSpace`](@ref), and `Spinor(4)` for
+[`SpinorSpace`](@ref) (for example, `@indices a::O(N)`).
 
 Built-in tensors include [`Delta`](@ref), [`Metric`](@ref), [`Epsilon`](@ref),
 [`Pauli`](@ref), and [`SUNGenerator`](@ref). User-defined tensor rules extend contraction via
@@ -24,7 +27,8 @@ Built-in tensors include [`Delta`](@ref), [`Metric`](@ref), [`Epsilon`](@ref),
 
 ```@example indices
 using KeldyshContraction
-using KeldyshContraction: Orthogonal, FundamentalSpace, AdjointSpace, Pauli, up, down
+using KeldyshContraction:
+    AdjointSpace, FundamentalSpace, Orthogonal, Pauli, contract_tensors, down, up
 
 @dims N
 @indices a b :: Orthogonal(N)
@@ -69,12 +73,15 @@ Epsilon
 Pauli
 SUNGenerator
 DiracGamma
+momentum
 AbstractTensorRule
+DiracTraceRule
 apply_tensor_rule!
 ContractionContext
 fresh_index!
 DEFAULT_TENSOR_RULES
 contract_tensors
+large_n_order
 truncate_large_n
 ```
 

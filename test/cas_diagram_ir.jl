@@ -26,7 +26,15 @@ using KeldyshContraction:
     ward_reduce,
     check_causality,
     ChannelKind,
-    VariationMode
+    VariationMode,
+    δ,
+    Forward,
+    SymmetricRAK,
+    AsymmetricRAK,
+    at_branch,
+    shift,
+    PropagatorRule,
+    component
 using Test
 
 # External user-defined Dirac gamma tensor for QED 1-loop Ward identity stress test

@@ -35,6 +35,20 @@ end
 
 Base.Bool(r::InvariantCheckResult) = r.passed
 
+function Base.isequal(a::InvariantCheckResult, b::InvariantCheckResult)::Bool
+    return a.kind === b.kind &&
+           a.passed == b.passed &&
+           isequal(a.max_error, b.max_error) &&
+           a.details == b.details
+end
+Base.:(==)(a::InvariantCheckResult, b::InvariantCheckResult) = isequal(a, b)
+function Base.hash(r::InvariantCheckResult, h::UInt)
+    return hash(
+        InvariantCheckResult,
+        hash(r.details, hash(r.max_error, hash(r.passed, hash(r.kind, h)))),
+    )
+end
+
 function Base.show(io::IO, r::InvariantCheckResult)
     tag = r.passed ? "PASS" : "FAIL"
     print(io, "InvariantCheckResult(", r.kind, " => ", tag)
@@ -75,6 +89,13 @@ function InvariantReport(checks::Vector{InvariantCheckResult})
 end
 
 Base.Bool(r::InvariantReport) = r.passed
+function Base.isequal(a::InvariantReport, b::InvariantReport)::Bool
+    return a.passed == b.passed && isequal(a.checks, b.checks)
+end
+Base.:(==)(a::InvariantReport, b::InvariantReport) = isequal(a, b)
+function Base.hash(r::InvariantReport, h::UInt)
+    return hash(InvariantReport, hash(r.checks, hash(r.passed, h)))
+end
 Base.length(r::InvariantReport) = length(r.checks)
 Base.isempty(r::InvariantReport) = isempty(r.checks)
 Base.iterate(r::InvariantReport) = iterate(r.checks)

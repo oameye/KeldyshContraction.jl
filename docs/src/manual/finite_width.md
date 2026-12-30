@@ -24,7 +24,8 @@ is treated via the `ω` keyword:
 
 ```@example finite_width
 using KeldyshContraction
-using KeldyshContraction: OccupationComponent, SpectralComponent
+using KeldyshContraction:
+    Lorentzian, OccupationComponent, SpectralComponent, component, evaluate, linearize
 
 @qfields ϕ::Boson
 @params g
@@ -51,6 +52,8 @@ Quasiparticle
 Lorentzian
 FiniteWidthFrequencyCollision
 MultiSectorFiniteWidthCollision
+FiniteWidthEvaluatedCollision
+FiniteWidthLinearization
 TotalComponent
 OccupationComponent
 SpectralComponent

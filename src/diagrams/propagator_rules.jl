@@ -83,6 +83,13 @@ DefaultPropagatorRule() = PropagatorRule()
 function AnomalousPropagatorRule(; anomalous_pairs=())
     return PropagatorRule(; anomalous=isempty(anomalous_pairs), anomalous_pairs)
 end
+"""
+    MatrixPropagatorRule(families...) -> PropagatorRule
+
+Construct a [`PropagatorRule`](@ref) enabling non-diagonal matrix-valued propagators
+(preserving endpoint index structure rather than collapsing to Kronecker deltas) for the
+specified `families` (or all families if none are given).
+"""
 function MatrixPropagatorRule(families...)
     return PropagatorRule(; matrix=isempty(families), matrix_families=collect(families))
 end
@@ -604,6 +611,13 @@ Used as a target for [`δ`](@ref), [`self_energy`](@ref), [`bethe_salpeter`](@re
 """
 G(f) = (m=_to_mixed_fam(f); PropagatorHandle(HandleKind.Normal, m, m))
 G(f1, f2) = PropagatorHandle(HandleKind.Normal, _to_mixed_fam(f1), _to_mixed_fam(f2))
+"""
+    G0(f)
+    G0(f1, f2)
+
+Construct a bare normal propagator handle ``G_0`` for Dyson resummation
+[`dyson_resum`](@ref) and functional differentiation [`vary`](@ref).
+"""
 G0(f) = (m=_to_mixed_fam(f); PropagatorHandle(HandleKind.BareNormal, m, m))
 G0(f1, f2) = PropagatorHandle(HandleKind.BareNormal, _to_mixed_fam(f1), _to_mixed_fam(f2))
 """
@@ -618,6 +632,14 @@ Used for Nambu-Gor'kov 2PI functional differentiation with [`δ`](@ref) and
 """
 F(f) = (m=_to_mixed_fam(f); PropagatorHandle(HandleKind.Anomalous, m, m))
 F(f1, f2) = PropagatorHandle(HandleKind.Anomalous, _to_mixed_fam(f1), _to_mixed_fam(f2))
+"""
+    Fbar(f)
+    Fbar(f1, f2)
+
+Construct a conjugate anomalous propagator handle ``\\bar{F} = -i\\langle \\bar{f}\\,\\bar{f}\\rangle``
+(or cross-species ``-i\\langle \\bar{f}_1\\,\\bar{f}_2\\rangle``), equivalent to `bar(F(f))`
+and [`AnomalousBar`](@ref).
+"""
 Fbar(f) = (m=_to_mixed_fam(f); PropagatorHandle(HandleKind.AnomalousBar, m, m))
 function Fbar(f1, f2)
     return PropagatorHandle(HandleKind.AnomalousBar, _to_mixed_fam(f1), _to_mixed_fam(f2))

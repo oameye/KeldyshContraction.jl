@@ -367,24 +367,31 @@ function _order_wigner_bundles(g::FeynmanGraph)::Vector{Vector{Int}}
 end
 
 """
-    compile(d::DiagramExpr{MomentumRep, Role}; G, component=AllComponents, spatial_dim=1, include_measure=false) -> CompiledPlan
-    compile(d::DiagramExpr{WignerRep{O}, Role}; G, component=AllComponents, spatial_dim=1, include_measure=false) -> CompiledPlan
+    compile(d::DiagramExpr{MomentumRep|WignerRep{O}, Role}; G, F=..., Fbar=..., K=..., D=..., W=..., component=AllComponents, spatial_dim=1, include_measure=false) -> CompiledPlan
+    compile(Σ::DiagramExpr{Rep, SelfEnergyRole}, grid::ContourGrid; params=NamedTuple()) -> CompiledContourSelfEnergy
+    compile(C::CollisionKernel[, grid::MomentumGrid]; grid, dispersion, params=NamedTuple(), width=0.05, measure_factor=nothing) -> CompiledCollision
+    compile(C_nl::NonlocalCollisionKernel; grid, dispersion, V=nothing, D=nothing, params=NamedTuple(), width=0.05, measure_factor=nothing) -> CompiledNonlocalCollision
+    compile(fw::FiniteWidthFrequencyCollision|MultiSectorFiniteWidthCollision; grid, model, params=NamedTuple(), ω=nothing, measure_factor=nothing) -> CompiledFiniteWidthCollision
 
-Compile a momentum-space or Wigner-space `DiagramExpr` (any diagram role) into a concrete,
-AD-safe `CompiledPlan`.
+Compile any symbolic Keldysh diagram or kinetic collision expression into a concrete,
+AD-safe numerical evaluator across all 5 compilation tiers:
 
-Pass `G` as a `NamedTuple` `(R=..., A=..., K=...)` or a callable `(comp::AbstractComponent, family, p) -> val`
-dispatching on component singletons ([`Retarded`](@ref), [`Advanced`](@ref), [`Keldysh`](@ref), ...).
-
-For `WignerRep{1}` and `WignerRep{2}`, edges connecting distinct site pairs are combined via
-[`moyal_star`](@ref) when `G` returns [`WignerJet`](@ref) values, preserving genuine
-first- and second-order gradient expansion terms.
+1. **Diagram integrand (`CompiledPlan`)**: Pass `G` as a `NamedTuple` `(R=..., A=..., K=...)`
+   or callable `(comp::AbstractComponent, family, p) -> val` (plus optional `F`/`Fbar`/`K`/`D`/`W`
+   evaluators). For `WignerRep{1}` and `WignerRep{2}`, edges connecting distinct site pairs
+   combine via [`moyal_star`](@ref) when `G` returns [`WignerJet`](@ref) values.
+2. **Real-time / KP contour self-energy (`CompiledContourSelfEnergy`)**: Pass a positional
+   [`ContourGrid`](@ref) to evaluate two-time [`ContourBlock`](@ref) self-energies.
+3. **Strict-quasiparticle Boltzmann RHS (`CompiledCollision`)**: SciML-compatible
+   `(du, u, p, t)` / `(u, p)` / `(u; params=...)` callable on a [`MomentumGrid`](@ref).
+4. **Non-local / quenched-disorder collision RHS (`CompiledNonlocalCollision`)**: Supports
+   momentum-dependent interaction `V(q)` or disorder `D(q)` form factors.
+5. **Finite-width spectral collision RHS (`CompiledFiniteWidthCollision`)**: Evaluates
+   off-shell spectral integrals for any [`AbstractSpectralModel`](@ref) such as [`Lorentzian`](@ref).
 """
 function compile(
     Σ::DiagramExpr{WignerRep{O},Role};
-    G=nothing,
-    grid=nothing,
-    params=NamedTuple(),
+    G,
     F=NoEdgeEvaluator(),
     Fbar=NoEdgeEvaluator(),
     K=NoEdgeEvaluator(),
@@ -394,19 +401,6 @@ function compile(
     spatial_dim::Int=1,
     include_measure::Bool=false,
 ) where {O,Role<:AbstractDiagramRole}
-    if grid isa ContourGrid && G === nothing
-        Role === SelfEnergyRole || throw(
-            ArgumentError(
-                "ContourGrid compilation requires a SelfEnergyRole DiagramExpr, got $Role",
-            ),
-        )
-        return compile(Σ, grid; params=params)
-    end
-    G === nothing && throw(
-        ArgumentError(
-            "compile(::DiagramExpr) requires either `G=...` propagator evaluator or `grid::ContourGrid`",
-        ),
-    )
     return _compile_diagram_plan(
         Σ, Val(O), G, F, Fbar, K, D, W, component, spatial_dim, include_measure
     )
@@ -414,9 +408,7 @@ end
 
 function compile(
     Σ::DiagramExpr{MomentumRep,Role};
-    G=nothing,
-    grid=nothing,
-    params=NamedTuple(),
+    G,
     F=NoEdgeEvaluator(),
     Fbar=NoEdgeEvaluator(),
     K=NoEdgeEvaluator(),
@@ -426,19 +418,6 @@ function compile(
     spatial_dim::Int=1,
     include_measure::Bool=false,
 ) where {Role<:AbstractDiagramRole}
-    if grid isa ContourGrid && G === nothing
-        Role === SelfEnergyRole || throw(
-            ArgumentError(
-                "ContourGrid compilation requires a SelfEnergyRole DiagramExpr, got $Role",
-            ),
-        )
-        return compile(Σ, grid; params=params)
-    end
-    G === nothing && throw(
-        ArgumentError(
-            "compile(::DiagramExpr) requires either `G=...` propagator evaluator or `grid::ContourGrid`",
-        ),
-    )
     return _compile_diagram_plan(
         Σ, Val(0), G, F, Fbar, K, D, W, component, spatial_dim, include_measure
     )
@@ -2129,6 +2108,17 @@ shared function `p -> ε`, and evaluate with per-species occupations `u = (cu=u_
 end
 
 function compile(
+    K::CollisionKernel{C,S},
+    grid::MomentumGrid{D,T};
+    dispersion,
+    params::P=NamedTuple(),
+    width::Real=0.05,
+    measure_factor::Union{Nothing,Real}=nothing,
+) where {C<:Number,S<:Statistics,D,T<:Real,P}
+    return compile(K; grid, dispersion, params, width, measure_factor)
+end
+
+function compile(
     K::CollisionKernel{C,S};
     grid::MomentumGrid{D,T},
     dispersion,
@@ -3595,7 +3585,7 @@ function emit_code(
     )
     for term in plan.terms
         for eop in term.edges
-            if eop.role !== LineRole.Bare ||
+            if (eop.role !== LineRole.Bare && eop.role !== LineRole.Full) ||
                 eop.pairing !== PropagatorPairing.Normal ||
                 eop.has_distinct_freq
                 throw(
@@ -4758,6 +4748,14 @@ function (c::CompiledNonlocalCollision{C,D,T,WT,S})(
     return out
 end
 
+function (c::CompiledNonlocalCollision)(u::AbstractVector, p)
+    return c(u; params=(p === nothing ? c.default_params : p))
+end
+function (c::CompiledNonlocalCollision)(du::AbstractVector, u::AbstractVector, p, _t)
+    copyto!(du, c(u; params=(p === nothing ? c.default_params : p)))
+    return du
+end
+
 """
     CompiledFiniteWidthCollision
 
@@ -4899,4 +4897,12 @@ function (c::CompiledFiniteWidthCollision{D,T})(
         )
     end
     return out
+end
+
+function (c::CompiledFiniteWidthCollision)(u::AbstractVector, p)
+    return c(u; params=(p === nothing ? c.default_params : p))
+end
+function (c::CompiledFiniteWidthCollision)(du::AbstractVector, u::AbstractVector, p, _t)
+    copyto!(du, c(u; params=(p === nothing ? c.default_params : p)))
+    return du
 end

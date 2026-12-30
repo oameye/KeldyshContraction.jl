@@ -1,6 +1,16 @@
 using BenchmarkTools
 using KeldyshContraction
-using KeldyshContraction: CoordinateRep, Orthogonal, expand_skeleton
+using KeldyshContraction:
+    ContourGrid,
+    CoordinateRep,
+    KonstantinovPerelContour,
+    MomentumGrid,
+    Orthogonal,
+    WignerJet,
+    contract_tensors,
+    expand_skeleton,
+    langreth_convolution,
+    thermal_propagator
 
 const SUITE = BenchmarkGroup()
 

@@ -28,7 +28,18 @@ using KeldyshContraction:
     LeftMixing,
     ContourPM,
     ChannelKind,
-    MetricSignature
+    MetricSignature,
+    KeldyshContour,
+    SymmetricRAK,
+    AsymmetricRAK,
+    RegularPinch,
+    AllPinch,
+    evaluate,
+    linearize,
+    project,
+    Lorentzian,
+    WignerJet,
+    ContourGrid
 
 # Custom AD-safe momentum background struct
 struct ADBoseDist{T<:Real}

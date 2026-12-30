@@ -156,10 +156,8 @@ using PrecompileTools: @compile_workload
         precompile(keldysh_action, (QExpr,))
         precompile(lindblad_action, (QExpr, Coeff))
         precompile(twopi_action, (QExpr, Int))
-        precompile(
-            differentiate, (DiagramExpr{MomentumRep,EffectiveActionRole}, PropagatorHandle)
-        )
-        precompile(render, (DiagramExpr{MomentumRep,SelfEnergyRole}, Symbol))
+        precompile(vary, (DiagramExpr{MomentumRep,EffectiveActionRole}, PropagatorHandle))
+        precompile(render, (DiagramExpr{MomentumRep,SelfEnergyRole}, LaTeX))
         precompile(Base.:(*), (Coeff, QExpr))
         precompile(Base.literal_pow, (typeof(^), FieldFamily{Boson}, Val{2}))
         precompile(Base.literal_pow, (typeof(^), FieldFamily{Boson}, Val{4}))

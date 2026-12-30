@@ -138,6 +138,13 @@ function _resolve_large_n_dim(c::Coeff, dim::Union{Nothing,Symbol,Coeff})::Symbo
     return only(vars)
 end
 
+"""
+    large_n_order(x; dim=nothing) -> Rational{Int}
+
+Return the leading (highest) power of the symbolic dimension variable `dim` (such as `N`
+declared via [`@dims`](@ref)) appearing in `x` (`ExactScalar`, `TensorExpr`, `WeightExpr`,
+`QExpr`, or `DiagramExpr`). Returns `typemin(Int32)//1` when `x` is zero.
+"""
 function large_n_order(c::Coeff; dim::Union{Nothing,Symbol,Coeff}=nothing)::Rational{Int}
     iszero(c) && return Rational{Int}(typemin(Int32))
     sym = _resolve_large_n_dim(c, dim)

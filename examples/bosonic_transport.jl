@@ -8,7 +8,15 @@
 # linear-response matrices and finite-width Lorentzian spectral functions.
 
 using KeldyshContraction
-using KeldyshContraction: OccupationComponent, SpectralComponent, TotalComponent
+using KeldyshContraction:
+    Lorentzian,
+    OccupationComponent,
+    SpectralComponent,
+    TotalComponent,
+    component,
+    evaluate,
+    linearize,
+    project
 
 # ## Microscopic Keldysh action
 #

@@ -457,7 +457,7 @@ function _cut_edge_leg_orientations(
     end
 end
 
-function differentiate(
+function vary(
     Γ::DiagramExpr{Rep,EffectiveActionRole},
     target::Union{PropagatorHandle,FieldFamily,Field,FieldAtom};
     physical::Bool=false,
@@ -524,14 +524,7 @@ function differentiate(
     return physical ? physical_project(_contract_diag_skeleton(res)) : res
 end
 
-"""
-    differentiate(Σ::DiagramExpr{Rep, SelfEnergyRole}, target; physical=false)
-
-Second functional derivative `δΣ / δG` producing the 4-point Bethe-Salpeter irreducible
-kernel (`DiagramExpr{Rep, BetheSalpeterRole}`). Strictly commutes:
-`δ(δ(Γ₂, G(ψ)), F(ψ)) == δ(δ(Γ₂, F(ψ)), G(ψ))`.
-"""
-function differentiate(
+function vary(
     Σ::DiagramExpr{Rep,SelfEnergyRole},
     target::Union{PropagatorHandle,FieldFamily,Field,FieldAtom};
     physical::Bool=false,
@@ -608,19 +601,7 @@ function differentiate(
     return physical ? physical_project(res) : res
 end
 
-"""
-    differentiate(Σ::DiagramExpr{Rep, Role}, A::Union{CFieldAtom,CFieldFamily};
-                  mode=VariationMode.Total, physical=false)
-
-Functional derivative of a diagram expression with respect to an external background /
-gauge source field `A`:
-- `mode = VariationMode.Partial`: explicit derivative `∂Σ/∂A|_G` acting only on explicit
-  `CFieldAtom` factors in diagram weights.
-- `mode = VariationMode.Total` (default): full Dyson chain rule
-  `∂Σ/∂A|_G + (δΣ/δG) ∘ (G Λ_A G)`, inserting a 3-point source vertex onto every internal
-  propagator line in addition to the explicit partial derivative.
-"""
-function differentiate(
+function vary(
     d::DiagramExpr{Rep,Role},
     A::Union{CFieldAtom,CFieldFamily};
     mode::VariationMode.T=VariationMode.Total,
@@ -885,6 +866,14 @@ function _twopi_self_energy_factor(handle::PropagatorHandle)::Coeff
     end
 end
 
+"""
+    self_energy(Γ::DiagramExpr{Rep, EffectiveActionRole}[, target]; physical=true) -> DiagramExpr{Rep, SelfEnergyRole}
+    self_energy(Γ::DiagramExpr{Rep, EffectiveActionRole}, pair::Tuple{Any,Any}; physical=true) -> NambuSelfEnergy{Rep}
+
+Derive the conserving Baym-Kadanoff 2PI self-energy `Σ = ±i δΓ₂/δG` by cutting one internal
+propagator matching `target` (`Propagator(f)`, `Anomalous(f)`, `Fbar(f)`, or a field family).
+Passing a `(f1, f2)` tuple returns the full 2x2 [`NambuSelfEnergy`](@ref).
+"""
 function self_energy(
     Γ::DiagramExpr{Rep,EffectiveActionRole}, target=nothing; physical::Bool=true
 )::DiagramExpr{Rep,SelfEnergyRole} where {Rep<:AbstractDiagramRep}
@@ -898,7 +887,7 @@ function self_energy(
     else
         _to_propagator_handle(target)
     end
-    raw = _contract_diag_skeleton(differentiate(Γ, h; physical=false))
+    raw = _contract_diag_skeleton(vary(Γ, h; physical=false))
     scaled = _twopi_self_energy_factor(h) * raw
     return physical ? physical_project(scaled) : scaled
 end
@@ -947,6 +936,64 @@ function component(Σ::NambuSelfEnergy, which::AbstractComponent)
     )
 end
 Base.getindex(Σ::NambuSelfEnergy, which::ComponentArg) = component(Σ, which)
+
+function Base.iszero(Σ::NambuSelfEnergy)::Bool
+    return iszero(Σ.normal) &&
+           iszero(Σ.anomalous) &&
+           iszero(Σ.anomalous_bar) &&
+           iszero(Σ.normal_transpose)
+end
+function Base.:+(
+    a::NambuSelfEnergy{Rep}, b::NambuSelfEnergy{Rep}
+)::NambuSelfEnergy{Rep} where {Rep}
+    return NambuSelfEnergy{Rep}(
+        a.normal + b.normal,
+        a.anomalous + b.anomalous,
+        a.anomalous_bar + b.anomalous_bar,
+        a.normal_transpose + b.normal_transpose,
+    )
+end
+function Base.:-(a::NambuSelfEnergy{Rep})::NambuSelfEnergy{Rep} where {Rep}
+    return NambuSelfEnergy{Rep}(
+        -a.normal, -a.anomalous, -a.anomalous_bar, -a.normal_transpose
+    )
+end
+function Base.:-(
+    a::NambuSelfEnergy{Rep}, b::NambuSelfEnergy{Rep}
+)::NambuSelfEnergy{Rep} where {Rep}
+    return NambuSelfEnergy{Rep}(
+        a.normal - b.normal,
+        a.anomalous - b.anomalous,
+        a.anomalous_bar - b.anomalous_bar,
+        a.normal_transpose - b.normal_transpose,
+    )
+end
+function change_basis(
+    Σ::NambuSelfEnergy{Rep}, dst_basis::ContourBasisArg
+)::NambuSelfEnergy{Rep} where {Rep}
+    return NambuSelfEnergy{Rep}(
+        change_basis(Σ.normal, dst_basis),
+        change_basis(Σ.anomalous, dst_basis),
+        change_basis(Σ.anomalous_bar, dst_basis),
+        change_basis(Σ.normal_transpose, dst_basis),
+    )
+end
+function fourier_transform(Σ::NambuSelfEnergy)::NambuSelfEnergy{MomentumRep}
+    return NambuSelfEnergy{MomentumRep}(
+        fourier_transform(Σ.normal),
+        fourier_transform(Σ.anomalous),
+        fourier_transform(Σ.anomalous_bar),
+        fourier_transform(Σ.normal_transpose),
+    )
+end
+function wigner_transform(Σ::NambuSelfEnergy; gradient_order::Union{Val,Integer}=Val(0))
+    return NambuSelfEnergy(
+        wigner_transform(Σ.normal; gradient_order),
+        wigner_transform(Σ.anomalous; gradient_order),
+        wigner_transform(Σ.anomalous_bar; gradient_order),
+        wigner_transform(Σ.normal_transpose; gradient_order),
+    )
+end
 
 function map_coefficients(f, Σ::NambuSelfEnergy{Rep})::NambuSelfEnergy{Rep} where {Rep}
     return NambuSelfEnergy{Rep}(
@@ -1026,8 +1073,8 @@ function bethe_salpeter(
         _to_propagator_handle(t1)
     end
     h2 = t2 === nothing ? h1 : _to_propagator_handle(t2)
-    d1 = differentiate(Γ, h1; physical=false)
-    d2 = differentiate(d1, h2; physical=false)
+    d1 = vary(Γ, h1; physical=false)
+    d2 = vary(d1, h2; physical=false)
     return physical ? physical_project(d2) : d2
 end
 
@@ -1044,7 +1091,7 @@ function bethe_salpeter(
     else
         _to_propagator_handle(target)
     end
-    d = differentiate(Σ, h; physical=false)
+    d = vary(Σ, h; physical=false)
     return physical ? physical_project(d) : d
 end
 
@@ -1568,9 +1615,6 @@ function effective_vertex(
         A.S_int, ops, order; propagators=_action_propagators(A, propagators), kwargs...
     )
 end
-
-"""ASCII alias for functional differentiation [`δ`](@ref)."""
-const vary = δ
 
 #########################
 #  2PI Condensate 1-Point EOM, Vacuum Contraction, Nambu Dyson & 4-Point Bethe-Salpeter Resummation
@@ -2404,6 +2448,16 @@ struct WignerGradientExpansion{Role<:AbstractDiagramRole}
     order1::Vector{Tuple{DiagramKey{WignerRep{1}},WeightExpr,Vector{Tuple{Int,Int}}}}
 end
 
+function Base.isequal(
+    a::WignerGradientExpansion{R1}, b::WignerGradientExpansion{R2}
+)::Bool where {R1,R2}
+    return R1 === R2 && isequal(a.order0, b.order0) && isequal(a.order1, b.order1)
+end
+Base.:(==)(a::WignerGradientExpansion, b::WignerGradientExpansion) = isequal(a, b)
+function Base.hash(e::WignerGradientExpansion{R}, h::UInt) where {R}
+    return hash(WignerGradientExpansion, hash(R, hash(e.order1, hash(e.order0, h))))
+end
+
 function Base.show(io::IO, e::WignerGradientExpansion{Role}) where {Role}
     print(
         io,
@@ -2802,7 +2856,7 @@ function expand_dyson_order_terms!(
 end
 
 """
-    dyson_expand(R::ResummedPropagator; max_order::Int) -> DiagramExpr{MomentumRep, PropagatorRole}
+    dyson_expand(R::ResummedPropagator; max_order::Int=1) -> DiagramExpr{MomentumRep, PropagatorRole}
 
 Expand a [`ResummedPropagator`](@ref) as a geometric Dyson chain
 `G₀ + G₀ Σ G₀ + G₀ Σ G₀ Σ G₀ + ...` up to `max_order` insertions of `R.insertion`,
@@ -2810,7 +2864,7 @@ respecting exact 2x2 Keldysh RAK Langreth matrix multiplication when `R` is on a
 Keldysh basis.
 """
 function dyson_expand(
-    R::ResummedPropagator; max_order::Int
+    R::ResummedPropagator; max_order::Int=1
 )::DiagramExpr{MomentumRep,PropagatorRole}
     max_order >= 0 || throw(ArgumentError("max_order must be non-negative, got $max_order"))
     out = Dict{DiagramKey{MomentumRep},WeightExpr}()
