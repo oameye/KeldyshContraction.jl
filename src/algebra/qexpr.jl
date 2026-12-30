@@ -1182,7 +1182,7 @@ end
 
 coeff(a::Action, key; vars=nothing) = coeff(a.S_bg + a.S_lin + a.S0 + a.S_int, key; vars)
 Base.diff(a::Action, target) = diff(a.S_bg + a.S_lin + a.S0 + a.S_int, target)
-differentiate(a::Action, target) = diff(a, target)
+vary(a::Action, target) = diff(a, target)
 function rewrite(a::Action, rule)::Action
     return split_action(rewrite(a.S_bg + a.S_lin + a.S0 + a.S_int, rule))
 end
@@ -1193,6 +1193,24 @@ function sector(a::Action, degree::Int)::QExpr
 end
 function sector(a::Action, m; vars=nothing)::QExpr
     return sector(a.S_bg + a.S_lin + a.S0 + a.S_int, m; vars)
+end
+
+Base.getindex(a::Action, m) = sector(a, m)
+function Base.iszero(a::Action)::Bool
+    return iszero(a.S_bg) && iszero(a.S_lin) && iszero(a.S0) && iszero(a.S_int)
+end
+function Base.:+(a::Action, b::Action)::Action
+    return split_action(
+        (a.S_bg + a.S_lin + a.S0 + a.S_int) + (b.S_bg + b.S_lin + b.S0 + b.S_int)
+    )
+end
+function Base.:-(a::Action)::Action
+    return Action(a.contour, -a.S_bg, -a.S_lin, -a.S0, -a.S_int)
+end
+function Base.:-(a::Action, b::Action)::Action
+    return split_action(
+        (a.S_bg + a.S_lin + a.S0 + a.S_int) - (b.S_bg + b.S_lin + b.S0 + b.S_int)
+    )
 end
 
 function Base.isequal(a::Action, b::Action)
@@ -1353,18 +1371,54 @@ function Base.diff(expr::QExpr, target::Union{Coeff,Num})::QExpr
     return QExpr(raw, expr.contour)
 end
 
-differentiate(expr::QExpr, target) = diff(expr, target)
-const δ = differentiate
+"""
+    vary(expr, target; kwargs...)
+    δ(expr, target; kwargs...)
+
+Functional derivative across the Keldysh CAS:
+- On a [`QExpr`](@ref) or [`Action`](@ref): symbolic derivative with respect to a field or
+  classical background field `target`.
+- On a 2PI effective action `DiagramExpr{Rep, EffectiveActionRole}`: cuts a propagator
+  matching `target` (`Propagator(f)`, `Anomalous(f)`, `Fbar(f)`, or a field family) to
+  produce a `DiagramExpr{Rep, SelfEnergyRole}` (`δΓ₂/δG`).
+- On a self-energy `DiagramExpr{Rep, SelfEnergyRole}`: second functional derivative
+  `δΣ/δG` producing a 4-point Bethe-Salpeter irreducible kernel
+  (`DiagramExpr{Rep, BetheSalpeterRole}`).
+- With respect to an external background field `A` (`@cfields`): supports
+  `mode=VariationMode.Partial` (`∂/∂A|_G`) and `mode=VariationMode.Total` (full Dyson chain
+  rule `∂/∂A|_G + (δ/δG) ∘ (G Λ_A G)`).
+
+`KeldyshContraction.δ` is a Unicode alias for `vary`.
+"""
+vary(expr::QExpr, target) = diff(expr, target)
+"""Unicode alias for [`vary`](@ref)."""
+const δ = vary
+
+function _ensure_rotated_tree_for_eom(tree::QExpr)::QExpr
+    if tree.contour.basis_kind === BasisKind.ContourPM
+        return change_basis(tree, DefaultBasis())
+    end
+    for (_, w) in tree.terms
+        for (fk, _) in w.terms
+            for cf in fk.cfields
+                is_contour_branch(cf.branch) &&
+                    return change_basis(tree, DefaultBasis(); from_basis=ContourPM())
+            end
+        end
+    end
+    return tree
+end
 
 """
     one_point_eom(S_shifted::Union{QExpr,Action}, φ::Union{CFieldFamily,CFieldAtom})
 
 Extract the tree-level Gross-Pitaevskii / one-point equation of motion by varying
 `S_shifted` with respect to `bar(φ[Quantum])` and setting `φ[Quantum] => 0` and all
-fluctuation fields to zero.
+fluctuation fields to zero. Actions in the unrotated [`ContourPM`](@ref) basis are rotated
+into [`DefaultBasis`](@ref) automatically before varying.
 """
 function one_point_eom(S_shifted::QExpr, φ::CFieldFamily)::QExpr
-    tree = fluctuation_sector(S_shifted, 0)
+    tree = _ensure_rotated_tree_for_eom(fluctuation_sector(S_shifted, 0))
     varied = diff(tree, bar(φ[Quantum]))
     if iszero(varied)
         varied = diff(tree, φ[Quantum])
@@ -1373,7 +1427,7 @@ function one_point_eom(S_shifted::QExpr, φ::CFieldFamily)::QExpr
 end
 
 function one_point_eom(S_shifted::QExpr, φ::CFieldAtom)::QExpr
-    tree = fluctuation_sector(S_shifted, 0)
+    tree = _ensure_rotated_tree_for_eom(fluctuation_sector(S_shifted, 0))
     q_target = is_unbranched(φ.branch) ? bar(φ.family[Quantum]) : bar(φ)
     varied = diff(tree, q_target)
     if iszero(varied) && is_unbranched(φ.branch)

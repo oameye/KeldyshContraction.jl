@@ -47,6 +47,8 @@ gradients, and optional second-order Hessians of any scalar or matrix two-point 
 gradient cancellation checks.
 
 ```@example transforms
+using KeldyshContraction: WignerJet, kadanoff_baym_lhs
+
 M = WignerJet(1.3, [0.4, -0.2], [0.7, 0.3])
 Σ_re = WignerJet(0.5, [-0.15, 0.25], [0.1, -0.35])
 Γ = WignerJet(0.6, [0.12, 0.08], [-0.09, 0.14])

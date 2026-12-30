@@ -27,7 +27,19 @@ using KeldyshContraction:
     check_conservation,
     check_detailed_balance,
     TikZ,
-    SVG
+    SVG,
+    δ,
+    KeldyshContour,
+    KonstantinovPerelContour,
+    contract_tensors,
+    nambu_self_energy,
+    Anomalous,
+    component,
+    project,
+    WignerJet,
+    ContourGrid,
+    thermal_propagator,
+    render
 
 @testset "PR 2: API Coherence, Collection Protocols, Invariants & Display" begin
     @testset "1. Zero-Orphan Exports, @indices O(N)/SU(N)/Lorentz(d), & Propagator/Anomalous" begin
@@ -153,7 +165,7 @@ using KeldyshContraction:
             project(C_loss, KeldyshContraction.EnergyMoment())
 
         cg = ContourGrid(KeldyshContour(); nt=4, dt=0.1)
-        cse_kw = compile(self_energy(keldysh_action(-(λ / 24) * ϕ^4), 1); grid=cg)
+        cse_kw = compile(self_energy(keldysh_action(-(λ / 24) * ϕ^4), 1), cg)
         cse_pos = compile(self_energy(keldysh_action(-(λ / 24) * ϕ^4), 1), cg)
         @test cse_kw.grid == cse_pos.grid
     end

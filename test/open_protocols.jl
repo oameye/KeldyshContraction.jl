@@ -23,7 +23,19 @@ using KeldyshContraction:
     WignerJet,
     poisson_bracket,
     moyal_star,
-    kadanoff_baym_lhs
+    kadanoff_baym_lhs,
+    Forward,
+    Backward,
+    SymmetricRAK,
+    AsymmetricRAK,
+    contract_tensors,
+    RegularPinch,
+    evaluate,
+    linearize,
+    project,
+    MomentumGrid,
+    ContourGrid,
+    render
 
 # Custom distribution struct opting into BackgroundStyle in 2 methods
 struct BoseEinsteinDist{T<:Real}
@@ -299,7 +311,7 @@ end
         # Direct finite-width collision kernel from QExpr (also accepts any AbstractSpectralModel subtype)
         fw = collision_kernel(Sg, 2; spectral=Lorentzian)
         @test_throws ArgumentError collision_kernel(
-            Sg, 2; spectral=Lorentzian, resolved_only=true
+            Sg, 2; spectral=Lorentzian, pinch=RegularPinch
         )
         lor = Lorentzian(1.0, 0.25)
         @test lor isa AbstractSpectralModel

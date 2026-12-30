@@ -13,7 +13,7 @@
 # charge-2 auxiliary pair field.
 
 using KeldyshContraction
-using KeldyshContraction: AnomalousBlock, NormalBlock, sector
+using KeldyshContraction: AnomalousBlock, NormalBlock, component, sector, shift
 
 # ## Normal-phase 2PI self-energy and Bethe–Salpeter kernel
 #

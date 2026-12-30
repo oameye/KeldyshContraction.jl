@@ -1,5 +1,22 @@
 using Test
 using KeldyshContraction
+using KeldyshContraction:
+    AllPinch,
+    Anomalous,
+    AsymmetricRAK,
+    ContourGrid,
+    KeldyshContour,
+    Lorentzian,
+    MomentumGrid,
+    PropagatorRule,
+    RegularPinch,
+    SymmetricRAK,
+    WignerJet,
+    linearize,
+    nambu_self_energy,
+    project,
+    render,
+    shift
 const KC = KeldyshContraction
 
 struct _P0CustomBosonKind <: KC.AbstractFieldKind end
@@ -515,5 +532,200 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
         S_pf = keldysh_action(-g_rad * bar(pf_f)^2 * pf_f^2)
         Σ_pf = self_energy(S_pf, 2; target=pf_f)
         @test_throws ArgumentError collision_kernel(Σ_pf)
+    end
+
+    @testset "10. PR 7 Composability, Kwargs & Equality Regressions" begin
+        @qfields b_p7::Boson ψ_b::Fermion
+        @cfields φ_p7
+        @params g_p7::Real γ_p7::Real
+        @coords x_p7 y_p7
+        @kernels V_p7 V_bs(retarded=true)
+
+        S_p7 = keldysh_action(-(g_p7 / 2) * bar(b_p7)^2 * b_p7^2)
+        Σ_p7 = self_energy(S_p7, 1:2)
+
+        # 10a. Structural == and hash on InvariantReport, InvariantCheckResult,
+        # WignerGradientExpansion, NonlocalCollisionKernel, NonlocalCollisionTerm,
+        # and MultiSectorFiniteWidthCollision
+        rep1 = check_invariants(Σ_p7)
+        rep2 = check_invariants(Σ_p7)
+        @test rep1 isa KC.InvariantReport
+        @test rep1 == rep2 && hash(rep1) == hash(rep2)
+        @test rep1[1] isa KC.InvariantCheckResult
+        @test rep1[1] == rep2[1] && hash(rep1[1]) == hash(rep2[1])
+
+        Σ_w1_p7 = wigner_transform(Σ_p7; gradient_order=Val(1))
+        wge1 = KC.wigner_gradient_expand(Σ_w1_p7)
+        wge2 = KC.wigner_gradient_expand(Σ_w1_p7)
+        @test wge1 isa KC.WignerGradientExpansion
+        @test wge1 == wge2 && hash(wge1) == hash(wge2)
+
+        S_nl_p7 = keldysh_action(
+            -V_p7(x_p7 - y_p7) * bar(b_p7(x_p7)) * b_p7(x_p7) * bar(b_p7(y_p7)) * b_p7(y_p7)
+        )
+        Σ_nl_p7 = self_energy(S_nl_p7, 2; target=b_p7)
+        C_nl_1 = collision_kernel(Σ_nl_p7; spectral=KC.Quasiparticle, pinch=RegularPinch)
+        C_nl_2 = collision_kernel(Σ_nl_p7; spectral=KC.Quasiparticle, pinch=RegularPinch)
+        @test C_nl_1 isa KC.NonlocalCollisionKernel
+        @test C_nl_1 == C_nl_2 && hash(C_nl_1) == hash(C_nl_2)
+        @test !isempty(C_nl_1.terms)
+        @test C_nl_1.terms[1] isa KC.NonlocalCollisionTerm
+        @test C_nl_1.terms[1] == C_nl_2.terms[1] &&
+            hash(C_nl_1.terms[1]) == hash(C_nl_2.terms[1])
+
+        S_mix_p7 = keldysh_action(
+            -(g_p7 / 2) * bar(b_p7)^2 * b_p7^2; jump_ops=[b_p7^2 => γ_p7]
+        )
+        mfw_1 = collision_kernel(S_mix_p7, 1; spectral=Lorentzian)
+        mfw_2 = collision_kernel(S_mix_p7, 1; spectral=Lorentzian)
+        @test mfw_1 isa KC.MultiSectorFiniteWidthCollision
+        @test mfw_1 == mfw_2 && hash(mfw_1) == hash(mfw_2)
+
+        # 10b. Action indexing and linear algebra: A[2], iszero(A - A), A + A, -A
+        S_sh = shift(S_p7, b_p7 => φ_p7)
+        A_p7 = KC.split_action(S_sh)
+        @test A_p7[2] == KC.sector(A_p7, 2)
+        @test !iszero(A_p7[2])
+        @test iszero(A_p7 - A_p7)
+        @test A_p7 + A_p7 == KC.split_action(2 * S_sh)
+        @test -A_p7 == KC.split_action(-S_sh)
+        @test iszero(A_p7 + (-A_p7))
+
+        # 10c. NambuSelfEnergy algebra, change_basis, fourier_transform, wigner_transform
+        Γ_n = twopi_action(S_p7, 1; propagators=PropagatorRule(; anomalous=true))
+        Σ_n = nambu_self_energy(Γ_n, b_p7)
+        @test iszero(Σ_n - Σ_n)
+        @test Σ_n + Σ_n isa KC.NambuSelfEnergy
+        @test iszero((Σ_n + Σ_n) - Σ_n - Σ_n)
+        @test iszero(Σ_n + (-Σ_n))
+        Σ_n_asym = change_basis(Σ_n, AsymmetricRAK)
+        @test Σ_n_asym isa KC.NambuSelfEnergy
+        @test change_basis(Σ_n_asym, SymmetricRAK) == Σ_n
+        Γ_n_coord = twopi_action(
+            S_p7,
+            1;
+            propagators=PropagatorRule(; anomalous=true),
+            representation=KC.CoordinateRep,
+        )
+        Σ_n_coord = nambu_self_energy(Γ_n_coord, b_p7)
+        Σ_n_ft = fourier_transform(Σ_n_coord)
+        @test Σ_n_ft isa KC.NambuSelfEnergy{KC.MomentumRep}
+        @test Σ_n_ft == Σ_n
+        Σ_n_wig = wigner_transform(Σ_n)
+        @test Σ_n_wig isa KC.NambuSelfEnergy{KC.WignerRep{0}}
+
+        # 10d. render(..., KC.LaTeX) and render(..., KC.Typst) on all 10 PR 7 display targets
+        Γ2_sh = twopi_action(S_sh, 1; anomalous=true)
+        eom_2pi = one_point_eom(S_sh, Γ2_sh, φ_p7)
+        @test eom_2pi isa KC.OnePointEOM
+        Π_bs = bubble(b_p7, b_p7; channel=KC.ChannelKind.ParticleHole)
+        bs_res = KC.bethe_salpeter_resum(
+            V_bs, Π_bs; channel=KC.ChannelKind.ParticleHole, name=:Γ_bs_p7
+        )
+        @test bs_res isa KC.BetheSalpeterResummation
+        W_n = dyson_resum(b_p7, Σ_n)
+        @test W_n isa KC.NambuResummedPropagator
+        Gp_n = dyson_expand(W_n)
+        @test Gp_n isa KC.NambuPropagator
+        fw_p7 = collision_kernel(lindblad_action(b_p7^2 => γ_p7), 1; spectral=Lorentzian)
+        @test fw_p7 isa KC.FiniteWidthFrequencyCollision
+        rfc_p7 = collision_kernel(self_energy(S_p7, 2); pinch=AllPinch())
+        @test rfc_p7 isa KC.ReducedFrequencyCollision
+
+        for obj in (eom_2pi, bs_res, W_n, Gp_n, C_nl_1, fw_p7, mfw_1, rfc_p7, rep1, rep1[1])
+            r_tex = render(obj, KC.LaTeX)
+            r_typ = render(obj, KC.Typst)
+            @test r_tex isa KC.Rendered{KC.LaTeX}
+            @test r_typ isa KC.Rendered{KC.Typst}
+            @test !isempty(String(r_tex))
+            @test !isempty(String(r_typ))
+        end
+
+        # 10e. SciML (du, u, p, t) and (u, p) call methods on CompiledNonlocalCollision
+        # and CompiledFiniteWidthCollision
+        grid_p7 = MomentumGrid([0.5, 1.0]; weights=[0.5, 0.5])
+        u_p7 = [0.3, 0.6]
+
+        f_nl_p7 = compile(
+            C_nl_1; grid=grid_p7, dispersion=p -> p^2, V=q -> 1.0 / (1.0 + q^2)
+        )
+        @test f_nl_p7 isa KC.CompiledNonlocalCollision
+        du_nl_ref = f_nl_p7(u_p7)
+        @test f_nl_p7(u_p7, nothing) == du_nl_ref
+        @test f_nl_p7(u_p7, NamedTuple()) == du_nl_ref
+        du_nl_buf = similar(u_p7)
+        @test f_nl_p7(du_nl_buf, u_p7, nothing, 0.0) === du_nl_buf
+        @test du_nl_buf == du_nl_ref
+
+        f_fw_p7 = compile(
+            fw_p7; grid=grid_p7, model=Lorentzian(1.0, 0.25), params=(γ_p7=0.4,)
+        )
+        @test f_fw_p7 isa KC.CompiledFiniteWidthCollision
+        du_fw_ref = f_fw_p7(u_p7)
+        @test f_fw_p7(u_p7, nothing) == du_fw_ref
+        @test f_fw_p7(u_p7, (γ_p7=0.4,)) == du_fw_ref
+        @test isapprox(f_fw_p7(u_p7, (γ_p7=0.8,)), 2.0 .* du_fw_ref; rtol=1e-12)
+        du_fw_buf = similar(u_p7)
+        @test f_fw_p7(du_fw_buf, u_p7, (γ_p7=0.8,), 0.0) === du_fw_buf
+        @test isapprox(du_fw_buf, 2.0 .* du_fw_ref; rtol=1e-12)
+
+        # 10f. KC.emit_code on a LineRole.Full 2PI self-energy diagram
+        Σ_full = self_energy(twopi_action(S_p7, 2), Propagator(b_p7))
+        @test any(
+            any(e -> e.spec.role === KC.LineRole.Full, k.graph.edges) for
+            (k, _) in Σ_full.terms
+        )
+        code_full = KC.emit_code(Σ_full)
+        @test code_full isa String && !isempty(code_full)
+        @test occursin("function eval_self_energy", code_full)
+
+        # 10g. vary === KC.δ and nameof(vary) === :vary
+        @test vary === KC.δ
+        @test nameof(vary) === :vary
+
+        # 10h. bubble(J1, J2) on unbranched composite QExpr currents
+        J1 = bar(ψ_b) * ψ_b
+        J2 = bar(ψ_b) * ψ_b
+        Π_j = bubble(J1, J2)
+        @test !isempty(Π_j[Retarded])
+        @test !isempty(Π_j[Advanced])
+        @test !isempty(Π_j[Keldysh])
+
+        # 10i. KC.msr_action with default response=field and unbranched field in drift
+        @params r_m::Real u_m::Real D_n::Real
+        @qfields φ_m::KC.MSRField
+        S_msr_default = KC.msr_action(-(r_m * φ_m + u_m * φ_m^3), D_n; field=φ_m)
+        S_msr_explicit = KC.msr_action(
+            -(r_m * φ_m[Classical] + u_m * φ_m[Classical]^3), D_n; field=φ_m, response=φ_m
+        )
+        @test S_msr_default == S_msr_explicit
+
+        # 10j. one_point_eom on a ContourPM action matches rotated DefaultBasis
+        S_pm = shift(
+            keldysh_action(-(g_p7 / 2) * bar(b_p7)^2 * b_p7^2; basis=KC.ContourPM),
+            b_p7 => φ_p7,
+        )
+        S_def = shift(
+            keldysh_action(-(g_p7 / 2) * bar(b_p7)^2 * b_p7^2; basis=KC.DefaultBasis),
+            b_p7 => φ_p7,
+        )
+        @test one_point_eom(S_pm, φ_p7) == one_point_eom(S_def, φ_p7)
+        @test !iszero(one_point_eom(S_pm, φ_p7))
+
+        # 10k. @indices a_adj::Adjoint(N_adj) creates an AdjointSpace(N_adj) index
+        @dims N_adj
+        @indices a_adj::Adjoint(N_adj)
+        @test a_adj.space == KC.AdjointSpace(N_adj)
+
+        # 10l. dyson_expand(W) default max_order=1 and positional compile(C, grid; dispersion=...)
+        @test dyson_expand(W_n) == dyson_expand(W_n; max_order=1)
+        @test dyson_expand(bs_res) == dyson_expand(bs_res; max_order=1)
+        W_scalar = dyson_resum(b_p7, self_energy(S_p7, 1))
+        @test dyson_expand(W_scalar) == dyson_expand(W_scalar; max_order=1)
+
+        C_pos = collision_kernel(S_p7, 2)
+        f_pos = compile(C_pos, grid_p7; dispersion=p -> p^2, params=(g_p7=0.5,))
+        f_kw = compile(C_pos; grid=grid_p7, dispersion=p -> p^2, params=(g_p7=0.5,))
+        @test f_pos(u_p7) == f_kw(u_p7)
     end
 end

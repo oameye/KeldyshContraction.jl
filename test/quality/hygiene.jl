@@ -27,6 +27,7 @@ const ALLOWED_SYMBOL_COMPARISONS = Set{String}((
     "Complex",
     "O",
     "SU",
+    "Adjoint",
     "Lorentz",
     "Spinor",
     "Symmetric",

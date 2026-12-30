@@ -22,7 +22,11 @@ using KeldyshContraction:
     One,
     Two,
     FieldFamily,
-    Regularization
+    Regularization,
+    AsymmetricRAK,
+    shift,
+    contract_tensors,
+    evaluate
 
 # Custom open AbstractIndexSpace and AbstractTensor to verify user extensibility
 struct CustomColorSpace <: AbstractIndexSpace

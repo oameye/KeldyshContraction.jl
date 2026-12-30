@@ -2,7 +2,24 @@ using Test
 using KeldyshContraction
 import KeldyshContraction as KC
 using KeldyshContraction:
-    G, LaTeX, Typst, SVG, TikZ, DOT, QuenchedDisorder, split_action, ChannelKind
+    G,
+    LaTeX,
+    Typst,
+    SVG,
+    TikZ,
+    DOT,
+    QuenchedDisorder,
+    split_action,
+    ChannelKind,
+    δ,
+    Forward,
+    Backward,
+    KeldyshContour,
+    PropagatorRule,
+    Lorentzian,
+    WignerJet,
+    ContourGrid,
+    render
 
 @testset "Phase 4: Unified Display Projection Trait, Shared Math/Graph Exporters & Rendered" begin
     @testset "Unified DisplayDocument & Plain/LaTeX/Typst/SVG/TikZ/DOT/HTML on DiagramExpr" begin

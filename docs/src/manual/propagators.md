@@ -39,6 +39,7 @@ effective_vertex
 bubble
 AbstractPropagatorRule
 PropagatorRule
+MatrixPropagatorRule
 can_contract
 propagator_spec
 edge_index_tensor
@@ -61,7 +62,7 @@ to plain text, LaTeX, Typst, CeTZ, TikZ, Graphviz DOT, or standalone SVG with [`
 (returning a [`Rendered`](@ref) string wrapper).
 
 ```@example propagators
-using KeldyshContraction: LaTeX
+using KeldyshContraction: LaTeX, render
 
 G_res = dyson_resum(Propagator(ϕ), Σ1)
 (Σ1[Retarded], render(Σ1[Retarded], LaTeX))
@@ -69,6 +70,7 @@ G_res = dyson_resum(Propagator(ϕ), Σ1)
 
 ```@docs
 ResummedPropagator
+NambuPropagator
 NambuResummedPropagator
 BetheSalpeterResummation
 dyson_resum

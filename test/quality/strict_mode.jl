@@ -7,6 +7,7 @@ using Test
 using ForwardDiff
 using KeldyshContraction
 import KeldyshContraction as KC
+using KeldyshContraction: ContourGrid, KeldyshContour, WignerJet
 using StrictMode: nfailures
 using StrictModeTest:
     @test_noboxing, @test_strict, @test_trim_compatible, @test_typestable, test_compiled

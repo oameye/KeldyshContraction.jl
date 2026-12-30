@@ -925,6 +925,22 @@ struct MultiSectorFiniteWidthCollision{C<:Number,S<:Statistics,G,Ctx<:AbstractWi
     target::FieldFamily{S}
 end
 
+function Base.isequal(
+    a::MultiSectorFiniteWidthCollision, b::MultiSectorFiniteWidthCollision
+)::Bool
+    return a.order == b.order &&
+           isequal(a.target, b.target) &&
+           isequal(a.sectors, b.sectors)
+end
+function Base.:(==)(a::MultiSectorFiniteWidthCollision, b::MultiSectorFiniteWidthCollision)
+    return isequal(a, b)
+end
+function Base.hash(m::MultiSectorFiniteWidthCollision, h::UInt)
+    return hash(
+        MultiSectorFiniteWidthCollision, hash(m.sectors, hash(m.target, hash(m.order, h)))
+    )
+end
+
 Base.length(m::MultiSectorFiniteWidthCollision) = length(m.sectors)
 Base.isempty(m::MultiSectorFiniteWidthCollision) = isempty(m.sectors)
 target_family(m::MultiSectorFiniteWidthCollision) = m.target
@@ -1028,7 +1044,7 @@ function _compile_collision_sectors(
 )
     return throw(
         ArgumentError(
-            "resolved_only=true / pinch=RegularPinch() is only supported for strict-quasiparticle kinetics, not spectral=$spectral",
+            "pinch=RegularPinch() is only supported for strict-quasiparticle kinetics, not spectral=$spectral",
         ),
     )
 end
@@ -1089,6 +1105,18 @@ struct NonlocalCollisionTerm{C<:Number,S<:Statistics}
     polynomial::OccupationPolynomial{C,S}
 end
 
+function Base.isequal(a::NonlocalCollisionTerm, b::NonlocalCollisionTerm)::Bool
+    return isequal(a.sector, b.sector) &&
+           isequal(a.kernels, b.kernels) &&
+           isequal(a.polynomial, b.polynomial)
+end
+Base.:(==)(a::NonlocalCollisionTerm, b::NonlocalCollisionTerm) = isequal(a, b)
+function Base.hash(t::NonlocalCollisionTerm, h::UInt)
+    return hash(
+        NonlocalCollisionTerm, hash(t.polynomial, hash(t.kernels, hash(t.sector, h)))
+    )
+end
+
 """
     NonlocalCollisionKernel{C,S}
 
@@ -1100,6 +1128,14 @@ struct NonlocalCollisionKernel{C<:Number,S<:Statistics}
     terms::Vector{NonlocalCollisionTerm{C,S}}
     order::Int
     target::FieldFamily{S}
+end
+
+function Base.isequal(a::NonlocalCollisionKernel, b::NonlocalCollisionKernel)::Bool
+    return a.order == b.order && isequal(a.target, b.target) && isequal(a.terms, b.terms)
+end
+Base.:(==)(a::NonlocalCollisionKernel, b::NonlocalCollisionKernel) = isequal(a, b)
+function Base.hash(C::NonlocalCollisionKernel, h::UInt)
+    return hash(NonlocalCollisionKernel, hash(C.terms, hash(C.target, hash(C.order, h))))
 end
 
 Base.isempty(C::NonlocalCollisionKernel) = isempty(C.terms)
@@ -1384,27 +1420,18 @@ function _collision_kernel_stable(
     return _compile_collision_sectors(sectors, norm_spectral, pinch)
 end
 
-@inline function _resolve_pinch_policy(
-    pinch::PinchPolicyArg, resolved_only::Bool
-)::AbstractPinchPolicy
-    return resolved_only ? RegularPinch() : as_pinch_policy(pinch)
-end
-
 function collision_kernel(
     Σ::DiagramExpr{WignerRep{0},SelfEnergyRole};
     spectral=Quasiparticle(),
     pinch::PinchPolicyArg=StrictPinch(),
-    resolved_only::Bool=false,
 )
-    p = _resolve_pinch_policy(pinch, resolved_only)
-    return _collision_kernel_stable(Σ, spectral, p)
+    return _collision_kernel_stable(Σ, spectral, as_pinch_policy(pinch))
 end
 
 function collision_kernel(
     Σ::DiagramExpr{WignerRep{O},SelfEnergyRole};
     spectral=Quasiparticle(),
     pinch::PinchPolicyArg=StrictPinch(),
-    resolved_only::Bool=false,
 ) where {O}
     return throw(
         ArgumentError(
@@ -1417,13 +1444,9 @@ function collision_kernel(
     Σ::DiagramExpr{MomentumRep,SelfEnergyRole};
     spectral=Quasiparticle(),
     pinch::PinchPolicyArg=StrictPinch(),
-    resolved_only::Bool=false,
 )
     return collision_kernel(
-        wigner_transform(Σ; gradient_order=Val(0));
-        spectral=spectral,
-        pinch=pinch,
-        resolved_only=resolved_only,
+        wigner_transform(Σ; gradient_order=Val(0)); spectral=spectral, pinch=pinch
     )
 end
 
@@ -1431,9 +1454,8 @@ function collision_kernel(
     Σ::DiagramExpr{CoordinateRep,SelfEnergyRole};
     spectral=Quasiparticle(),
     pinch::PinchPolicyArg=StrictPinch(),
-    resolved_only::Bool=false,
 )
-    return collision_kernel(fourier_transform(Σ); spectral, pinch, resolved_only)
+    return collision_kernel(fourier_transform(Σ); spectral, pinch)
 end
 
 """
@@ -1445,8 +1467,8 @@ Compile a perturbative action, [`DiagramExpr`](@ref) self-energy, or intermediat
 expression to a canonical strict-quasiparticle [`CollisionKernel`](@ref).
 
 Throws an error if genuine causal-frequency pinches or unresolved finite-Trotter states remain;
-pass `pinch=RegularPinch` (or `resolved_only=true`) to discard unresolved branches explicitly,
-`pinch=AllPinch` to retain both branches, or `spectral=Lorentzian` for finite-width evaluation.
+pass `pinch=RegularPinch` to discard unresolved branches explicitly, `pinch=AllPinch` to
+retain both branches, or `spectral=Lorentzian` for finite-width evaluation.
 
 # Examples
 
@@ -1467,7 +1489,6 @@ function collision_kernel(
     target=nothing,
     spectral=Quasiparticle(),
     pinch::PinchPolicyArg=StrictPinch(),
-    resolved_only::Bool=false,
     propagators::AbstractPropagatorRule=DefaultPropagatorRule(),
     contour=nothing,
     basis=nothing,
@@ -1484,7 +1505,7 @@ function collision_kernel(
         representation=MomentumRep,
         check_charge,
     )
-    return collision_kernel(Σ; spectral, pinch, resolved_only)
+    return collision_kernel(Σ; spectral, pinch)
 end
 
 function collision_kernel(
@@ -1785,7 +1806,6 @@ end
 function project(
     response::FiniteWidthLinearization,
     modes::Tuple{Vararg{Pair}};
-    grid=nothing,
     params=nothing,
     value_type::Type{V}=Float64,
 ) where {V<:Number}
@@ -1796,16 +1816,14 @@ function project(
     kernel::LinearizedCollisionIntegrandKernel,
     modes::Tuple{Vararg{Pair}};
     grid::Union{Nothing,MomentumGrid}=nothing,
-    quadrature::Union{Nothing,MomentumGrid}=nothing,
     value_type::Type{V}=Float64,
 ) where {V<:Number}
-    eff_grid = grid === nothing ? quadrature : grid
-    eff_grid === nothing && throw(
+    grid === nothing && throw(
         ArgumentError(
             "Galerkin pair projection of a LinearizedCollisionIntegrandKernel requires `grid=MomentumGrid(...)`",
         ),
     )
-    return _project_with_grid(kernel, modes, eff_grid, V)
+    return _project_with_grid(kernel, modes, grid, V)
 end
 
 #########################
@@ -1850,7 +1868,7 @@ end
 
 """
     collective_mode_poles(W::ResummedPropagator; denominator, guesses, tol=1e-12, maxiter=64)
-    collective_mode_poles(W::ResummedPropagator; G, loop_grid, guesses, ext=0.0, params=NamedTuple(), V_val=1.0, tol=1e-12, maxiter=64)
+    collective_mode_poles(W::ResummedPropagator; G, grid, guesses, ext=0.0, params=NamedTuple(), V_val=1.0, tol=1e-12, maxiter=64)
 
 Solve the collective-mode pole equation `det(denominator(Ω)) = 0` starting from complex
 frequency guesses `guesses`.
@@ -1871,7 +1889,6 @@ function collective_mode_poles(
     G=nothing,
     ext=0.0,
     grid=nothing,
-    loop_grid=grid,
     params=NamedTuple(),
     V_val=1.0,
     guesses,
@@ -1886,15 +1903,15 @@ function collective_mode_poles(
                 "collective_mode_poles(W::ResummedPropagator) requires either `denominator=Ω -> ...` or `G=...` (propagator evaluator for W.insertion)",
             ),
         )
-        loop_grid === nothing && throw(
+        grid === nothing && throw(
             ArgumentError(
-                "collective_mode_poles(W; G=...) requires `grid::MomentumGrid` (or `loop_grid::MomentumGrid`) to integrate W.insertion",
+                "collective_mode_poles(W; G=...) requires `grid::MomentumGrid` to integrate W.insertion",
             ),
         )
         plan = compile(W.insertion; G=G, component=Retarded())
-        pts = loop_grid.points
-        wts = loop_grid.weights
-        mf = loop_grid.measure_factor
+        pts = grid.points
+        wts = grid.weights
+        mf = grid.measure_factor
         ext_sym = isempty(plan.ext_vars) ? :q : plan.ext_vars[1]
         # `W.insertion` already carries the exact Wick diagram sign (including closed fermion loop
         # `-1` for :ph and `+1` for :pp), matching `dyson_expand` `(1 - G_0 Σ)^{-1} G_0`.

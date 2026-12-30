@@ -381,6 +381,8 @@ macro indices(args...)
                 return :(Orthogonal($(esc(arg1))))
             elseif fn === :SU
                 return :(FundamentalSpace($(esc(arg1))))
+            elseif fn === :Adjoint
+                return :(AdjointSpace($(esc(arg1))))
             elseif fn === :Lorentz
                 return :(LorentzSpace($(esc(arg1))))
             elseif fn === :Spinor
@@ -920,6 +922,14 @@ for Ward-Takahashi reductions (`ward_reduce(momentum(:q)[down(μ)] * Π, :q)`) a
 struct MomentumSymbol
     name::Symbol
 end
+"""
+    momentum(sym::Symbol) -> MomentumSymbol
+    momentum(x)
+
+Construct an indexed symbolic momentum handle `momentum(:q)[down(μ)]` for Lorentz tensor
+contractions and [`ward_reduce`](@ref), or extract the momentum attached to a kinetic atom
+or line.
+"""
 momentum(sym::Symbol) = MomentumSymbol(sym)
 function Base.getindex(m::MomentumSymbol, μ::SymIndex)::TensorAtom
     return TensorAtom(TensorSpecies.MomVec, m.name, SymIndex[μ])
@@ -1280,6 +1290,12 @@ struct MomContractRule <: AbstractTensorRule end
 struct PauliFierzRule <: AbstractTensorRule end
 struct SUNFierzRule <: AbstractTensorRule end
 struct PauliSpinRule <: AbstractTensorRule end
+"""
+    DiracTraceRule()
+
+Built-in [`AbstractTensorRule`](@ref) evaluating closed Dirac gamma-matrix spinor traces
+and Clifford-algebra contractions (`γ^μ γ_μ = d`, `Tr(γ^μ γ^ν) = d_s η^{μν}`, etc.).
+"""
 struct DiracTraceRule <: AbstractTensorRule end
 struct EpsilonRule <: AbstractTensorRule end
 struct CustomHookRule <: AbstractTensorRule end

@@ -3764,6 +3764,117 @@ end
 latex_string(h::PropagatorHandle)::String = _emit_propagator_handle_math(LatexMath(), h)
 typst_string(h::PropagatorHandle)::String = _emit_propagator_handle_math(TypstMath(), h)
 
+function latex_string(e::OnePointEOM)::String
+    t_str = iszero(e.tree) ? "0" : latex_string(e.tree)
+    q_str = isempty(e.quantum) ? "0" : latex_string(e.quantum)
+    return string(t_str, " + ", q_str, " = 0")
+end
+function typst_string(e::OnePointEOM)::String
+    t_str = iszero(e.tree) ? "0" : typst_string(e.tree)
+    q_str = isempty(e.quantum) ? "0" : typst_string(e.quantum)
+    return string(t_str, " + ", q_str, " = 0")
+end
+
+latex_string(B::BetheSalpeterResummation)::String = latex_string(B.resummed)
+typst_string(B::BetheSalpeterResummation)::String = typst_string(B.resummed)
+
+function latex_string(Gp::NambuPropagator)::String
+    return string(
+        "\\begin{pmatrix} ",
+        latex_string(Gp.normal),
+        " & ",
+        latex_string(Gp.anomalous),
+        " \\\\ ",
+        latex_string(Gp.anomalous_bar),
+        " & ",
+        latex_string(Gp.normal_transpose),
+        " \\end{pmatrix}",
+    )
+end
+function typst_string(Gp::NambuPropagator)::String
+    return string(
+        "mat(",
+        typst_string(Gp.normal),
+        ", ",
+        typst_string(Gp.anomalous),
+        "; ",
+        typst_string(Gp.anomalous_bar),
+        ", ",
+        typst_string(Gp.normal_transpose),
+        ")",
+    )
+end
+
+function latex_string(W::NambuResummedPropagator)::String
+    n = _emit_symbol(LatexMath(), W.name)
+    return string(n, " = \\bigl( G_0^{-1} - \\hat{\\Sigma} \\bigr)^{-1}")
+end
+function typst_string(W::NambuResummedPropagator)::String
+    n = _emit_symbol(TypstMath(), W.name)
+    return string(n, " = ( G_0^(-1) - hat(Sigma) )^(-1)")
+end
+
+function _emit_nonlocal_collision_math(
+    fmt::Union{LatexMath,TypstMath}, C::NonlocalCollisionKernel
+)::String
+    f = _emit_symbol(fmt, name(C.target))
+    if isempty(C.terms)
+        return if fmt isa LatexMath
+            string("\\mathcal{C}_{", f, "} = 0")
+        else
+            string("cal(C)_(", f, ") = 0")
+        end
+    end
+    parts = String[]
+    dot_op = fmt isa LatexMath ? " \\cdot " : " dot "
+    for term in C.terms
+        kstr = join(
+            [
+                string(_emit_symbol(fmt, kf.name), "(", string(kf.momentum), ")") for
+                kf in term.kernels
+            ],
+            " ",
+        )
+        pstr = sprint(show, MIME"text/plain"(), term.polynomial)
+        push!(parts, isempty(kstr) ? pstr : string(kstr, dot_op, pstr))
+    end
+    sep = fmt isa LatexMath ? " + " : " + "
+    lhs = if fmt isa LatexMath
+        string("\\mathcal{C}_{", f, "} = ")
+    else
+        string("cal(C)_(", f, ") = ")
+    end
+    return string(lhs, join(parts, sep))
+end
+latex_string(C::NonlocalCollisionKernel)::String =
+    _emit_nonlocal_collision_math(LatexMath(), C)
+typst_string(C::NonlocalCollisionKernel)::String =
+    _emit_nonlocal_collision_math(TypstMath(), C)
+
+function _emit_plain_text_in_math(fmt::Union{LatexMath,TypstMath}, x)::String
+    s = replace(sprint(show, MIME"text/plain"(), x), "\n" => "; ")
+    if fmt isa LatexMath
+        esc = replace(s, "\\" => "\\textbackslash ", "_" => "\\_", "%" => "\\%")
+        return string("\\text{", esc, "}")
+    else
+        esc = replace(s, "\"" => "\\\"")
+        return string("\"", esc, "\"")
+    end
+end
+
+for T in (
+    FiniteWidthFrequencyCollision,
+    MultiSectorFiniteWidthCollision,
+    ReducedFrequencyCollision,
+    InvariantReport,
+    InvariantCheckResult,
+)
+    @eval begin
+        latex_string(x::$T)::String = _emit_plain_text_in_math(LatexMath(), x)
+        typst_string(x::$T)::String = _emit_plain_text_in_math(TypstMath(), x)
+    end
+end
+
 function latex_string(x)::String
     return throw(
         ArgumentError("render format LaTeX is not supported for $(typeof(x)); use Plain")

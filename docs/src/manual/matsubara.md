@@ -26,11 +26,13 @@ generalized Langreth convolutions with [`langreth_convolution`](@ref).
 ```@example matsubara
 using KeldyshContraction
 using KeldyshContraction:
+    ContourGrid,
+    KeldyshContour,
     KonstantinovPerelContour,
-    thermal_propagator,
-    restrict_contour,
+    component,
     langreth_convolution,
-    component
+    restrict_contour,
+    thermal_propagator
 
 grid_kp = ContourGrid(KonstantinovPerelContour(2.0); nt=8, dt=0.2, nτ=11)
 G_kp = thermal_propagator(grid_kp, Fermion; energy=1.0)

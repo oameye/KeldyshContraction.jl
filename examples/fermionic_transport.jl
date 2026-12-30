@@ -15,6 +15,7 @@
 # extract the regular on-shell branch at second order in two-body loss.
 
 using KeldyshContraction
+using KeldyshContraction: RegularPinch, evaluate
 
 # ## Microscopic p-wave Keldysh action
 #

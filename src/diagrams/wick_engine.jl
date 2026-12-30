@@ -3185,6 +3185,17 @@ Construct the 1-loop polarization (`channel=ChannelKind.ParticleHole`) or Cooper
 (`channel=ChannelKind.ParticleParticle`) bubble from either two composite `QExpr` operators
 (e.g. currents `j_μ, j_ν`) or two `FieldFamily`s.
 """
+function _is_unbranched_qexpr(e::QExpr)::Bool
+    has_fields = false
+    for (mono, _) in e.terms
+        for fa in mono.fields
+            has_fields = true
+            is_unbranched(fa.branch) || return false
+        end
+    end
+    return has_fields
+end
+
 function bubble(
     op1,
     op2;
@@ -3192,7 +3203,7 @@ function bubble(
     propagators::AbstractPropagatorRule=DefaultPropagatorRule(),
     anomalous::Bool=false,
     contour::ContourArg=KeldyshContour(),
-    basis::ContourBasisArg=SymmetricRAK(),
+    basis::ContourBasisArg=default_basis(as_contour(contour)),
 )::DiagramExpr{MomentumRep,SelfEnergyRole}
     contour = as_contour(contour)
     basis = as_contour_basis(basis)
@@ -3327,6 +3338,93 @@ function bubble(
                 leg2_spec = FieldSpec(chi_fam, Orientation.Unbarred, lb2)
                 part = _retag_bubble_legs(
                     raw_coord, leg1_spec, leg2_spec, phase, out_fams, rename_pair
+                )
+                acc = isempty(acc) ? part : (acc + part)
+            end
+            return fourier_transform(acc)
+        end
+    end
+    if op1 isa QExpr &&
+        op2 isa QExpr &&
+        _is_unbranched_qexpr(op1) &&
+        _is_unbranched_qexpr(op2)
+        phase = Coeff(ComplexRationals(0, -1))
+        leg1_orient = is_ph ? Orientation.Unbarred : Orientation.Barred
+        if _is_pm_basis(basis)
+            q1 = at_branch(op1, Forward)
+            q2 = at_branch(op2, Forward)
+            raw_coord = _correlator_impl(
+                SelfEnergyRole,
+                QExpr(contour_meta(contour, basis)),
+                (q1, q2),
+                0,
+                true,
+                false,
+                false,
+                false,
+                false,
+                true,
+                propagators,
+                contour,
+                basis,
+                CoordinateRep,
+                true,
+            )
+            leg1_spec = FieldSpec(chi_fam, leg1_orient, Forward)
+            leg2_spec = FieldSpec(chi_fam, Orientation.Unbarred, Forward)
+            tagged = _retag_bubble_legs(
+                raw_coord, leg1_spec, leg2_spec, phase, copy(raw_coord.families)
+            )
+            return fourier_transform(tagged)
+        else
+            O1_c = keldysh_rotate(
+                (at_branch(op1, Forward) + at_branch(op1, Backward)) * INV_SQRT2;
+                contour,
+                basis,
+            )
+            O1_q = keldysh_rotate(
+                (at_branch(op1, Forward) - at_branch(op1, Backward)) * INV_SQRT2;
+                contour,
+                basis,
+            )
+            O2_c = keldysh_rotate(
+                (at_branch(op2, Forward) + at_branch(op2, Backward)) * INV_SQRT2;
+                contour,
+                basis,
+            )
+            O2_q = keldysh_rotate(
+                (at_branch(op2, Forward) - at_branch(op2, Backward)) * INV_SQRT2;
+                contour,
+                basis,
+            )
+            comp_specs = (
+                (O1_c, O2_q, ROTATED_FIRST, ROTATED_SECOND),
+                (O1_q, O2_c, ROTATED_SECOND, ROTATED_FIRST),
+                (O1_c, O2_c, ROTATED_FIRST, ROTATED_FIRST),
+            )
+            acc = zero(DiagramExpr{CoordinateRep,SelfEnergyRole})
+            for (qa, qb, lb1, lb2) in comp_specs
+                raw_coord = _correlator_impl(
+                    SelfEnergyRole,
+                    QExpr(contour_meta(contour, basis)),
+                    (qa, qb),
+                    0,
+                    true,
+                    false,
+                    false,
+                    false,
+                    false,
+                    true,
+                    propagators,
+                    contour,
+                    basis,
+                    CoordinateRep,
+                    true,
+                )
+                leg1_spec = FieldSpec(chi_fam, leg1_orient, lb1)
+                leg2_spec = FieldSpec(chi_fam, Orientation.Unbarred, lb2)
+                part = _retag_bubble_legs(
+                    raw_coord, leg1_spec, leg2_spec, phase, copy(raw_coord.families)
                 )
                 acc = isempty(acc) ? part : (acc + part)
             end

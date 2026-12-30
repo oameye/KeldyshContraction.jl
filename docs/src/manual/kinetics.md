@@ -14,7 +14,7 @@ numerical evaluators. For the underlying Kadanoff–Baym derivation, see
 
 Call [`collision_kernel`](@ref) directly on a local [`QExpr`](@ref), [`Action`](@ref), or
 [`DiagramExpr`](@ref) self-energy to compile a canonical [`CollisionKernel`](@ref) in one
-step. Pass `pinch=RegularPinch()` (or `resolved_only=true`) when a dissipative sector contains
+step. Pass `pinch=RegularPinch()` when a dissipative sector contains
 causal-frequency pinches and you want the finite regular collision branch. Extract low-density
 or classical wave-kinetic limits with [`dilute_limit`](@ref) and [`classical_limit`](@ref).
 
@@ -35,6 +35,8 @@ Cγ1 = collision_kernel(Sγ, 1)
 ```@docs
 collision_kernel
 CollisionKernel
+ReducedFrequencyCollision
+AffineCollision
 OffsetComponent
 DistributionComponent
 regular_branch
@@ -59,7 +61,7 @@ or finite-dimensional Galerkin matrices using [`project`](@ref) (including the c
 shorthand `project(lin, (:n => Returns(1.0),))`).
 
 ```@example kinetics
-using KeldyshContraction: NumberMoment
+using KeldyshContraction: NumberMoment, linearize, project
 
 lin = linearize(Cγ1, 1.0)
 num_proj = project(Cγ1, NumberMoment())
@@ -75,7 +77,12 @@ background_style
 background_value
 evaluate
 linearize
+LinearizedCollisionKernel
+BackgroundLinearizedCollisionKernel
+LinearizedCollisionIntegrandKernel
 project
+CollisionMomentProjection
+ProjectedCollisionMatrix
 NumberMoment
 EnergyMoment
 ```
@@ -89,7 +96,7 @@ numeric evaluators with [`compile`](@ref), or export standalone Julia source via
 [`emit_code`](@ref).
 
 ```@example kinetics
-using KeldyshContraction: emit_code
+using KeldyshContraction: MomentumGrid, emit_code
 
 kgrid = MomentumGrid(collect(range(-2.0, 2.0; length=9)))
 rhs! = compile(Cg2; grid=kgrid, dispersion=k -> 0.5 * k^2, params=(g=0.5,), width=0.25)
@@ -101,9 +108,15 @@ du0 = rhs!(u0)
 
 ```@docs
 collective_mode_poles
+CollectiveModePole
 MomentumGrid
 radial_momentum_grid
 NonlocalCollisionKernel
 compile
+CompiledPlan
+CompiledCollision
+CompiledContourSelfEnergy
+CompiledNonlocalCollision
+CompiledFiniteWidthCollision
 emit_code
 ```

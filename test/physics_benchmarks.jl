@@ -2,7 +2,27 @@ using Test
 using LinearAlgebra
 using KeldyshContraction
 import KeldyshContraction as KC
-using KeldyshContraction: G, F, NumberMoment, EnergyMoment, dilute_limit, classical_limit
+using KeldyshContraction:
+    G,
+    F,
+    NumberMoment,
+    EnergyMoment,
+    dilute_limit,
+    classical_limit,
+    KonstantinovPerelContour,
+    SymmetricRAK,
+    AsymmetricRAK,
+    PropagatorRule,
+    component,
+    evaluate,
+    linearize,
+    project,
+    Lorentzian,
+    WignerJet,
+    MomentumGrid,
+    ContourGrid,
+    thermal_propagator,
+    langreth_convolution
 
 @testset "Exact Physics Benchmarks on Unified Keldysh CAS" begin
     @testset "1. Real phi^4 Order-3 expand_skeleton & Majorana 2PI Functional Parity" begin
@@ -385,7 +405,7 @@ using KeldyshContraction: G, F, NumberMoment, EnergyMoment, dilute_limit, classi
         @test change_basis(Σ_w0_asym, SymmetricRAK()) == Σ_w0
         @test bethe_salpeter(S_b, 1) == bethe_salpeter(twopi_action(S_b, 1), G(b))
 
-        # collective_mode_poles(W; G=..., loop_grid=...) via CompiledPlan path
+        # collective_mode_poles(W; G=..., grid=...) via CompiledPlan path
         @qfields χ::Boson(charge=2)
         @params h::Real
         S_hs = keldysh_action(-im * h * (b^2 * bar(χ) + adjoint(b^2 * bar(χ))))
@@ -403,12 +423,7 @@ using KeldyshContraction: G, F, NumberMoment, EnergyMoment, dilute_limit, classi
             end
         end
         poles = KC.collective_mode_poles(
-            W_pp;
-            G=G_simple,
-            loop_grid=lgrid,
-            params=(h=1.0,),
-            V_val=1.0,
-            guesses=[0.6 + 1.7im],
+            W_pp; G=G_simple, grid=lgrid, params=(h=1.0,), V_val=1.0, guesses=[0.6 + 1.7im]
         )
         @test length(poles) == 1
         # Verify exact root of 1 - V_val * Π^R(Ω) == 0 against compiled Π^R(Ω) directly

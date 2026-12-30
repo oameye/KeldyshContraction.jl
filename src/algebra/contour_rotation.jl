@@ -235,12 +235,6 @@ function _transform_field_between_bases(
     end
 end
 
-"""
-    change_basis(expr::QExpr, to_basis::AbstractContourBasis; from_basis=nothing, contour=KeldyshContour())
-
-Exact invertible linear change of contour basis on a [`QExpr`](@ref), applying
-`U_from^{-1} U_to` per field across every real-time fold and updating `expr.contour`.
-"""
 function _change_basis_concrete(
     e::QExpr,
     src::AbstractContourBasis,
@@ -270,6 +264,14 @@ function _change_basis_concrete(
     return result
 end
 
+"""
+    change_basis(expr, to_basis; from_basis=nothing, contour=KeldyshContour())
+
+Exact invertible linear change of contour basis on a [`QExpr`](@ref), [`Action`](@ref),
+[`DiagramExpr`](@ref), or [`NambuSelfEnergy`](@ref), applying `U_from^{-1} U_to` per field
+(covariant on correlators/propagators, contravariant on self-energies/vertices) across every
+real-time fold and updating contour metadata.
+"""
 function change_basis(
     expr,
     to_basis::ContourBasisArg;
@@ -861,8 +863,34 @@ function _normalize_nonpoly_qexpr(e::QExpr)::QExpr
     return QExpr(out, e.contour)
 end
 
+function _bind_unbranched_family(e::QExpr, fam::FieldFamily, branch::BranchId)::QExpr
+    target_name = name(fam)
+    target_stats = field_statistics(fam)
+    changed = false
+    raw = Pair{FieldMonomial,WeightExpr}[]
+    sizehint!(raw, length(e.terms))
+    for (mono, w) in e.terms
+        new_fs = FieldAtom[]
+        sizehint!(new_fs, length(mono.fields))
+        for fa in mono.fields
+            if is_unbranched(fa.branch) &&
+                fa.name === target_name &&
+                fa.stats === target_stats
+                changed = true
+                push!(new_fs, reconstruct_atom(fa; branch=branch))
+            else
+                push!(new_fs, fa)
+            end
+        end
+        sgn, new_mono = _make_field_monomial(new_fs)
+        iszero(sgn) && continue
+        push!(raw, new_mono => (sgn == Int8(1) ? w : -w))
+    end
+    return changed ? QExpr(raw, e.contour) : e
+end
+
 """
-    msr_action(drift, noise; field, response, regularization=StochasticCalculus.Ito, time_axis=:t) -> QExpr
+    msr_action(drift, noise; field, response=field, regularization=StochasticCalculus.Ito, time_axis=:t) -> QExpr
 
 Construct the Martin-Siggia-Rose-Janssen-De Dominicis (MSRJD) stochastic path-integral
 action for a Langevin equation ``\\partial_t \\phi = F[\\phi] + \\xi`` with noise
@@ -875,8 +903,10 @@ S_{\\mathrm{MSR}}[\\phi, \\tilde\\phi]
     + S_{\\mathrm{Jac}}.
 ```
 
-- `field`: classical stochastic field (e.g. `ϕ[Classical]` or `FieldFamily` of kind `MSRField` / `RealBoson`).
-- `response`: response field (e.g. `ϕ[Quantum]` or a separate response `FieldFamily`).
+- `field`: classical stochastic field (e.g. `ϕ` or `ϕ[Classical]`); unbranched occurrences
+  of `field` inside `drift` and `noise` are automatically bound to `field[Classical]`.
+- `response`: response field (defaults to `field`, bound to `field[Quantum]`, or a separate
+  response `FieldFamily` / `FieldAtom`).
 - `regularization`: `StochasticCalculus.Ito` (default, zero Jacobian) or
   `StochasticCalculus.Stratonovich` (adds the exact Stratonovich Jacobian term
   `+(i/2) * diff(drift, field)` under the `e^{i S}` convention).
@@ -885,7 +915,7 @@ function msr_action(
     drift,
     noise;
     field,
-    response,
+    response=field,
     regularization::StochasticCalculus.T=StochasticCalculus.Ito,
     time_axis::Symbol=:t,
 )::QExpr
@@ -893,6 +923,10 @@ function msr_action(
     resp_expr = response isa FieldFamily ? qexpr(response[Quantum]) : qexpr(response)
     drift_expr = qexpr(drift)
     noise_expr = qexpr(noise)
+    if field isa FieldFamily
+        drift_expr = _bind_unbranched_family(drift_expr, field, ROTATED_SECOND)
+        noise_expr = _bind_unbranched_family(noise_expr, field, ROTATED_SECOND)
+    end
     S =
         resp_expr * (partial(phi_expr, time_axis) - drift_expr) +
         ComplexRationals(0, 1 // 2) * resp_expr * noise_expr * resp_expr
@@ -911,5 +945,6 @@ function msr_action(
         jac = diff(drift_expr, phi_target)
         S = S + ComplexRationals(0, 1 // 2) * jac
     end
-    return QExpr(S.terms, contour_meta(KeldyshContour(), SymmetricRAK()))
+    cm = contour_meta(KeldyshContour(), AsymmetricRAK(); is_fermion=false, is_real=true)
+    return QExpr(S.terms, cm)
 end

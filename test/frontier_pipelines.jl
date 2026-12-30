@@ -2,6 +2,17 @@ using Test
 using LinearAlgebra
 using KeldyshContraction
 import KeldyshContraction as KC
+using KeldyshContraction:
+    msr_action,
+    shift,
+    nambu_self_energy,
+    PropagatorRule,
+    RegularPinch,
+    evaluate,
+    project,
+    Lorentzian,
+    WignerJet,
+    MomentumGrid
 
 @testset "PR 3: Frontier Many-Body, Non-Markovian & Kinetic Pipelines" begin
     @testset "1. Periodic Brillouin-Zone & 2D/3D Radial MomentumGrid" begin

@@ -3,6 +3,7 @@
 using Test
 using KeldyshContraction
 import KeldyshContraction as KC
+using KeldyshContraction: ContourGrid, KeldyshContour, WignerJet
 
 function measure_alloc(f::F) where {F}
     f()

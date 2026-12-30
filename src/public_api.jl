@@ -523,8 +523,3 @@ Enum module classifying covariant/contravariant variance on a [`SymIndex`](@ref)
 
 Attempt to apply tensor contraction `rule` to monomial `(atoms, coeff)`, pushing reduced terms onto `worklist`.
 """ apply_tensor_rule!
-@doc """
-    δ(expr, target; mode=VariationMode.Total)
-
-Functional differentiation operator on [`DiagramExpr`](@ref), [`QExpr`](@ref), and [`Action`](@ref).
-""" δ
