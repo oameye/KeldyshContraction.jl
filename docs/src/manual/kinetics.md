@@ -14,7 +14,7 @@ numerical evaluators. For the underlying Kadanoff–Baym derivation, see
 
 Call [`collision_kernel`](@ref) directly on a local [`QExpr`](@ref), [`Action`](@ref), or
 [`DiagramExpr`](@ref) self-energy to compile a canonical [`CollisionKernel`](@ref) in one
-step. Pass `pinch=:regular` (or `resolved_only=true`) when a dissipative sector contains
+step. Pass `pinch=RegularPinch()` (or `resolved_only=true`) when a dissipative sector contains
 causal-frequency pinches and you want the finite regular collision branch. Extract low-density
 or classical wave-kinetic limits with [`dilute_limit`](@ref) and [`classical_limit`](@ref).
 
@@ -39,6 +39,10 @@ OffsetComponent
 DistributionComponent
 regular_branch
 pinch_branch
+AbstractPinchPolicy
+StrictPinch
+RegularPinch
+AllPinch
 dilute_limit
 classical_limit
 ```
@@ -102,5 +106,7 @@ MomentumGrid
 radial_momentum_grid
 NonlocalCollisionKernel
 compile
+AbstractCompileBackend
+PlanBackend
 emit_code
 ```

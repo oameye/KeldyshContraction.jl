@@ -79,10 +79,10 @@ Cgp2
 #
 # Expanding the dissipative vertex `Sγ` to second order introduces diagrams with repeated
 # equal-time Lindblad insertions whose frequency integrals contain causal pinch
-# singularities. Passing `pinch=:regular` extracts the finite regular on-shell branch
+# singularities. Passing `pinch=RegularPinch()` extracts the finite regular on-shell branch
 # explicitly:
 
-C_loss2_reg = collision_kernel(Sγ, 2; pinch=:regular)
+C_loss2_reg = collision_kernel(Sγ, 2; pinch=RegularPinch())
 C_loss2_reg
 
 # Just as in the bosonic lossy fluid, this regular ``\gamma_p^2`` branch carries the

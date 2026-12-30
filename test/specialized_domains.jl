@@ -251,14 +251,14 @@ const KC = KeldyshContraction
             a = randn(ComplexF64, N_k)
             b = randn(ComplexF64, N_k)
             # Self-energy convolution: (1/N_k) Σ_q a[q] b[k - q mod N_k]
-            c_se = k_convolution(a, b; mode=:self_energy)
+            c_se = k_convolution(a, b; mode=SelfEnergyMode())
             ref_se = [
                 sum(a[q] * b[mod(k - q, N_k) + 1] for q in 1:N_k) / N_k for k in 1:N_k
             ]
             @test isapprox(c_se, ref_se; atol=1e-12)
 
             # Bubble cross-correlation: (1/N_k) Σ_k a[k + q mod N_k] b[k]
-            c_bub = k_convolution(a, b; mode=:bubble)
+            c_bub = k_convolution(a, b; mode=BubbleMode())
             ref_bub = [
                 sum(a[mod((k - 1) + (q - 1), N_k) + 1] * b[k] for k in 1:N_k) / N_k for
                 q in 1:N_k
@@ -266,7 +266,7 @@ const KC = KeldyshContraction
             @test isapprox(c_bub, ref_bub; atol=1e-12)
         end
 
-        # 3d. Lattice ContourBlock `*`, 3D KP ContourBlock, and `k_convolution` (:self_energy & :bubble)
+        # 3d. Lattice ContourBlock `*`, 3D KP ContourBlock, and `k_convolution` (SelfEnergyMode & BubbleMode)
         @test isapprox(
             (G3 * S3)[Retarded], langreth_convolution(G3, S3; dt=1)[Retarded]; atol=1e-12
         )
@@ -282,12 +282,12 @@ const KC = KeldyshContraction
         @test size(G3_kp[RightMixing]) == (nk, nt, 5)
         @test size(langreth_convolution(G3_kp, G3_kp; dt=0.1)[Matsubara]) == (nk, 5, 5)
 
-        K_blk = k_convolution(G3, S3; mode=:self_energy)
+        K_blk = k_convolution(G3, S3; mode=SelfEnergyMode())
         @test K_blk isa KC.ContourBlock
         @test size(K_blk[Lesser]) == (nk, nt, nt)
         @test isapprox(
             K_blk[Lesser][:, 1, 2],
-            k_convolution(L3[:, 1, 2], B_L3[:, 1, 2]; mode=:self_energy);
+            k_convolution(L3[:, 1, 2], B_L3[:, 1, 2]; mode=SelfEnergyMode());
             atol=1e-12,
         )
 
@@ -315,18 +315,18 @@ const KC = KeldyshContraction
             lesser=L3_c,
             greater=G3_gt,
         )
-        Π_blk = k_convolution(G3_f, G3_f; mode=:bubble)
+        Π_blk = k_convolution(G3_f, G3_f; mode=BubbleMode())
         @test KC.statistics(Π_blk) === Boson
         @test isapprox(
             Π_blk[Lesser][:, 1, 3],
-            k_convolution(L3_c[:, 1, 3], G3_gt[:, 3, 1]; mode=:bubble);
+            k_convolution(L3_c[:, 1, 3], G3_gt[:, 3, 1]; mode=BubbleMode());
             atol=1e-12,
         )
         @test isapprox(
             Π_blk[Retarded] - Π_blk[Advanced], Π_blk[Greater] - Π_blk[Lesser]; atol=1e-12
         )
         # Mixed Fermion-Boson GW self-energy k_convolution returns Fermion statistics
-        Σ_gw = k_convolution(G3_f, G3; mode=:self_energy)
+        Σ_gw = k_convolution(G3_f, G3; mode=SelfEnergyMode())
         @test KC.statistics(Σ_gw) === Fermion
     end
 

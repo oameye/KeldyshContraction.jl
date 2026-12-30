@@ -63,17 +63,17 @@ end
 
         Σ_g_sym = self_energy(S_g_sym, 2)
         Σ_g_asym = self_energy(S_g_asym, 2)
-        C_g_sym = collision_kernel(Σ_g_sym; pinch=:regular)
-        C_g_asym = collision_kernel(Σ_g_asym; pinch=:regular)
+        C_g_sym = collision_kernel(Σ_g_sym; pinch=RegularPinch())
+        C_g_asym = collision_kernel(Σ_g_asym; pinch=RegularPinch())
         @test !isempty(C_g_sym)
         @test C_g_sym == C_g_asym
 
-        # Pinch contract: :all preserves both branches, regular_branch matches :regular
-        R_all = collision_kernel(Σ_g_sym; pinch=:all)
+        # Pinch contract: AllPinch() preserves both branches, regular_branch matches RegularPinch()
+        R_all = collision_kernel(Σ_g_sym; pinch=AllPinch())
         @test regular_branch(R_all) == C_g_sym
         pb = pinch_branch(R_all)
         @test hasproperty(pb, :blocked) && hasproperty(pb, :unresolved)
-        @test_throws ArgumentError collision_kernel(Σ_g_sym; pinch=:bogus)
+        @test_throws TypeError collision_kernel(Σ_g_sym; pinch=:bogus)
     end
 
     @testset "Algebraic CollisionKernel, multi-coupling sectors, per-channel dilute & classical limits" begin
@@ -86,7 +86,7 @@ end
 
         C1 = collision_kernel(self_energy(S_1body, 1))
         C2 = collision_kernel(self_energy(S_2body, 1))
-        Cg = collision_kernel(self_energy(S_g, 2); pinch=:regular)
+        Cg = collision_kernel(self_energy(S_g, 2); pinch=RegularPinch())
 
         # Algebraic +, -, scalar *, sector/getindex/coeff
         C_tot = C1 + C2
@@ -134,12 +134,16 @@ end
         #    {G0_inv, F}_Minkowski = ∂_T F + p ∂_R F - V'(R) ∂_p F
         Vp = 0.7
         p_val = 1.4
-        G0_inv_mink = WignerJet(0.5, (0.0, -Vp), (1.0, -p_val); signature=:minkowski)
-        F_mink = WignerJet(2.0, (0.3, -0.4), (0.1, 0.8); signature=:minkowski)
+        G0_inv_mink = WignerJet(
+            0.5, (0.0, -Vp), (1.0, -p_val); signature=MinkowskiSignature()
+        )
+        F_mink = WignerJet(2.0, (0.3, -0.4), (0.1, 0.8); signature=MinkowskiSignature())
         pb_mink = poisson_bracket(G0_inv_mink, F_mink)
         @test isapprox(pb_mink, 0.3 + p_val * (-0.4) - Vp * 0.8; atol=1e-13)
-        G0_inv_vec = WignerJet(0.5, [0.0, -Vp], [1.0, -p_val]; signature=:minkowski)
-        F_vec = WignerJet(2.0, [0.3, -0.4], [0.1, 0.8]; signature=:minkowski)
+        G0_inv_vec = WignerJet(
+            0.5, [0.0, -Vp], [1.0, -p_val]; signature=MinkowskiSignature()
+        )
+        F_vec = WignerJet(2.0, [0.3, -0.4], [0.1, 0.8]; signature=MinkowskiSignature())
         @test isapprox(poisson_bracket(G0_inv_vec, F_vec), pb_mink; atol=1e-13)
         @test isapprox(
             moyal_star(G0_inv_vec, F_vec; order=Val(1)),
@@ -225,7 +229,7 @@ end
         @qfields ψ::Fermion
         @kernels V
         Π = bubble(ψ, ψ)
-        W = dyson_resum(V, Π; name=:W, channel=:ph)
+        W = dyson_resum(V, Π; name=:W, channel=ParticleHole())
         # Analytic pole: 1 - 0.5 / (Ω - (1.0 - 0.2im)) = 0 => Ω = 1.5 - 0.2im
         poles = collective_mode_poles(
             W; denominator=Ω -> 1 - 0.5 / (Ω - (1.0 - 0.2im)), guesses=[1.4 - 0.1im]

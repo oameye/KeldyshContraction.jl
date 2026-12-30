@@ -108,8 +108,9 @@ using KeldyshContraction: G
         # ResummedPropagator and CompiledPlan clean show
         @qfields ψ::Fermion
         Π = bubble(ψ, ψ)
-        W = dyson_resum(V, Π; name=:W, channel=:ph)
+        W = dyson_resum(V, Π; name=:W, channel=ParticleHole())
         @test occursin("ResummedPropagator(W)", repr(W))
+        @test occursin("channel=ParticleHole", repr(W))
     end
 
     @testset "P0/P1 Display & Render Regressions" begin
@@ -126,8 +127,8 @@ using KeldyshContraction: G
         @qfields ψ_r::Fermion
         @kernels V_eff
         Π_r = bubble(ψ_r, ψ_r)
-        W_eff = dyson_resum(V_eff, Π_r; name=:W_eff, channel=:ph)
-        W_greek = dyson_resum(V_eff, Π_r; name=:Γ_ph, channel=:ph)
+        W_eff = dyson_resum(V_eff, Π_r; name=:W_eff, channel=ParticleHole())
+        W_greek = dyson_resum(V_eff, Π_r; name=:Γ_ph, channel=ParticleHole())
         w_eff_tex = String(render(W_eff, LaTeX))
         w_greek_tex = String(render(W_greek, LaTeX))
         @test occursin("W_{\\text{eff}}", w_eff_tex)

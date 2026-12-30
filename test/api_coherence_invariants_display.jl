@@ -98,29 +98,31 @@ using KeldyshContraction
 
         # momenta & Expr DSL shift_momentum
         @qfields c::Fermion
-        Π = bubble(c, c; channel=:ph)
+        Π = bubble(c, c; channel=ParticleHole())
         @test momenta(Π) == [:q, :l1]
         Π_sh = shift_momentum(Π, :l1 => :(l1 - q))
         @test length(Π_sh) == length(Π)
 
         # ResummedPropagator bare FieldFamily & [Retarded] indexing
-        W = dyson_resum(c, Π; name=:W_test, channel=:ph)
+        W = dyson_resum(c, Π; name=:W_test, channel=ParticleHole())
         @test !isempty(W[Retarded])
         @test !isempty(W[Keldysh])
 
-        # Uniform Int gradient_order, Symbol representation, Symbol moment, Vector ops, grid= compile
+        # Uniform Int gradient_order, typed representation, typed moment, Vector ops, grid= compile
         @test wigner_transform(Σ_phi4; gradient_order=1) ==
             wigner_transform(Σ_phi4; gradient_order=Val(1))
-        Σ_wig = self_energy(keldysh_action(-(λ / 24) * ϕ^4), 1; representation=:wigner)
-        @test Σ_wig isa KeldyshContraction.DiagramExpr{KeldyshContraction.WignerRep{0}}
+        Σ_wig = self_energy(keldysh_action(-(λ / 24) * ϕ^4), 1; representation=WignerRep)
+        @test Σ_wig isa KeldyshContraction.DiagramExpr{WignerRep{0}}
         V4 = effective_vertex(
             keldysh_action(-(λ / 24) * ϕ^4),
             [ϕ[Classical], ϕ[Classical], ϕ[Classical], ϕ[Quantum]],
             1,
         )
         @test !isempty(V4)
-        @test project(C_loss, :number) == project(C_loss, KeldyshContraction.NumberMoment())
-        @test project(C_loss, :energy) == project(C_loss, KeldyshContraction.EnergyMoment())
+        @test project(C_loss, KeldyshContraction.NumberMoment) ==
+            project(C_loss, KeldyshContraction.NumberMoment())
+        @test project(C_loss, KeldyshContraction.EnergyMoment) ==
+            project(C_loss, KeldyshContraction.EnergyMoment())
 
         cg = ContourGrid(KeldyshContour(); nt=4, dt=0.1)
         cse_kw = compile(self_energy(keldysh_action(-(λ / 24) * ϕ^4), 1); grid=cg)
@@ -150,23 +152,23 @@ using KeldyshContraction
         C_el = collision_kernel(S_el, 2)
         rep_el = check_invariants(C_el)
         @test rep_el.passed
-        @test rep_el[:conservation].passed
-        @test rep_el[:detailed_balance].passed
+        @test rep_el[KeldyshContraction.InvariantKind.Conservation].passed
+        @test rep_el[KeldyshContraction.InvariantKind.DetailedBalance].passed
         @test check_fdt(C_el).passed
 
         # Cubic Beliaev-Landau (energy conserved, number NOT conserved, μ=0 detailed balance passes!)
         S_bl = keldysh_action(-g3 * (bar(ψ)^2 * ψ + bar(ψ) * ψ^2))
         C_bl = collision_kernel(S_bl, 2; check_charge=false)
-        @test check_conservation(C_bl; moments=(:energy,)).passed
-        @test !check_conservation(C_bl; moments=(:number,)).passed
+        @test check_conservation(C_bl; moments=(KeldyshContraction.EnergyMoment(),)).passed
+        @test !check_conservation(C_bl; moments=(KeldyshContraction.NumberMoment(),)).passed
         @test check_detailed_balance(C_bl).passed
 
         # Dissipative 2-body loss fails both conservation and detailed balance
         C_loss = collision_kernel(lindblad_action(ψ^2 => γ), 1)
         rep_loss = check_invariants(C_loss)
         @test !rep_loss.passed
-        @test !rep_loss[:conservation].passed
-        @test !rep_loss[:detailed_balance].passed
+        @test !rep_loss[KeldyshContraction.InvariantKind.Conservation].passed
+        @test !rep_loss[KeldyshContraction.InvariantKind.DetailedBalance].passed
 
         # Numeric ContourBlock causality, KMS, and FDT (Boson & Fermion, Keldysh & KP)
         cg_kp = ContourGrid(KonstantinovPerelContour(1.5); nt=8, dt=0.1, nτ=10)
@@ -175,13 +177,13 @@ using KeldyshContraction
         rep_b = check_invariants(G_kp_b; energy=1.3)
         rep_f = check_invariants(G_kp_f; energy=0.7)
         @test rep_b.passed &&
-            rep_b[:causality].passed &&
-            rep_b[:kms].passed &&
-            rep_b[:fdt].passed
+            rep_b[KeldyshContraction.InvariantKind.Causality].passed &&
+            rep_b[KeldyshContraction.InvariantKind.KMS].passed &&
+            rep_b[KeldyshContraction.InvariantKind.FDT].passed
         @test rep_f.passed &&
-            rep_f[:causality].passed &&
-            rep_f[:kms].passed &&
-            rep_f[:fdt].passed
+            rep_f[KeldyshContraction.InvariantKind.Causality].passed &&
+            rep_f[KeldyshContraction.InvariantKind.KMS].passed &&
+            rep_f[KeldyshContraction.InvariantKind.FDT].passed
 
         cg_k = ContourGrid(KeldyshContour(); nt=10, dt=0.1)
         G_k = thermal_propagator(cg_k, Boson; energy=1.1, β=2.0)

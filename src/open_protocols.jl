@@ -7,33 +7,8 @@
 ############################################################
 # 1. Open BackgroundStyle Trait
 ############################################################
-
-"""
-    BackgroundStyle
-
-Open trait governing how a background occupation distribution is queried during kinetic
-evaluation and linearization. Subtypes are [`PointwiseBackground`](@ref) and
-[`MomentumBackground`](@ref).
-
-Custom distribution types opt in by implementing two methods:
-- `background_style(::Type{MyDist}) = MomentumBackground()` (or `PointwiseBackground()`)
-- `background_value(bg::MyDist, family, p)` (or `background_value(bg::MyDist, atom)`)
-"""
-abstract type BackgroundStyle end
-
-"""
-    PointwiseBackground()
-
-Trait tag for backgrounds evaluated directly on an `OccupationAtom` via `background_value(bg, atom)`.
-"""
-struct PointwiseBackground <: BackgroundStyle end
-
-"""
-    MomentumBackground()
-
-Trait tag for momentum-dependent backgrounds queried via `background_value(bg, family, p)`.
-"""
-struct MomentumBackground <: BackgroundStyle end
+# `BackgroundStyle`, `PointwiseBackground`, and `MomentumBackground` are defined in
+# `src/algebra/components.jl` so early kinetic IR modules can parameterize on them.
 
 """
     background_style(x)
@@ -151,8 +126,8 @@ function _momentum_bg_adapter(bg::MomentumOccupationBackground)
 end
 function _momentum_bg_adapter(bg)
     V = _background_eltype(typeof(bg))
-    return OccupationBackground(
-        (family, p) -> convert(V, background_value(bg, family, p)), V, Val(:momentum)
+    return MomentumOccupationBackground(
+        (family, p) -> convert(V, background_value(bg, family, p)), V
     )
 end
 

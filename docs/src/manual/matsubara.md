@@ -63,4 +63,7 @@ thermal_propagator
 restrict_contour
 langreth_convolution
 k_convolution
+AbstractConvolutionMode
+SelfEnergyMode
+BubbleMode
 ```

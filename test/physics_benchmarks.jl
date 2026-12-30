@@ -322,7 +322,7 @@ using KeldyshContraction: G, F, NumberMoment, EnergyMoment, dilute_limit, classi
             [0.0 1.0; 1.0 0.0],
             zeros(2, 2),
             zeros(2, 2);
-            signature=:minkowski,
+            signature=MinkowskiSignature(),
         )
         B2_m = WignerJet(
             0.0,
@@ -331,7 +331,7 @@ using KeldyshContraction: G, F, NumberMoment, EnergyMoment, dilute_limit, classi
             zeros(2, 2),
             zeros(2, 2),
             [0.0 1.0; 1.0 0.0];
-            signature=:minkowski,
+            signature=MinkowskiSignature(),
         )
         @test isapprox(moyal_star(B1_m, B2_m; order=Val(2)), +0.25; atol=1e-12)
     end
@@ -390,7 +390,7 @@ using KeldyshContraction: G, F, NumberMoment, EnergyMoment, dilute_limit, classi
         @params h::Real
         S_hs = keldysh_action(-im * h * (b^2 * bar(χ) + adjoint(b^2 * bar(χ))))
         Ω_χ = self_energy(twopi_action(S_hs, 2), G(χ))
-        W_pp = dyson_resum(G(χ), Ω_χ; channel=:pp)
+        W_pp = dyson_resum(G(χ), Ω_χ; channel=ParticleParticle())
         lgrid = MomentumGrid([0.0]; weights=[1.0], measure_factor=1.0)
         G_simple =
             (comp, fam, p) -> begin

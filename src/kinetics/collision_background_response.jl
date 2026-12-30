@@ -1,37 +1,40 @@
 """
     OccupationBackground(f, V)
     OccupationBackground(value::V)
-    OccupationBackground(f, V, Val(:momentum))
+    OccupationBackground(f, V, MomentumBackground())
 
 Typed occupation background parameterized by value type `V`, evaluator `F`, and evaluation
-mode `Mode` (`:pointwise` or `:momentum`).
+mode `Mode <: BackgroundStyle` ([`PointwiseBackground`](@ref) or [`MomentumBackground`](@ref)).
 
 - Pointwise (`OccupationBackground(f, V)` or `OccupationBackground(value)`): `f(atom)` maps
   each `OccupationAtom` to a scalar of type `V`. Exact for momentum-independent backgrounds
   or pointwise evaluation at one phase-space point.
-- Momentum-dependent (`OccupationBackground(f, V, Val(:momentum))`): `f(family, p)` maps a
-  `FieldFamily` and evaluated numeric momentum `p` to a scalar of type `V`. Evaluating a
-  kernel returns callable integrands over `basis_momenta`.
+- Momentum-dependent (`OccupationBackground(f, V, MomentumBackground())` or
+  `MomentumOccupationBackground(f, V)`): `f(family, p)` maps a `FieldFamily` and evaluated
+  numeric momentum `p` to a scalar of type `V`. Evaluating a kernel returns callable
+  integrands over `basis_momenta`.
 """
-struct OccupationBackground{V<:Number,F,Mode}
+struct OccupationBackground{V<:Number,F,Mode<:BackgroundStyle}
     evaluator::F
 end
 
-const PointwiseOccupationBackground{V,F} = OccupationBackground{V,F,:pointwise}
-"""Momentum-dependent alias `OccupationBackground{V,F,:momentum}`."""
-const MomentumOccupationBackground{V,F} = OccupationBackground{V,F,:momentum}
+const PointwiseOccupationBackground{V,F} = OccupationBackground{V,F,PointwiseBackground}
+"""Momentum-dependent alias `OccupationBackground{V,F,MomentumBackground}`."""
+const MomentumOccupationBackground{V,F} = OccupationBackground{V,F,MomentumBackground}
 
 function OccupationBackground(evaluator::F, ::Type{V}) where {V<:Number,F}
-    return OccupationBackground{V,F,:pointwise}(evaluator)
+    return OccupationBackground{V,F,PointwiseBackground}(evaluator)
 end
-function OccupationBackground(evaluator::F, ::Type{V}, ::Val{:momentum}) where {V<:Number,F}
-    return OccupationBackground{V,F,:momentum}(evaluator)
+function OccupationBackground(
+    evaluator::F, ::Type{V}, ::MomentumBackground
+) where {V<:Number,F}
+    return OccupationBackground{V,F,MomentumBackground}(evaluator)
 end
 function OccupationBackground(value::V) where {V<:Number}
     return OccupationBackground(Returns(value), V)
 end
 function MomentumOccupationBackground(evaluator::F, ::Type{V}) where {V<:Number,F}
-    return OccupationBackground{V,F,:momentum}(evaluator)
+    return OccupationBackground{V,F,MomentumBackground}(evaluator)
 end
 
 function Base.isequal(

@@ -17,8 +17,8 @@ using StrictModeTest:
     @test_strict KC.moyal_star(j1a, j1b; order=Val(1))
     @test_trim_compatible KC.moyal_star(j1a, j1b; order=Val(1))
 
-    j1m_a = WignerJet(2.0 + 0.1im, (0.3, -0.2), (0.4, 0.1); signature=:minkowski)
-    j1m_b = WignerJet(1.5 - 0.2im, (-0.1, 0.5), (0.2, -0.3); signature=:minkowski)
+    j1m_a = WignerJet(2.0 + 0.1im, (0.3, -0.2), (0.4, 0.1); signature=MinkowskiSignature())
+    j1m_b = WignerJet(1.5 - 0.2im, (-0.1, 0.5), (0.2, -0.3); signature=MinkowskiSignature())
     @test_strict KC.moyal_star(j1m_a, j1m_b; order=Val(1))
 
     j2a = WignerJet(2.0 + 0.1im, 0.5, 0.3, 0.4, 0.2, 0.6)

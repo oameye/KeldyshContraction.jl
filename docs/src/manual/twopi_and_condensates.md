@@ -42,6 +42,9 @@ AnomalousBarBlock
 NormalTransposeBlock
 δ
 vary
+AbstractVariationMode
+PartialVariation
+TotalVariation
 Propagator
 G
 Anomalous

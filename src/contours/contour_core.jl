@@ -1141,11 +1141,8 @@ function _dft_1d(x::AbstractVector{<:Number}, inverse::Bool)
     return out
 end
 
-function _periodic_k_convolve_1d(
-    a::AbstractVector{T1},
-    b::AbstractVector{T2};
-    mode::Symbol=:self_energy,
-    normalize::Bool=true,
+function _periodic_k_convolve_1d_mode(
+    a::AbstractVector{T1}, b::AbstractVector{T2}, ::SelfEnergyMode, normalize::Bool
 ) where {T1<:Number,T2<:Number}
     nk = length(a)
     length(b) == nk || throw(
@@ -1155,23 +1152,7 @@ function _periodic_k_convolve_1d(
     )
     nk == 0 && return Complex{float(real(promote_type(T1, T2)))}[]
     fa = _dft_1d(a, false)
-    fb = if mode === :self_energy
-        _dft_1d(b, false)
-    elseif mode === :bubble
-        # Cross-correlation (1/nk) Σ_k a[k + q] b[k]: reverse periodic index b[-k mod nk]
-        b_rev = Vector{T2}(undef, nk)
-        @inbounds b_rev[1] = b[1]
-        @inbounds for i in 2:nk
-            b_rev[i] = b[nk - i + 2]
-        end
-        _dft_1d(b_rev, false)
-    else
-        throw(
-            ArgumentError(
-                "unknown k_convolution mode :$mode; expected :self_energy or :bubble"
-            ),
-        )
-    end
+    fb = _dft_1d(b, false)
     prod_f = fa .* fb
     res = _dft_1d(prod_f, true)
     if normalize
@@ -1183,14 +1164,53 @@ function _periodic_k_convolve_1d(
     return res
 end
 
+function _periodic_k_convolve_1d_mode(
+    a::AbstractVector{T1}, b::AbstractVector{T2}, ::BubbleMode, normalize::Bool
+) where {T1<:Number,T2<:Number}
+    nk = length(a)
+    length(b) == nk || throw(
+        DimensionMismatch(
+            "k_convolution requires equal lattice sizes: $nk != $(length(b))"
+        ),
+    )
+    nk == 0 && return Complex{float(real(promote_type(T1, T2)))}[]
+    fa = _dft_1d(a, false)
+    # Cross-correlation (1/nk) Σ_k a[k + q] b[k]: reverse periodic index b[-k mod nk]
+    b_rev = Vector{T2}(undef, nk)
+    @inbounds b_rev[1] = b[1]
+    @inbounds for i in 2:nk
+        b_rev[i] = b[nk - i + 2]
+    end
+    fb = _dft_1d(b_rev, false)
+    prod_f = fa .* fb
+    res = _dft_1d(prod_f, true)
+    if normalize
+        inv_nk = inv(float(real(eltype(res)))(nk))
+        @inbounds for i in 1:nk
+            res[i] *= inv_nk
+        end
+    end
+    return res
+end
+
+function _periodic_k_convolve_1d(
+    a::AbstractVector{T1},
+    b::AbstractVector{T2};
+    mode::ConvolutionModeArg=SelfEnergyMode(),
+    normalize::Bool=true,
+) where {T1<:Number,T2<:Number}
+    return _periodic_k_convolve_1d_mode(a, b, as_convolution_mode(mode), normalize)
+end
+
 """
-    k_convolution(A, B; mode=:self_energy, normalize=true)
+    k_convolution(A, B; mode=SelfEnergyMode(), normalize=true)
 
 Compute the exact periodic Brillouin-zone momentum convolution via radix-2 FFT (with exact
 DFT fallback for non-power-of-two lattice sizes):
 
-- `mode = :self_energy`: `C[k] = (1/N_k) ∑_q A[q] B[k - q]` (periodic index arithmetic)
-- `mode = :bubble`: `C[q] = (1/N_k) ∑_k A[k + q] B[k]`
+- `mode = SelfEnergyMode()` (or `SelfEnergyMode`): `C[k] = (1/N_k) ∑_q A[q] B[k - q]`
+  (periodic index arithmetic)
+- `mode = BubbleMode()` (or `BubbleMode`): `C[q] = (1/N_k) ∑_k A[k + q] B[k]`
 
 Works on 1D momentum vectors `(N_k,)`, 3D lattice two-time arrays `(N_k, N_t, N_t)`, and
 lattice [`ContourBlock`](@ref)s (convolving all contour components in parallel).
@@ -1198,16 +1218,16 @@ lattice [`ContourBlock`](@ref)s (convolving all contour components in parallel).
 function k_convolution(
     a::AbstractVector{<:Number},
     b::AbstractVector{<:Number};
-    mode::Symbol=:self_energy,
+    mode::ConvolutionModeArg=SelfEnergyMode(),
     normalize::Bool=true,
 )
-    return _periodic_k_convolve_1d(a, b; mode=mode, normalize=normalize)
+    return _periodic_k_convolve_1d_mode(a, b, as_convolution_mode(mode), normalize)
 end
 
 function k_convolution(
     A::AbstractArray{T1,3},
     B::AbstractArray{T2,3};
-    mode::Symbol=:self_energy,
+    mode::ConvolutionModeArg=SelfEnergyMode(),
     normalize::Bool=true,
 ) where {T1<:Number,T2<:Number}
     size(A) == size(B) || throw(
@@ -1215,13 +1235,12 @@ function k_convolution(
             "3D k_convolution array sizes must match: $(size(A)) != $(size(B))"
         ),
     )
+    m = as_convolution_mode(mode)
     nk, nt1, nt2 = size(A)
     CT = Complex{float(real(promote_type(T1, T2)))}
     out = Array{CT,3}(undef, nk, nt1, nt2)
     @inbounds for j in 1:nt2, i in 1:nt1
-        col = _periodic_k_convolve_1d(
-            view(A, :, i, j), view(B, :, i, j); mode=mode, normalize=normalize
-        )
+        col = _periodic_k_convolve_1d_mode(view(A, :, i, j), view(B, :, i, j), m, normalize)
         for k in 1:nk
             out[k, i, j] = col[k]
         end
@@ -1232,55 +1251,64 @@ end
 @inline _transpose_time(x::AbstractVector) = x
 @inline _transpose_time(x::AbstractArray{<:Any,3}) = permutedims(x, (1, 3, 2))
 
+function _k_convolve_block(
+    A::ContourBlock{KeldyshContour,S1,KeldyshStorage{T1}},
+    B::ContourBlock{KeldyshContour,S2,KeldyshStorage{T2}},
+    ::SelfEnergyMode,
+    normalize::Bool,
+) where {S1<:Statistics,S2<:Statistics,T1<:AbstractArray,T2<:AbstractArray}
+    sa, sb = A.storage, B.storage
+    # Sunset / GW self-energy: C(k; t1, t2) = (1/N_k) Σ_q A(q; t1, t2) B(k - q; t1, t2)
+    c_l = k_convolution(sa.lesser, sb.lesser; mode=SelfEnergyMode(), normalize=normalize)
+    c_g = k_convolution(sa.greater, sb.greater; mode=SelfEnergyMode(), normalize=normalize)
+    c_r =
+        k_convolution(sa.retarded, sb.greater; mode=SelfEnergyMode(), normalize=normalize) +
+        k_convolution(sa.lesser, sb.retarded; mode=SelfEnergyMode(), normalize=normalize)
+    c_a =
+        k_convolution(sa.advanced, sb.lesser; mode=SelfEnergyMode(), normalize=normalize) +
+        k_convolution(sa.greater, sb.advanced; mode=SelfEnergyMode(), normalize=normalize)
+    return ContourBlock(
+        KeldyshContour(), S1; retarded=c_r, advanced=c_a, lesser=c_l, greater=c_g
+    )
+end
+
+function _k_convolve_block(
+    A::ContourBlock{KeldyshContour,S1,KeldyshStorage{T1}},
+    B::ContourBlock{KeldyshContour,S2,KeldyshStorage{T2}},
+    ::BubbleMode,
+    normalize::Bool,
+) where {S1<:Statistics,S2<:Statistics,T1<:AbstractArray,T2<:AbstractArray}
+    sa, sb = A.storage, B.storage
+    # Particle-hole polarization bubble:
+    # Π(q; t1, t2) = (1/N_k) Σ_k A(k + q; t1, t2) B(k; t2, t1)
+    # Exact Langreth bubble rules (transposing time arguments on B):
+    #   Π^< = A^< * (B^>)^T,  Π^> = A^> * (B^<)^T,
+    #   Π^R = A^R * (B^<)^T + A^< * (B^A)^T,
+    #   Π^A = A^A * (B^<)^T + A^< * (B^R)^T.
+    bl_T = _transpose_time(sb.lesser)
+    bg_T = _transpose_time(sb.greater)
+    br_T = _transpose_time(sb.retarded)
+    ba_T = _transpose_time(sb.advanced)
+    c_l = k_convolution(sa.lesser, bg_T; mode=BubbleMode(), normalize=normalize)
+    c_g = k_convolution(sa.greater, bl_T; mode=BubbleMode(), normalize=normalize)
+    c_r =
+        k_convolution(sa.retarded, bl_T; mode=BubbleMode(), normalize=normalize) +
+        k_convolution(sa.lesser, ba_T; mode=BubbleMode(), normalize=normalize)
+    c_a =
+        k_convolution(sa.advanced, bl_T; mode=BubbleMode(), normalize=normalize) +
+        k_convolution(sa.lesser, br_T; mode=BubbleMode(), normalize=normalize)
+    return ContourBlock(
+        KeldyshContour(), Boson; retarded=c_r, advanced=c_a, lesser=c_l, greater=c_g
+    )
+end
+
 function k_convolution(
     A::ContourBlock{KeldyshContour,S1,KeldyshStorage{T1}},
     B::ContourBlock{KeldyshContour,S2,KeldyshStorage{T2}};
-    mode::Symbol=:self_energy,
+    mode::ConvolutionModeArg=SelfEnergyMode(),
     normalize::Bool=true,
 ) where {S1<:Statistics,S2<:Statistics,T1<:AbstractArray,T2<:AbstractArray}
-    sa, sb = A.storage, B.storage
-    if mode === :self_energy
-        # Sunset / GW self-energy: C(k; t1, t2) = (1/N_k) Σ_q A(q; t1, t2) B(k - q; t1, t2)
-        c_l = k_convolution(sa.lesser, sb.lesser; mode=:self_energy, normalize=normalize)
-        c_g = k_convolution(sa.greater, sb.greater; mode=:self_energy, normalize=normalize)
-        c_r =
-            k_convolution(sa.retarded, sb.greater; mode=:self_energy, normalize=normalize) +
-            k_convolution(sa.lesser, sb.retarded; mode=:self_energy, normalize=normalize)
-        c_a =
-            k_convolution(sa.advanced, sb.lesser; mode=:self_energy, normalize=normalize) +
-            k_convolution(sa.greater, sb.advanced; mode=:self_energy, normalize=normalize)
-        return ContourBlock(
-            KeldyshContour(), S1; retarded=c_r, advanced=c_a, lesser=c_l, greater=c_g
-        )
-    elseif mode === :bubble
-        # Particle-hole polarization bubble:
-        # Π(q; t1, t2) = (1/N_k) Σ_k A(k + q; t1, t2) B(k; t2, t1)
-        # Exact Langreth bubble rules (transposing time arguments on B):
-        #   Π^< = A^< * (B^>)^T,  Π^> = A^> * (B^<)^T,
-        #   Π^R = A^R * (B^<)^T + A^< * (B^A)^T,
-        #   Π^A = A^A * (B^<)^T + A^< * (B^R)^T.
-        bl_T = _transpose_time(sb.lesser)
-        bg_T = _transpose_time(sb.greater)
-        br_T = _transpose_time(sb.retarded)
-        ba_T = _transpose_time(sb.advanced)
-        c_l = k_convolution(sa.lesser, bg_T; mode=:bubble, normalize=normalize)
-        c_g = k_convolution(sa.greater, bl_T; mode=:bubble, normalize=normalize)
-        c_r =
-            k_convolution(sa.retarded, bl_T; mode=:bubble, normalize=normalize) +
-            k_convolution(sa.lesser, ba_T; mode=:bubble, normalize=normalize)
-        c_a =
-            k_convolution(sa.advanced, bl_T; mode=:bubble, normalize=normalize) +
-            k_convolution(sa.lesser, br_T; mode=:bubble, normalize=normalize)
-        return ContourBlock(
-            KeldyshContour(), Boson; retarded=c_r, advanced=c_a, lesser=c_l, greater=c_g
-        )
-    else
-        throw(
-            ArgumentError(
-                "unknown k_convolution mode :$mode; expected :self_energy or :bubble"
-            ),
-        )
-    end
+    return _k_convolve_block(A, B, as_convolution_mode(mode), normalize)
 end
 
 function Base.show(io::IO, G::ContourBlock{C,S}) where {C,S}

@@ -73,6 +73,12 @@ NambuResummedPropagator
 BetheSalpeterResummation
 dyson_resum
 bethe_salpeter_resum
+AbstractChannel
+ParticleHole
+ParticleParticle
+Diffuson
+Cooperon
+DysonChannel
 dyson_expand
 expand_skeleton
 component
@@ -120,6 +126,7 @@ detailed balance, and symbolic moment conservation on diagrams, contour blocks, 
 kernels using [`check_invariants`](@ref) or individual check predicates.
 
 ```@docs
+InvariantKind
 InvariantCheckResult
 InvariantReport
 check_causality

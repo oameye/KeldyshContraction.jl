@@ -96,12 +96,6 @@ struct FieldIndex
     value::Int16
 end
 
-function FieldIndex(kind::Symbol, value::Integer)
-    slot = findfirst(==(kind), INDEX_KIND_NAMES)
-    slot === nothing && throw(ArgumentError("unknown field-index kind: $kind"))
-    return FieldIndex(IndexKind.T(slot - 1), convert(Int16, value))
-end
-
 @inline field_index_slot(kind::IndexKind.T) = Int(kind) + 1
 
 Base.isequal(a::FieldIndex, b::FieldIndex) = a.kind === b.kind && a.value == b.value

@@ -23,7 +23,7 @@ import KeldyshContraction as KC
         # 2D and 3D radial momentum grids carry exact spherical shell Jacobian weights
         ks_r = collect(range(0.0, 2.0; length=9))
         g2d = radial_momentum_grid(ks_r; dim=2)
-        g3d = MomentumGrid(:radial, ks_r; dim=3)
+        g3d = radial_momentum_grid(ks_r; dim=3)
         @test g2d.measure_factor == 1.0
         @test g3d.measure_factor == 1.0
         # ∫_0^2 (k dk / 2π) = 2^2 / (4π) = 1/π; ∫_0^2 (k^2 dk / 2π^2) = 8 / (6π^2) = 4/(3π^2)
@@ -42,7 +42,7 @@ import KeldyshContraction as KC
         Σ_imp = self_energy(S_imp, 2; target=ψ)
         C_imp = collision_kernel(Σ_imp)
         @test !isempty(C_imp)
-        @test check_conservation(C_imp; moments=(:number, :energy)).passed
+        @test check_conservation(C_imp; moments=(KC.NumberMoment(), KC.EnergyMoment())).passed
         @test check_detailed_balance(C_imp).passed
 
         # 2b. Colored-bath D(ω, q) Golden-Rule collision kernel from influence_action
@@ -55,7 +55,7 @@ import KeldyshContraction as KC
         # 2c. Non-local static potential V(x - y) -> NonlocalCollisionKernel & compile(..., V=q->...)
         S_v = keldysh_action(-g * V_stat(x - y) * bar(ψ(x)) * ψ(x) * bar(ψ(y)) * ψ(y))
         Σ_v2 = self_energy(S_v, 2; target=ψ)
-        C_nl = collision_kernel(Σ_v2; pinch=:regular)
+        C_nl = collision_kernel(Σ_v2; pinch=RegularPinch())
         @test C_nl isa KC.NonlocalCollisionKernel
         @test !isempty(C_nl)
         grid_v = MomentumGrid(collect(range(-1.0, 1.0; length=5)))
@@ -77,7 +77,7 @@ import KeldyshContraction as KC
         S_v_b = keldysh_action(
             -(g / 2) * V_stat(x - y) * bar(φ_nl(x)) * φ_nl(x) * bar(φ_nl(y)) * φ_nl(y)
         )
-        C_nl_b = collision_kernel(self_energy(S_v_b, 2; target=φ_nl); pinch=:regular)
+        C_nl_b = collision_kernel(self_energy(S_v_b, 2; target=φ_nl); pinch=RegularPinch())
         C_loc_b = collision_kernel(keldysh_action(-(g / 2) * bar(φ_nl)^2 * φ_nl^2), 2)
         ks_cmp = collect(range(-pi, pi; length=9))[1:8]
         grid_cmp = MomentumGrid(ks_cmp; periodic=true)
@@ -138,7 +138,7 @@ import KeldyshContraction as KC
         @test check_causality(W_nambu_exp[:normal]).passed
 
         # 3d. Full (Retarded, Advanced, Keldysh) bubble + causality invariant
-        Π_ph = bubble(c_up, c_up; channel=:ph)
+        Π_ph = bubble(c_up, c_up; channel=ParticleHole())
         @test !isempty(Π_ph[Retarded])
         @test !isempty(Π_ph[Advanced])
         @test !isempty(Π_ph[Keldysh])
@@ -147,10 +147,10 @@ import KeldyshContraction as KC
 
         # 3e. 4-point bethe_salpeter_resum + dyson_expand + collective_mode_poles
         @kernels V_int(retarded=true)
-        Γ_rpa = bethe_salpeter_resum(V_int, Π_ph; channel=:ph, name=:Γ_rpa)
-        Γ_diff = bethe_salpeter_resum(V_int, Π_ph; channel=:diffuson, name=:D_diff)
+        Γ_rpa = bethe_salpeter_resum(V_int, Π_ph; channel=ParticleHole(), name=:Γ_rpa)
+        Γ_diff = bethe_salpeter_resum(V_int, Π_ph; channel=Diffuson(), name=:D_diff)
         @test Γ_rpa isa KC.BetheSalpeterResummation
-        @test Γ_diff.channel === :diffuson
+        @test Γ_diff.channel === Diffuson()
         @test !isempty(dyson_expand(Γ_rpa; max_order=1))
         poles = collective_mode_poles(
             Γ_rpa; denominator=Ω -> 1.0 - 0.5 / (Ω - (1.0 - 0.2im)), guesses=[1.4 - 0.2im]
@@ -225,9 +225,9 @@ import KeldyshContraction as KC
         @params r::Real u::Real D_n::Real
         @qfields φ::MSRField
         drift = -(r * φ[Classical] + u * φ[Classical]^3)
-        S_ito = msr_action(drift, D_n; field=φ, response=φ, regularization=:ito)
+        S_ito = msr_action(drift, D_n; field=φ, response=φ, regularization=Ito())
         S_stratonovich = msr_action(
-            drift, D_n; field=φ, response=φ, regularization=:stratonovich
+            drift, D_n; field=φ, response=φ, regularization=Stratonovich()
         )
         @test !iszero(S_ito)
         @test KC.is_keldysh_real(S_ito)
@@ -263,7 +263,7 @@ import KeldyshContraction as KC
             moyal_star(L1, moyal_star_jet(L2, L3); order=1);
             atol=1e-12,
         )
-        # 2D Minkowski signature (:minkowski -> (+1, -1)) matches moyal_star and satisfies associativity
+        # 2D Minkowski signature (MinkowskiSignature() -> (+1, -1)) matches moyal_star and satisfies associativity
         M1 = WignerJet(
             1.2,
             (0.3, -0.4),
@@ -271,7 +271,7 @@ import KeldyshContraction as KC
             zeros(2, 2),
             zeros(2, 2),
             zeros(2, 2);
-            signature=:minkowski,
+            signature=MinkowskiSignature(),
         )
         M2 = WignerJet(
             0.8,
@@ -280,7 +280,7 @@ import KeldyshContraction as KC
             zeros(2, 2),
             zeros(2, 2),
             zeros(2, 2);
-            signature=:minkowski,
+            signature=MinkowskiSignature(),
         )
         M3 = WignerJet(
             -0.5,
@@ -289,25 +289,25 @@ import KeldyshContraction as KC
             zeros(2, 2),
             zeros(2, 2),
             zeros(2, 2);
-            signature=:minkowski,
+            signature=MinkowskiSignature(),
         )
         @test isapprox(
-            moyal_star_jet(M1, M2; signature=:minkowski).value,
-            moyal_star(M1, M2; order=1, signature=:minkowski);
+            moyal_star_jet(M1, M2; signature=MinkowskiSignature()).value,
+            moyal_star(M1, M2; order=1, signature=MinkowskiSignature());
             atol=1e-12,
         )
         @test isapprox(
             moyal_star(
-                moyal_star_jet(M1, M2; signature=:minkowski),
+                moyal_star_jet(M1, M2; signature=MinkowskiSignature()),
                 M3;
                 order=1,
-                signature=:minkowski,
+                signature=MinkowskiSignature(),
             ),
             moyal_star(
                 M1,
-                moyal_star_jet(M2, M3; signature=:minkowski);
+                moyal_star_jet(M2, M3; signature=MinkowskiSignature());
                 order=1,
-                signature=:minkowski,
+                signature=MinkowskiSignature(),
             );
             atol=1e-12,
         )

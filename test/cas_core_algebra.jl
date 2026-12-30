@@ -248,8 +248,8 @@ KC.block_components(::TestOTOCContour{K}) where {K} = ntuple(i -> Symbol(:fold_,
         @test !is_keldysh_causal(S_bad)
 
         # keldysh_op classical / quantum composite operators
-        ρ_cl = keldysh_op(bar(ϕ) * ϕ, :cl; basis=AsymmetricRAK())
-        ρ_q = keldysh_op(bar(ϕ) * ϕ, :q; basis=AsymmetricRAK())
+        ρ_cl = keldysh_op(bar(ϕ) * ϕ, Classical; basis=AsymmetricRAK())
+        ρ_q = keldysh_op(bar(ϕ) * ϕ, Quantum; basis=AsymmetricRAK())
         @test !iszero(ρ_cl) && !iszero(ρ_q)
 
         # External 2-fold OTOC contour works natively with keldysh_action & contour_order

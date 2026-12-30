@@ -461,7 +461,10 @@ end
 """Abstract supertype of diagram representation tags (`CoordinateRep`, `MomentumRep`, `WignerRep{O}`)."""
 abstract type AbstractDiagramRep end
 
+"""Representation tag for coordinate-space [`DiagramExpr`](@ref) objects."""
 struct CoordinateRep <: AbstractDiagramRep end
+
+"""Representation tag for momentum-space [`DiagramExpr`](@ref) objects."""
 struct MomentumRep <: AbstractDiagramRep end
 """
     WignerRep{O}
@@ -605,7 +608,7 @@ end
 """Metadata recording a resummed propagator line (`W`, `T`, `D_reg`, ...) referenced inside a `DiagramExpr`."""
 struct ResummedLineDef
     name::Symbol
-    channel::Symbol
+    channel::ChannelKind.T
     bare::PropagatorLineSpec
     subtract_bare::Bool
     insertion_terms::Vector{Pair{DiagramKey{MomentumRep},WeightExpr}}
