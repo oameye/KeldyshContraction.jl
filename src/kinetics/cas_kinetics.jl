@@ -61,27 +61,27 @@ function wigner_transform(
 end
 
 @inline function _family_basis_norm(cm::ContourMeta, fam::FieldFamily)::BasisNormalization
-    btag = cm.basis_tag
-    btag === :ContourPM && return UNIT_BASIS_NORMALIZATION
+    bkind = cm.basis_kind
+    bkind === BasisKind.ContourPM && return UNIT_BASIS_NORMALIZATION
     is_f = fam.stats === FieldStatistics.Fermionic
     is_r = fam.self_conjugate
-    if btag === :SymmetricRAK
+    if bkind === BasisKind.SymmetricRAK
         return basis_normalization(
             KeldyshContour(), SymmetricRAK(); is_fermion=is_f, is_real=is_r
         )
-    elseif btag === :AsymmetricRAK
+    elseif bkind === BasisKind.AsymmetricRAK
         return basis_normalization(
             KeldyshContour(), AsymmetricRAK(); is_fermion=is_f, is_real=is_r
         )
-    elseif btag === :LarkinOvchinnikov
+    elseif bkind === BasisKind.LarkinOvchinnikov
         return basis_normalization(
             KeldyshContour(), LarkinOvchinnikov(); is_fermion=is_f, is_real=is_r
         )
-    elseif btag === :MajoranaRAK
+    elseif bkind === BasisKind.MajoranaRAK
         return basis_normalization(
             KeldyshContour(), MajoranaRAK(); is_fermion=is_f, is_real=is_r
         )
-    elseif btag === :DefaultBasis
+    elseif bkind === BasisKind.Default
         return basis_normalization(
             KeldyshContour(), DefaultBasis(); is_fermion=is_f, is_real=is_r
         )
@@ -92,40 +92,46 @@ end
     )
 end
 
-@inline function _edge_basis_scale(norm::BasisNormalization, comp::Symbol)::ExactNum
-    comp === :K && return norm.gk_scale
-    comp === :R && return norm.gr_scale
-    comp === :A && return norm.ga_scale
+@inline function _edge_basis_scale(
+    norm::BasisNormalization, comp::PropagatorComponent.T
+)::ExactNum
+    comp === PropagatorComponent.Keldysh && return norm.gk_scale
+    comp === PropagatorComponent.Retarded && return norm.gr_scale
+    comp === PropagatorComponent.Advanced && return norm.ga_scale
     return one(ExactNum)
 end
 
-@inline function _ext_self_energy_scale(norm::BasisNormalization, comp::Symbol)::ExactNum
-    comp === :K && return norm.sigmak_to_phys
-    comp === :R && return norm.gr_scale
-    comp === :A && return norm.ga_scale
+@inline function _ext_self_energy_scale(
+    norm::BasisNormalization, comp::PropagatorComponent.T
+)::ExactNum
+    comp === PropagatorComponent.Keldysh && return norm.sigmak_to_phys
+    comp === PropagatorComponent.Retarded && return norm.gr_scale
+    comp === PropagatorComponent.Advanced && return norm.ga_scale
     return one(ExactNum)
 end
 
 @inline function _diagram_edge_to_kinetic_line(
     e::PropagatorEdge,
     mom::LinearMomentum,
-    comp_ext::Symbol=:R,
+    comp_ext::PropagatorComponent.T=PropagatorComponent.Retarded,
     leg1_site::UInt16=UInt16(0),
     leg2_site::UInt16=UInt16(0),
-)::Tuple{KineticLine{Mixed},Int8,Int8,Symbol}
+)::Tuple{KineticLine{Mixed},Int8,Int8,PropagatorComponent.T}
     comp = e.spec.component
     p_out = Position(Int(e.src_site))
     p_in = Position(Int(e.dst_site))
-    reg_shift = if e.src_site == e.dst_site && (comp === :R || comp === :A)
-        Int8(Int(e.src_field.reg) - Int(e.dst_field.reg))
-    else
-        Int8(0)
-    end
+    reg_shift =
+        if e.src_site == e.dst_site &&
+            (comp === PropagatorComponent.Retarded || comp === PropagatorComponent.Advanced)
+            Int8(Int(e.src_field.reg) - Int(e.dst_field.reg))
+        else
+            Int8(0)
+        end
     # For self-conjugate fields (RealBoson / Majorana), graph canonicalization folds
     # G^A(u, v) into ±G^R(v, u). In single-pole quasiparticle kinetics, G^A(ω, p) = (G^R(ω, p))^*
     # requires restoring backward causal edges (leg2 -> leg1, or all non-tadpole edges in Σ^A)
     # back to KineticAdvanced so Σ^R - Σ^A and R*R + A*A cancel principal-value parts identically.
-    if comp === :R &&
+    if comp === PropagatorComponent.Retarded &&
         e.src_field.family.self_conjugate &&
         leg1_site != leg2_site &&
         e.src_site == leg2_site &&
@@ -142,9 +148,9 @@ end
             NoStatisticalWeight,
         ),
         Int8(0), flip_sgn,
-        :A
+        PropagatorComponent.Advanced
     end
-    if comp === :K
+    if comp === PropagatorComponent.Keldysh
         return KineticLine{Mixed}(
             e.src_field.family,
             p_out,
@@ -155,8 +161,8 @@ end
             DistributionWeight,
         ),
         Int8(1), Int8(1),
-        :K
-    elseif comp === :R
+        PropagatorComponent.Keldysh
+    elseif comp === PropagatorComponent.Retarded
         return KineticLine{Mixed}(
             e.src_field.family,
             p_out,
@@ -167,8 +173,8 @@ end
             NoStatisticalWeight,
         ),
         Int8(0), Int8(1),
-        :R
-    elseif comp === :A
+        PropagatorComponent.Retarded
+    elseif comp === PropagatorComponent.Advanced
         return KineticLine{Mixed}(
             e.src_field.family,
             p_out,
@@ -179,7 +185,7 @@ end
             NoStatisticalWeight,
         ),
         Int8(0), Int8(1),
-        :A
+        PropagatorComponent.Advanced
     else
         return KineticLine{Mixed}(
             e.src_field.family,
@@ -234,7 +240,7 @@ function _diagram_expr_to_kinetic_sectors(
     Σ::DiagramExpr{WignerRep{0},SelfEnergyRole}
 )::Vector{KineticSelfEnergy{ComplexRationals,Mixed,0,HomogeneousWignerContext}}
     # Auto-rotate ContourPM self-energies to rotated RAK/LO basis before kinetic lowering
-    if Σ.contour.basis_tag === :ContourPM
+    if Σ.contour.basis_kind === BasisKind.ContourPM
         is_f = !isempty(Σ.families) && Σ.families[1].stats === FieldStatistics.Fermionic
         is_r = !isempty(Σ.families) && Σ.families[1].self_conjugate
         dst = if is_f
@@ -292,7 +298,11 @@ function _diagram_expr_to_kinetic_sectors(
             ),
         )
         comp = _two_point_component(g, SelfEnergyRole)
-        (comp === :K || comp === :R || comp === :A) || continue
+        (
+            comp === PropagatorComponent.Keldysh ||
+            comp === PropagatorComponent.Retarded ||
+            comp === PropagatorComponent.Advanced
+        ) || continue
 
         leg_fam = g.legs[1].field.family
         isequal(leg_fam, g.legs[2].field.family) || throw(
@@ -355,7 +365,7 @@ function _diagram_expr_to_kinetic_sectors(
                 b_in = Position(Int(e.dst_site))
                 bmom = flow.edge_flows[i].spatial
                 bcomp = e.spec.component
-                if bcomp === :K
+                if bcomp === PropagatorComponent.Keldysh
                     if leg1_site != leg2_site &&
                         e.src_site == leg2_site &&
                         e.dst_site == leg1_site
@@ -386,7 +396,7 @@ function _diagram_expr_to_kinetic_sectors(
                         )
                     end
                     keldysh_count += Int8(1)
-                elseif bcomp === :R
+                elseif bcomp === PropagatorComponent.Retarded
                     if leg1_site != leg2_site &&
                         e.src_site == leg2_site &&
                         e.dst_site == leg1_site
@@ -416,7 +426,7 @@ function _diagram_expr_to_kinetic_sectors(
                             ),
                         )
                     end
-                elseif bcomp === :A
+                elseif bcomp === PropagatorComponent.Advanced
                     push!(
                         lines,
                         KineticLine{Mixed}(
@@ -536,9 +546,9 @@ function _diagram_expr_to_kinetic_sectors(
                     )
                 end
                 k_expr, r_expr, a_expr, _old_ord = grouped[pm]
-                if comp === :K
+                if comp === PropagatorComponent.Keldysh
                     push!(k_expr, kterm, num_val)
-                elseif comp === :R
+                elseif comp === PropagatorComponent.Retarded
                     push!(r_expr, kterm, num_val)
                 else
                     push!(a_expr, kterm, num_val)
@@ -1148,7 +1158,11 @@ function _lower_nonlocal_collision_kernel(
         flow = key.momentum
         length(g.legs) == 2 || continue
         comp = _two_point_component(g, SelfEnergyRole)
-        (comp === :K || comp === :R || comp === :A) || continue
+        (
+            comp === PropagatorComponent.Keldysh ||
+            comp === PropagatorComponent.Retarded ||
+            comp === PropagatorComponent.Advanced
+        ) || continue
         leg_fam = g.legs[1].field.family
         target_fam === nothing && (target_fam = leg_fam)
         lines = KineticLine{Mixed}[]
@@ -1216,9 +1230,9 @@ function _lower_nonlocal_collision_kernel(
                     )
                 end
                 eR, eA, eK, prev_ord = grouped[gk]
-                if comp === :R
+                if comp === PropagatorComponent.Retarded
                     push!(eR, kterm, num_val)
-                elseif comp === :A
+                elseif comp === PropagatorComponent.Advanced
                     push!(eA, kterm, num_val)
                 else
                     push!(eK, kterm, num_val)

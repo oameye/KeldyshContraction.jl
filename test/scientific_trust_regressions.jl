@@ -104,7 +104,9 @@ const KC = KeldyshContraction
         has_mom_tensor = any(
             w -> any(
                 p -> any(
-                    t -> t.species === :MomDot || t.species === :MomVec,
+                    t ->
+                        t.species === KC.TensorSpecies.MomDot ||
+                        t.species === KC.TensorSpecies.MomVec,
                     p.first.tensors,
                 ),
                 w.terms,
@@ -152,7 +154,7 @@ const KC = KeldyshContraction
             KC.SymIndex[KC.down(ν)],
             UInt16(1),
         )
-        @test length(et) == 1 && et[1].species === :Metric
+        @test length(et) == 1 && et[1].species === KC.TensorSpecies.Metric
 
         # 5b. QED 2PI cut on photon line yields γ^e1 S_0 γ^e2 S_0 without scalar (1/d) δ
         γ_mu = KC.TensorAtom(:gamma, :γ, KC.SymIndex[KC.up(μ), α, β])
@@ -162,9 +164,14 @@ const KC = KeldyshContraction
         @test !isempty(Π_2pi[:R])
         for w in values(Π_2pi[:R].terms)
             for (fk, _) in w.terms
-                @test count(t -> t.species === :gamma, fk.tensors) == 2
-                @test count(t -> t.species === :edge_prop, fk.tensors) == 2
-                @test !any(t -> t.species === :Delta, fk.tensors)
+                @test count(
+                    t ->
+                        t.species === KC.TensorSpecies.Custom &&
+                        t.custom_species === :gamma,
+                    fk.tensors,
+                ) == 2
+                @test count(t -> t.species === KC.TensorSpecies.EdgeProp, fk.tensors) == 2
+                @test !any(t -> t.species === KC.TensorSpecies.Delta, fk.tensors)
             end
         end
 

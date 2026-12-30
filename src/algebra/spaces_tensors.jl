@@ -466,6 +466,20 @@ end
 #    AbstractTensor & Open TensorAtom
 #########################
 
+@enumx TensorSpecies::UInt8 begin
+    Delta = 1
+    Metric = 2
+    Epsilon = 3
+    Pauli = 4
+    SUNGenerator = 5
+    DiracGamma = 6
+    MomVec = 7
+    MomDot = 8
+    EdgeProp = 9
+    DiagEdge = 10
+    Custom = 11
+end
+
 """
     AbstractTensor
 
@@ -476,14 +490,14 @@ Subtypes must implement:
 - `relabel_indices(t, f)`
 
 Optional overrides:
-- `tensor_species(t)::Symbol` (defaults to `nameof(typeof(t))`)
-- `tensor_name(t)::Symbol` (defaults to `tensor_species(t)`)
+- `tensor_species(t)` (defaults to `nameof(typeof(t))` for custom tensors; built-ins return a [`TensorSpecies.T`](@ref))
+- `tensor_name(t)::Symbol` (defaults to `nameof(typeof(t))`)
 - `to_tensor_atom(t)::TensorAtom`
 """
 abstract type AbstractTensor end
 
 tensor_species(t::AbstractTensor)::Symbol = nameof(typeof(t))
-tensor_name(t::AbstractTensor)::Symbol = tensor_species(t)
+tensor_name(t::AbstractTensor)::Symbol = nameof(typeof(t))
 
 const ZERO_MOMENTUM = LinearMomentum(MomentumCoefficient[])
 const EMPTY_SYM_INDICES = SymIndex[]
@@ -493,7 +507,8 @@ const TENSOR_SYM_SYMMETRIC = UInt8(1)
 const TENSOR_SYM_ANTISYMMETRIC = UInt8(2)
 
 function _hash_tensor_atom_fields(
-    species::Symbol,
+    species::TensorSpecies.T,
+    custom_species::Symbol,
     name::Symbol,
     indices::Vector{SymIndex},
     edge_id::UInt16,
@@ -503,6 +518,7 @@ function _hash_tensor_atom_fields(
 )::UInt
     h = hash(TensorAtom)
     h = hash(species, h)
+    h = hash(custom_species, h)
     h = hash(name, h)
     h = hash(indices, h)
     h = hash(edge_id, h)
@@ -517,12 +533,14 @@ end
 Concrete storage node for any built-in or custom tensor inside [`TensorExpr`](@ref),
 [`QExpr`](@ref), and [`DiagramExpr`](@ref).
 
-Covers `Delta`, `Metric`, `Epsilon`, `Pauli`, `SUNGenerator`, and custom
-[`AbstractTensorRule`](@ref) tensors while preserving the open `species::Symbol` so external
-packages can hook into [`contract_tensors`](@ref).
+Uses a 1-byte [`TensorSpecies.T`](@ref) enum for built-in tensor kinds (`Delta`, `Metric`,
+`Epsilon`, `Pauli`, `SUNGenerator`, `DiracGamma`, `MomVec`, `MomDot`, `EdgeProp`,
+`DiagEdge`) and `TensorSpecies.Custom` with `custom_species::Symbol` for external
+[`AbstractTensorRule`](@ref) tensors hooking into [`contract_tensors`](@ref).
 """
 struct TensorAtom
-    species::Symbol
+    species::TensorSpecies.T
+    custom_species::Symbol
     name::Symbol
     indices::Vector{SymIndex}
     edge_id::UInt16
@@ -533,7 +551,25 @@ struct TensorAtom
 end
 
 function TensorAtom(
-    species::Symbol,
+    species::TensorSpecies.T,
+    name::Symbol,
+    indices::Vector{SymIndex};
+    custom_species::Symbol=:_,
+    edge_id::UInt16=UInt16(0),
+    mom1::LinearMomentum=ZERO_MOMENTUM,
+    mom2::LinearMomentum=ZERO_MOMENTUM,
+    symmetry::UInt8=TENSOR_SYM_NONE,
+)
+    h = _hash_tensor_atom_fields(
+        species, custom_species, name, indices, edge_id, mom1, mom2, symmetry
+    )
+    return TensorAtom(
+        species, custom_species, name, indices, edge_id, mom1, mom2, symmetry, h
+    )
+end
+
+function TensorAtom(
+    custom_species::Symbol,
     name::Symbol,
     indices::Vector{SymIndex};
     edge_id::UInt16=UInt16(0),
@@ -541,13 +577,15 @@ function TensorAtom(
     mom2::LinearMomentum=ZERO_MOMENTUM,
     symmetry::UInt8=TENSOR_SYM_NONE,
 )
-    h = _hash_tensor_atom_fields(species, name, indices, edge_id, mom1, mom2, symmetry)
-    return TensorAtom(species, name, indices, edge_id, mom1, mom2, symmetry, h)
+    return TensorAtom(
+        TensorSpecies.Custom, name, indices; custom_species, edge_id, mom1, mom2, symmetry
+    )
 end
 
 function Base.isequal(a::TensorAtom, b::TensorAtom)::Bool
     a.cached_hash == b.cached_hash || return false
     return a.species === b.species &&
+           a.custom_species === b.custom_species &&
            a.name === b.name &&
            a.edge_id == b.edge_id &&
            a.symmetry == b.symmetry &&
@@ -570,6 +608,8 @@ end
 
 function Base.isless(a::TensorAtom, b::TensorAtom)::Bool
     a.species === b.species || return isless(a.species, b.species)
+    a.custom_species === b.custom_species ||
+        return isless(a.custom_species, b.custom_species)
     a.name === b.name || return isless(a.name, b.name)
     a.edge_id == b.edge_id || return a.edge_id < b.edge_id
     a.symmetry == b.symmetry || return a.symmetry < b.symmetry
@@ -584,14 +624,14 @@ function Base.isless(a::TensorAtom, b::TensorAtom)::Bool
 end
 
 function Base.show(io::IO, t::TensorAtom)
-    if t.species === :MomVec
+    if t.species === TensorSpecies.MomVec
         write(io, "MomVec(")
         show(io, t.mom1)
         write(io, ", ")
         show(io, t.indices[1])
         write(io, ")")
         return nothing
-    elseif t.species === :MomDot
+    elseif t.species === TensorSpecies.MomDot
         write(io, "(")
         show(io, t.mom1)
         write(io, "·")
@@ -631,13 +671,13 @@ struct Delta <: AbstractTensor
     end
 end
 
-tensor_species(::Delta) = :Delta
+tensor_species(::Delta) = TensorSpecies.Delta
 tensor_name(::Delta) = :δ
 tensor_indices(d::Delta) = SymIndex[d.first, d.second]
 relabel_indices(d::Delta, f) = Delta(f(d.first), f(d.second))
 function to_tensor_atom(d::Delta)::TensorAtom
     return TensorAtom(
-        :Delta, :δ, SymIndex[d.first, d.second]; symmetry=TENSOR_SYM_SYMMETRIC
+        TensorSpecies.Delta, :δ, SymIndex[d.first, d.second]; symmetry=TENSOR_SYM_SYMMETRIC
     )
 end
 Base.isequal(a::Delta, b::Delta) = isequal(a.first, b.first) && isequal(a.second, b.second)
@@ -667,13 +707,13 @@ struct Metric <: AbstractTensor
     end
 end
 
-tensor_species(::Metric) = :Metric
+tensor_species(::Metric) = TensorSpecies.Metric
 tensor_name(::Metric) = :η
 tensor_indices(m::Metric) = SymIndex[m.first, m.second]
 relabel_indices(m::Metric, f) = Metric(f(m.first), f(m.second))
 function to_tensor_atom(m::Metric)::TensorAtom
     return TensorAtom(
-        :Metric, :η, SymIndex[m.first, m.second]; symmetry=TENSOR_SYM_SYMMETRIC
+        TensorSpecies.Metric, :η, SymIndex[m.first, m.second]; symmetry=TENSOR_SYM_SYMMETRIC
     )
 end
 function Base.isequal(a::Metric, b::Metric)
@@ -700,13 +740,13 @@ struct Epsilon <: AbstractTensor
     end
 end
 
-tensor_species(::Epsilon) = :Epsilon
+tensor_species(::Epsilon) = TensorSpecies.Epsilon
 tensor_name(::Epsilon) = :ϵ
 tensor_indices(e::Epsilon) = SymIndex[e.first, e.second, e.third]
 relabel_indices(e::Epsilon, f) = Epsilon(f(e.first), f(e.second), f(e.third))
 function to_tensor_atom(e::Epsilon)::TensorAtom
     return TensorAtom(
-        :Epsilon,
+        TensorSpecies.Epsilon,
         :ϵ,
         SymIndex[e.first, e.second, e.third];
         symmetry=TENSOR_SYM_ANTISYMMETRIC,
@@ -750,12 +790,12 @@ struct Pauli <: AbstractTensor
     end
 end
 
-tensor_species(::Pauli) = :Pauli
+tensor_species(::Pauli) = TensorSpecies.Pauli
 tensor_name(::Pauli) = :σ
 tensor_indices(p::Pauli) = SymIndex[p.axis, p.row, p.col]
 relabel_indices(p::Pauli, f) = Pauli(f(p.axis), f(p.row), f(p.col))
 function to_tensor_atom(p::Pauli)::TensorAtom
-    return TensorAtom(:Pauli, :σ, SymIndex[p.axis, p.row, p.col])
+    return TensorAtom(TensorSpecies.Pauli, :σ, SymIndex[p.axis, p.row, p.col])
 end
 function Base.isequal(a::Pauli, b::Pauli)
     return isequal(a.axis, b.axis) && isequal(a.row, b.row) && isequal(a.col, b.col)
@@ -782,12 +822,12 @@ struct DiracGamma <: AbstractTensor
     end
 end
 
-tensor_species(::DiracGamma) = :DiracGamma
+tensor_species(::DiracGamma) = TensorSpecies.DiracGamma
 tensor_name(::DiracGamma) = :γ
 tensor_indices(g::DiracGamma) = SymIndex[g.lorentz, g.row, g.col]
 relabel_indices(g::DiracGamma, f) = DiracGamma(f(g.lorentz), f(g.row), f(g.col))
 function to_tensor_atom(g::DiracGamma)::TensorAtom
-    return TensorAtom(:DiracGamma, :γ, SymIndex[g.lorentz, g.row, g.col])
+    return TensorAtom(TensorSpecies.DiracGamma, :γ, SymIndex[g.lorentz, g.row, g.col])
 end
 function Base.isequal(a::DiracGamma, b::DiracGamma)
     return isequal(a.lorentz, b.lorentz) && isequal(a.row, b.row) && isequal(a.col, b.col)
@@ -816,12 +856,12 @@ struct SUNGenerator <: AbstractTensor
     end
 end
 
-tensor_species(::SUNGenerator) = :SUNGenerator
+tensor_species(::SUNGenerator) = TensorSpecies.SUNGenerator
 tensor_name(::SUNGenerator) = :T
 tensor_indices(t::SUNGenerator) = SymIndex[t.gen, t.row, t.col]
 relabel_indices(t::SUNGenerator, f) = SUNGenerator(f(t.gen), f(t.row), f(t.col))
 function to_tensor_atom(t::SUNGenerator)::TensorAtom
-    return TensorAtom(:SUNGenerator, :T, SymIndex[t.gen, t.row, t.col])
+    return TensorAtom(TensorSpecies.SUNGenerator, :T, SymIndex[t.gen, t.row, t.col])
 end
 function Base.isequal(a::SUNGenerator, b::SUNGenerator)
     return isequal(a.gen, b.gen) && isequal(a.row, b.row) && isequal(a.col, b.col)
@@ -840,12 +880,12 @@ end
 
 Base.getindex(p::LinearMomentum, μ::SymIndex) = MomVec(p, μ)
 
-tensor_species(::MomVec) = :MomVec
+tensor_species(::MomVec) = TensorSpecies.MomVec
 tensor_name(::MomVec) = :p
 tensor_indices(m::MomVec) = SymIndex[m.index]
 relabel_indices(m::MomVec, f) = MomVec(m.mom, f(m.index))
 function to_tensor_atom(m::MomVec)::TensorAtom
-    return TensorAtom(:MomVec, :p, SymIndex[m.index]; mom1=m.mom)
+    return TensorAtom(TensorSpecies.MomVec, :p, SymIndex[m.index]; mom1=m.mom)
 end
 Base.isequal(a::MomVec, b::MomVec) = isequal(a.mom, b.mom) && isequal(a.index, b.index)
 Base.:(==)(a::MomVec, b::MomVec) = isequal(a, b)
@@ -863,7 +903,7 @@ struct MomentumSymbol
 end
 momentum(sym::Symbol) = MomentumSymbol(sym)
 function Base.getindex(m::MomentumSymbol, μ::SymIndex)::TensorAtom
-    return TensorAtom(:MomVec, m.name, SymIndex[μ])
+    return TensorAtom(TensorSpecies.MomVec, m.name, SymIndex[μ])
 end
 Base.show(io::IO, m::MomentumSymbol) = print(io, "momentum(:", m.name, ")")
 
@@ -877,13 +917,13 @@ struct MomDot <: AbstractTensor
     end
 end
 
-tensor_species(::MomDot) = :MomDot
+tensor_species(::MomDot) = TensorSpecies.MomDot
 tensor_name(::MomDot) = :dot
 tensor_indices(::MomDot) = SymIndex[]
 relabel_indices(m::MomDot, _f) = m
 function to_tensor_atom(m::MomDot)::TensorAtom
     return TensorAtom(
-        :MomDot,
+        TensorSpecies.MomDot,
         :dot,
         EMPTY_SYM_INDICES;
         mom1=m.mom1,
@@ -904,31 +944,41 @@ to_tensor_atom(t::TensorAtom)::TensorAtom = t
 
 # TermInterface v2 on TensorAtom
 TermInterface.iscall(::TensorAtom) = true
-TermInterface.operation(t::TensorAtom) = t.species
+function TermInterface.operation(t::TensorAtom)
+    return t.species === TensorSpecies.Custom ? t.custom_species : t.species
+end
 TermInterface.arguments(t::TensorAtom) = t.indices
-function TermInterface.maketerm(::Type{TensorAtom}, f::Symbol, args, metadata=nothing)
+function TermInterface.maketerm(
+    ::Type{TensorAtom}, f::TensorSpecies.T, args, metadata=nothing
+)
     idxs = SymIndex[a for a in args]
-    name = if f === :Delta
+    name = if f === TensorSpecies.Delta
         :δ
-    elseif f === :Metric
+    elseif f === TensorSpecies.Metric
         :η
-    elseif f === :Epsilon
+    elseif f === TensorSpecies.Epsilon
         :ϵ
-    elseif f === :Pauli
+    elseif f === TensorSpecies.Pauli
         :σ
-    elseif f === :SUNGenerator
+    elseif f === TensorSpecies.SUNGenerator
         :T
+    elseif f === TensorSpecies.DiracGamma
+        :γ
     else
-        f
+        Symbol(f)
     end
-    sym = if (f === :Delta || f === :Metric)
+    sym = if (f === TensorSpecies.Delta || f === TensorSpecies.Metric)
         TENSOR_SYM_SYMMETRIC
-    elseif f === :Epsilon
+    elseif f === TensorSpecies.Epsilon
         TENSOR_SYM_ANTISYMMETRIC
     else
         TENSOR_SYM_NONE
     end
     return TensorAtom(f, name, idxs; symmetry=sym)
+end
+function TermInterface.maketerm(::Type{TensorAtom}, f::Symbol, args, metadata=nothing)
+    idxs = SymIndex[a for a in args]
+    return TensorAtom(f, f, idxs)
 end
 
 #########################
@@ -936,7 +986,7 @@ end
 #########################
 
 function _canonicalize_tensor_atom(t::TensorAtom)::Tuple{Int8,TensorAtom}
-    if t.species === :Delta || t.species === :Metric
+    if t.species === TensorSpecies.Delta || t.species === TensorSpecies.Metric
         a, b = t.indices[1], t.indices[2]
         return if isless(b, a)
             (
@@ -945,6 +995,7 @@ function _canonicalize_tensor_atom(t::TensorAtom)::Tuple{Int8,TensorAtom}
                     t.species,
                     t.name,
                     SymIndex[b, a];
+                    custom_species=t.custom_species,
                     edge_id=t.edge_id,
                     mom1=t.mom1,
                     mom2=t.mom2,
@@ -954,14 +1005,15 @@ function _canonicalize_tensor_atom(t::TensorAtom)::Tuple{Int8,TensorAtom}
         else
             (Int8(1), t)
         end
-    elseif t.species === :MomDot
+    elseif t.species === TensorSpecies.MomDot
         if _lm_isless(t.mom2, t.mom1)
             return (
                 Int8(1),
                 TensorAtom(
-                    :MomDot,
+                    TensorSpecies.MomDot,
                     t.name,
                     t.indices;
+                    custom_species=t.custom_species,
                     edge_id=t.edge_id,
                     mom1=t.mom2,
                     mom2=t.mom1,
@@ -970,7 +1022,7 @@ function _canonicalize_tensor_atom(t::TensorAtom)::Tuple{Int8,TensorAtom}
             )
         end
         return (Int8(1), t)
-    elseif t.species === :Epsilon || t.symmetry == TENSOR_SYM_ANTISYMMETRIC
+    elseif t.species === TensorSpecies.Epsilon || t.symmetry == TENSOR_SYM_ANTISYMMETRIC
         length(t.indices) == 3 || return (Int8(1), t)
         a, b, c = t.indices[1], t.indices[2], t.indices[3]
         if isequal(a, b) || isequal(b, c) || isequal(a, c)
@@ -996,6 +1048,7 @@ function _canonicalize_tensor_atom(t::TensorAtom)::Tuple{Int8,TensorAtom}
                 t.species,
                 t.name,
                 SymIndex[x, y, z];
+                custom_species=t.custom_species,
                 edge_id=t.edge_id,
                 mom1=t.mom1,
                 mom2=t.mom2,
@@ -1010,6 +1063,7 @@ function _canonicalize_tensor_atom(t::TensorAtom)::Tuple{Int8,TensorAtom}
                 t.species,
                 t.name,
                 idxs;
+                custom_species=t.custom_species,
                 edge_id=t.edge_id,
                 mom1=t.mom1,
                 mom2=t.mom2,
@@ -1252,6 +1306,7 @@ function _relabel_tensor_atom_by_label(
         t.species,
         t.name,
         new_idxs;
+        custom_species=t.custom_species,
         edge_id=t.edge_id,
         mom1=t.mom1,
         mom2=t.mom2,
@@ -1340,7 +1395,7 @@ function apply_tensor_rule!(
     contracted = ctx.contracted
     for i in eachindex(atoms)
         a = atoms[i]
-        a.species === :Delta || continue
+        a.species === TensorSpecies.Delta || continue
         i1, i2 = a.indices[1], a.indices[2]
         if same_index_label(i1, i2)
             rem = atoms_without(atoms, i)
@@ -1388,7 +1443,7 @@ function apply_tensor_rule!(
     contracted = ctx.contracted
     for i in eachindex(atoms)
         a = atoms[i]
-        a.species === :Metric || continue
+        a.species === TensorSpecies.Metric || continue
         i1, i2 = a.indices[1], a.indices[2]
         # η^μ_μ = d (only when index variances can contract!)
         if same_index_label(i1, i2) && can_contract(i1, i2)
@@ -1421,6 +1476,7 @@ function apply_tensor_rule!(
                             aj.species,
                             aj.name,
                             new_idxs;
+                            custom_species=aj.custom_species,
                             edge_id=aj.edge_id,
                             mom1=aj.mom1,
                             mom2=aj.mom2,
@@ -1452,12 +1508,12 @@ function apply_tensor_rule!(
     n = length(atoms)
     for i in 1:(n - 1)
         ai = atoms[i]
-        ai.species === :MomVec || continue
+        ai.species === TensorSpecies.MomVec || continue
         μ = ai.indices[1]
         (_is_contracted_label(μ, contracted) && _sym_index_count(μ, atoms) == 2) || continue
         for j in (i + 1):n
             aj = atoms[j]
-            aj.species === :MomVec || continue
+            aj.species === TensorSpecies.MomVec || continue
             ν = aj.indices[1]
             (same_index_label(μ, ν) && can_contract(μ, ν)) || continue
             rem = atoms_without(atoms, i, j)
@@ -1480,14 +1536,14 @@ function apply_tensor_rule!(
     n = length(atoms)
     for i in 1:(n - 1)
         ai = atoms[i]
-        ai.species === :Pauli || continue
+        ai.species === TensorSpecies.Pauli || continue
         (
             _is_contracted_label(ai.indices[1], contracted) &&
             _sym_index_count(ai.indices[1], atoms) == 2
         ) || continue
         for j in (i + 1):n
             aj = atoms[j]
-            aj.species === :Pauli || continue
+            aj.species === TensorSpecies.Pauli || continue
             same_index_label(ai.indices[1], aj.indices[1]) || continue
             rem = atoms_without(atoms, i, j)
             α, β = ai.indices[2], ai.indices[3]
@@ -1517,14 +1573,14 @@ function apply_tensor_rule!(
     n = length(atoms)
     for i in 1:(n - 1)
         ai = atoms[i]
-        ai.species === :SUNGenerator || continue
+        ai.species === TensorSpecies.SUNGenerator || continue
         (
             _is_contracted_label(ai.indices[1], contracted) &&
             _sym_index_count(ai.indices[1], atoms) == 2
         ) || continue
         for j in (i + 1):n
             aj = atoms[j]
-            aj.species === :SUNGenerator || continue
+            aj.species === TensorSpecies.SUNGenerator || continue
             same_index_label(ai.indices[1], aj.indices[1]) || continue
             rem = atoms_without(atoms, i, j)
             r1, c1 = ai.indices[2], ai.indices[3]
@@ -1556,7 +1612,10 @@ function apply_tensor_rule!(
 )::Bool
     contracted = ctx.contracted
     for a in atoms
-        if (a.species === :Pauli || a.species === :SUNGenerator) &&
+        if (
+                a.species === TensorSpecies.Pauli ||
+                a.species === TensorSpecies.SUNGenerator
+            ) &&
             same_index_label(a.indices[2], a.indices[3]) &&
             _is_contracted_label(a.indices[2], contracted) &&
             _sym_index_count(a.indices[2], atoms) == 2
@@ -1565,7 +1624,7 @@ function apply_tensor_rule!(
     end
     for i in eachindex(atoms)
         ai = atoms[i]
-        ai.species === :SUNGenerator || continue
+        ai.species === TensorSpecies.SUNGenerator || continue
         (
             _is_contracted_label(ai.indices[3], contracted) &&
             _sym_index_count(ai.indices[3], atoms) == 2
@@ -1573,7 +1632,7 @@ function apply_tensor_rule!(
         for j in eachindex(atoms)
             i == j && continue
             aj = atoms[j]
-            aj.species === :SUNGenerator || continue
+            aj.species === TensorSpecies.SUNGenerator || continue
             if same_index_label(ai.indices[3], aj.indices[2]) &&
                 same_index_label(aj.indices[3], ai.indices[2]) &&
                 _is_contracted_label(ai.indices[2], contracted) &&
@@ -1595,7 +1654,7 @@ function apply_tensor_rule!(
     end
     for i in eachindex(atoms)
         ai = atoms[i]
-        ai.species === :Pauli || continue
+        ai.species === TensorSpecies.Pauli || continue
         (
             _is_contracted_label(ai.indices[3], contracted) &&
             _sym_index_count(ai.indices[3], atoms) == 2
@@ -1603,7 +1662,7 @@ function apply_tensor_rule!(
         for j in eachindex(atoms)
             i == j && continue
             aj = atoms[j]
-            aj.species === :Pauli || continue
+            aj.species === TensorSpecies.Pauli || continue
             same_index_label(ai.indices[3], aj.indices[2]) || continue
             if same_index_label(aj.indices[3], ai.indices[2]) &&
                 _is_contracted_label(ai.indices[2], contracted) &&
@@ -1633,13 +1692,13 @@ function apply_tensor_rule!(
 
             fresh_axis = fresh_index!(ctx, ai.indices[1].space)
             e_atom = TensorAtom(
-                :Epsilon,
+                TensorSpecies.Epsilon,
                 :ϵ,
                 SymIndex[ai.indices[1], aj.indices[1], fresh_axis];
                 symmetry=TENSOR_SYM_ANTISYMMETRIC,
             )
             p_atom = TensorAtom(
-                :Pauli, :σ, SymIndex[fresh_axis, ai.indices[2], aj.indices[3]]
+                TensorSpecies.Pauli, :σ, SymIndex[fresh_axis, ai.indices[2], aj.indices[3]]
             )
             push!(
                 worklist,
@@ -1674,11 +1733,11 @@ function apply_tensor_rule!(
     n = length(atoms)
     for i in 1:(n - 1)
         ai = atoms[i]
-        ai.species === :Epsilon || continue
+        ai.species === TensorSpecies.Epsilon || continue
         space_dim(ai.indices[1].space) == DimPoly(3) || continue
         for j in (i + 1):n
             aj = atoms[j]
-            aj.species === :Epsilon || continue
+            aj.species === TensorSpecies.Epsilon || continue
             isequal(ai.indices[1].space, aj.indices[1].space) || continue
             shared = nothing
             for cand in ai.indices
@@ -1754,7 +1813,7 @@ function apply_tensor_rule!(
     contracted = ctx.contracted
     gamma_pos = Int[]
     @inbounds for i in eachindex(atoms)
-        atoms[i].species === :DiracGamma && push!(gamma_pos, i)
+        atoms[i].species === TensorSpecies.DiracGamma && push!(gamma_pos, i)
     end
     isempty(gamma_pos) && return false
 
@@ -1958,16 +2017,8 @@ function apply_tensor_rule!(
     return false
 end
 
-@inline function _is_builtin_tensor_species(sp::Symbol)::Bool
-    return sp === :Delta ||
-           sp === :Metric ||
-           sp === :Epsilon ||
-           sp === :Pauli ||
-           sp === :DiracGamma ||
-           sp === :SUNGenerator ||
-           sp === :MomVec ||
-           sp === :MomDot ||
-           sp === :EdgeTensor
+@inline function _is_builtin_tensor_species(sp::TensorSpecies.T)::Bool
+    return sp !== TensorSpecies.Custom
 end
 
 function _push_replacement!(
@@ -2025,7 +2076,7 @@ function apply_tensor_rule!(
     for i in eachindex(atoms)
         a = atoms[i]
         _is_builtin_tensor_species(a.species) && continue
-        repl = contract_custom_atom(Val(a.species), a, ctx)
+        repl = contract_custom_atom(Val(a.custom_species), a, ctx)
         if repl !== nothing
             rem = atoms_without(atoms, i)
             return _push_replacement!(worklist, rem, c, repl)
@@ -2036,18 +2087,25 @@ function apply_tensor_rule!(
     seen_species = Symbol[]
     for a in atoms
         _is_builtin_tensor_species(a.species) && continue
-        a.species in seen_species && continue
-        push!(seen_species, a.species)
+        a.custom_species in seen_species && continue
+        push!(seen_species, a.custom_species)
         cluster = TensorAtom[]
         for k in eachindex(atoms)
-            atoms[k].species === a.species && push!(cluster, atoms[k])
+            atoms[k].species === TensorSpecies.Custom &&
+                atoms[k].custom_species === a.custom_species &&
+                push!(cluster, atoms[k])
         end
-        repl = contract_custom_cluster(Val(a.species), cluster, a.species, ctx)
+        repl = contract_custom_cluster(
+            Val(a.custom_species), cluster, a.custom_species, ctx
+        )
         if repl !== nothing
             rem = TensorAtom[]
             sizehint!(rem, length(atoms) - length(cluster))
             for k in eachindex(atoms)
-                atoms[k].species !== a.species && push!(rem, atoms[k])
+                !(
+                    atoms[k].species === TensorSpecies.Custom &&
+                    atoms[k].custom_species === a.custom_species
+                ) && push!(rem, atoms[k])
             end
             return _push_replacement!(worklist, rem, c, repl)
         end
@@ -2064,7 +2122,7 @@ function apply_tensor_rule!(
                 _is_contracted_label(cand, contracted) || continue
                 any(x -> same_index_label(x, cand) && can_contract(x, cand), aj.indices) ||
                     continue
-                repl = contract_custom_pair(Val(ai.species), ai, aj, cand, ctx)
+                repl = contract_custom_pair(Val(ai.custom_species), ai, aj, cand, ctx)
                 if repl !== nothing
                     rem = atoms_without(atoms, i, j)
                     return _push_replacement!(worklist, rem, c, repl)

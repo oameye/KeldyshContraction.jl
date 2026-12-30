@@ -75,10 +75,11 @@ end
 struct CompiledEdgeOp
     role::LineRole.T
     name::Symbol
-    is_anomalous::Bool
+    pairing::PropagatorPairing.T
     family_idx::Int
     dst_family_idx::Int
-    component::Symbol
+    component::PropagatorComponent.T
+    fold_pair::Tuple{Int16,Int16}
     mom_coeffs::Vector{Rational{Int}}
     mom_coeffs_f64::Vector{Float64}
     freq_coeffs::Vector{Rational{Int}}
@@ -117,7 +118,7 @@ end
 
 """Compiled diagram contribution instruction."""
 struct CompiledTermOp
-    component::Symbol
+    component::PropagatorComponent.T
     edges::Vector{CompiledEdgeOp}
     wigner_bundles::Vector{Vector{Int}}
     coeff_terms::Vector{CompiledCoeffTerm}
@@ -153,7 +154,7 @@ struct CompiledPlan{GF,SD,SC,O,SMode,EK,LK,PK,IsEmpty}
     propagator_eval::GF
     spatial_dim::Int
     include_measure::Bool
-    selected_component::Symbol
+    selected_component::PropagatorComponent.T
 end
 
 ext_vars(p::CompiledPlan) = p.ext_vars
@@ -164,15 +165,54 @@ struct _NamedTuplePropagatorAdapter{NT<:NamedTuple}
     funcs::NT
 end
 
-@inline function (a::_NamedTuplePropagatorAdapter)(comp::Symbol, _family, p)
-    if comp === :R && haskey(a.funcs, :R)
+@inline function _propagator_component_symbol(
+    c::PropagatorComponent.T, fold_pair::Tuple{Int16,Int16}=ZERO_FOLD_PAIR
+)::Symbol
+    c === PropagatorComponent.Retarded && return :R
+    c === PropagatorComponent.Advanced && return :A
+    c === PropagatorComponent.Keldysh && return :K
+    c === PropagatorComponent.Lesser && return :lesser
+    c === PropagatorComponent.Greater && return :greater
+    c === PropagatorComponent.TimeOrdered && return :T
+    c === PropagatorComponent.AntiTimeOrdered && return :Ttilde
+    c === PropagatorComponent.Matsubara && return :M
+    c === PropagatorComponent.RightMixing && return :rm
+    c === PropagatorComponent.LeftMixing && return :lm
+    c === PropagatorComponent.Formal && return :formal
+    c === PropagatorComponent.Static && return :static
+    c === PropagatorComponent.General && return :general
+    c === PropagatorComponent.Generic && return :G
+    return Symbol(propagator_component_tag(c, fold_pair))
+end
+
+@inline function (a::_NamedTuplePropagatorAdapter)(
+    comp::PropagatorComponent.T, _family, p, fold_pair::Tuple{Int16,Int16}=ZERO_FOLD_PAIR
+)
+    if comp === PropagatorComponent.Retarded && haskey(a.funcs, :R)
         return a.funcs.R(p)
-    elseif comp === :A && haskey(a.funcs, :A)
+    elseif comp === PropagatorComponent.Advanced && haskey(a.funcs, :A)
         return a.funcs.A(p)
-    elseif comp === :K && haskey(a.funcs, :K)
+    elseif comp === PropagatorComponent.Keldysh && haskey(a.funcs, :K)
         return a.funcs.K(p)
-    elseif haskey(a.funcs, comp)
-        return getproperty(a.funcs, comp)(p)
+    elseif comp === PropagatorComponent.TimeOrdered && haskey(a.funcs, :T)
+        return a.funcs.T(p)
+    elseif comp === PropagatorComponent.AntiTimeOrdered && haskey(a.funcs, :Ttilde)
+        return a.funcs.Ttilde(p)
+    elseif comp === PropagatorComponent.Lesser && haskey(a.funcs, :lesser)
+        return a.funcs.lesser(p)
+    elseif comp === PropagatorComponent.Greater && haskey(a.funcs, :greater)
+        return a.funcs.greater(p)
+    elseif comp === PropagatorComponent.Matsubara && haskey(a.funcs, :M)
+        return a.funcs.M(p)
+    elseif comp === PropagatorComponent.RightMixing && haskey(a.funcs, :rm)
+        return a.funcs.rm(p)
+    elseif comp === PropagatorComponent.LeftMixing && haskey(a.funcs, :lm)
+        return a.funcs.lm(p)
+    elseif comp === PropagatorComponent.Static && haskey(a.funcs, :static)
+        return a.funcs.static(p)
+    else
+        sym = _propagator_component_symbol(comp, fold_pair)
+        haskey(a.funcs, sym) && return getproperty(a.funcs, sym)(p)
     end
     return throw(KeyError(comp))
 end
@@ -184,27 +224,34 @@ struct _NamedKeyEdgeAdapter{NT<:NamedTuple}
     funcs::NT
 end
 
-@inline function _lookup_named_edge(::NamedTuple{()}, name::Symbol, comp::Symbol, p)
+@inline function _lookup_named_edge(
+    ::NamedTuple{()}, name::Symbol, comp::PropagatorComponent.T, fold_pair, p
+)
     return throw(KeyError(name))
 end
 @inline function _lookup_named_edge(
-    nt::NamedTuple{Names}, name::Symbol, comp::Symbol, p
+    nt::NamedTuple{Names}, name::Symbol, comp::PropagatorComponent.T, fold_pair, p
 ) where {Names}
     if Names[1] === name
         entry = getfield(nt, 1)
         if entry isa NamedTuple
-            return _NamedTuplePropagatorAdapter(entry)(comp, name, p)
+            return _NamedTuplePropagatorAdapter(entry)(comp, name, p, fold_pair)
         else
             return entry(p)
         end
     end
     return _lookup_named_edge(
-        NamedTuple{Base.tail(Names)}(Base.tail(Tuple(nt))), name, comp, p
+        NamedTuple{Base.tail(Names)}(Base.tail(Tuple(nt))), name, comp, fold_pair, p
     )
 end
 
-@inline function (a::_NamedKeyEdgeAdapter)(comp::Symbol, name::Symbol, p)
-    return _lookup_named_edge(a.funcs, name, comp, p)
+@inline function (a::_NamedKeyEdgeAdapter)(
+    comp::PropagatorComponent.T,
+    name::Symbol,
+    p,
+    fold_pair::Tuple{Int16,Int16}=ZERO_FOLD_PAIR,
+)
+    return _lookup_named_edge(a.funcs, name, comp, fold_pair, p)
 end
 
 const _COMPONENT_NT_KEYS = (
@@ -224,17 +271,9 @@ function _basis_var_symbol(v::MomentumVariable)::Symbol
     return Symbol(string(v))
 end
 
-const _VALID_COMPILE_COMPONENTS = (
-    :all, :R, :A, :K, :T, :Ttilde, :lesser, :greater, :M, :rm, :lm
-)
-
-function _normalize_compile_component(comp::Symbol)::Symbol
-    comp === :all && return :all
-    c = _normalize_component_symbol(comp)
-    c === :matsubara && return :M
-    c === :right_mixing && return :rm
-    c === :left_mixing && return :lm
-    return c
+function _normalize_compile_component(comp::Symbol)::PropagatorComponent.T
+    comp === :all && return PropagatorComponent.General
+    return _normalize_component_symbol(comp)
 end
 
 function _bfs_site_distances(adj::Vector{Vector{Int}}, start::Int)::Vector{Int}
@@ -421,11 +460,8 @@ end
     )
     spatial_dim >= 1 || throw(ArgumentError("spatial_dim must be >= 1"))
     norm_comp = _normalize_compile_component(component)
-    norm_comp in _VALID_COMPILE_COMPONENTS || throw(
-        ArgumentError(
-            "component must be one of $(_VALID_COMPILE_COMPONENTS), got :$component"
-        ),
-    )
+    norm_comp === PropagatorComponent.Formal &&
+        throw(ArgumentError("cannot compile formal zero component :$component"))
 
     families = FieldFamily{Mixed}[]
     fam_index = Dict{FieldFamily{Mixed},Int}()
@@ -507,12 +543,16 @@ end
         comp = if length(g.legs) == 2 && is_two_point_role
             _two_point_component(g, Role)
         else
-            :all
+            PropagatorComponent.General
         end
-        if norm_comp !== :all && comp !== norm_comp
+        if norm_comp !== PropagatorComponent.General && comp !== norm_comp
             continue
         end
-        if !(comp === :R || comp === :A || comp === :K)
+        if !(
+            comp === PropagatorComponent.Retarded ||
+            comp === PropagatorComponent.Advanced ||
+            comp === PropagatorComponent.Keldysh
+        )
             has_non_rak_comp = true
         end
         ext_scale = if Role <: SelfEnergyRole && !isempty(g.legs)
@@ -538,22 +578,21 @@ end
             distinct_freq = (coeffs != fcoeffs)
             spair = minmax(e.src_site, e.dst_site)
             ecoeff = (n_ext_flow > 0 && !isempty(coeffs)) ? float(coeffs[1]) : 0.0
-            is_anom =
-                (e.spec.role === LineRole.Bare || e.spec.role === LineRole.Full) && (
-                    e.spec.name === :F ||
-                    e.spec.name === :F0 ||
-                    e.spec.name === :Fbar ||
-                    e.spec.name === :F0bar
-                )
+            epairing = if e.spec.role === LineRole.Bare || e.spec.role === LineRole.Full
+                e.spec.pairing
+            else
+                PropagatorPairing.Normal
+            end
             push!(
                 edge_ops,
                 CompiledEdgeOp(
                     e.spec.role,
                     e.spec.name,
-                    is_anom,
+                    epairing,
                     fam_index[e.src_field.family],
                     fam_index[e.dst_field.family],
                     ecomp,
+                    e.spec.fold_pair,
                     coeffs,
                     coeffs_f64,
                     fcoeffs,
@@ -623,17 +662,20 @@ end
                 meas_inv_f64,
             )
             push!(compiled_terms, top)
-            if comp === :R
+            if comp === PropagatorComponent.Retarded
                 push!(terms_R, top)
-            elseif comp === :A
+            elseif comp === PropagatorComponent.Advanced
                 push!(terms_A, top)
-            elseif comp === :K
+            elseif comp === PropagatorComponent.Keldysh
                 push!(terms_K, top)
             end
         end
     end
 
-    scalar_mode = (norm_comp !== :all) || !is_two_point_role || has_non_rak_comp
+    scalar_mode =
+        (norm_comp !== PropagatorComponent.General) ||
+        !is_two_point_role ||
+        has_non_rak_comp
     is_empty = isempty(compiled_terms)
     return (
         compiled_terms,
@@ -658,7 +700,7 @@ function validate_plan_evaluators(
             if eop.role === LineRole.Kernel
                 K isa NoEdgeEvaluator && throw(
                     ArgumentError(
-                        "CompiledPlan contains kernel edge `$(eop.name)` ($(eop.component)); pass keyword `K=...`",
+                        "CompiledPlan contains kernel edge `$(eop.name)` ($(propagator_component_tag(eop.component, eop.fold_pair))); pass keyword `K=...`",
                     ),
                 )
             elseif eop.role === LineRole.Disorder
@@ -670,23 +712,21 @@ function validate_plan_evaluators(
             elseif eop.role === LineRole.Resummed
                 W isa NoEdgeEvaluator && throw(
                     ArgumentError(
-                        "CompiledPlan contains resummed line `$(eop.name)` ($(eop.component)); pass keyword `W=...`",
+                        "CompiledPlan contains resummed line `$(eop.name)` ($(propagator_component_tag(eop.component, eop.fold_pair))); pass keyword `W=...`",
                     ),
                 )
-            elseif eop.is_anomalous
-                if eop.name === :F || eop.name === :F0
-                    F isa NoEdgeEvaluator && throw(
-                        ArgumentError(
-                            "CompiledPlan contains anomalous propagator `$(eop.name)` ($(eop.component)); pass keyword `F=...`",
-                        ),
-                    )
-                else
-                    Fbar isa NoEdgeEvaluator && throw(
-                        ArgumentError(
-                            "CompiledPlan contains anomalous propagator `$(eop.name)` ($(eop.component)); pass keyword `Fbar=...`",
-                        ),
-                    )
-                end
+            elseif eop.pairing === PropagatorPairing.Anomalous
+                F isa NoEdgeEvaluator && throw(
+                    ArgumentError(
+                        "CompiledPlan contains anomalous propagator `$(eop.name)` ($(propagator_component_tag(eop.component, eop.fold_pair))); pass keyword `F=...`",
+                    ),
+                )
+            elseif eop.pairing === PropagatorPairing.AnomalousBar
+                Fbar isa NoEdgeEvaluator && throw(
+                    ArgumentError(
+                        "CompiledPlan contains anomalous propagator `$(eop.name)` ($(propagator_component_tag(eop.component, eop.fold_pair))); pass keyword `Fbar=...`",
+                    ),
+                )
             end
         end
     end
@@ -962,10 +1002,26 @@ end
     return combine_freq_spatial(p_freq, p_spatial, Val(SD))
 end
 
+@inline function _invoke_edge_eval(
+    ev::_NamedTuplePropagatorAdapter, eop::CompiledEdgeOp, arg, p_edge
+)
+    return ev(eop.component, arg, p_edge, eop.fold_pair)
+end
+
+@inline function _invoke_edge_eval(
+    ev::_NamedKeyEdgeAdapter, eop::CompiledEdgeOp, arg, p_edge
+)
+    return ev(eop.component, arg, p_edge, eop.fold_pair)
+end
+
+@inline function _invoke_edge_eval(ev, eop::CompiledEdgeOp, arg, p_edge)
+    return ev(_propagator_component_symbol(eop.component, eop.fold_pair), arg, p_edge)
+end
+
 @inline function eval_compiled_edge(
     prop_eval, eop::CompiledEdgeOp, families::Vector{FieldFamily{Mixed}}, p_edge
 )
-    return prop_eval(eop.component, @inbounds(families[eop.family_idx]), p_edge)
+    return _invoke_edge_eval(prop_eval, eop, @inbounds(families[eop.family_idx]), p_edge)
 end
 
 @inline function eval_compiled_edge(
@@ -975,22 +1031,23 @@ end
     p_edge,
 )
     if eop.role === LineRole.Kernel
-        return evals.kernel(eop.component, eop.name, p_edge)
+        return _invoke_edge_eval(evals.kernel, eop, eop.name, p_edge)
     elseif eop.role === LineRole.Disorder
-        return evals.disorder(eop.component, eop.name, p_edge)
+        return _invoke_edge_eval(evals.disorder, eop, eop.name, p_edge)
     elseif eop.role === LineRole.Resummed
-        return evals.resummed(eop.component, eop.name, p_edge)
-    elseif eop.is_anomalous
+        return _invoke_edge_eval(evals.resummed, eop, eop.name, p_edge)
+    elseif eop.pairing === PropagatorPairing.Anomalous
         fpair = (
             @inbounds(families[eop.family_idx]), @inbounds(families[eop.dst_family_idx])
         )
-        if eop.name === :F || eop.name === :F0
-            return evals.anomalous(eop.component, fpair, p_edge)
-        else
-            return evals.anomalous_bar(eop.component, fpair, p_edge)
-        end
+        return _invoke_edge_eval(evals.anomalous, eop, fpair, p_edge)
+    elseif eop.pairing === PropagatorPairing.AnomalousBar
+        fpair = (
+            @inbounds(families[eop.family_idx]), @inbounds(families[eop.dst_family_idx])
+        )
+        return _invoke_edge_eval(evals.anomalous_bar, eop, fpair, p_edge)
     end
-    return evals.normal(eop.component, @inbounds(families[eop.family_idx]), p_edge)
+    return _invoke_edge_eval(evals.normal, eop, @inbounds(families[eop.family_idx]), p_edge)
 end
 
 function _eval_linear_combo_split(
@@ -3520,10 +3577,12 @@ function emit_code(
     )
     for term in plan.terms
         for eop in term.edges
-            if eop.role !== LineRole.Bare || eop.is_anomalous || eop.has_distinct_freq
+            if eop.role !== LineRole.Bare ||
+                eop.pairing !== PropagatorPairing.Normal ||
+                eop.has_distinct_freq
                 throw(
                     ArgumentError(
-                        "emit_code currently supports only normal frequency-locked propagator edges; found edge role $(eop.role) (anomalous=$(eop.is_anomalous), distinct_freq=$(eop.has_distinct_freq)). Evaluate the CompiledPlan directly instead.",
+                        "emit_code currently supports only normal frequency-locked propagator edges; found edge role $(eop.role) (pairing=$(eop.pairing), distinct_freq=$(eop.has_distinct_freq)). Evaluate the CompiledPlan directly instead.",
                     ),
                 )
             end
@@ -3577,21 +3636,22 @@ function emit_code(
                 end
             end
             m_expr = isempty(mparts) ? "0.0" : join(mparts, " + ")
+            comp_str = propagator_component_tag(eop.component, eop.fold_pair)
             if multi_fam
                 fname = string(plan.families[eop.family_idx].name)
-                push!(efactors, "G(:$(eop.component), :$fname, $m_expr)")
+                push!(efactors, "G(:$comp_str, :$fname, $m_expr)")
             else
-                push!(efactors, "G.$(eop.component)($m_expr)")
+                push!(efactors, "G.$comp_str($m_expr)")
             end
         end
         println(io, "    t$ti = ", join(efactors, " * "))
         if SMode
             println(io, "    val += t$ti")
         else
-            target_acc = if term.component === :R
+            target_acc = if term.component === PropagatorComponent.Retarded
                 "val_R"
             else
-                (term.component === :A ? "val_A" : "val_K")
+                (term.component === PropagatorComponent.Advanced ? "val_A" : "val_K")
             end
             println(io, "    $target_acc += t$ti")
         end
@@ -3753,12 +3813,12 @@ callable `Σ_fn(G; params=...) -> (; hf, corr)` ready for Kadanoff-Baym time-ste
         is_ferm = is_fermionic(g.legs[1].field.family)
 
         if Int(g.n_sites) == 1 && s_out == s_in
-            comp === :T || continue
+            comp === PropagatorComponent.TimeOrdered || continue
             loop_fams = stable_sort!(Int[_reg_cfam!(e.src_field.family) for e in g.edges])
             hk = (loop_fams, is_ferm)
             hf_weights[hk] = get(hf_weights, hk, zero(WeightExpr)) + w
         elseif Int(g.n_sites) == 2 && s_out != s_in
-            comp === :lesser || continue
+            comp === PropagatorComponent.Lesser || continue
             fwd_fams = Int[]
             bwd_fams = Int[]
             maj_sign = 1

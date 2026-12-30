@@ -664,13 +664,34 @@ function influence_action(
             Oy_q = at_branch(Oy, Forward) - at_branch(Oy, Backward)
 
             V_R = _canonicalize_kernel_atom(
-                KernelAtom(ka.name, ka.args, ka.symmetric, true, :R, ka.mom_args)
+                KernelAtom(
+                    ka.name,
+                    ka.args,
+                    ka.symmetric,
+                    true,
+                    KernelComponent.Retarded,
+                    ka.mom_args,
+                ),
             )
             V_A = _canonicalize_kernel_atom(
-                KernelAtom(ka.name, ka.args, ka.symmetric, true, :A, ka.mom_args)
+                KernelAtom(
+                    ka.name,
+                    ka.args,
+                    ka.symmetric,
+                    true,
+                    KernelComponent.Advanced,
+                    ka.mom_args,
+                ),
             )
             V_K = _canonicalize_kernel_atom(
-                KernelAtom(ka.name, ka.args, ka.symmetric, true, :K, ka.mom_args)
+                KernelAtom(
+                    ka.name,
+                    ka.args,
+                    ka.symmetric,
+                    true,
+                    KernelComponent.Keldysh,
+                    ka.mom_args,
+                ),
             )
 
             pm_term =

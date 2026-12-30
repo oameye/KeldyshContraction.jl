@@ -106,19 +106,110 @@ function Base.isless(a::FieldSpec, b::FieldSpec)::Bool
     return _symindex_vec_isless(a.indexed_derivs, b.indexed_derivs)
 end
 
+@enumx PropagatorComponent::UInt8 begin
+    Retarded = 1
+    Advanced = 2
+    Keldysh = 3
+    Lesser = 4
+    Greater = 5
+    TimeOrdered = 6
+    AntiTimeOrdered = 7
+    Matsubara = 8
+    RightMixing = 9
+    LeftMixing = 10
+    Wightman = 11
+    InterfoldContour = 12
+    Formal = 13
+    Static = 14
+    General = 15
+    Generic = 16
+end
+
+@enumx PropagatorPairing::UInt8 begin
+    Normal = 1
+    Anomalous = 2
+    AnomalousBar = 3
+end
+
+const ZERO_FOLD_PAIR = (Int16(0), Int16(0))
+
+function kernel_to_propagator_component(c::KernelComponent.T)::PropagatorComponent.T
+    c === KernelComponent.Static && return PropagatorComponent.Static
+    c === KernelComponent.Retarded && return PropagatorComponent.Retarded
+    c === KernelComponent.Advanced && return PropagatorComponent.Advanced
+    c === KernelComponent.Keldysh && return PropagatorComponent.Keldysh
+    c === KernelComponent.PlusPlus && return PropagatorComponent.TimeOrdered
+    c === KernelComponent.PlusMinus && return PropagatorComponent.Lesser
+    c === KernelComponent.MinusPlus && return PropagatorComponent.Greater
+    c === KernelComponent.MinusMinus && return PropagatorComponent.AntiTimeOrdered
+    return PropagatorComponent.Generic
+end
+
+function propagator_component_tag(
+    c::PropagatorComponent.T, fold_pair::Tuple{Int16,Int16}=ZERO_FOLD_PAIR
+)::String
+    c === PropagatorComponent.Retarded && return "R"
+    c === PropagatorComponent.Advanced && return "A"
+    c === PropagatorComponent.Keldysh && return "K"
+    c === PropagatorComponent.Lesser && return "lesser"
+    c === PropagatorComponent.Greater && return "greater"
+    c === PropagatorComponent.TimeOrdered && return "T"
+    c === PropagatorComponent.AntiTimeOrdered && return "Ttilde"
+    c === PropagatorComponent.Matsubara && return "M"
+    c === PropagatorComponent.RightMixing && return "rm"
+    c === PropagatorComponent.LeftMixing && return "lm"
+    c === PropagatorComponent.Formal && return "formal"
+    c === PropagatorComponent.Static && return "static"
+    c === PropagatorComponent.General && return "general"
+    c === PropagatorComponent.Generic && return "G"
+    if c === PropagatorComponent.Wightman
+        return string("W_f", Int(fold_pair[1]), "_f", Int(fold_pair[2]))
+    elseif c === PropagatorComponent.InterfoldContour
+        f1, f2 = fold_pair
+        s1 = f1 >= 0 ? "p" : "m"
+        s2 = f2 >= 0 ? "p" : "m"
+        return string("G_f", abs(Int(f1)), s1, "_f", abs(Int(f2)), s2)
+    end
+    return string(c)
+end
+
 """
-    PropagatorLineSpec(name, role, component, causal, is_symmetric, is_index_diagonal, is_static)
+    PropagatorLineSpec(name, role, component, causal, is_symmetric, is_index_diagonal, is_static[, fold_pair, pairing])
 
 100% `isbits` descriptor of a propagator, kernel, or quenched-disorder line.
 """
 struct PropagatorLineSpec
     name::Symbol
     role::LineRole.T
-    component::Symbol
+    component::PropagatorComponent.T
     causal::CausalDirection.T
     is_symmetric::Bool
     is_index_diagonal::Bool
     is_static::Bool
+    fold_pair::Tuple{Int16,Int16}
+    pairing::PropagatorPairing.T
+end
+
+function PropagatorLineSpec(
+    name::Symbol,
+    role::LineRole.T,
+    component::PropagatorComponent.T,
+    causal::CausalDirection.T,
+    is_symmetric::Bool,
+    is_index_diagonal::Bool,
+    is_static::Bool,
+)
+    return PropagatorLineSpec(
+        name,
+        role,
+        component,
+        causal,
+        is_symmetric,
+        is_index_diagonal,
+        is_static,
+        ZERO_FOLD_PAIR,
+        PropagatorPairing.Normal,
+    )
 end
 
 function Base.isequal(a::PropagatorLineSpec, b::PropagatorLineSpec)::Bool
@@ -128,7 +219,9 @@ function Base.isequal(a::PropagatorLineSpec, b::PropagatorLineSpec)::Bool
            a.causal === b.causal &&
            a.is_symmetric == b.is_symmetric &&
            a.is_index_diagonal == b.is_index_diagonal &&
-           a.is_static == b.is_static
+           a.is_static == b.is_static &&
+           a.fold_pair == b.fold_pair &&
+           a.pairing === b.pairing
 end
 Base.:(==)(a::PropagatorLineSpec, b::PropagatorLineSpec) = isequal(a, b)
 
@@ -140,18 +233,22 @@ function Base.hash(x::PropagatorLineSpec, h::UInt)
     h = hash(x.causal, h)
     h = hash(x.is_symmetric, h)
     h = hash(x.is_index_diagonal, h)
-    return hash(x.is_static, h)
+    h = hash(x.is_static, h)
+    h = hash(x.fold_pair, h)
+    return hash(x.pairing, h)
 end
 
 function Base.isless(a::PropagatorLineSpec, b::PropagatorLineSpec)::Bool
     a.name === b.name || return isless(String(a.name), String(b.name))
     a.role === b.role || return Int(a.role) < Int(b.role)
-    a.component === b.component || return isless(String(a.component), String(b.component))
+    a.component === b.component || return Int(a.component) < Int(b.component)
     a.causal === b.causal || return Int(a.causal) < Int(b.causal)
     a.is_symmetric == b.is_symmetric || return a.is_symmetric < b.is_symmetric
     a.is_index_diagonal == b.is_index_diagonal ||
         return a.is_index_diagonal < b.is_index_diagonal
-    return a.is_static < b.is_static
+    a.is_static == b.is_static || return a.is_static < b.is_static
+    a.fold_pair == b.fold_pair || return a.fold_pair < b.fold_pair
+    return Int(a.pairing) < Int(b.pairing)
 end
 
 #########################
@@ -1011,29 +1108,29 @@ function symmetry_factor(d::DiagramExpr)::Rational{Int}
 end
 
 # Component classification for 2-point DiagramExpr (PropagatorRole / SelfEnergyRole / CorrelatorRole)
-function _normalize_component_symbol(comp::Symbol)::Symbol
+function _normalize_component_symbol(comp::Symbol)::PropagatorComponent.T
     if comp === :R || comp === :retarded
-        return :R
+        return PropagatorComponent.Retarded
     elseif comp === :A || comp === :advanced
-        return :A
+        return PropagatorComponent.Advanced
     elseif comp === :K || comp === :keldysh
-        return :K
+        return PropagatorComponent.Keldysh
     elseif comp === :formal || comp === :qq
-        return :formal
+        return PropagatorComponent.Formal
     elseif comp === :M || comp === :matsubara
-        return :M
+        return PropagatorComponent.Matsubara
     elseif comp === :rm || comp === :right_mixing
-        return :rm
+        return PropagatorComponent.RightMixing
     elseif comp === :lm || comp === :left_mixing
-        return :lm
+        return PropagatorComponent.LeftMixing
     elseif comp === :lesser || comp === :lt
-        return :lesser
+        return PropagatorComponent.Lesser
     elseif comp === :greater || comp === :gt
-        return :greater
+        return PropagatorComponent.Greater
     elseif comp === :T || comp === :time_ordered || comp === :pp
-        return :T
+        return PropagatorComponent.TimeOrdered
     elseif comp === :Ttilde || comp === :anti_time_ordered || comp === :mm
-        return :Ttilde
+        return PropagatorComponent.AntiTimeOrdered
     else
         throw(
             ArgumentError(
@@ -1043,8 +1140,10 @@ function _normalize_component_symbol(comp::Symbol)::Symbol
     end
 end
 
-function _two_point_component(g::FeynmanGraph, role::Type{<:AbstractDiagramRole})::Symbol
-    length(g.legs) == 2 || return :general
+function _two_point_component(
+    g::FeynmanGraph, role::Type{<:AbstractDiagramRole}
+)::PropagatorComponent.T
+    length(g.legs) == 2 || return PropagatorComponent.General
     f1 = g.legs[1].field
     f2 = g.legs[2].field
     b1 = f1.branch
@@ -1059,23 +1158,23 @@ function _two_point_component(g::FeynmanGraph, role::Type{<:AbstractDiagramRole}
             #   SelfEnergyRole:                (1,2)=R, (2,1)=A, (1,1)=K, (2,2)=formal
             if role <: SelfEnergyRole
                 if s1 == Int8(1) && s2 == Int8(2)
-                    return :R
+                    return PropagatorComponent.Retarded
                 elseif s1 == Int8(2) && s2 == Int8(1)
-                    return :A
+                    return PropagatorComponent.Advanced
                 elseif s1 == Int8(1) && s2 == Int8(1)
-                    return :K
+                    return PropagatorComponent.Keldysh
                 else
-                    return :formal
+                    return PropagatorComponent.Formal
                 end
             else
                 if s1 == Int8(2) && s2 == Int8(1)
-                    return :R
+                    return PropagatorComponent.Retarded
                 elseif s1 == Int8(1) && s2 == Int8(2)
-                    return :A
+                    return PropagatorComponent.Advanced
                 elseif s1 == Int8(2) && s2 == Int8(2)
-                    return :K
+                    return PropagatorComponent.Keldysh
                 else
-                    return :formal
+                    return PropagatorComponent.Formal
                 end
             end
         elseif is_real
@@ -1084,23 +1183,23 @@ function _two_point_component(g::FeynmanGraph, role::Type{<:AbstractDiagramRole}
             #   SelfEnergyRole: (2,1)=R, (1,2)=A, (2,2)=K, (1,1)=formal
             if role <: SelfEnergyRole
                 if s1 == Int8(2) && s2 == Int8(1)
-                    return :R
+                    return PropagatorComponent.Retarded
                 elseif s1 == Int8(1) && s2 == Int8(2)
-                    return :A
+                    return PropagatorComponent.Advanced
                 elseif s1 == Int8(2) && s2 == Int8(2)
-                    return :K
+                    return PropagatorComponent.Keldysh
                 else
-                    return :formal
+                    return PropagatorComponent.Formal
                 end
             else
                 if s1 == Int8(1) && s2 == Int8(2)
-                    return :R
+                    return PropagatorComponent.Retarded
                 elseif s1 == Int8(2) && s2 == Int8(1)
-                    return :A
+                    return PropagatorComponent.Advanced
                 elseif s1 == Int8(1) && s2 == Int8(1)
-                    return :K
+                    return PropagatorComponent.Keldysh
                 else
-                    return :formal
+                    return PropagatorComponent.Formal
                 end
             end
         else
@@ -1108,80 +1207,84 @@ function _two_point_component(g::FeynmanGraph, role::Type{<:AbstractDiagramRole}
             # Normal 2-pt (opposite orientations): upper-triangular [R K; 0 A] for BOTH G and Σ!
             if f1.orientation !== f2.orientation
                 if s1 == Int8(1) && s2 == Int8(1)
-                    return :R
+                    return PropagatorComponent.Retarded
                 elseif s1 == Int8(1) && s2 == Int8(2)
-                    return :K
+                    return PropagatorComponent.Keldysh
                 elseif s1 == Int8(2) && s2 == Int8(2)
-                    return :A
+                    return PropagatorComponent.Advanced
                 else
-                    return :formal
+                    return PropagatorComponent.Formal
                 end
             elseif f1.orientation === Orientation.Unbarred
                 # Anomalous F / Δbar (Unbarred, Unbarred)
                 if role <: SelfEnergyRole
                     if s1 == Int8(2) && s2 == Int8(1)
-                        return :R
+                        return PropagatorComponent.Retarded
                     elseif s1 == Int8(1) && s2 == Int8(2)
-                        return :A
+                        return PropagatorComponent.Advanced
                     elseif s1 == Int8(2) && s2 == Int8(2)
-                        return :K
+                        return PropagatorComponent.Keldysh
                     else
-                        return :formal
+                        return PropagatorComponent.Formal
                     end
                 else
                     if s1 == Int8(1) && s2 == Int8(2)
-                        return :R
+                        return PropagatorComponent.Retarded
                     elseif s1 == Int8(2) && s2 == Int8(1)
-                        return :A
+                        return PropagatorComponent.Advanced
                     elseif s1 == Int8(1) && s2 == Int8(1)
-                        return :K
+                        return PropagatorComponent.Keldysh
                     else
-                        return :formal
+                        return PropagatorComponent.Formal
                     end
                 end
             else
                 # Anomalous Fbar / Δ (Barred, Barred)
                 if role <: SelfEnergyRole
                     if s1 == Int8(1) && s2 == Int8(2)
-                        return :R
+                        return PropagatorComponent.Retarded
                     elseif s1 == Int8(2) && s2 == Int8(1)
-                        return :A
+                        return PropagatorComponent.Advanced
                     elseif s1 == Int8(1) && s2 == Int8(1)
-                        return :K
+                        return PropagatorComponent.Keldysh
                     else
-                        return :formal
+                        return PropagatorComponent.Formal
                     end
                 else
                     if s1 == Int8(2) && s2 == Int8(1)
-                        return :R
+                        return PropagatorComponent.Retarded
                     elseif s1 == Int8(1) && s2 == Int8(2)
-                        return :A
+                        return PropagatorComponent.Advanced
                     elseif s1 == Int8(2) && s2 == Int8(2)
-                        return :K
+                        return PropagatorComponent.Keldysh
                     else
-                        return :formal
+                        return PropagatorComponent.Formal
                     end
                 end
             end
         end
     elseif b1.kind === BranchKind.Imaginary && b2.kind === BranchKind.Imaginary
-        return :M
+        return PropagatorComponent.Matsubara
     elseif b1.kind === BranchKind.Imaginary || b2.kind === BranchKind.Imaginary
-        return b1.kind === BranchKind.Imaginary ? :lm : :rm
+        return if b1.kind === BranchKind.Imaginary
+            PropagatorComponent.LeftMixing
+        else
+            PropagatorComponent.RightMixing
+        end
     elseif b1.kind === BranchKind.Contour && b2.kind === BranchKind.Contour
         if b1.fold == b2.fold
             if b1.slot == Int8(1) && b2.slot == Int8(1)
-                return :T
+                return PropagatorComponent.TimeOrdered
             elseif b1.slot == Int8(-1) && b2.slot == Int8(-1)
-                return :Ttilde
+                return PropagatorComponent.AntiTimeOrdered
             elseif b1.slot == Int8(1) && b2.slot == Int8(-1)
-                return :lesser
+                return PropagatorComponent.Lesser
             else
-                return :greater
+                return PropagatorComponent.Greater
             end
         end
     end
-    return :general
+    return PropagatorComponent.General
 end
 
 function component(d::DiagramExpr{Rep,Role}, comp::Symbol) where {Rep,Role}
@@ -1265,7 +1368,7 @@ function _diagram_is_lo_fermion(d::DiagramExpr)::Bool
         f1 = k.graph.legs[1].field
         return f1.family.stats === FieldStatistics.Fermionic && !f1.family.self_conjugate
     end
-    return d.contour.basis_tag === :LarkinOvchinnikov
+    return d.contour.basis_kind === BasisKind.LarkinOvchinnikov
 end
 
 function matrix(d::DiagramExpr{Rep,SelfEnergyRole}) where {Rep}

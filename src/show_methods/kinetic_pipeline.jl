@@ -749,14 +749,26 @@ function Base.show(
     return nothing
 end
 
+function _linearization_mode_label(::Type{FixedFrequencyMode})
+    return "Finite-width collision linearization (fixed frequency)"
+end
+function _linearization_mode_label(::Type{ExternalSpectralMode})
+    return "Finite-width collision linearization (external spectral)"
+end
+function _linearization_mode_label(::Type{M}) where {M<:AbstractLinearizationMode}
+    return string("Finite-width collision linearization (", nameof(M), ")")
+end
+
 function Base.show(
     io::IO, r::FiniteWidthLinearization{C,S,G,Ctx,Mode}
-) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext,Mode}
+) where {
+    C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext,Mode<:AbstractLinearizationMode
+}
     n_unsup = length(r.unsupported_offset) + length(r.unsupported_distribution)
     print(
         io,
-        "FiniteWidthLinearization{:",
-        Mode,
+        "FiniteWidthLinearization{",
+        nameof(Mode),
         "}(order=",
         order(r),
         ", target=",
@@ -772,14 +784,10 @@ end
 
 function Base.show(
     io::IO, ::MIME"text/plain", r::FiniteWidthLinearization{C,S,G,Ctx,Mode}
-) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext,Mode}
-    label = if Mode === :fixed_frequency
-        "Finite-width collision linearization (fixed frequency)"
-    elseif Mode === :external_spectral
-        "Finite-width collision linearization (external spectral)"
-    else
-        string("Finite-width collision linearization (:", Mode, ")")
-    end
+) where {
+    C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext,Mode<:AbstractLinearizationMode
+}
+    label = _linearization_mode_label(Mode)
     _show_stage_plain(io, label, r)
     print(
         io,

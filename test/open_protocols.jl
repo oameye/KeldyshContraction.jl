@@ -150,19 +150,43 @@ function KC.propagator_spec(
     pname = role === KC.LineRole.Full ? :G : :G0
     if s1 == 2 && s2 == 2
         return KC.PropagatorLineSpec(
-            pname, role, :K, KC.CausalDirection.NonCausal, false, true, false
+            pname,
+            role,
+            KC.PropagatorComponent.Keldysh,
+            KC.CausalDirection.NonCausal,
+            false,
+            true,
+            false,
         )
     elseif s1 == 2 && s2 == 1
         return KC.PropagatorLineSpec(
-            pname, role, :R, KC.CausalDirection.Forward, false, true, false
+            pname,
+            role,
+            KC.PropagatorComponent.Retarded,
+            KC.CausalDirection.Forward,
+            false,
+            true,
+            false,
         )
     elseif s1 == 1 && s2 == 2
         return KC.PropagatorLineSpec(
-            pname, role, :A, KC.CausalDirection.Backward, false, true, false
+            pname,
+            role,
+            KC.PropagatorComponent.Advanced,
+            KC.CausalDirection.Backward,
+            false,
+            true,
+            false,
         )
     else
         return KC.PropagatorLineSpec(
-            pname, role, :formal, KC.CausalDirection.NonCausal, false, true, false
+            pname,
+            role,
+            KC.PropagatorComponent.Formal,
+            KC.CausalDirection.NonCausal,
+            false,
+            true,
+            false,
         )
     end
 end
@@ -175,7 +199,8 @@ function KC.edge_index_tensor(
     _edge_id::UInt16,
 )::Vector{KC.TensorAtom}
     return KC.TensorAtom[
-        KC.TensorAtom(:Delta, :δ, KC.SymIndex[idx1[r], idx2[r]]) for r in eachindex(idx1)
+        KC.TensorAtom(KC.TensorSpecies.Delta, :δ, KC.SymIndex[idx1[r], idx2[r]]) for
+        r in eachindex(idx1)
     ]
 end
 
@@ -462,7 +487,9 @@ end
         @test μ_c.variance === KC.IndexVariance.Lower
         @test contract_tensors(KC.Metric(KC.up(μ_c), KC.down(μ_c)), [μ_c]) ==
             KC.TensorExpr(d_c)
-        delta_atom = KC.TensorAtom(:Delta, :δ, KC.SymIndex[KC.up(μ_c), KC.down(μ_c)])
+        delta_atom = KC.TensorAtom(
+            KC.TensorSpecies.Delta, :δ, KC.SymIndex[KC.up(μ_c), KC.down(μ_c)]
+        )
         @test contract_tensors(delta_atom) == KC.TensorExpr(d_c)
 
         # 6. Custom AbstractPropagatorRule with twopi_action (+ anomalous=true guard)

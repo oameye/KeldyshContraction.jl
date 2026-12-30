@@ -354,7 +354,7 @@ KC.block_components(::TestOTOCContour{K}) where {K} = ntuple(i -> Symbol(:fold_,
         # Double-contour influence_action builds V^R, V^A (= V^R(y-x)), V^K
         S_if = influence_action((1 // 2) * V_ret(x - y) * ρ(x) * ρ(y))
         @test !iszero(S_if)
-        comps = Set{Symbol}()
+        comps = Set{KC.KernelComponent.T}()
         for (_, w) in S_if.terms
             for (fk, _) in w.terms
                 for k in fk.kernels
@@ -362,10 +362,10 @@ KC.block_components(::TestOTOCContour{K}) where {K} = ntuple(i -> Symbol(:fold_,
                 end
             end
         end
-        @test :R in comps
-        @test :K in comps
+        @test KC.KernelComponent.Retarded in comps
+        @test KC.KernelComponent.Keldysh in comps
         # V^A(x - y) was canonicalized into V^R(y - x)!
-        @test !(:A in comps)
+        @test !(KC.KernelComponent.Advanced in comps)
 
         # Static-to-dynamic kernel substitution guard
         expr_stat = V_stat(x - y) * ρ(x) * ρ(y)

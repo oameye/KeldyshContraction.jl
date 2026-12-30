@@ -23,6 +23,12 @@ using KeldyshContraction
         KeldyshContraction.LineRole,
         KeldyshContraction.CausalDirection,
         KeldyshContraction.HandleKind,
+        KeldyshContraction.TensorSpecies,
+        KeldyshContraction.ContourKind,
+        KeldyshContraction.BasisKind,
+        KeldyshContraction.KernelComponent,
+        KeldyshContraction.PropagatorComponent,
+        KeldyshContraction.PropagatorPairing,
     )
 
     @test check_no_implicit_imports(KeldyshContraction; allow_unanalyzable) === nothing

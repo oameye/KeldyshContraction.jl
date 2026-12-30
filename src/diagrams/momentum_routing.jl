@@ -410,14 +410,15 @@ end
 function contract_weight_tensors(w::WeightExpr)::WeightExpr
     needs_contract = any(
         p ->
-            any(t -> t.species === :MomVec, p.first.tensors) &&
+            any(t -> t.species === TensorSpecies.MomVec, p.first.tensors) &&
             length(p.first.tensors) >= 2,
         w.terms,
     )
     needs_contract || return w
     raw = Pair{FactorKey,Coeff}[]
     for (fk, c) in w.terms
-        if length(fk.tensors) >= 2 && any(t -> t.species === :MomVec, fk.tensors)
+        if length(fk.tensors) >= 2 &&
+            any(t -> t.species === TensorSpecies.MomVec, fk.tensors)
             te = TensorExpr(Pair{Vector{TensorAtom},DimPoly}[fk.tensors => one(DimPoly)])
             ct = contract_tensors(te)
             for (ts, dp) in ct.terms
@@ -657,32 +658,43 @@ function _shift_weight_momenta(
 )::WeightExpr
     pairs = Pair{FactorKey,Coeff}[]
     for (fk, c) in w.terms
-        new_ts = if any(t -> t.species === :MomVec || t.species === :MomDot, fk.tensors)
-            TensorAtom[
-                if (t.species === :MomVec || t.species === :MomDot) &&
-                    length(t.mom1) == length(repl)
-                    m1 = _apply_linear_shift(t.mom1, target_idx, repl)
-                    m2 = if t.species === :MomDot && length(t.mom2) == length(repl)
-                        _apply_linear_shift(t.mom2, target_idx, repl)
+        new_ts =
+            if any(
+                t ->
+                    t.species === TensorSpecies.MomVec ||
+                    t.species === TensorSpecies.MomDot,
+                fk.tensors,
+            )
+                TensorAtom[
+                    if (
+                        t.species === TensorSpecies.MomVec ||
+                        t.species === TensorSpecies.MomDot
+                    ) && length(t.mom1) == length(repl)
+                        m1 = _apply_linear_shift(t.mom1, target_idx, repl)
+                        m2 =
+                            if t.species === TensorSpecies.MomDot &&
+                                length(t.mom2) == length(repl)
+                                _apply_linear_shift(t.mom2, target_idx, repl)
+                            else
+                                t.mom2
+                            end
+                        TensorAtom(
+                            t.species,
+                            t.name,
+                            t.indices;
+                            custom_species=t.custom_species,
+                            edge_id=t.edge_id,
+                            mom1=m1,
+                            mom2=m2,
+                            symmetry=t.symmetry,
+                        )
                     else
-                        t.mom2
-                    end
-                    TensorAtom(
-                        t.species,
-                        t.name,
-                        t.indices;
-                        edge_id=t.edge_id,
-                        mom1=m1,
-                        mom2=m2,
-                        symmetry=t.symmetry,
-                    )
-                else
-                    t
-                end for t in fk.tensors
-            ]
-        else
-            fk.tensors
-        end
+                        t
+                    end for t in fk.tensors
+                ]
+            else
+                fk.tensors
+            end
         new_mm = if !isempty(fk.mom_monomial)
             comps = MomentumComponent[
                 if length(mc.momentum) == length(repl)
@@ -905,14 +917,30 @@ function ward_reduce(
         end
         c1, c2 = e1.spec.component, e2.spec.component
         is_inv1 =
-            c1 === :G || c1 === :R || c1 === :A || c1 === :T || c1 === :Ttilde || c1 === :M
+            c1 === PropagatorComponent.Generic ||
+            c1 === PropagatorComponent.Retarded ||
+            c1 === PropagatorComponent.Advanced ||
+            c1 === PropagatorComponent.TimeOrdered ||
+            c1 === PropagatorComponent.AntiTimeOrdered ||
+            c1 === PropagatorComponent.Matsubara
         is_inv2 =
-            c2 === :G || c2 === :R || c2 === :A || c2 === :T || c2 === :Ttilde || c2 === :M
-        is_onshell1 = c1 === :K || c1 === :lesser || c1 === :greater
-        is_onshell2 = c2 === :K || c2 === :lesser || c2 === :greater
+            c2 === PropagatorComponent.Generic ||
+            c2 === PropagatorComponent.Retarded ||
+            c2 === PropagatorComponent.Advanced ||
+            c2 === PropagatorComponent.TimeOrdered ||
+            c2 === PropagatorComponent.AntiTimeOrdered ||
+            c2 === PropagatorComponent.Matsubara
+        is_onshell1 =
+            c1 === PropagatorComponent.Keldysh ||
+            c1 === PropagatorComponent.Lesser ||
+            c1 === PropagatorComponent.Greater
+        is_onshell2 =
+            c2 === PropagatorComponent.Keldysh ||
+            c2 === PropagatorComponent.Lesser ||
+            c2 === PropagatorComponent.Greater
         # Inv-sign of S_0^{-1} G_0: +1 for R/A/T/M, -1 for Ttilde
-        inv_sgn1 = c1 === :Ttilde ? -1 : 1
-        inv_sgn2 = c2 === :Ttilde ? -1 : 1
+        inv_sgn1 = c1 === PropagatorComponent.AntiTimeOrdered ? -1 : 1
+        inv_sgn2 = c2 === PropagatorComponent.AntiTimeOrdered ? -1 : 1
         if !(is_inv1 || is_onshell1) || !(is_inv2 || is_onshell2)
             out[k] = get(out, k, zero(WeightExpr)) + w
             continue
@@ -922,7 +950,7 @@ function ward_reduce(
             # Match MomVec specifically by momentum symbol or unit vector along q_idx
             mv_pos = findfirst(
                 t ->
-                    t.species === :MomVec && (
+                    t.species === TensorSpecies.MomVec && (
                         t.name === q_sym ||
                         isequal(t.mom1, q_unit) ||
                         (
@@ -940,9 +968,11 @@ function ward_reduce(
             end
             mv = fk.tensors[mv_pos]
             mu_idx = mv.indices[1]
-            # Verify two :edge_prop matrix propagators are present and connected through
+            # Verify two EdgeProp matrix propagators are present and connected through
             # a conserved Dirac/vector-matrix vertex tensor contracting with mu_idx.
-            ep_tensors = TensorAtom[t for t in fk.tensors if t.species === :edge_prop]
+            ep_tensors = TensorAtom[
+                t for t in fk.tensors if t.species === TensorSpecies.EdgeProp
+            ]
             if length(ep_tensors) != 2
                 wk = WeightExpr(Pair{FactorKey,Coeff}[fk => c])
                 out[k] = get(out, k, zero(WeightExpr)) + wk
@@ -952,13 +982,10 @@ function ward_reduce(
                 i -> begin
                     i == mv_pos && return false
                     ta = fk.tensors[i]
-                    ta.species === :edge_prop && return false
+                    ta.species === TensorSpecies.EdgeProp && return false
                     is_conserved_vertex =
-                        ta.species === :gamma ||
-                        ta.species === :dirac_gamma ||
-                        ta.species === :DiracGamma ||
-                        ta.name === :γ ||
-                        ta.name === :gamma
+                        ta.species === TensorSpecies.DiracGamma ||
+                        (ta.species === TensorSpecies.Custom && ta.name === :γ)
                     is_conserved_vertex || return false
                     length(ta.indices) == 3 || return false
                     has_mu = any(
@@ -997,7 +1024,8 @@ function ward_reduce(
             # and edge_prop tensors (which become a single surviving propagator trace).
             rem_tensors = TensorAtom[]
             for (ti, ta) in enumerate(fk.tensors)
-                (ti == mv_pos || ti == vt_pos || ta.species === :edge_prop) && continue
+                (ti == mv_pos || ti == vt_pos || ta.species === TensorSpecies.EdgeProp) &&
+                    continue
                 push!(rem_tensors, ta)
             end
             rem_fk = FactorKey(fk.cfields, fk.kernels, rem_tensors, fk.mom_monomial)

@@ -266,6 +266,31 @@ Unrotated contour `(+, -)` basis (`U = I`).
 """
 struct ContourPM <: AbstractContourBasis end
 
+@enumx ContourKind::UInt8 begin
+    Keldysh = 1
+    KonstantinovPerel = 2
+    OTOC = 3
+    Custom = 4
+end
+
+@enumx BasisKind::UInt8 begin
+    Default = 1
+    SymmetricRAK = 2
+    AsymmetricRAK = 3
+    LarkinOvchinnikov = 4
+    MajoranaRAK = 5
+    ContourPM = 6
+    Custom = 7
+end
+
+basis_kind(::DefaultBasis)::BasisKind.T = BasisKind.Default
+basis_kind(::SymmetricRAK)::BasisKind.T = BasisKind.SymmetricRAK
+basis_kind(::AsymmetricRAK)::BasisKind.T = BasisKind.AsymmetricRAK
+basis_kind(::LarkinOvchinnikov)::BasisKind.T = BasisKind.LarkinOvchinnikov
+basis_kind(::MajoranaRAK)::BasisKind.T = BasisKind.MajoranaRAK
+basis_kind(::ContourPM)::BasisKind.T = BasisKind.ContourPM
+basis_kind(::AbstractContourBasis)::BasisKind.T = BasisKind.Custom
+
 basis_tag(::DefaultBasis)::Symbol = :DefaultBasis
 basis_tag(::SymmetricRAK)::Symbol = :SymmetricRAK
 basis_tag(::AsymmetricRAK)::Symbol = :AsymmetricRAK
@@ -274,8 +299,9 @@ basis_tag(::MajoranaRAK)::Symbol = :MajoranaRAK
 basis_tag(::ContourPM)::Symbol = :ContourPM
 basis_tag(b::AbstractContourBasis)::Symbol = nameof(typeof(b))
 
-@inline _is_pm_basis(b::AbstractContourBasis)::Bool = basis_tag(b) === :ContourPM
-@inline _is_majorana_basis(b::AbstractContourBasis)::Bool = basis_tag(b) === :MajoranaRAK
+@inline _is_pm_basis(b::AbstractContourBasis)::Bool = basis_kind(b) === BasisKind.ContourPM
+@inline _is_majorana_basis(b::AbstractContourBasis)::Bool =
+    basis_kind(b) === BasisKind.MajoranaRAK
 
 # Convention:
 # Vector order for Rotated slots is ALWAYS [slot=1, slot=2]:
@@ -385,14 +411,14 @@ end
 function basis_normalization(
     contour, basis::AbstractContourBasis; is_fermion::Bool=false, is_real::Bool=false
 )::BasisNormalization
-    tag = basis_tag(basis)
-    if tag === :ContourPM ||
-        tag === :DefaultBasis ||
-        tag === :SymmetricRAK ||
-        tag === :LarkinOvchinnikov ||
-        tag === :MajoranaRAK
+    kind = basis_kind(basis)
+    if kind === BasisKind.ContourPM ||
+        kind === BasisKind.Default ||
+        kind === BasisKind.SymmetricRAK ||
+        kind === BasisKind.LarkinOvchinnikov ||
+        kind === BasisKind.MajoranaRAK
         return UNIT_BASIS_NORMALIZATION
-    elseif tag === :AsymmetricRAK
+    elseif kind === BasisKind.AsymmetricRAK
         return is_fermion ? UNIT_BASIS_NORMALIZATION : ASYMMETRIC_RAK_BOSON_NORMALIZATION
     end
     U = _as_mat2(unbarred_rotation_matrix(contour, basis, is_fermion, is_real))
@@ -586,12 +612,19 @@ rotation kernels compile once regardless of concrete contour type (`KeldyshConto
 `KonstantinovPerelContour{Float64}`, or user-defined contours).
 """
 struct StoredContour <: AbstractContour
+    kind::ContourKind.T
     tag::Symbol
     branch_ids::Vector{BranchId}
     branch_signs::Vector{ExactNum}
     has_imaginary::Bool
     β::Float64
 end
+
+contour_kind(::KeldyshContour)::ContourKind.T = ContourKind.Keldysh
+contour_kind(::KonstantinovPerelContour)::ContourKind.T = ContourKind.KonstantinovPerel
+contour_kind(::OTOCContour)::ContourKind.T = ContourKind.OTOC
+contour_kind(::AbstractContour)::ContourKind.T = ContourKind.Custom
+contour_kind(c::StoredContour)::ContourKind.T = c.kind
 
 contour_tag(c::AbstractContour)::Symbol = nameof(typeof(c))
 contour_tag(c::StoredContour)::Symbol = c.tag
@@ -615,6 +648,7 @@ end
 default_basis(::StoredContour) = DefaultBasis()
 
 const STORED_KELDYSH_CONTOUR = StoredContour(
+    ContourKind.Keldysh,
     :KeldyshContour,
     BranchId[Forward, Backward],
     ExactNum[one(ExactNum), -one(ExactNum)],
@@ -626,6 +660,7 @@ const STORED_KELDYSH_CONTOUR = StoredContour(
 @inline as_stored_contour(::KeldyshContour)::StoredContour = STORED_KELDYSH_CONTOUR
 @inline function as_stored_contour(c::KonstantinovPerelContour)::StoredContour
     return StoredContour(
+        ContourKind.KonstantinovPerel,
         :KonstantinovPerelContour,
         BranchId[Forward, Backward, Matsubara],
         ExactNum[one(ExactNum), -one(ExactNum), exact_scalar(ComplexRationals(0, -1))],
@@ -645,7 +680,9 @@ end
         push!(bids, b)
         push!(bsigns, exact_scalar(branch_sign(c, b)))
     end
-    return StoredContour(contour_tag(c), bids, bsigns, has_im, contour_beta(c))
+    return StoredContour(
+        contour_kind(c), contour_tag(c), bids, bsigns, has_im, contour_beta(c)
+    )
 end
 
 """
@@ -655,6 +692,7 @@ Concrete [`AbstractContourBasis`](@ref) reconstructed from the exact 2x2 rotatio
 stored inside a [`ContourMeta`](@ref).
 """
 struct StoredContourBasis <: AbstractContourBasis
+    kind::BasisKind.T
     tag::Symbol
     u_boson::Mat2{ExactNum}
     ubar_boson::Mat2{ExactNum}
@@ -664,6 +702,7 @@ struct StoredContourBasis <: AbstractContourBasis
     ubar_majorana::Mat2{ExactNum}
 end
 
+basis_kind(b::StoredContourBasis)::BasisKind.T = b.kind
 basis_tag(b::StoredContourBasis)::Symbol = b.tag
 
 function unbarred_rotation_matrix(
@@ -698,6 +737,8 @@ the contour geometry, active basis, fold count, Matsubara presence, extracted ro
 matrices, branch sequence, and auto-derived [`BasisNormalization`](@ref).
 """
 struct ContourMeta
+    contour_kind::ContourKind.T
+    basis_kind::BasisKind.T
     contour_tag::Symbol
     basis_tag::Symbol
     n_folds::Int16
@@ -724,6 +765,7 @@ const _DEFAULT_BRANCH_IDS = BranchId[Forward, Backward]
 const _DEFAULT_BRANCH_SIGNS = ExactNum[one(ExactNum), -one(ExactNum)]
 
 const STORED_DEFAULT_BASIS = StoredContourBasis(
+    BasisKind.Default,
     :DefaultBasis,
     _DEFAULT_BOSON_U,
     _DEFAULT_BOSON_U,
@@ -733,6 +775,7 @@ const STORED_DEFAULT_BASIS = StoredContourBasis(
     _DEFAULT_FERMION_U,
 )
 const STORED_SYMMETRIC_RAK = StoredContourBasis(
+    BasisKind.SymmetricRAK,
     :SymmetricRAK,
     _DEFAULT_BOSON_U,
     _DEFAULT_BOSON_U,
@@ -742,6 +785,7 @@ const STORED_SYMMETRIC_RAK = StoredContourBasis(
     _DEFAULT_FERMION_U,
 )
 const STORED_ASYMMETRIC_RAK = StoredContourBasis(
+    BasisKind.AsymmetricRAK,
     :AsymmetricRAK,
     _ASYM_BOSON_U,
     _ASYM_BOSON_U,
@@ -751,6 +795,7 @@ const STORED_ASYMMETRIC_RAK = StoredContourBasis(
     _DEFAULT_FERMION_U,
 )
 const STORED_LARKIN_OVCHINNIKOV = StoredContourBasis(
+    BasisKind.LarkinOvchinnikov,
     :LarkinOvchinnikov,
     _DEFAULT_BOSON_U,
     _DEFAULT_BOSON_U,
@@ -760,6 +805,7 @@ const STORED_LARKIN_OVCHINNIKOV = StoredContourBasis(
     _DEFAULT_FERMION_U,
 )
 const STORED_MAJORANA_RAK = StoredContourBasis(
+    BasisKind.MajoranaRAK,
     :MajoranaRAK,
     _DEFAULT_BOSON_U,
     _DEFAULT_BOSON_U,
@@ -769,6 +815,7 @@ const STORED_MAJORANA_RAK = StoredContourBasis(
     _DEFAULT_FERMION_U,
 )
 const STORED_CONTOUR_PM = StoredContourBasis(
+    BasisKind.ContourPM,
     :ContourPM,
     IDENTITY_MAT2,
     IDENTITY_MAT2,
@@ -791,6 +838,7 @@ const STORED_CONTOUR_PM = StoredContourBasis(
 @inline _as_stored_basis(_contour, ::ContourPM)::StoredContourBasis = STORED_CONTOUR_PM
 @noinline function _as_stored_basis(contour, b::AbstractContourBasis)::StoredContourBasis
     return StoredContourBasis(
+        basis_kind(b),
         basis_tag(b),
         _as_mat2(unbarred_rotation_matrix(contour, b, false, false)),
         _as_mat2(barred_rotation_matrix(contour, b, false, false)),
@@ -802,6 +850,8 @@ const STORED_CONTOUR_PM = StoredContourBasis(
 end
 
 function ContourMeta(
+    contour_kind::ContourKind.T,
+    basis_kind::BasisKind.T,
     contour_tag::Symbol,
     basis_tag::Symbol,
     n_folds::Int16,
@@ -810,6 +860,8 @@ function ContourMeta(
     contour_β::Float64=0.0,
 )
     return ContourMeta(
+        contour_kind,
+        basis_kind,
         contour_tag,
         basis_tag,
         n_folds,
@@ -828,21 +880,34 @@ function ContourMeta(
 end
 
 const DEFAULT_CONTOUR_META = ContourMeta(
-    :KeldyshContour, :DefaultBasis, Int16(1), false, UNIT_BASIS_NORMALIZATION, 0.0
+    ContourKind.Keldysh,
+    BasisKind.Default,
+    :KeldyshContour,
+    :DefaultBasis,
+    Int16(1),
+    false,
+    UNIT_BASIS_NORMALIZATION,
+    0.0,
 )
 
 function stored_contour(cm::ContourMeta)::StoredContour
-    cm.contour_tag === :KeldyshContour &&
+    cm.contour_kind === ContourKind.Keldysh &&
         !cm.has_imaginary &&
         length(cm.branch_ids) == 2 &&
         return STORED_KELDYSH_CONTOUR
     return StoredContour(
-        cm.contour_tag, cm.branch_ids, cm.branch_signs, cm.has_imaginary, cm.contour_β
+        cm.contour_kind,
+        cm.contour_tag,
+        cm.branch_ids,
+        cm.branch_signs,
+        cm.has_imaginary,
+        cm.contour_β,
     )
 end
 
 function stored_basis(cm::ContourMeta)::StoredContourBasis
     return StoredContourBasis(
+        cm.basis_kind,
         cm.basis_tag,
         cm.u_boson,
         cm.ubar_boson,
@@ -881,6 +946,8 @@ function contour_meta(
     u_m = _as_mat2(unbarred_rotation_matrix(c, basis, true, true))
     ub_m = _as_mat2(barred_rotation_matrix(c, basis, true, true))
     return ContourMeta(
+        contour_kind(c),
+        basis_kind(basis),
         contour_tag(c),
         basis_tag(basis),
         max_fold,
@@ -899,6 +966,8 @@ function contour_meta(
 end
 
 Base.isequal(a::ContourMeta, b::ContourMeta)::Bool =
+    a.contour_kind === b.contour_kind &&
+    a.basis_kind === b.basis_kind &&
     a.contour_tag === b.contour_tag &&
     a.basis_tag === b.basis_tag &&
     a.n_folds == b.n_folds &&
@@ -916,6 +985,8 @@ Base.isequal(a::ContourMeta, b::ContourMeta)::Bool =
 Base.:(==)(a::ContourMeta, b::ContourMeta) = isequal(a, b)
 function Base.hash(m::ContourMeta, h::UInt)
     h = hash(ContourMeta, h)
+    h = hash(m.contour_kind, h)
+    h = hash(m.basis_kind, h)
     h = hash(m.contour_tag, h)
     h = hash(m.basis_tag, h)
     h = hash(m.n_folds, h)
@@ -937,11 +1008,12 @@ end
     a === DEFAULT_CONTOUR_META && return b
     b === DEFAULT_CONTOUR_META && return a
     # Allow DefaultBasis to yield to a more specific basis on the same contour
-    if a.contour_tag === b.contour_tag &&
+    if a.contour_kind === b.contour_kind &&
+        a.contour_tag === b.contour_tag &&
         a.n_folds == b.n_folds &&
         a.has_imaginary == b.has_imaginary
-        a.basis_tag === :DefaultBasis && return b
-        b.basis_tag === :DefaultBasis && return a
+        a.basis_kind === BasisKind.Default && return b
+        b.basis_kind === BasisKind.Default && return a
     end
     return throw(
         ArgumentError(

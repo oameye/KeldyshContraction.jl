@@ -119,11 +119,13 @@ function _mul_factor_keys(a::FactorKey, b::FactorKey)::Tuple{Int8,FactorKey}
 end
 
 function _conj_tensor_atom(t::TensorAtom)::TensorAtom
-    if (t.species === :Pauli || t.species === :SUNGenerator) && length(t.indices) == 3
+    if (t.species === TensorSpecies.Pauli || t.species === TensorSpecies.SUNGenerator) &&
+        length(t.indices) == 3
         return TensorAtom(
             t.species,
             t.name,
             SymIndex[t.indices[1], t.indices[3], t.indices[2]];
+            custom_species=t.custom_species,
             edge_id=t.edge_id,
             mom1=t.mom1,
             mom2=t.mom2,
@@ -137,7 +139,7 @@ function _conj_kernel_atom(k::KernelAtom)::Tuple{Int8,KernelAtom}
     # In real-time coordinates, a real bath's retarded/advanced response kernels are real
     # ((V^R)^* = +V^R, (V^A)^* = +V^A) while the Keldysh kernel is purely imaginary
     # ((V^K)^* = -V^K), ensuring `is_keldysh_real(influence_action(...)) == true`.
-    if k.retarded && k.component === :K
+    if k.retarded && k.component === KernelComponent.Keldysh
         return (Int8(-1), k)
     end
     return (Int8(1), k)
@@ -532,6 +534,7 @@ function canonicalize_indices(w::WeightExpr)::WeightExpr
                     a.species,
                     a.name,
                     new_idxs;
+                    custom_species=a.custom_species,
                     edge_id=a.edge_id,
                     mom1=a.mom1,
                     mom2=a.mom2,
