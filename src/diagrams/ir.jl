@@ -212,6 +212,30 @@ function PropagatorLineSpec(
     )
 end
 
+function PropagatorLineSpec(
+    name::Symbol,
+    role::LineRole.T,
+    component::ComponentArg,
+    causal::CausalDirection.T,
+    is_symmetric::Bool,
+    is_index_diagonal::Bool,
+    is_static::Bool,
+)
+    c_inst = as_component(component)
+    fp = c_inst isa Wightman ? (c_inst.fold1, c_inst.fold2) : ZERO_FOLD_PAIR
+    return PropagatorLineSpec(
+        name,
+        role,
+        to_propagator_component(c_inst),
+        causal,
+        is_symmetric,
+        is_index_diagonal,
+        is_static,
+        fp,
+        PropagatorPairing.Normal,
+    )
+end
+
 function Base.isequal(a::PropagatorLineSpec, b::PropagatorLineSpec)::Bool
     return a.name === b.name &&
            a.role === b.role &&
@@ -1298,7 +1322,6 @@ function component(d::DiagramExpr{Rep,Role}, comp::AbstractComponent) where {Rep
     )
 end
 
-component(d::DiagramExpr, comp::NonInstanceComponentArg) = component(d, as_component(comp))
 Base.getindex(d::DiagramExpr, comp::ComponentArg) = component(d, comp)
 Base.lastindex(d::DiagramExpr) = length(d)
 

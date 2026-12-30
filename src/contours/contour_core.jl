@@ -814,10 +814,6 @@ function component(
     return _generic_contour_field(G, field_name)
 end
 
-function component(G::ContourBlock, which::NonInstanceComponentArg)
-    return component(G, as_component(which))
-end
-
 function component(
     G::ContourBlock{OTOCContour,S,<:GenericContourStorage}, b1::BranchId, b2::BranchId
 ) where {S}
@@ -936,6 +932,11 @@ function restrict_contour(
         lesser=component(G, Lesser()),
         greater=component(G, Greater()),
     )
+end
+function restrict_contour(
+    G::ContourBlock{C,S}, ::Type{KeldyshContour}
+) where {C<:AbstractContour,S<:Statistics}
+    return restrict_contour(G, KeldyshContour())
 end
 
 @inline _default_contour_mul(x, y) = x * y
@@ -1359,6 +1360,25 @@ struct ContourGrid{C<:AbstractContour,T<:Real}
     taus::Vector{T}
     dt::T
     dtau::T
+end
+
+function Base.isequal(a::ContourGrid, b::ContourGrid)::Bool
+    return isequal(a.contour, b.contour) &&
+           isequal(a.times, b.times) &&
+           isequal(a.taus, b.taus) &&
+           isequal(a.dt, b.dt) &&
+           isequal(a.dtau, b.dtau)
+end
+Base.:(==)(a::ContourGrid, b::ContourGrid) = isequal(a, b)
+function Base.hash(g::ContourGrid, h::UInt)
+    return hash(
+        ContourGrid,
+        hash(g.dtau, hash(g.dt, hash(g.taus, hash(g.times, hash(g.contour, h))))),
+    )
+end
+
+function ContourGrid(::Type{C}; kwargs...) where {C<:AbstractContour}
+    return ContourGrid(as_contour(C); kwargs...)
 end
 
 function ContourGrid(c::KeldyshContour; nt::Int, dt::Real, t0::Real=zero(dt))

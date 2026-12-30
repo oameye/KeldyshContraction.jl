@@ -14,7 +14,9 @@ edge receives, and what index tensor accompanies the edge.
 Custom subtypes implement:
 - `can_contract(rule, f1::FieldSpec, f2::FieldSpec)::Bool`
 - `propagator_spec(rule, f1::FieldSpec, f2::FieldSpec, contour::AbstractContour, basis::AbstractContourBasis)::PropagatorLineSpec`
-- `edge_index_tensor(rule, f1::FieldSpec, f2::FieldSpec, idx1::Vector{SymIndex}, idx2::Vector{SymIndex}, edge_id::UInt16)::Vector{TensorAtom}`
+  (constructing `PropagatorLineSpec(name, role, component, ...)` with any [`AbstractComponent`](@ref) such as `Retarded`, `Advanced`, `Keldysh`, or `Formal`)
+- `edge_index_tensor(rule, f1::FieldSpec, f2::FieldSpec, idx1::Vector{SymIndex}, idx2::Vector{SymIndex}, edge_id::UInt16)`
+  returning a vector of [`AbstractTensor`](@ref) (such as `Delta(idx1[r], idx2[r])`) or [`TensorAtom`](@ref)
 """
 abstract type AbstractPropagatorRule end
 
@@ -136,10 +138,10 @@ end
 function can_contract(rule::PropagatorRule, f1::FieldSpec, f2::FieldSpec)::Bool
     # Must match exchange statistics (no boson-fermion contraction)
     f1.family.stats === f2.family.stats || return false
-    # Quenched disorder only contracts with quenched disorder, and is purely classical
+    # Static disorder only contracts with static disorder, and is purely classical
     # (V_imp^+ = V_imp^- => V_imp^q ≡ 0, so D^R = D^A = 0).
-    is_dis1 = f1.family.kind === FieldKindTag.QuenchedDisorder
-    is_dis2 = f2.family.kind === FieldKindTag.QuenchedDisorder
+    is_dis1 = causal_structure(f1.family) isa StaticDisorderCausal
+    is_dis2 = causal_structure(f2.family) isa StaticDisorderCausal
     is_dis1 == is_dis2 || return false
     if is_dis1
         if f1.branch.kind === BranchKind.Rotated && f1.branch.slot != Int8(2)
@@ -676,6 +678,7 @@ end
 function _edge_matches_handle(e::PropagatorEdge, h::PropagatorHandle)::Bool
     e.spec.role === LineRole.Kernel && return false
     e.spec.role === LineRole.Disorder && return false
+    e.spec.role === LineRole.Custom && return false
     f1, f2 = e.src_field.family, e.dst_field.family
     o1, o2 = e.src_field.orientation, e.dst_field.orientation
     if h.kind === HandleKind.Normal || h.kind === HandleKind.BareNormal

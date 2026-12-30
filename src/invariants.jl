@@ -681,7 +681,16 @@ function check_conservation(
 )::InvariantCheckResult
     violated = String[]
     checked = String[]
-    for m in moments
+    m_iter =
+        if moments isa NumberMoment ||
+            moments === NumberMoment ||
+            moments isa EnergyMoment ||
+            moments === EnergyMoment
+            (moments,)
+        else
+            moments
+        end
+    for m in m_iter
         if m isa NumberMoment || m === NumberMoment
             push!(checked, "NumberMoment")
             iszero(project(C, NumberMoment())) || push!(violated, "NumberMoment")

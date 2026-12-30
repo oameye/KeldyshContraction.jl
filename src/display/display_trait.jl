@@ -3781,89 +3781,29 @@ struct CurriedRenderer{F<:AbstractRenderFormat,KW<:NamedTuple}
 end
 (r::CurriedRenderer)(x) = render(x, r.format; r.kwargs...)
 
-function _render_formatted(x, ::Plain; kwargs...)
-    return Rendered{Plain}(sprint(show, MIME"text/plain"(), x))
-end
-function _render_formatted(x, ::LaTeX; kwargs...)
-    return Rendered{LaTeX}(latex_string(x))
-end
-function _render_formatted(x, ::Typst; kwargs...)
-    return Rendered{Typst}(typst_string(x))
-end
-function _render_formatted(
-    x,
-    ::CeTZ;
-    standalone::Bool=false,
-    component::ComponentArg=AllComponents(),
-    caption::String="",
-    boson_style::String="boson",
-    kwargs...,
-)
-    (x isa DiagramExpr || x isa DisplayDocument) || throw(
+@inline function _reject_io_render(x, fmt)
+    x isa IO && throw(
         ArgumentError(
-            "render format CeTZ is only supported for DiagramExpr (got $(typeof(x))); use Plain, LaTeX, or Typst",
+            "render(io, $(fmt)) is missing the object to render; call render(io, x, $(fmt)) instead",
         ),
     )
-    return Rendered{CeTZ}(to_cetz(x; standalone, component, caption, boson_style))
-end
-function _render_formatted(
-    x,
-    ::TikZ;
-    standalone::Bool=false,
-    component::ComponentArg=AllComponents(),
-    caption::String="",
-    boson_style::String="boson",
-    kwargs...,
-)
-    (x isa DiagramExpr || x isa DisplayDocument) || throw(
-        ArgumentError(
-            "render format TikZ is only supported for DiagramExpr (got $(typeof(x))); use Plain, LaTeX, or Typst",
-        ),
-    )
-    return Rendered{TikZ}(to_tikz(x; standalone, component, caption, boson_style))
-end
-function _render_formatted(
-    x,
-    ::DOT;
-    graph_name::String="FeynmanDiagram",
-    component::ComponentArg=AllComponents(),
-    caption::String="",
-    kwargs...,
-)
-    (x isa DiagramExpr || x isa DisplayDocument) || throw(
-        ArgumentError(
-            "render format DOT is only supported for DiagramExpr (got $(typeof(x))); use Plain, LaTeX, or Typst",
-        ),
-    )
-    return Rendered{DOT}(to_dot(x; graph_name, component, caption))
-end
-function _render_formatted(
-    x,
-    ::SVG;
-    width::Int=360,
-    height::Int=220,
-    columns::Int=2,
-    component::ComponentArg=AllComponents(),
-    caption::String="",
-    kwargs...,
-)
-    (x isa DiagramExpr || x isa DisplayDocument) || throw(
-        ArgumentError(
-            "render format SVG is only supported for DiagramExpr (got $(typeof(x))); use Plain, LaTeX, or Typst",
-        ),
-    )
-    return Rendered{SVG}(to_svg(x; width, height, columns, component, caption))
+    return nothing
 end
 
 """
     render(x, format=Plain; kwargs...) -> Rendered{F}
-    render(io::IO, x, format=Plain; kwargs...) -> Nothing
+    render(io::IO, x, format; kwargs...) -> Nothing
     render(format; kwargs...) -> CurriedRenderer
 
 Render any Keldysh CAS object to a concrete [`AbstractRenderFormat`](@ref): [`Plain`](@ref),
 [`LaTeX`](@ref), [`Typst`](@ref), [`CeTZ`](@ref), [`SVG`](@ref), [`TikZ`](@ref), or
 [`DOT`](@ref) (accepting both the type and an instance). Calling `render(LaTeX)` returns a
 curried `|>` combinator `x -> render(x, LaTeX; kwargs...)`.
+
+External render formats subtype [`AbstractRenderFormat`](@ref) and implement
+`KeldyshContraction.render(x, ::MyFormat; kwargs...) -> Rendered{MyFormat}`; the type-arg
+form `render(x, MyFormat; kwargs...)`, curried `render(MyFormat; kwargs...)`, and stream
+form `render(io, x, MyFormat; kwargs...)` then work automatically.
 
 Returns a [`Rendered`](@ref) `AbstractString` wrapper with native rich `MIME` display in
 notebooks.
@@ -3872,90 +3812,109 @@ function render(format::RenderFormatArg; kwargs...)
     return CurriedRenderer(as_render_format(format), NamedTuple(kwargs))
 end
 
+function render(x; kwargs...)
+    return render(x, Plain(); kwargs...)
+end
+
+function render(x, ::Type{F}; kwargs...) where {F<:AbstractRenderFormat}
+    _reject_io_render(x, F)
+    return render(x, F(); kwargs...)
+end
+
+function render(x, ::Plain; kwargs...)
+    _reject_io_render(x, Plain)
+    return Rendered{Plain}(sprint(show, MIME"text/plain"(), x))
+end
+
+function render(x, ::LaTeX; kwargs...)
+    _reject_io_render(x, LaTeX)
+    return Rendered{LaTeX}(latex_string(x))
+end
+
+function render(x, ::Typst; kwargs...)
+    _reject_io_render(x, Typst)
+    return Rendered{Typst}(typst_string(x))
+end
+
 function render(
     x,
-    format::RenderFormatArg=Plain();
+    ::CeTZ;
     standalone::Bool=false,
     component::ComponentArg=AllComponents(),
     caption::String="",
     boson_style::String="boson",
-    graph_name::String="FeynmanDiagram",
-    width::Int=360,
-    height::Int=220,
-    columns::Int=2,
 )
-    return _render_formatted(
-        x,
-        as_render_format(format);
-        standalone,
-        component,
-        caption,
-        boson_style,
-        graph_name,
-        width,
-        height,
-        columns,
-    )
-end
-
-function render(
-    io::IO,
-    x::RenderFormatArg;
-    standalone::Bool=false,
-    component::ComponentArg=AllComponents(),
-    caption::String="",
-    boson_style::String="boson",
-    graph_name::String="FeynmanDiagram",
-    width::Int=360,
-    height::Int=220,
-    columns::Int=2,
-)::Nothing
-    write(
-        io,
-        _render_formatted(
-            x,
-            Plain();
-            standalone,
-            component,
-            caption,
-            boson_style,
-            graph_name,
-            width,
-            height,
-            columns,
+    _reject_io_render(x, CeTZ)
+    (x isa DiagramExpr || x isa DisplayDocument) || throw(
+        ArgumentError(
+            "render format CeTZ is only supported for DiagramExpr (got $(typeof(x))); use Plain, LaTeX, or Typst",
         ),
     )
-    return nothing
+    return Rendered{CeTZ}(to_cetz(x; standalone, component, caption, boson_style))
 end
 
 function render(
-    io::IO,
     x,
-    format::RenderFormatArg=Plain();
+    ::TikZ;
     standalone::Bool=false,
     component::ComponentArg=AllComponents(),
     caption::String="",
     boson_style::String="boson",
+)
+    _reject_io_render(x, TikZ)
+    (x isa DiagramExpr || x isa DisplayDocument) || throw(
+        ArgumentError(
+            "render format TikZ is only supported for DiagramExpr (got $(typeof(x))); use Plain, LaTeX, or Typst",
+        ),
+    )
+    return Rendered{TikZ}(to_tikz(x; standalone, component, caption, boson_style))
+end
+
+function render(
+    x,
+    ::DOT;
     graph_name::String="FeynmanDiagram",
+    component::ComponentArg=AllComponents(),
+    caption::String="",
+)
+    _reject_io_render(x, DOT)
+    (x isa DiagramExpr || x isa DisplayDocument) || throw(
+        ArgumentError(
+            "render format DOT is only supported for DiagramExpr (got $(typeof(x))); use Plain, LaTeX, or Typst",
+        ),
+    )
+    return Rendered{DOT}(to_dot(x; graph_name, component, caption))
+end
+
+function render(
+    x,
+    ::SVG;
     width::Int=360,
     height::Int=220,
     columns::Int=2,
-)::Nothing
-    write(
-        io,
-        render(
-            x,
-            format;
-            standalone,
-            component,
-            caption,
-            boson_style,
-            graph_name,
-            width,
-            height,
-            columns,
+    component::ComponentArg=AllComponents(),
+    caption::String="",
+)
+    _reject_io_render(x, SVG)
+    (x isa DiagramExpr || x isa DisplayDocument) || throw(
+        ArgumentError(
+            "render format SVG is only supported for DiagramExpr (got $(typeof(x))); use Plain, LaTeX, or Typst",
         ),
     )
+    return Rendered{SVG}(to_svg(x; width, height, columns, component, caption))
+end
+
+function render(x, format::AbstractRenderFormat; kwargs...)
+    _reject_io_render(x, typeof(format))
+    return throw(
+        ArgumentError(
+            "no render method defined for format $(typeof(format)); implement `KeldyshContraction.render(x, ::$(typeof(format)); kwargs...)`",
+        ),
+    )
+end
+
+function render(io::IO, x, format::RenderFormatArg; kwargs...)::Nothing
+    write(io, render(x, format; kwargs...))
     return nothing
 end
 

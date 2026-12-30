@@ -72,18 +72,62 @@ KC.causal_structure(::Type{_GrassmannDisorderKind}) = KC.StaticDisorderCausal()
 KC.kms_statistics(::Type{_GrassmannDisorderKind}) = KC.NoKMS()
 KC.conjugation_structure(::Type{_GrassmannDisorderKind}) = KC.RealConjugation()
 
-# Custom AbstractContourBasis returning Matrix{Coeff}
+# Custom AbstractContourBasis returning Matrix{ExactScalar}
 struct _ScaledMatrixBasis <: KC.AbstractContourBasis end
 function KC.unbarred_rotation_matrix(
     _contour, ::_ScaledMatrixBasis, _is_fermion::Bool, _is_real::Bool
 )
-    return KC.Coeff[KC.Coeff(1 // 2) KC.Coeff(1); KC.Coeff(-1 // 2) KC.Coeff(1)]
+    return KC.ExactScalar[
+        KC.ExactScalar(1 // 2) KC.ExactScalar(1)
+        KC.ExactScalar(-1 // 2) KC.ExactScalar(1)
+    ]
 end
 function KC.barred_rotation_matrix(
     _contour, ::_ScaledMatrixBasis, _is_fermion::Bool, _is_real::Bool
 )
-    return KC.Coeff[KC.Coeff(1 // 2) KC.Coeff(1); KC.Coeff(-1 // 2) KC.Coeff(1)]
+    return KC.ExactScalar[
+        KC.ExactScalar(1 // 2) KC.ExactScalar(1)
+        KC.ExactScalar(-1 // 2) KC.ExactScalar(1)
+    ]
 end
+
+struct _DegenerateBasis <: KC.AbstractContourBasis end
+function KC.unbarred_rotation_matrix(
+    _contour, ::_DegenerateBasis, _is_fermion::Bool, _is_real::Bool
+)
+    return KC.ExactScalar[
+        KC.ExactScalar(1) KC.ExactScalar(1)
+        KC.ExactScalar(1) KC.ExactScalar(-1)
+    ]
+end
+function KC.barred_rotation_matrix(
+    _contour, ::_DegenerateBasis, _is_fermion::Bool, _is_real::Bool
+)
+    return KC.ExactScalar[
+        KC.ExactScalar(1) KC.ExactScalar(1)
+        KC.ExactScalar(1) KC.ExactScalar(-1)
+    ]
+end
+
+# Custom AbstractRenderFormat using ONLY public symbols
+struct _BracketFormat <: KC.AbstractRenderFormat end
+function KC.render(x, ::_BracketFormat; tag::String="BRK")
+    return KC.Rendered{_BracketFormat}("[$tag:" * String(render(x, KC.Plain)) * "]")
+end
+
+# Custom AbstractComponent + container testing generic component(x, Type) fallback
+struct _CustomComp <: KC.AbstractComponent end
+struct _CustomBox
+    val::Int
+end
+KC.component(b::_CustomBox, ::_CustomComp) = b.val
+
+# Custom BackgroundStyle with Int field returning Complex/Rational (must NOT coerce to Int/Float64!)
+struct _IntFieldComplexBg
+    scale::Int
+end
+KC.background_style(::Type{_IntFieldComplexBg}) = PointwiseBackground()
+KC.background_value(bg::_IntFieldComplexBg, _atom) = complex(bg.scale // 2, 1 // 4)
 
 # Custom AbstractContour (real-time 2-fold and imaginary-time custom contour)
 struct _CustomTwoFoldContour <: KC.AbstractContour end
@@ -96,11 +140,6 @@ function KC.branches(::_CustomTwoFoldContour)
     )
 end
 KC.branch_sign(::_CustomTwoFoldContour, b::KC.BranchId) = Int(b.slot)
-function KC.contour_order(::_CustomTwoFoldContour, a::KC.BranchId, b::KC.BranchId)
-    a.fold == b.fold || return a.fold < b.fold ? -1 : 1
-    a.slot == b.slot && return 0
-    return a.slot > b.slot ? -1 : 1
-end
 KC.is_imaginary(::_CustomTwoFoldContour, ::KC.BranchId) = false
 KC.default_basis(::_CustomTwoFoldContour) = ContourPM()
 KC.block_components(::_CustomTwoFoldContour) = (:G11, :G12, :G21, :G22)
@@ -116,18 +155,13 @@ function KC.branch_sign(::_CustomImagContour, b::KC.BranchId)
     b === Backward && return -1
     return -im
 end
-function KC.contour_order(::_CustomImagContour, a::KC.BranchId, b::KC.BranchId)
-    rank(x) = x === Forward ? 1 : (x === Backward ? 2 : 3)
-    ra, rb = rank(a), rank(b)
-    return ra == rb ? 0 : (ra < rb ? -1 : 1)
-end
 KC.is_imaginary(::_CustomImagContour, b::KC.BranchId) = (b === Matsubara)
 KC.default_basis(::_CustomImagContour) = SymmetricRAK()
 KC.block_components(::_CustomImagContour) = (:R, :A, :K, :M)
 
 # Custom AbstractIndexSpace with custom metric_kind and index_variance
 struct _CustomMinkowskiSpace <: KC.AbstractIndexSpace
-    d::KC.Coeff
+    d::KC.ExactScalar
 end
 KC.space_name(::_CustomMinkowskiSpace) = :CustomMink
 KC.space_dim(s::_CustomMinkowskiSpace) = s.d
@@ -137,7 +171,7 @@ KC.index_variance(::_CustomMinkowskiSpace) = KC.IndexVariance.Lower
 # Custom AbstractPropagatorRule using ONLY exported + public symbols
 struct _CustomNormalRule <: KC.AbstractPropagatorRule end
 function KC.can_contract(::_CustomNormalRule, f1::KC.FieldSpec, f2::KC.FieldSpec)::Bool
-    f1.family.stats === f2.family.stats || return false
+    KC.exchange_statistics(f1.family) === KC.exchange_statistics(f2.family) || return false
     isequal(f1.family, f2.family) || return false
     return f1.orientation !== f2.orientation
 end
@@ -153,43 +187,19 @@ function KC.propagator_spec(
     pname = role === KC.LineRole.Full ? :G : :G0
     if s1 == 2 && s2 == 2
         return KC.PropagatorLineSpec(
-            pname,
-            role,
-            KC.PropagatorComponent.Keldysh,
-            KC.CausalDirection.NonCausal,
-            false,
-            true,
-            false,
+            pname, role, Keldysh, KC.CausalDirection.NonCausal, false, true, false
         )
     elseif s1 == 2 && s2 == 1
         return KC.PropagatorLineSpec(
-            pname,
-            role,
-            KC.PropagatorComponent.Retarded,
-            KC.CausalDirection.Forward,
-            false,
-            true,
-            false,
+            pname, role, Retarded, KC.CausalDirection.Forward, false, true, false
         )
     elseif s1 == 1 && s2 == 2
         return KC.PropagatorLineSpec(
-            pname,
-            role,
-            KC.PropagatorComponent.Advanced,
-            KC.CausalDirection.Backward,
-            false,
-            true,
-            false,
+            pname, role, Advanced, KC.CausalDirection.Backward, false, true, false
         )
     else
         return KC.PropagatorLineSpec(
-            pname,
-            role,
-            KC.PropagatorComponent.Formal,
-            KC.CausalDirection.NonCausal,
-            false,
-            true,
-            false,
+            pname, role, KC.Formal, KC.CausalDirection.NonCausal, false, true, false
         )
     end
 end
@@ -200,11 +210,35 @@ function KC.edge_index_tensor(
     idx1::Vector{KC.SymIndex},
     idx2::Vector{KC.SymIndex},
     _edge_id::UInt16,
-)::Vector{KC.TensorAtom}
-    return KC.TensorAtom[
-        KC.TensorAtom(KC.TensorSpecies.Delta, :δ, KC.SymIndex[idx1[r], idx2[r]]) for
-        r in eachindex(idx1)
-    ]
+)
+    return KC.Delta[KC.Delta(idx1[r], idx2[r]) for r in eachindex(idx1)]
+end
+
+struct _CustomRoleRule <: KC.AbstractPropagatorRule end
+function KC.can_contract(::_CustomRoleRule, f1::KC.FieldSpec, f2::KC.FieldSpec)::Bool
+    return KC.can_contract(_CustomNormalRule(), f1, f2)
+end
+function KC.propagator_spec(
+    ::_CustomRoleRule,
+    f1::KC.FieldSpec,
+    f2::KC.FieldSpec,
+    contour::KC.AbstractContour,
+    basis::KC.AbstractContourBasis;
+    role::KC.LineRole.T=KC.LineRole.Custom,
+)::KC.PropagatorLineSpec
+    return KC.propagator_spec(
+        _CustomNormalRule(), f1, f2, contour, basis; role=KC.LineRole.Custom
+    )
+end
+function KC.edge_index_tensor(
+    ::_CustomRoleRule,
+    f1::KC.FieldSpec,
+    f2::KC.FieldSpec,
+    idx1::Vector{KC.SymIndex},
+    idx2::Vector{KC.SymIndex},
+    edge_id::UInt16,
+)
+    return KC.edge_index_tensor(_CustomNormalRule(), f1, f2, idx1, idx2, edge_id)
 end
 
 @testset "PR 5: Open Kinetic, Spectral, Contour, and Wigner Protocols" begin
@@ -488,10 +522,11 @@ end
         @test μ_c.variance === KC.IndexVariance.Lower
         @test contract_tensors(KC.Metric(KC.up(μ_c), KC.down(μ_c)), [μ_c]) ==
             KC.TensorExpr(d_c)
-        delta_atom = KC.TensorAtom(
-            KC.TensorSpecies.Delta, :δ, KC.SymIndex[KC.up(μ_c), KC.down(μ_c)]
-        )
+        delta_atom = KC.to_tensor_atom(KC.Delta(KC.up(μ_c), KC.down(μ_c)))
         @test contract_tensors(delta_atom) == KC.TensorExpr(d_c)
+        ctx = KC.ContractionContext(Set{KC.SymIndex}())
+        fresh = KC.fresh_index!(ctx, sp_c)
+        @test fresh isa KC.SymIndex && fresh.variance === KC.IndexVariance.Lower
 
         # 6. Custom AbstractPropagatorRule with twopi_action (+ anomalous=true guard)
         Γ_custom = twopi_action(Sg, 1, _CustomNormalRule())
@@ -500,6 +535,74 @@ end
         @test_throws ArgumentError twopi_action(Sg, 1, _CustomNormalRule(); anomalous=true)
         @test_throws ArgumentError twopi_action(
             Sg, 1; propagators=_CustomNormalRule(), anomalous=true
+        )
+
+        # 7. Custom AbstractRenderFormat & IO guard
+        @test startswith(String(render(Sg, _BracketFormat)), "[BRK:")
+        @test startswith(String(Sg |> render(_BracketFormat; tag="TAG")), "[TAG:")
+        io_buf = IOBuffer()
+        render(io_buf, Sg, _BracketFormat; tag="IO")
+        @test startswith(String(take!(io_buf)), "[IO:")
+        @test_throws ArgumentError render(IOBuffer(), KC.LaTeX)
+        @test_throws ArgumentError render(IOBuffer(), KC.LaTeX())
+
+        # 8. Generic component(x, ::Type{<:AbstractComponent}) fallback for custom containers
+        @test KC.component(_CustomBox(42), _CustomComp) == 42
+
+        # 9. Type-vs-instance uniformity across contours, bases, WignerJet, kadanoff_baym_lhs, check_conservation
+        S_type_args = keldysh_action(
+            -(g // 2) * bar(b)^2 * b^2; contour=KeldyshContour, basis=AsymmetricRAK
+        )
+        @test S_type_args == keldysh_action(
+            -(g // 2) * bar(b)^2 * b^2; contour=KeldyshContour(), basis=AsymmetricRAK()
+        )
+        @test change_basis(S_type_args, SymmetricRAK) == Sg
+        @test change_basis(self_energy(S_type_args, 1), SymmetricRAK) == self_energy(Sg, 1)
+        @test ContourGrid(KeldyshContour; nt=4, dt=0.1) ==
+            ContourGrid(KeldyshContour(); nt=4, dt=0.1)
+        @test WignerJet(1.0; order=0) == WignerJet(1.0; order=Val(0))
+        @test_throws ArgumentError WignerJet(1.0; order=1)
+        j_s = WignerJet(1.0, (0.2,), (0.3,))
+        @test isapprox(
+            kadanoff_baym_lhs(; G0_inv=j_s, G_R=j_s, G_K=j_s, Σ_R=j_s, Σ_K=j_s, order=1),
+            kadanoff_baym_lhs(;
+                G0_inv=j_s, G_R=j_s, G_K=j_s, Σ_R=j_s, Σ_K=j_s, order=Val(1)
+            );
+            atol=1e-14,
+        )
+        C_cons = collision_kernel(Sg, 2)
+        @test KC.check_conservation(C_cons; moments=KC.NumberMoment).passed
+        @test KC.check_conservation(C_cons; moments=KC.NumberMoment()).passed
+
+        # 10. Custom AbstractSpectralModel on MultiSectorFiniteWidthCollision & compile
+        @params γ_fw
+        S_multi = keldysh_action(-(g // 2) * bar(b)^2 * b^2; jump_ops=[b^2 => γ_fw])
+        mfw = collision_kernel(S_multi, 1:2; spectral=Lorentzian)
+        @test mfw isa KC.MultiSectorFiniteWidthCollision
+        @test evaluate(mfw, custom_spec) == evaluate(mfw, lor_const)
+        @test linearize(mfw, custom_spec, 0.5) == linearize(mfw, lor_const, 0.5)
+        grid_fw = MomentumGrid([0.5, 1.0]; weights=[0.5, 0.5])
+        cfw = compile(fw; grid=grid_fw, model=custom_spec, params=(g=0.5,))
+        cmfw = compile(mfw; grid=grid_fw, model=custom_spec, params=(g=0.5, γ_fw=0.1))
+        @test all(isfinite, cfw([0.2, 0.4]))
+        @test all(isfinite, cmfw([0.2, 0.4]))
+
+        # 11. BackgroundStyle preserves Complex/Rational without forced Int/Float64 coercion
+        C_loss = collision_kernel(lindblad_action(b^2 => γ_fw), 1)
+        poly_loss = only(values(C_loss.terms))
+        val_cplx = evaluate(poly_loss, _IntFieldComplexBg(3))
+        @test val_cplx isa Complex{Rational{Int}}
+
+        # 12. Degenerate custom AbstractContourBasis throws ArgumentError
+        @test_throws ArgumentError KC.basis_normalization(
+            KeldyshContour(), _DegenerateBasis()
+        )
+
+        # 13. LineRole.Custom rejected cleanly in collision_kernel & compile
+        Σ_custom_role = self_energy(Sg, 1; propagators=_CustomRoleRule())
+        @test_throws ArgumentError collision_kernel(Σ_custom_role)
+        @test_throws ArgumentError compile(
+            Σ_custom_role; G=(c, f, p) -> 1.0, component=Retarded
         )
     end
 

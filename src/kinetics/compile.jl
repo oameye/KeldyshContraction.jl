@@ -712,6 +712,12 @@ function validate_plan_evaluators(
                         "CompiledPlan contains resummed line `$(eop.name)` ($(propagator_component_tag(eop.component, eop.fold_pair))); pass keyword `W=...`",
                     ),
                 )
+            elseif eop.role === LineRole.Custom
+                throw(
+                    ArgumentError(
+                        "CompiledPlan does not support LineRole.Custom edge `$(eop.name)`; use LineRole.Bare, LineRole.Full, LineRole.Kernel, LineRole.Disorder, or LineRole.Resummed",
+                    ),
+                )
             elseif eop.pairing === PropagatorPairing.Anomalous
                 F isa NoEdgeEvaluator && throw(
                     ArgumentError(
@@ -4775,7 +4781,7 @@ end
 function compile(
     fw::FiniteWidthFrequencyCollision;
     grid::MomentumGrid{D,T},
-    model::Lorentzian,
+    model::AbstractSpectralModel,
     params::P=NamedTuple(),
     ω::Union{Nothing,Real}=nothing,
     measure_factor::Union{Nothing,Real}=nothing,
@@ -4790,7 +4796,7 @@ end
 function compile(
     mfw::MultiSectorFiniteWidthCollision;
     grid::MomentumGrid{D,T},
-    model::Lorentzian,
+    model::AbstractSpectralModel,
     params::P=NamedTuple(),
     ω::Union{Nothing,Real}=nothing,
     measure_factor::Union{Nothing,Real}=nothing,
