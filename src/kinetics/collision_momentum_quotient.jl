@@ -1486,7 +1486,7 @@ Lower a completely regular reduced collision to the final `CollisionKernel`.
 This method is deliberately strict. Genuine causal-frequency blockers and unresolved
 finite-Trotter states do not have a finite value in the strict quasiparticle reduction and
 are therefore never discarded implicitly. To opt in to the finite regular branch explicitly,
-pass `pinch=:regular` to `collision_kernel(S, order; pinch=:regular)`.
+pass `pinch=RegularPinch()` to `collision_kernel(S, order; pinch=RegularPinch())`.
 """
 function collision_kernel(result::ReducedFrequencyCollision)
     blocked = reduced_blocked_terms(result)
@@ -1497,7 +1497,7 @@ function collision_kernel(result::ReducedFrequencyCollision)
                 "cannot construct a complete CollisionKernel: the reduced collision contains " *
                 "$(length(blocked)) causal-frequency blocker(s) and $(length(unresolved)) " *
                 "unresolved finite-Trotter state(s). Opt in to the finite regular branch " *
-                "explicitly with `collision_kernel(S, order; pinch=:regular)`.",
+                "explicitly with `collision_kernel(S, order; pinch=RegularPinch())`.",
             ),
         )
     end

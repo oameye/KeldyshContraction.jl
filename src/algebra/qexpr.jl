@@ -180,13 +180,7 @@ end
 function Base.isone(e::QExpr)::Bool
     return length(e.terms) == 1 && isempty(e.terms[1].first) && isone(e.terms[1].second)
 end
-function Base.length(e::QExpr)::Int
-    total = 0
-    @inbounds for (_, w) in e.terms
-        total += length(w.terms)
-    end
-    return total
-end
+Base.length(e::QExpr)::Int = length(e.terms)
 terms(e::QExpr) = copy(e.terms)
 
 Base.isequal(a::QExpr, b::QExpr) = isequal(a.terms, b.terms)
@@ -446,23 +440,57 @@ function partial(e::QExpr, c::CoordExpr, n::Integer)::QExpr
     return out
 end
 
-"""
-    covariant_partial(field, μ, gauge; coupling=1, generator=nothing, adjoint_index=nothing, contracted_index=nothing)
+function _fresh_covariant_dummy(
+    used::Set{Symbol}, prefix::String, space::IndexSpace, variance::IndexVariance.T
+)::SymIndex
+    k = 1
+    while true
+        nm = Symbol(prefix, k)
+        if !(nm in used)
+            push!(used, nm)
+            return SymIndex(nm, space, variance, UInt16(0))
+        end
+        k += 1
+    end
+end
 
-Gauge-covariant derivative `D_μ φ = ∂_μ φ - i g A_μ φ` (Abelian when `generator === nothing`),
-`D_μ ψ_i = ∂_μ ψ_i - i g A^a_μ T^a_{ij} ψ_j` (default fundamental `SU(N)` generator,
-or a custom 3-index generator constructor `generator(a, i, j)`).
-"""
-function covariant_partial(
-    field,
+function _collect_qexpr_index_names(e::QExpr)::Set{Symbol}
+    used = Set{Symbol}()
+    for (mono, w) in e.terms
+        for fa in mono.fields
+            for idx in fa.indices
+                push!(used, idx.name)
+            end
+            for idx in fa.indexed_derivs
+                push!(used, idx.name)
+            end
+        end
+        for (fk, _) in w.terms
+            for cf in fk.cfields
+                for idx in cf.indices
+                    push!(used, idx.name)
+                end
+            end
+            for t in fk.tensors
+                for idx in t.indices
+                    push!(used, idx.name)
+                end
+            end
+        end
+    end
+    return used
+end
+
+function _covariant_partial_atom(
+    f_atom::FieldAtom,
     μ::SymIndex,
-    gauge;
-    coupling=1,
-    generator=nothing,
-    adjoint_index::Union{Nothing,SymIndex}=nothing,
-    contracted_index::Union{Nothing,SymIndex}=nothing,
+    gauge,
+    coupling,
+    generator,
+    adjoint_index::Union{Nothing,SymIndex},
+    contracted_index::Union{Nothing,SymIndex},
+    used::Set{Symbol},
 )::QExpr
-    f_atom = field isa FieldAtom ? field : field_atom(field)
     d_term = qexpr(partial(f_atom, μ))
     ig = to_cnum(ComplexRationals(0, -1)) * to_cnum(coupling)
     if generator === nothing
@@ -476,19 +504,21 @@ function covariant_partial(
                 qexpr(gauge)
             end
         return d_term + ig * g_term * qexpr(f_atom)
-    elseif generator isa FundamentalGenerator || generator === FundamentalGenerator
+    elseif generator isa FundamentalGenerator ||
+        generator === FundamentalGenerator ||
+        generator === SUNGenerator
         isempty(f_atom.indices) && throw(
             ArgumentError("fundamental covariant_partial requires a color-indexed field"),
         )
         i_idx = f_atom.indices[end]
         j_idx = if contracted_index === nothing
-            SymIndex(Symbol(:_j, hash(i_idx) % 997), i_idx.space, i_idx.variance, UInt16(0))
+            _fresh_covariant_dummy(used, "_j", i_idx.space, i_idx.variance)
         else
             contracted_index
         end
         adj_sp = AdjointSpace(space_dim(i_idx.space))
         a_idx = if adjoint_index === nothing
-            SymIndex(:_a, adj_sp, adj_sp.default_var, UInt16(0))
+            _fresh_covariant_dummy(used, "_a", adj_sp, adj_sp.default_var)
         else
             adjoint_index
         end
@@ -503,12 +533,13 @@ function covariant_partial(
         )
         i_idx = f_atom.indices[end]
         j_idx = if contracted_index === nothing
-            SymIndex(Symbol(:_j, hash(i_idx) % 997), i_idx.space, i_idx.variance, UInt16(0))
+            _fresh_covariant_dummy(used, "_j", i_idx.space, i_idx.variance)
         else
             contracted_index
         end
+        adj_sp = AdjointSpace(space_dim(i_idx.space))
         a_idx = if adjoint_index === nothing
-            SymIndex(:_a, i_idx.space, i_idx.space.default_var, UInt16(0))
+            _fresh_covariant_dummy(used, "_a", adj_sp, adj_sp.default_var)
         else
             adjoint_index
         end
@@ -518,6 +549,75 @@ function covariant_partial(
         g_aμ = qexpr(gauge[a_idx, μ])
         return d_term + ig * g_aμ * qexpr(generator(a_idx, i_idx, j_idx)) * qexpr(f_j)
     end
+end
+
+"""
+    covariant_partial(field, μ, gauge; coupling=1, generator=nothing, adjoint_index=nothing, contracted_index=nothing)
+
+Gauge-covariant derivative `D_μ φ = ∂_μ φ - i g A_μ φ` (Abelian when `generator === nothing`),
+`D_μ ψ_i = ∂_μ ψ_i - i g A^a_μ T^a_{ij} ψ_j` (`generator=SUNGenerator` for fundamental
+`SU(N)` generators, or a custom 3-index generator constructor `generator(a, i, j)`).
+Supports single fields and composite [`QExpr`](@ref) expressions via the Leibniz rule.
+"""
+function covariant_partial(
+    field,
+    μ::SymIndex,
+    gauge;
+    coupling=1,
+    generator=nothing,
+    adjoint_index::Union{Nothing,SymIndex}=nothing,
+    contracted_index::Union{Nothing,SymIndex}=nothing,
+)::QExpr
+    f_atom = field isa FieldAtom ? field : field_atom(field)
+    used = Set{Symbol}()
+    push!(used, μ.name)
+    for idx in f_atom.indices
+        push!(used, idx.name)
+    end
+    return _covariant_partial_atom(
+        f_atom, μ, gauge, coupling, generator, adjoint_index, contracted_index, used
+    )
+end
+
+function covariant_partial(
+    e::QExpr,
+    μ::SymIndex,
+    gauge;
+    coupling=1,
+    generator=nothing,
+    adjoint_index::Union{Nothing,SymIndex}=nothing,
+    contracted_index::Union{Nothing,SymIndex}=nothing,
+)::QExpr
+    iszero(e) && return e
+    used = _collect_qexpr_index_names(e)
+    push!(used, μ.name)
+    acc = zero(QExpr)
+    for (mono, w) in e.terms
+        iszero(w) && continue
+        n = length(mono.fields)
+        for i in 1:n
+            d_i = _covariant_partial_atom(
+                mono.fields[i],
+                μ,
+                gauge,
+                coupling,
+                generator,
+                adjoint_index,
+                contracted_index,
+                used,
+            )
+            term = qexpr(w)
+            for j in 1:(i - 1)
+                term = term * qexpr(mono.fields[j])
+            end
+            term = term * d_i
+            for j in (i + 1):n
+                term = term * qexpr(mono.fields[j])
+            end
+            acc = acc + term
+        end
+    end
+    return QExpr(acc.terms, e.contour)
 end
 
 function _has_deriv(a::FieldAtom, axis::Symbol)::Bool

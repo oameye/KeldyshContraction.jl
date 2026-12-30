@@ -909,8 +909,8 @@ end
 Concrete 2x2 Nambu-Gor'kov self-energy block `(normal, anomalous, anomalous_bar, normal_transpose)`
 extracted from a 2PI effective action.
 
-Supports [`component`](@ref) (`:normal`, `:anomalous`, `:anomalous_bar`,
-`:normal_transpose`) and [`matrix`](@ref).
+Supports [`component`](@ref) (`NormalBlock`, `AnomalousBlock`, `AnomalousBarBlock`,
+`NormalTransposeBlock`) and [`matrix`](@ref).
 """
 struct NambuSelfEnergy{Rep<:AbstractDiagramRep}
     normal::DiagramExpr{Rep,SelfEnergyRole}
@@ -1791,42 +1791,412 @@ function dyson_resum(
     return NambuResummedPropagator{Rep}(name, f1, f2, Σ, Σ.normal.contour)
 end
 
-function matrix(W::NambuResummedPropagator)
-    return matrix(W.self_energy)
+"""
+    NambuPropagator{Rep}
+
+Concrete 2x2 Nambu-Gor'kov propagator block `(normal, anomalous, anomalous_bar, normal_transpose)`
+returned by [`dyson_expand`](@ref) on a [`NambuResummedPropagator`](@ref).
+
+Supports [`component`](@ref) / `getindex` (`NormalBlock`, `AnomalousBlock`,
+`AnomalousBarBlock`, `NormalTransposeBlock`) and [`matrix`](@ref).
+"""
+struct NambuPropagator{Rep<:AbstractDiagramRep}
+    normal::DiagramExpr{Rep,PropagatorRole}
+    anomalous::DiagramExpr{Rep,PropagatorRole}
+    anomalous_bar::DiagramExpr{Rep,PropagatorRole}
+    normal_transpose::DiagramExpr{Rep,PropagatorRole}
 end
 
-function dyson_expand(W::NambuResummedPropagator{MomentumRep}; max_order::Int=1)
+function Base.isequal(a::NambuPropagator{Rep}, b::NambuPropagator{Rep})::Bool where {Rep}
+    return isequal(a.normal, b.normal) &&
+           isequal(a.anomalous, b.anomalous) &&
+           isequal(a.anomalous_bar, b.anomalous_bar) &&
+           isequal(a.normal_transpose, b.normal_transpose)
+end
+Base.:(==)(a::NambuPropagator, b::NambuPropagator) = isequal(a, b)
+function Base.hash(x::NambuPropagator, h::UInt)
+    return hash(
+        NambuPropagator,
+        hash(
+            x.normal_transpose, hash(x.anomalous_bar, hash(x.anomalous, hash(x.normal, h)))
+        ),
+    )
+end
+function Base.show(io::IO, Gp::NambuPropagator{Rep}) where {Rep}
+    print(
+        io,
+        "NambuPropagator{",
+        nameof(Rep),
+        "}(normal=",
+        length(Gp.normal),
+        ", anomalous=",
+        length(Gp.anomalous),
+        ", anomalous_bar=",
+        length(Gp.anomalous_bar),
+        ", normal_transpose=",
+        length(Gp.normal_transpose),
+        ")",
+    )
+    return nothing
+end
+
+component(Gp::NambuPropagator, ::NormalBlock) = Gp.normal
+component(Gp::NambuPropagator, ::AnomalousBlock) = Gp.anomalous
+component(Gp::NambuPropagator, ::AnomalousBarBlock) = Gp.anomalous_bar
+component(Gp::NambuPropagator, ::NormalTransposeBlock) = Gp.normal_transpose
+function component(Gp::NambuPropagator, which::AbstractComponent)
+    return throw(
+        ArgumentError(
+            "unknown NambuPropagator component $(typeof(which)); expected NormalBlock, AnomalousBlock, AnomalousBarBlock, or NormalTransposeBlock",
+        ),
+    )
+end
+function component(Gp::NambuPropagator, which::NonInstanceComponentArg)
+    return component(Gp, as_component(which))
+end
+Base.getindex(Gp::NambuPropagator, which::ComponentArg) = component(Gp, which)
+
+function matrix(Gp::NambuPropagator{Rep}) where {Rep}
+    return DiagramExpr{Rep,PropagatorRole}[
+        Gp.normal Gp.anomalous
+        Gp.anomalous_bar Gp.normal_transpose
+    ]
+end
+
+function matrix(W::NambuResummedPropagator{MomentumRep})
+    return matrix(dyson_expand(W; max_order=1))
+end
+function component(W::NambuResummedPropagator{MomentumRep}, which::ComponentArg)
+    return component(dyson_expand(W; max_order=1), which)
+end
+function Base.getindex(W::NambuResummedPropagator{MomentumRep}, which::ComponentArg)
+    return component(W, which)
+end
+
+function _split_rak_terms(d::DiagramExpr{MomentumRep,SelfEnergyRole})
+    ins_R = Tuple{DiagramKey{MomentumRep},WeightExpr}[]
+    ins_A = Tuple{DiagramKey{MomentumRep},WeightExpr}[]
+    ins_K = Tuple{DiagramKey{MomentumRep},WeightExpr}[]
+    ins_other = Tuple{DiagramKey{MomentumRep},WeightExpr}[]
+    for (k, w) in weighted_pairs(d)
+        comp = _two_point_component(k.graph, SelfEnergyRole)
+        if comp === PropagatorComponent.Retarded
+            push!(ins_R, (k, w))
+        elseif comp === PropagatorComponent.Advanced
+            push!(ins_A, (k, w))
+        elseif comp === PropagatorComponent.Keldysh
+            push!(ins_K, (k, w))
+        else
+            push!(ins_other, (k, w))
+        end
+    end
+    return (ins_R, ins_A, ins_K, ins_other)
+end
+
+function _accumulate_nambu_dyson_chain!(
+    out::Dict{DiagramKey{MomentumRep},WeightExpr},
+    bare_fams::Vector{FieldFamily{Mixed}},
+    bare_specs::Vector{PropagatorLineSpec},
+    out_comp::PropagatorComponent.T,
+    bare_comps::Vector{PropagatorComponent.T},
+    chosen_terms::Vector{Tuple{DiagramKey{MomentumRep},WeightExpr}},
+)
+    total_w = one(WeightExpr)
+    total_verts = 0
+    all_edges = PropagatorEdge[]
+    site_cursor = 1
+    prev_exit_site = 1
+    m = length(chosen_terms)
+    for ci in 1:m
+        k_i, w_i = chosen_terms[ci]
+        total_w = total_w * w_i
+        gi = k_i.graph
+        total_verts += Int(gi.n_vertices)
+        offset = site_cursor
+        site_cursor += Int(gi.n_sites)
+        in_site = isempty(gi.legs) ? (offset + 1) : (offset + Int(gi.legs[1].site))
+        out_site = length(gi.legs) >= 2 ? (offset + Int(gi.legs[2].site)) : in_site
+        _, _, fl_e, fr_e = dyson_external_legs(
+            bare_fams[ci], bare_comps[ci], UInt16(prev_exit_site), UInt16(in_site)
+        )
+        push!(
+            all_edges,
+            PropagatorEdge(
+                UInt16(prev_exit_site),
+                UInt16(in_site),
+                fl_e,
+                fr_e,
+                bare_spec_with_component(bare_specs[ci], bare_comps[ci]),
+                UInt16(0),
+            ),
+        )
+        for e in gi.edges
+            push!(
+                all_edges,
+                PropagatorEdge(
+                    UInt16(Int(e.src_site) + offset),
+                    UInt16(Int(e.dst_site) + offset),
+                    e.src_field,
+                    e.dst_field,
+                    e.spec,
+                    UInt16(0),
+                ),
+            )
+        end
+        prev_exit_site = out_site
+    end
+    site_cursor += 1
+    right_site = site_cursor
+    _, _, fl_end, fr_end = dyson_external_legs(
+        bare_fams[m + 1], bare_comps[m + 1], UInt16(prev_exit_site), UInt16(right_site)
+    )
+    push!(
+        all_edges,
+        PropagatorEdge(
+            UInt16(prev_exit_site),
+            UInt16(right_site),
+            fl_end,
+            fr_end,
+            bare_spec_with_component(bare_specs[m + 1], bare_comps[m + 1]),
+            UInt16(0),
+        ),
+    )
+    l1, _, _, _ = dyson_external_legs(bare_fams[1], out_comp, UInt16(1), UInt16(right_site))
+    _, l2, _, _ = dyson_external_legs(
+        bare_fams[m + 1], out_comp, UInt16(1), UInt16(right_site)
+    )
+    gm, csgn = canonicalize_graph_signed(
+        total_verts, site_cursor, ExternalLeg[l1, l2], all_edges
+    )
+    km = DiagramKey{MomentumRep}(gm, route_graph_momenta(gm))
+    sw = csgn == Int8(1) ? total_w : -total_w
+    if haskey(out, km)
+        merged = out[km] + sw
+        if iszero(merged)
+            delete!(out, km)
+        else
+            out[km] = merged
+        end
+    else
+        out[km] = sw
+    end
+    return nothing
+end
+
+function _expand_nambu_path_terms!(
+    out::Dict{DiagramKey{MomentumRep},WeightExpr},
+    bare_fams::Vector{FieldFamily{Mixed}},
+    bare_specs::Vector{PropagatorLineSpec},
+    out_comp::PropagatorComponent.T,
+    bare_comps::Vector{PropagatorComponent.T},
+    slot_lists::Vector{Vector{Tuple{DiagramKey{MomentumRep},WeightExpr}}},
+)
+    m = length(slot_lists)
+    any(isempty, slot_lists) && return nothing
+    choice = ones(Int, m)
+    chosen = Vector{Tuple{DiagramKey{MomentumRep},WeightExpr}}(undef, m)
+    while true
+        for ci in 1:m
+            chosen[ci] = slot_lists[ci][choice[ci]]
+        end
+        _accumulate_nambu_dyson_chain!(
+            out, bare_fams, bare_specs, out_comp, bare_comps, chosen
+        )
+        pos = m
+        while pos >= 1
+            choice[pos] += 1
+            choice[pos] <= length(slot_lists[pos]) && break
+            choice[pos] = 1
+            pos -= 1
+        end
+        pos == 0 && break
+    end
+    return nothing
+end
+
+function _nambu_dyson_block(
+    W::NambuResummedPropagator{MomentumRep},
+    a::Int,
+    b::Int,
+    max_order::Int,
+    rak_blocks::Matrix{
+        Tuple{
+            Vector{Tuple{DiagramKey{MomentumRep},WeightExpr}},
+            Vector{Tuple{DiagramKey{MomentumRep},WeightExpr}},
+            Vector{Tuple{DiagramKey{MomentumRep},WeightExpr}},
+            Vector{Tuple{DiagramKey{MomentumRep},WeightExpr}},
+        },
+    },
+    is_rak::Bool,
+    fams::Tuple{FieldFamily{Mixed},FieldFamily{Mixed}},
+    specs::Tuple{PropagatorLineSpec,PropagatorLineSpec},
+    out_fams::Vector{FieldFamily{Mixed}},
+)::DiagramExpr{MomentumRep,PropagatorRole}
+    out = Dict{DiagramKey{MomentumRep},WeightExpr}()
+    # Order 0: bare diagonal propagator G_{0,aa} only on diagonal blocks (a == b)
+    if a == b
+        fam0 = fams[a]
+        spec0 = specs[a]
+        bare_comps0 = if is_rak
+            PropagatorComponent.T[
+                PropagatorComponent.Retarded,
+                PropagatorComponent.Advanced,
+                PropagatorComponent.Keldysh,
+            ]
+        else
+            PropagatorComponent.T[spec0.component]
+        end
+        for comp in bare_comps0
+            l1, l2, fl, fr = dyson_external_legs(fam0, comp, UInt16(1), UInt16(2))
+            edges0 = PropagatorEdge[PropagatorEdge(
+                UInt16(1),
+                UInt16(2),
+                fl,
+                fr,
+                bare_spec_with_component(spec0, comp),
+                UInt16(1),
+            )]
+            g0 = canonicalize_graph(0, 2, ExternalLeg[l1, l2], edges0)
+            out[DiagramKey{MomentumRep}(g0, route_graph_momenta(g0))] = one(WeightExpr)
+        end
+    end
+
+    # Orders 1..max_order: exact 2x2 Nambu matrix product summing over all intermediate
+    # Nambu indices s_1, ..., s_{m-1} ∈ {1, 2} with s_0 = a and s_m = b.
+    for m in 1:max_order
+        n_mid = m - 1
+        n_paths = 1 << n_mid
+        path = Vector{Int}(undef, m + 1)
+        path[1] = a
+        path[m + 1] = b
+        for mask in 0:(n_paths - 1)
+            for k in 1:n_mid
+                path[k + 1] = ((mask >> (k - 1)) & 1) + 1
+            end
+            bare_fams = FieldFamily{Mixed}[fams[path[j]] for j in 1:(m + 1)]
+            bare_specs = PropagatorLineSpec[specs[path[j]] for j in 1:(m + 1)]
+            if is_rak
+                s_R = Vector{Tuple{DiagramKey{MomentumRep},WeightExpr}}[
+                    rak_blocks[path[j], path[j + 1]][1] for j in 1:m
+                ]
+                s_A = Vector{Tuple{DiagramKey{MomentumRep},WeightExpr}}[
+                    rak_blocks[path[j], path[j + 1]][2] for j in 1:m
+                ]
+                s_K = Vector{Tuple{DiagramKey{MomentumRep},WeightExpr}}[
+                    rak_blocks[path[j], path[j + 1]][3] for j in 1:m
+                ]
+                # Retarded chain
+                _expand_nambu_path_terms!(
+                    out,
+                    bare_fams,
+                    bare_specs,
+                    PropagatorComponent.Retarded,
+                    fill(PropagatorComponent.Retarded, m + 1),
+                    s_R,
+                )
+                # Advanced chain
+                _expand_nambu_path_terms!(
+                    out,
+                    bare_fams,
+                    bare_specs,
+                    PropagatorComponent.Advanced,
+                    fill(PropagatorComponent.Advanced, m + 1),
+                    s_A,
+                )
+                # Keldysh chain (exact Langreth product rule)
+                for k_bare in 1:(m + 1)
+                    bcomps = PropagatorComponent.T[
+                        if j < k_bare
+                            PropagatorComponent.Retarded
+                        elseif j == k_bare
+                            PropagatorComponent.Keldysh
+                        else
+                            PropagatorComponent.Advanced
+                        end for j in 1:(m + 1)
+                    ]
+                    slists = Vector{Tuple{DiagramKey{MomentumRep},WeightExpr}}[
+                        j < k_bare ? s_R[j] : s_A[j] for j in 1:m
+                    ]
+                    _expand_nambu_path_terms!(
+                        out,
+                        bare_fams,
+                        bare_specs,
+                        PropagatorComponent.Keldysh,
+                        bcomps,
+                        slists,
+                    )
+                end
+                for k_ins in 1:m
+                    bcomps = PropagatorComponent.T[
+                        if j <= k_ins
+                            PropagatorComponent.Retarded
+                        else
+                            PropagatorComponent.Advanced
+                        end for j in 1:(m + 1)
+                    ]
+                    slists = Vector{Tuple{DiagramKey{MomentumRep},WeightExpr}}[
+                        j < k_ins ? s_R[j] : (j == k_ins ? s_K[j] : s_A[j]) for j in 1:m
+                    ]
+                    _expand_nambu_path_terms!(
+                        out,
+                        bare_fams,
+                        bare_specs,
+                        PropagatorComponent.Keldysh,
+                        bcomps,
+                        slists,
+                    )
+                end
+            else
+                s_all = Vector{Tuple{DiagramKey{MomentumRep},WeightExpr}}[
+                    vcat(
+                        rak_blocks[path[j], path[j + 1]][1],
+                        rak_blocks[path[j], path[j + 1]][2],
+                        rak_blocks[path[j], path[j + 1]][3],
+                        rak_blocks[path[j], path[j + 1]][4],
+                    ) for j in 1:m
+                ]
+                _expand_nambu_path_terms!(
+                    out,
+                    bare_fams,
+                    bare_specs,
+                    specs[a].component,
+                    PropagatorComponent.T[specs[path[j]].component for j in 1:(m + 1)],
+                    s_all,
+                )
+            end
+        end
+    end
+    return DiagramExpr{MomentumRep,PropagatorRole}(
+        out, true, copy(out_fams), W.contour, EMPTY_RESUMMED
+    )
+end
+
+function dyson_expand(
+    W::NambuResummedPropagator{MomentumRep}; max_order::Int=1
+)::NambuPropagator{MomentumRep}
     max_order >= 0 || throw(ArgumentError("max_order must be non-negative, got $max_order"))
-    # Exact 2x2 Nambu Dyson expansion keeping genuine PropagatorRole on all blocks and
-    # omitting bare G0 from off-diagonal anomalous blocks (`subtract_bare=true`):
-    w11 = dyson_resum(G(W.family1), W.self_energy.normal; name=W.name)
-    w22 = dyson_resum(G(W.family2), W.self_energy.normal_transpose; name=W.name)
-    g11 = dyson_expand(w11; max_order=max_order)
-    g22 = dyson_expand(w22; max_order=max_order)
-    g12 = if max_order >= 1
-        dyson_expand(
-            dyson_resum(
-                G(W.family1), W.self_energy.anomalous; name=W.name, subtract_bare=true
-            );
-            max_order=max_order,
-        )
-    else
-        zero(DiagramExpr{MomentumRep,PropagatorRole})
+    Σ = W.self_energy
+    rak_blocks = [
+        _split_rak_terms(Σ.normal) _split_rak_terms(Σ.anomalous)
+        _split_rak_terms(Σ.anomalous_bar) _split_rak_terms(Σ.normal_transpose)
+    ]
+    is_rak =
+        all(b -> isempty(b[4]), rak_blocks) &&
+        any(b -> !isempty(b[1]) || !isempty(b[2]) || !isempty(b[3]), rak_blocks)
+    fams = (W.family1, W.family2)
+    specs = (_bare_line_from_arg(G(W.family1)), _bare_line_from_arg(G(W.family2)))
+    out_fams = FieldFamily{Mixed}[W.family1]
+    W.family2 in out_fams || push!(out_fams, W.family2)
+    for blk in (Σ.normal, Σ.anomalous, Σ.anomalous_bar, Σ.normal_transpose)
+        for f in blk.families
+            f in out_fams || push!(out_fams, f)
+        end
     end
-    g21 = if max_order >= 1
-        dyson_expand(
-            dyson_resum(
-                G(W.family2),
-                W.self_energy.anomalous_bar;
-                name=W.name,
-                subtract_bare=true,
-            );
-            max_order=max_order,
-        )
-    else
-        zero(DiagramExpr{MomentumRep,PropagatorRole})
-    end
-    return (normal=g11, anomalous=g12, anomalous_bar=g21, normal_transpose=g22)
+    g11 = _nambu_dyson_block(W, 1, 1, max_order, rak_blocks, is_rak, fams, specs, out_fams)
+    g12 = _nambu_dyson_block(W, 1, 2, max_order, rak_blocks, is_rak, fams, specs, out_fams)
+    g21 = _nambu_dyson_block(W, 2, 1, max_order, rak_blocks, is_rak, fams, specs, out_fams)
+    g22 = _nambu_dyson_block(W, 2, 2, max_order, rak_blocks, is_rak, fams, specs, out_fams)
+    return NambuPropagator{MomentumRep}(g11, g12, g21, g22)
 end
 
 #########################
@@ -1853,7 +2223,7 @@ function Base.show(io::IO, a::FDTAnsatz)
 end
 
 """
-    fdt_ansatz(family; β, μ=0, dispersion=p -> p^2, Γ=0) -> FDTAnsatz
+    fdt_ansatz(family; β, μ=0, dispersion=p -> p^2, Γ=Symbolics.variable(:η)) -> FDTAnsatz
 
 Construct an equilibrium FDT propagator ansatz for `family` yielding symbolic
 `G^R(ω, p) = 1 / (ω - ε(p) + μ + i Γ / 2)`, `G^A = (G^R)^*`, and
@@ -1875,6 +2245,22 @@ function _eval_linear_momentum_symbolic(m::LinearMomentum, sym_vars::Vector{Num}
     return acc
 end
 
+function _eval_mom_monomial_symbolic(
+    mm::MomentumMonomial, p_vars::Vector{Num}, ω_vars::Vector{Num}
+)::Num
+    isempty(mm.factors) && return Num(1)
+    acc = Num(1)
+    for f in mm.factors
+        v = if f.axis === :t
+            _eval_linear_momentum_symbolic(f.momentum, ω_vars)
+        else
+            _eval_linear_momentum_symbolic(f.momentum, p_vars)
+        end
+        acc = acc * v
+    end
+    return acc
+end
+
 function _eval_ansatz_edge(ansatz::FDTAnsatz, comp::PropagatorComponent.T, ω::Num, p::Num)
     ε = ansatz.dispersion(p) - ansatz.μ
     if comp === PropagatorComponent.Retarded
@@ -1890,45 +2276,94 @@ function _eval_ansatz_edge(ansatz::FDTAnsatz, comp::PropagatorComponent.T, ω::N
     end
     return throw(
         ArgumentError(
-            "fdt_ansatz does not support propagator component $(propagator_component_tag(comp)); expected :R, :A, or :K",
+            "fdt_ansatz does not support propagator component $(propagator_component_tag(comp)); expected Retarded, Advanced, or Keldysh",
         ),
     )
 end
 
-"""
-    substitute(d::DiagramExpr{MomentumRep}, ansatz::FDTAnsatz)
-    substitute(d::DiagramExpr{MomentumRep}, rules::Pair{<:ComponentArg,<:Function}...)
-
-Substitute an analytic [`FDTAnsatz`](@ref) or component callable rules
-(`Retarded => (ω, p) -> ...`, `Advanced => ...`, `Keldysh => ...`) into a momentum-space
-[`DiagramExpr`](@ref), returning an exact `Symbolics.Num` (or `Complex{Symbolics.Num}`)
-integrand over the diagram's routed external and loop `(ω, p)` variables.
-"""
-function substitute(d::DiagramExpr{MomentumRep}, ansatz::FDTAnsatz)
-    return _substitute_component_fns(
-        d,
-        Dict{PropagatorComponent.T,Function}(
-            PropagatorComponent.Retarded =>
-                (ω, p) -> _eval_ansatz_edge(ansatz, PropagatorComponent.Retarded, ω, p),
-            PropagatorComponent.Advanced =>
-                (ω, p) -> _eval_ansatz_edge(ansatz, PropagatorComponent.Advanced, ω, p),
-            PropagatorComponent.Keldysh =>
-                (ω, p) -> _eval_ansatz_edge(ansatz, PropagatorComponent.Keldysh, ω, p),
-        ),
-    )
+function _check_single_component_for_symbolic_sub(
+    d::DiagramExpr{MomentumRep,Role}
+) where {Role}
+    if Role === SelfEnergyRole || Role === PropagatorRole
+        seen = Set{PropagatorComponent.T}()
+        for (k, w) in weighted_pairs(d)
+            iszero(w) && continue
+            push!(seen, _two_point_component(k.graph, Role))
+        end
+        if length(seen) > 1
+            throw(
+                ArgumentError(
+                    "symbolic propagator substitution requires a single component (for example `Σ[Retarded]`); found multiple components $(collect(seen))",
+                ),
+            )
+        end
+    end
+    return nothing
 end
 
-function substitute(d::DiagramExpr{MomentumRep}, rules::Pair{<:ComponentArg,<:Function}...)
+"""
+    substitute(d::DiagramExpr{MomentumRep}, ansatz::FDTAnsatz...)
+    substitute(d::DiagramExpr{MomentumRep}, rules::Pair{<:Any,<:Function}...)
+
+Substitute one or more analytic [`FDTAnsatz`](@ref) objects (matched per species) or
+component callable rules (`Retarded => (ω, p) -> ...`, `Advanced => ...`, `Keldysh => ...`)
+into a single-component momentum-space [`DiagramExpr`](@ref), returning an exact
+`Symbolics.Num` (or `Complex{Symbolics.Num}`) integrand over the diagram's routed external
+and loop `(ω, p)` variables.
+"""
+function substitute(
+    d::DiagramExpr{MomentumRep,Role}, ansatz1::FDTAnsatz, rest::FDTAnsatz...
+) where {Role<:AbstractDiagramRole}
     isempty(d) && return Num(0)
-    rmap = Dict{PropagatorComponent.T,Function}(
-        to_propagator_component(as_component(k)) => fn for (k, fn) in rules
-    )
-    return _substitute_component_fns(d, rmap)
+    _check_single_component_for_symbolic_sub(d)
+    ansatzes = (ansatz1, rest...)
+    return _substitute_edge_fn(d) do e, ω_e, p_e
+        efam = e.src_field.family
+        matched = nothing
+        for a in ansatzes
+            if isequal(a.family, efam)
+                matched = a
+                break
+            end
+        end
+        matched === nothing && throw(
+            ArgumentError(
+                "no FDTAnsatz supplied for field species `$(name(efam))` (supplied: $(join([string(name(a.family)) for a in ansatzes], ", ")))",
+            ),
+        )
+        return _eval_ansatz_edge(matched, e.spec.component, ω_e, p_e)
+    end
 end
 
-function _substitute_component_fns(
-    d::DiagramExpr{MomentumRep}, rmap::Dict{PropagatorComponent.T,Function}
-)
+function substitute(
+    d::DiagramExpr{MomentumRep,Role},
+    r1::Pair{<:Any,<:Function},
+    rest::Pair{<:Any,<:Function}...,
+) where {Role<:AbstractDiagramRole}
+    isempty(d) && return Num(0)
+    _check_single_component_for_symbolic_sub(d)
+    rmap = Dict{PropagatorComponent.T,Function}()
+    for (k, fn) in (r1, rest...)
+        k isa ComponentArg || throw(
+            ArgumentError(
+                "analytic function substitution on DiagramExpr requires an AbstractComponent selector on LHS, got $(typeof(k))",
+            ),
+        )
+        rmap[to_propagator_component(as_component(k))] = fn
+    end
+    return _substitute_edge_fn(d) do e, ω_e, p_e
+        comp = e.spec.component
+        haskey(rmap, comp) || throw(
+            ArgumentError(
+                "analytic ansatz substitute missing rule for component $(propagator_component_tag(comp, e.spec.fold_pair))",
+            ),
+        )
+        fn = rmap[comp]
+        return applicable(fn, ω_e, p_e) ? fn(ω_e, p_e) : fn(p_e)
+    end
+end
+
+function _substitute_edge_fn(edge_eval, d::DiagramExpr{MomentumRep})
     isempty(d) && return Num(0)
     total = Num(0)
     for (k, w) in weighted_pairs(d)
@@ -1937,26 +2372,26 @@ function _substitute_component_fns(
         labels = flow.basis_labels
         p_vars = Num[Symbolics.variable(lbl) for lbl in labels]
         ω_vars = Num[Symbolics.variable(Symbol(:ω_, lbl)) for lbl in labels]
-        # Sum scalar weight
         w_sym = Num(0)
         for (fk, c) in w.terms
             iszero(c) && continue
-            w_sym = w_sym + to_num(c)
+            if !isempty(fk.kernels) || !isempty(fk.tensors) || !isempty(fk.cfields)
+                throw(
+                    ArgumentError(
+                        "analytic ansatz substitute does not support unreduced kernels, tensors, or background c-fields in diagram weights",
+                    ),
+                )
+            end
+            w_sym =
+                w_sym +
+                to_num(c) * _eval_mom_monomial_symbolic(fk.mom_monomial, p_vars, ω_vars)
         end
         prod_edges = Num(1)
         for (ei, e) in enumerate(k.graph.edges)
-            comp = e.spec.component
-            haskey(rmap, comp) || throw(
-                ArgumentError(
-                    "analytic ansatz substitute missing rule for component $(propagator_component_tag(comp, e.spec.fold_pair))",
-                ),
-            )
             ef = flow.edge_flows[ei]
             p_e = _eval_linear_momentum_symbolic(ef.spatial, p_vars)
             ω_e = ef.is_static ? Num(0) : _eval_linear_momentum_symbolic(ef.freq, ω_vars)
-            fn = rmap[comp]
-            val = applicable(fn, ω_e, p_e) ? fn(ω_e, p_e) : fn(p_e)
-            prod_edges = prod_edges * val
+            prod_edges = prod_edges * edge_eval(e, ω_e, p_e)
         end
         total = total + w_sym * prod_edges
     end
@@ -2707,7 +3142,10 @@ function substitute(
     n::NambuSelfEnergy{Rep}, rules::Pair...
 )::NambuSelfEnergy{Rep} where {Rep<:AbstractDiagramRep}
     return NambuSelfEnergy{Rep}(
-        substitute(n.normal, rules...), substitute(n.anomalous, rules...), n.families
+        substitute(n.normal, rules...),
+        substitute(n.anomalous, rules...),
+        substitute(n.anomalous_bar, rules...),
+        substitute(n.normal_transpose, rules...),
     )
 end
 
@@ -2726,7 +3164,12 @@ end
 function simplify(
     n::NambuSelfEnergy{Rep}
 )::NambuSelfEnergy{Rep} where {Rep<:AbstractDiagramRep}
-    return NambuSelfEnergy{Rep}(simplify(n.normal), simplify(n.anomalous), n.families)
+    return NambuSelfEnergy{Rep}(
+        simplify(n.normal),
+        simplify(n.anomalous),
+        simplify(n.anomalous_bar),
+        simplify(n.normal_transpose),
+    )
 end
 
 #########################

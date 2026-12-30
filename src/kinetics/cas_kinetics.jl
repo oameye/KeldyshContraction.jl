@@ -310,10 +310,11 @@ function _diagram_expr_to_kinetic_sectors(
                 "kinetic lowering requires diagonal external leg families, got $(leg_fam) vs $(g.legs[2].field.family)",
             ),
         )
-        if leg_fam.kind === FieldKindTag.MSR
+        leg_kms = kms_statistics(leg_fam)
+        if !(leg_kms isa PeriodicKMS || leg_kms isa AntiperiodicKMS)
             throw(
                 ArgumentError(
-                    "homogeneous quantum quasiparticle collision_kernel does not support ClassicalFDT / MSRField stochastic fields (`$(leg_fam.name)`); use `compile(Σ; G=...)` or MSR/Martin-Siggia-Rose equations directly",
+                    "homogeneous quantum quasiparticle collision_kernel requires PeriodicKMS or AntiperiodicKMS statistics; got $(typeof(leg_kms)) on `$(leg_fam.name)`. Use `compile(Σ; G=...)` or MSR/Martin-Siggia-Rose equations directly",
                 ),
             )
         end
@@ -464,11 +465,15 @@ function _diagram_expr_to_kinetic_sectors(
                     ),
                 )
             end
-            if e.src_field.family.kind === FieldKindTag.MSR ||
-                e.dst_field.family.kind === FieldKindTag.MSR
+            src_kms = kms_statistics(e.src_field.family)
+            dst_kms = kms_statistics(e.dst_field.family)
+            if !(
+                (src_kms isa PeriodicKMS || src_kms isa AntiperiodicKMS) &&
+                (dst_kms isa PeriodicKMS || dst_kms isa AntiperiodicKMS)
+            )
                 throw(
                     ArgumentError(
-                        "homogeneous quantum quasiparticle collision_kernel does not support ClassicalFDT / MSRField propagator edge $(e.spec.name)",
+                        "homogeneous quantum quasiparticle collision_kernel requires PeriodicKMS or AntiperiodicKMS propagator edges; got $(typeof(src_kms)) / $(typeof(dst_kms)) on $(e.spec.name)",
                     ),
                 )
             end
@@ -1352,16 +1357,28 @@ end
 function _collision_kernel_stable(
     Σ::DiagramExpr{WignerRep{0},SelfEnergyRole}, spectral, pinch::AbstractPinchPolicy
 )
-    if spectral isa Quasiparticle && _has_static_nonlocal_kernel_edges(Σ)
+    norm_spectral =
+        if spectral === nothing || spectral === Quasiparticle || spectral isa Quasiparticle
+            Quasiparticle()
+        elseif spectral isa AbstractSpectralModel
+            throw(
+                ArgumentError(
+                    "pass `spectral=$(typeof(spectral))` (the model type, e.g. `spectral=Lorentzian`) to `collision_kernel` to build a FiniteWidthFrequencyCollision, then call `evaluate(fw, $(spectral))` or `linearize(fw, $(spectral), bg)`",
+                ),
+            )
+        else
+            spectral
+        end
+    if norm_spectral isa Quasiparticle && _has_static_nonlocal_kernel_edges(Σ)
         return _lower_nonlocal_collision_kernel(Σ, pinch)
     end
-    if spectral isa Quasiparticle && _has_elastic_disorder_only(Σ)
+    if norm_spectral isa Quasiparticle && _has_elastic_disorder_only(Σ)
         return _lower_elastic_disorder_collision_kernel(Σ)
     end
     sectors = _diagram_expr_to_kinetic_sectors(Σ)
     isempty(sectors) &&
         throw(ArgumentError("cannot build collision_kernel from empty SelfEnergy"))
-    return _compile_collision_sectors(sectors, spectral, pinch)
+    return _compile_collision_sectors(sectors, norm_spectral, pinch)
 end
 
 @inline function _resolve_pinch_policy(
@@ -1490,11 +1507,11 @@ end
 """
     MomentumGrid(points, weights; measure_factor=(2π)^(-D), periodic=false)
     MomentumGrid(xs::AbstractVector; weights=nothing, measure_factor=(2π)^(-1), periodic=false)
-    MomentumGrid(:radial, ks::AbstractVector; dim=2)
 
 Concrete discrete `D`-dimensional momentum grid with quadrature weights, phase-space
 measure factor `(2π)^(-D)`, and optional Brillouin-zone periodicity (`periodic=true`) for
-numerical collision compilation and Chapman-Enskog projection.
+numerical collision compilation and Chapman-Enskog projection. For spherical 2D/3D grids,
+see [`radial_momentum_grid`](@ref).
 """
 struct MomentumGrid{D,T<:Real}
     points::Vector{NTuple{D,T}}
@@ -1881,16 +1898,16 @@ function collective_mode_poles(
         sign_rpa = -1
         function (Ω)
             ext_vec = if ext isa Tuple || ext isa AbstractVector
-                vcat(ComplexF64[complex(float(x)) for x in ext], ComplexF64[Ω])
+                vcat(ComplexF64[Ω], ComplexF64[complex(float(x)) for x in ext])
             else
-                ComplexF64[complex(float(ext)), Ω]
+                ComplexF64[Ω, complex(float(ext))]
             end
             p_ext = merge(NamedTuple(params), NamedTuple{(ext_sym,)}((ext_vec,)))
             acc = zero(ComplexF64)
             for (pt, wt) in zip(pts, wts)
                 lvec = vcat(
-                    ComplexF64[complex(float(x)) for x in pt],
                     ComplexF64[zero(ComplexF64)],
+                    ComplexF64[complex(float(x)) for x in pt],
                 )
                 acc += wt * plan([lvec], p_ext)
             end

@@ -147,7 +147,7 @@ const KC = KeldyshContraction
         @test KC.branch_sign(c2, b2p) == 1
         @test KC.branch_sign(c2, b2m) == -1
 
-        # Ergonomic fold syntax: ϕ[Classical, 2], bar(ψ)[Quantum, 2], ϕ[Forward, 2], at_branch(...)
+        # Ergonomic fold syntax: ϕ[Classical, 2], at_branch(bar(ψ), 1; fold=2), ϕ[Forward, 2]
         @qfields ϕ::RealBoson ψ::Fermion
         ϕ_c1 = ϕ[Classical, 1]
         ϕ_q1 = ϕ[Quantum, 1]
@@ -157,11 +157,15 @@ const KC = KeldyshContraction
         @test occursin("f2", string(ϕ_c2))
         @test ϕ[Forward, 2].branch == b2p
         @test bar(ψ)[Forward, 2].branch == b2p
-        @test bar(ψ)[Quantum, 2].branch.fold == Int16(2)
+        @test at_branch(bar(ψ), 1; fold=2).branch.fold == Int16(2)
         @test at_branch(ϕ, Forward; fold=2).branch == b2p
         @test at_branch(ϕ, Classical; fold=2) == ϕ_c2
         @test_throws ArgumentError KC.BranchId(Forward; fold=0)
         @test_throws ArgumentError ϕ[Classical, 0]
+        @test_throws ArgumentError ψ[Classical]
+        @test_throws ArgumentError ψ[Quantum]
+        @test_throws ArgumentError ϕ[1]
+        @test_throws ArgumentError ψ[1, 2]
 
         # Algebraic inter-fold RAK pruning (bosons): ONLY cl-cl Wightman survives!
         S_free = zero(KC.QExpr)
@@ -178,11 +182,11 @@ const KC = KeldyshContraction
         @test iszero(G_qc)
 
         # Algebraic inter-fold RAK pruning (Larkin-Ovchinnikov fermions):
-        # ψ_1 (Classical/First) & ψ̄_2 (Quantum/Second -> cl for ψ̄!) survive; q-containing vanish!
-        ψ_1_f1 = at_branch(ψ, KC.BranchId(KC.BranchKind.Rotated, 1, 1))
-        ψ_2_f1 = at_branch(ψ, KC.BranchId(KC.BranchKind.Rotated, 1, 2))
-        ψb_1_f2 = at_branch(bar(ψ), KC.BranchId(KC.BranchKind.Rotated, 2, 1))
-        ψb_2_f2 = at_branch(bar(ψ), KC.BranchId(KC.BranchKind.Rotated, 2, 2))
+        # ψ_1 (symmetric) & ψ̄_2 (symmetric) survive; antisymmetric components vanish!
+        ψ_1_f1 = at_branch(ψ, 1; fold=1)
+        ψ_2_f1 = at_branch(ψ, 2; fold=1)
+        ψb_1_f2 = at_branch(bar(ψ), 1; fold=2)
+        ψb_2_f2 = at_branch(bar(ψ), 2; fold=2)
         @test !isempty(
             physical_project(correlator(S_free, (ψ_1_f1, ψb_2_f2), 0; contour=c2))
         )

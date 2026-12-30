@@ -13,6 +13,7 @@ using KeldyshContraction
     allow_unanalyzable = (
         KeldyshContraction.Regularization,
         KeldyshContraction.KeldyshIndex,
+        KeldyshContraction.BosonIndex,
         KeldyshContraction.Orientation,
         KeldyshContraction.IndexKind,
         KeldyshContraction.FieldStatistics,

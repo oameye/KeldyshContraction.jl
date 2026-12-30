@@ -2131,7 +2131,7 @@ function compile(
     measure_factor::Union{Nothing,Real}=nothing,
 ) where {C<:Number,S<:Statistics,D,T<:Real,P}
     mf = if measure_factor === nothing
-        inv((2 * convert(T, pi))^D)
+        grid.measure_factor
     else
         convert(T, measure_factor)
     end
@@ -4557,17 +4557,43 @@ function _eval_lin_mom_point(
     end
 end
 
+function _merge_nonlocal_kernel_evaluators(V, D, has_kernels::Bool, ::Type{T}) where {T}
+    if V === nothing && D === nothing
+        has_kernels && throw(
+            ArgumentError(
+                "compile(::NonlocalCollisionKernel) requires a `V=...` or `D=...` momentum-dependent kernel evaluator",
+            ),
+        )
+        return _q -> one(T)
+    elseif V !== nothing && D === nothing
+        return V
+    elseif V === nothing && D !== nothing
+        return D
+    elseif V isa NamedTuple && D isa NamedTuple
+        return merge(V, D)
+    elseif V isa AbstractDict && D isa AbstractDict
+        return merge(V, D)
+    else
+        throw(
+            ArgumentError(
+                "cannot pass both `V` and `D` unless both are NamedTuples or Dicts keyed by kernel name",
+            ),
+        )
+    end
+end
+
 function compile(
     C_nl::NonlocalCollisionKernel{C,S};
-    grid::MomentumGrid{D,T},
+    grid::MomentumGrid{Dim,T},
     dispersion,
     V=nothing,
-    D_eval=nothing,
+    D=nothing,
     params::P=NamedTuple(),
     width::Real=0.05,
     measure_factor::Union{Nothing,Real}=nothing,
-) where {C<:Number,S<:Statistics,D,T<:Real,P}
-    k_eval = V !== nothing ? V : (D_eval !== nothing ? D_eval : (_q -> one(T)))
+) where {C<:Number,S<:Statistics,Dim,T<:Real,P}
+    has_kernels = any(term -> !isempty(term.kernels), C_nl.terms)
+    k_eval = _merge_nonlocal_kernel_evaluators(V, D, has_kernels, T)
     mf = measure_factor === nothing ? grid.measure_factor : convert(T, measure_factor)
     WT = float(promote_type(T, typeof(width)))
     fams = FieldFamily{S}[C_nl.target]
@@ -4579,7 +4605,7 @@ function compile(
         end
     end
     disp_w = _wrap_collision_dispersion(dispersion, fams)
-    return CompiledNonlocalCollision{C,D,T,WT,S,typeof(disp_w),typeof(k_eval),P}(
+    return CompiledNonlocalCollision{C,Dim,T,WT,S,typeof(disp_w),typeof(k_eval),P}(
         grid,
         _build_grid_lookup(grid),
         _compute_grid_bounds(grid),

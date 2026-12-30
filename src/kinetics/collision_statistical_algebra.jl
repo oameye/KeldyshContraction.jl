@@ -47,7 +47,16 @@ end
 """Statistics sign `σ` in the unified relation `F = 1 + 2σ n`."""
 occupation_statistics_sign(::Type{Boson}) = Int8(1)
 occupation_statistics_sign(::Type{Fermion}) = Int8(-1)
-occupation_statistics_sign(family::FieldFamily) = is_bosonic(family) ? Int8(1) : Int8(-1)
+function occupation_statistics_sign(family::FieldFamily)
+    kms = kms_statistics(family)
+    kms isa PeriodicKMS && return Int8(1)
+    kms isa AntiperiodicKMS && return Int8(-1)
+    return throw(
+        ArgumentError(
+            "occupation_statistics_sign requires PeriodicKMS or AntiperiodicKMS, got $(typeof(kms)) for $(name(family))",
+        ),
+    )
+end
 
 """Exact collision normalization `σ/2` relating `I_package` to `C_n`."""
 function occupation_collision_factor(::Type{S}) where {S<:Statistics}
