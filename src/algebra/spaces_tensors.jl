@@ -298,7 +298,12 @@ function dual(idx::SymIndex)::SymIndex
     return idx
 end
 
-"""Return whether two symbolic indices refer to the same index label (ignoring variance)."""
+"""
+    same_index_label(a::SymIndex, b::SymIndex) -> Bool
+
+Return `true` when `a` and `b` denote the same logical symbolic index (same name, space,
+and copy ID), ignoring covariant/contravariant variance.
+"""
 @inline function same_index_label(a::SymIndex, b::SymIndex)::Bool
     return a.name === b.name && a.copy_id == b.copy_id && isequal(a.space, b.space)
 end
@@ -486,17 +491,31 @@ end
 Open abstract supertype for symbolic internal-symmetry and spacetime tensors.
 
 Subtypes must implement:
-- `tensor_indices(t)::Vector{SymIndex}`
-- `relabel_indices(t, f)`
+- [`tensor_indices`](@ref)`(t)::Vector{SymIndex}`
 
 Optional overrides:
-- `tensor_species(t)` (defaults to `nameof(typeof(t))` for custom tensors; built-ins return a [`TensorSpecies.T`](@ref))
-- `tensor_name(t)::Symbol` (defaults to `nameof(typeof(t))`)
-- `to_tensor_atom(t)::TensorAtom`
+- [`tensor_name`](@ref)`(t)::Symbol` (defaults to `nameof(typeof(t))`)
+- [`to_tensor_atom`](@ref)`(t)::TensorAtom`
+
+Custom contraction identities are registered via the 3-hook protocol
+[`contract_custom_atom`](@ref), [`contract_custom_pair`](@ref), and
+[`contract_custom_cluster`](@ref).
 """
 abstract type AbstractTensor end
 
+"""
+    tensor_indices(t::AbstractTensor) -> Vector{SymIndex}
+
+Return the ordered vector of symbolic indices carried by tensor `t`.
+"""
+function tensor_indices end
+
 tensor_species(t::AbstractTensor)::Symbol = nameof(typeof(t))
+"""
+    tensor_name(t::AbstractTensor) -> Symbol
+
+Return the display symbol for tensor `t` (defaults to `nameof(typeof(t))`).
+"""
 tensor_name(t::AbstractTensor)::Symbol = nameof(typeof(t))
 
 const ZERO_MOMENTUM = LinearMomentum(MomentumCoefficient[])
@@ -936,7 +955,12 @@ Base.:(==)(a::MomDot, b::MomDot) = isequal(a, b)
 Base.hash(m::MomDot, h::UInt) = hash(MomDot, hash(m.mom2, hash(m.mom1, h)))
 Base.show(io::IO, m::MomDot) = show(io, to_tensor_atom(m))
 
-"""Convert any built-in or custom tensor into a concrete [`TensorAtom`](@ref) preserving its species."""
+"""
+    to_tensor_atom(t::AbstractTensor) -> TensorAtom
+
+Lower an [`AbstractTensor`](@ref) into the canonical concrete [`TensorAtom`](@ref) IR
+representation.
+"""
 function to_tensor_atom(t::AbstractTensor)::TensorAtom
     return TensorAtom(tensor_species(t), tensor_name(t), tensor_indices(t))
 end
@@ -1228,7 +1252,7 @@ end
 ContractionContext(contracted::Set{SymIndex}) = ContractionContext(0, contracted)
 
 """
-    fresh_index!(ctx::ContractionContext, space::IndexSpace) -> SymIndex
+    fresh_index!(ctx::ContractionContext, space::AbstractIndexSpace) -> SymIndex
 
 Allocate a fresh dummy [`SymIndex`](@ref) in `space` and register it as contracted in `ctx`.
 """
@@ -1237,6 +1261,9 @@ function fresh_index!(ctx::ContractionContext, space::IndexSpace)::SymIndex
     idx = SymIndex(Symbol(:_i, ctx.fresh_id), space, space.default_var, UInt16(0))
     push!(ctx.contracted, idx)
     return idx
+end
+function fresh_index!(ctx::ContractionContext, space::AbstractIndexSpace)::SymIndex
+    return fresh_index!(ctx, as_index_space(space))
 end
 
 """
@@ -1274,12 +1301,25 @@ const DEFAULT_TENSOR_RULES = (
     CustomHookRule(),
 )
 
-# Open 3-hook custom tensor contraction protocol (supports both Val{species} and direct dispatch)
+"""
+    contract_custom_atom(a::TensorAtom, ctx::ContractionContext)
+    contract_custom_atom(::Val{species}, a::TensorAtom, ctx::ContractionContext)
+
+Single-atom contraction hook for custom [`AbstractTensor`](@ref) types. Return `nothing` if
+unapplicable, or a `TensorExpr` replacement for `a`.
+"""
 contract_custom_atom(::TensorAtom, ::ContractionContext) = nothing
 function contract_custom_atom(::Val, a::TensorAtom, ctx::ContractionContext)
     return contract_custom_atom(a, ctx)
 end
 
+"""
+    contract_custom_pair(a::TensorAtom, b::TensorAtom, shared::SymIndex, ctx::ContractionContext)
+    contract_custom_pair(::Val{species}, a::TensorAtom, b::TensorAtom, shared::SymIndex, ctx::ContractionContext)
+
+Pairwise contraction hook for custom [`AbstractTensor`](@ref) atoms sharing contracted index
+`shared`. Return `nothing` if unapplicable, or a `TensorExpr` replacing `a * b`.
+"""
 contract_custom_pair(::TensorAtom, ::TensorAtom, ::SymIndex, ::ContractionContext) = nothing
 function contract_custom_pair(
     ::Val, a::TensorAtom, b::TensorAtom, shared::SymIndex, ctx::ContractionContext
@@ -1287,6 +1327,14 @@ function contract_custom_pair(
     return contract_custom_pair(a, b, shared, ctx)
 end
 
+"""
+    contract_custom_cluster(atoms::AbstractVector{TensorAtom}, species::Symbol, ctx::ContractionContext)
+    contract_custom_cluster(::Val{species}, atoms::AbstractVector{TensorAtom}, species_sym::Symbol, ctx::ContractionContext)
+
+Multi-atom cluster contraction hook for custom [`AbstractTensor`](@ref) species (e.g.
+traces or multi-tensor Fierz identities). Return `nothing` if unapplicable, or a
+`TensorExpr` replacing the cluster.
+"""
 function contract_custom_cluster(
     ::AbstractVector{TensorAtom}, ::Symbol, ::ContractionContext
 )

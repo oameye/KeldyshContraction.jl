@@ -104,6 +104,9 @@ const NonInstanceComponentArg = Union{Type{<:AbstractComponent},BranchId}
     )
 end
 
+function component end
+component(x, which::NonInstanceComponentArg) = component(x, as_component(which))
+
 #########################
 #  Render Format Singletons
 #########################

@@ -39,7 +39,6 @@ OffsetComponent
 DistributionComponent
 regular_branch
 pinch_branch
-AbstractPinchPolicy
 StrictPinch
 RegularPinch
 AllPinch

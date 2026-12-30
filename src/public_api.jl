@@ -57,9 +57,6 @@ function component(collision::AffineCollision, which::AbstractComponent)
         ),
     )
 end
-function component(collision::AffineCollision, which::NonInstanceComponentArg)
-    return component(collision, as_component(which))
-end
 Base.getindex(collision::AffineCollision, which::ComponentArg) = component(collision, which)
 
 component(response::FiniteWidthLinearization, ::TotalComponent) = response.terms
@@ -71,9 +68,6 @@ function component(response::FiniteWidthLinearization, which::AbstractComponent)
             "unknown finite-width linearization component $(typeof(which)); expected TotalComponent, OccupationComponent, or SpectralComponent",
         ),
     )
-end
-function component(response::FiniteWidthLinearization, which::NonInstanceComponentArg)
-    return component(response, as_component(which))
 end
 function Base.getindex(response::FiniteWidthLinearization, which::ComponentArg)
     return component(response, which)

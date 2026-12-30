@@ -221,6 +221,15 @@ in `(slot=1, slot=2)`: `[φ_+; φ_-] = U * [φ_1; φ_2]`.
 """
 abstract type AbstractContourBasis end
 
+const ContourBasisArg = Union{AbstractContourBasis,Type{<:AbstractContourBasis}}
+
+@inline as_contour_basis(b::AbstractContourBasis) = b
+@inline function as_contour_basis(::Type{B}) where {B<:AbstractContourBasis}
+    hasmethod(B, Tuple{}) ||
+        throw(ArgumentError("contour basis type $B requires constructor arguments"))
+    return B()
+end
+
 """
     DefaultBasis()
 
@@ -407,14 +416,23 @@ const ASYMMETRIC_RAK_BOSON_NORMALIZATION = BasisNormalization(
         gk = rot_K.a12
         ga = rot_A.a22
     end
-    sigmak_to_phys = (iszero(gk) ? one(ExactNum) : (gr * ga) / gk)
+    if iszero(gk) || iszero(gr) || iszero(ga)
+        throw(
+            ArgumentError(
+                "custom contour basis rotation matrices yield a vanishing RAK propagator projection (gk=$gk, gr=$gr, ga=$ga); ensure unbarred_rotation_matrix and barred_rotation_matrix form a valid non-degenerate RAK basis",
+            ),
+        )
+    end
+    sigmak_to_phys = (gr * ga) / gk
     return BasisNormalization(gk, gr, ga, sigmak_to_phys)
 end
 
 function basis_normalization(
-    contour, basis::AbstractContourBasis; is_fermion::Bool=false, is_real::Bool=false
+    contour, basis::ContourBasisArg; is_fermion::Bool=false, is_real::Bool=false
 )::BasisNormalization
-    kind = basis_kind(basis)
+    b = as_contour_basis(basis)
+    c = contour isa Type && contour <: AbstractContour ? as_contour(contour) : contour
+    kind = basis_kind(b)
     if kind === BasisKind.ContourPM ||
         kind === BasisKind.Default ||
         kind === BasisKind.SymmetricRAK ||
@@ -424,10 +442,10 @@ function basis_normalization(
     elseif kind === BasisKind.AsymmetricRAK
         return is_fermion ? UNIT_BASIS_NORMALIZATION : ASYMMETRIC_RAK_BOSON_NORMALIZATION
     end
-    U = _as_mat2(unbarred_rotation_matrix(contour, basis, is_fermion, is_real))
-    Ubar = _as_mat2(barred_rotation_matrix(contour, basis, is_fermion, is_real))
+    U = _as_mat2(unbarred_rotation_matrix(c, b, is_fermion, is_real))
+    Ubar = _as_mat2(barred_rotation_matrix(c, b, is_fermion, is_real))
     return _basis_normalization_from_matrices(
-        U, Ubar, is_fermion, is_real, _is_majorana_basis(basis)
+        U, Ubar, is_fermion, is_real, _is_majorana_basis(b)
     )
 end
 
@@ -454,17 +472,32 @@ end
 Open abstract supertype for time-contour geometries in non-equilibrium Green's function
 algebra.
 
-External contours opt into the full CAS by implementing 6 methods:
-1. `branches(c)::Tuple{Vararg{BranchId}}`
+External contours opt into the full CAS by implementing 5 methods:
+1. `branches(c)::Tuple{Vararg{BranchId}}` (ordered along the contour)
 2. `branch_sign(c, b::BranchId)` (`+1`, `-1`, `-im`, ...)
-3. `contour_order(c, b1::BranchId, b2::BranchId)::Int` (`-1`, `0`, `+1`)
-4. `is_imaginary(c, b::BranchId)::Bool`
-5. `default_basis(c)::AbstractContourBasis`
-6. `block_components(c)::Tuple{Vararg{Symbol}}`
+3. `is_imaginary(c, b::BranchId)::Bool`
+4. `default_basis(c)::AbstractContourBasis`
+5. `block_components(c)::Tuple{Vararg{Symbol}}`
 
-Built-in contours: [`KeldyshContour`](@ref) and [`KonstantinovPerelContour`](@ref).
+Contours with an imaginary-time segment may also expose a `.β` field or property for
+automatic `dtau = β / (nτ - 1)` inference.
+
+Built-in contours: [`KeldyshContour`](@ref), [`KonstantinovPerelContour`](@ref), and
+[`OTOCContour`](@ref).
 """
 abstract type AbstractContour end
+
+const ContourArg = Union{AbstractContour,Type{<:AbstractContour}}
+
+@inline as_contour(c::AbstractContour) = c
+@inline function as_contour(::Type{C}) where {C<:AbstractContour}
+    hasmethod(C, Tuple{}) || throw(
+        ArgumentError(
+            "contour type $C requires constructor arguments (for example KonstantinovPerelContour(β))",
+        ),
+    )
+    return C()
+end
 
 """
     KeldyshContour()
@@ -632,7 +665,8 @@ contour_kind(c::StoredContour)::ContourKind.T = c.kind
 contour_tag(c::AbstractContour)::Symbol = nameof(typeof(c))
 contour_tag(c::StoredContour)::Symbol = c.tag
 
-contour_beta(::AbstractContour)::Float64 = 0.0
+contour_beta(c::AbstractContour)::Float64 =
+    hasproperty(c, :β) ? float(getproperty(c, :β)) : 0.0
 contour_beta(c::KonstantinovPerelContour)::Float64 = float(c.β)
 contour_beta(c::StoredContour)::Float64 = c.β
 

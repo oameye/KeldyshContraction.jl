@@ -15,7 +15,8 @@ normalizations, generalized Langreth rules, and KMS boundary conditions, see
 Choose an [`AbstractContour`](@ref): [`KeldyshContour`](@ref) for two-branch real-time
 evolution or [`KonstantinovPerelContour`](@ref) for three-branch real-time plus imaginary-time
 evolution at inverse temperature ``\beta``. Custom contours implement [`BranchId`](@ref),
-[`branches`](@ref), [`branch_sign`](@ref), and [`contour_order`](@ref).
+[`branches`](@ref), [`branch_sign`](@ref), [`is_imaginary`](@ref), [`default_basis`](@ref),
+and [`block_components`](@ref).
 
 Discretize the contour with [`ContourGrid`](@ref), construct exact free thermal Green's
 functions as a [`ContourBlock`](@ref) via [`thermal_propagator`](@ref), drop initial thermal
@@ -50,7 +51,6 @@ BranchId
 BranchKind
 branches
 branch_sign
-contour_order
 is_imaginary
 default_basis
 block_components
@@ -63,7 +63,6 @@ thermal_propagator
 restrict_contour
 langreth_convolution
 k_convolution
-AbstractConvolutionMode
 SelfEnergyMode
 BubbleMode
 ```

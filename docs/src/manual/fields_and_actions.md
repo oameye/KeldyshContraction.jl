@@ -55,7 +55,6 @@ ClassicalFDT
 NoKMS
 DynamicalCausal
 StaticDisorderCausal
-InstantaneousCausal
 RealConjugation
 ComplexConjugation
 ```

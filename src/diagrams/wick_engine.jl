@@ -1466,33 +1466,45 @@ end
 
 function _with_resolved_cb(f::F, S::QExpr, contour_kw, basis_kw) where {F}
     if contour_kw !== nothing
+        c = as_contour(contour_kw)
         b = if basis_kw !== nothing
-            _as_stored_basis(contour_kw, basis_kw)
+            _as_stored_basis(c, as_contour_basis(basis_kw))
         else
             _meta_canonical_basis(S.contour)
         end
-        return f(as_stored_contour(contour_kw), b)
+        return f(as_stored_contour(c), b)
     end
     c_obj = stored_contour(S.contour)
     if basis_kw !== nothing
-        return f(c_obj, _as_stored_basis(c_obj, basis_kw))
+        return f(c_obj, _as_stored_basis(c_obj, as_contour_basis(basis_kw)))
     end
     return f(c_obj, _meta_canonical_basis(S.contour))
+end
+
+@inline function _append_edge_tensors!(dst::Vector{TensorAtom}, src::Vector{TensorAtom})
+    append!(dst, src)
+    return dst
+end
+@inline function _append_edge_tensors!(dst::Vector{TensorAtom}, src)
+    for t in src
+        push!(dst, to_tensor_atom(t))
+    end
+    return dst
 end
 
 function _two_point_ext_pairs_for_action(
     fam::FieldFamily, is_amputated::Bool, S::QExpr, basis_kw, contour_kw=nothing
 )::Vector{Tuple{FieldAtom,FieldAtom}}
+    c_norm = contour_kw === nothing ? nothing : as_contour(contour_kw)
+    c_for_b = c_norm !== nothing ? as_stored_contour(c_norm) : stored_contour(S.contour)
     b = if basis_kw !== nothing
-        _as_stored_basis(STORED_KELDYSH_CONTOUR, basis_kw)
+        _as_stored_basis(c_for_b, as_contour_basis(basis_kw))
     else
         _meta_canonical_basis(S.contour)
     end
     has_mat =
-        S.contour.has_imaginary || (
-            contour_kw !== nothing &&
-            any(br -> is_imaginary(contour_kw, br), branches(contour_kw))
-        )
+        S.contour.has_imaginary ||
+        (c_norm !== nothing && any(br -> is_imaginary(c_norm, br), branches(c_norm)))
     return _two_point_rotated_ext_pairs(fam, is_amputated, b, has_mat)
 end
 
@@ -2621,7 +2633,7 @@ function _accumulate_order_correlator!(
                         edges_vec, PropagatorEdge(src, dst, sf, df, spec, eid, edge_spaces)
                     )
                     et = edge_index_tensor(propagators, sf, df, si, di, eid)
-                    append!(edge_tensors, et)
+                    _append_edge_tensors!(edge_tensors, et)
                     if keep_diag_skeleton && !isempty(si)
                         if spec.is_index_diagonal
                             for r in eachindex(si)
@@ -2972,7 +2984,9 @@ function _accumulate_amputated_rec!(
                 orient_sign *= sgn
                 eid = UInt16(length(fixed_edges) + ei)
                 push!(edges_vec, PropagatorEdge(src, dst, sf, df, spec, eid, si))
-                append!(edge_tensors, edge_index_tensor(propagators, sf, df, si, di, eid))
+                _append_edge_tensors!(
+                    edge_tensors, edge_index_tensor(propagators, sf, df, si, di, eid)
+                )
             end
 
             if physical && !prune_causal && _has_causal_cycle(n_sites, edges_vec)
@@ -3177,9 +3191,11 @@ function bubble(
     channel::ChannelKind.T=ChannelKind.ParticleHole,
     propagators::AbstractPropagatorRule=DefaultPropagatorRule(),
     anomalous::Bool=false,
-    contour::AbstractContour=KeldyshContour(),
-    basis::AbstractContourBasis=SymmetricRAK(),
+    contour::ContourArg=KeldyshContour(),
+    basis::ContourBasisArg=SymmetricRAK(),
 )::DiagramExpr{MomentumRep,SelfEnergyRole}
+    contour = as_contour(contour)
+    basis = as_contour_basis(basis)
     propagators = _resolve_anomalous_propagators(propagators, anomalous)
     (channel === ChannelKind.ParticleHole || channel === ChannelKind.ParticleParticle) ||
         throw(
@@ -4114,12 +4130,11 @@ Exact invertible basis transformation on a [`DiagramExpr`](@ref).
   commutes strictly.
 """
 function change_basis(
-    d::DiagramExpr{Rep,Role}, dst_basis::AbstractContourBasis
+    d::DiagramExpr{Rep,Role}, dst_basis::ContourBasisArg
 )::DiagramExpr{Rep,Role} where {Rep<:AbstractDiagramRep,Role<:AbstractDiagramRole}
+    dst_b = as_contour_basis(dst_basis)
     return _with_meta_cb(d.contour) do c_obj, src_basis
-        return _change_basis_diagram_cb(
-            d, c_obj, src_basis, _as_stored_basis(c_obj, dst_basis)
-        )
+        return _change_basis_diagram_cb(d, c_obj, src_basis, _as_stored_basis(c_obj, dst_b))
     end
 end
 

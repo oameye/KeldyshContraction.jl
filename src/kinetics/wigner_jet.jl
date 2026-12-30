@@ -105,7 +105,16 @@ end
 @inline _jet_dim_val(::AbstractMatrix) = Val(1)
 @inline _jet_dim_val(::NTuple{N,Any}) where {N} = Val(N)
 
-function WignerJet(value::V; order::Val{0}=Val(0)) where {V}
+@inline _unwrap_val(::Val{N}) where {N} = N
+@inline _unwrap_val(n::Integer) = Int(n)
+
+function WignerJet(value::V; order::Union{Val,Integer}=Val(0)) where {V}
+    ord = _unwrap_val(order)
+    ord == 0 || throw(
+        ArgumentError(
+            "single-argument WignerJet(value; order=...) only supports order=0 / Val(0) (got order=$ord); supply gradients WignerJet(value, dX, dp) for higher orders",
+        ),
+    )
     return WignerJet{0,V,Nothing,Nothing,Nothing}(
         value, nothing, nothing, nothing, nothing, nothing, nothing
     )
@@ -1291,17 +1300,18 @@ function kadanoff_baym_lhs(;
     G_K::WignerJet,
     Σ_R::WignerJet,
     Σ_K::WignerJet,
-    order::Val=Val(1),
+    order::Union{Val,Integer}=Val(1),
     signature=nothing,
 )
+    ord = order isa Val ? order : Val(Int(order))
     M = G0_inv - hermitian_part(Σ_R)
     G_h = hermitian_part(G_R)
     comm_M =
-        moyal_star(M, G_K; order=order, signature=signature) -
-        moyal_star(G_K, M; order=order, signature=signature)
+        moyal_star(M, G_K; order=ord, signature=signature) -
+        moyal_star(G_K, M; order=ord, signature=signature)
     comm_Σ =
-        moyal_star(Σ_K, G_h; order=order, signature=signature) -
-        moyal_star(G_h, Σ_K; order=order, signature=signature)
+        moyal_star(Σ_K, G_h; order=ord, signature=signature) -
+        moyal_star(G_h, Σ_K; order=ord, signature=signature)
     return (-im) * (comm_M - comm_Σ)
 end
 

@@ -46,7 +46,14 @@ space_dim
 metric_kind
 index_variance
 SymIndex
+same_index_label
 AbstractTensor
+tensor_indices
+tensor_name
+to_tensor_atom
+contract_custom_atom
+contract_custom_pair
+contract_custom_cluster
 TensorAtom
 TensorExpr
 Orthogonal

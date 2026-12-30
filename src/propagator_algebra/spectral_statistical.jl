@@ -197,9 +197,6 @@ function component(Σ::KineticSelfEnergy, which::AbstractComponent)
         ),
     )
 end
-function component(Σ::KineticSelfEnergy, which::NonInstanceComponentArg)
-    return component(Σ, as_component(which))
-end
 Base.getindex(Σ::KineticSelfEnergy, which::ComponentArg) = component(Σ, which)
 
 function Base.isequal(a::KineticSelfEnergy, b::KineticSelfEnergy)::Bool

@@ -88,7 +88,7 @@ end
     end
     # Custom external AbstractContourBasis: compute per-family normalization from stored matrices.
     return basis_normalization(
-        KeldyshContour(), stored_basis(cm); is_fermion=is_f, is_real=is_r
+        stored_contour(cm), stored_basis(cm); is_fermion=is_f, is_real=is_r
     )
 end
 
@@ -458,6 +458,7 @@ function _diagram_expr_to_kinetic_sectors(
             end
             if e.spec.role === LineRole.Kernel ||
                 e.spec.role === LineRole.Resummed ||
+                e.spec.role === LineRole.Custom ||
                 e.spec.is_static
                 throw(
                     ArgumentError(
@@ -948,7 +949,9 @@ function Base.show(io::IO, m::MultiSectorFiniteWidthCollision)
 end
 
 function evaluate(
-    mfw::MultiSectorFiniteWidthCollision, model::Lorentzian; ω::Union{Nothing,Real}=nothing
+    mfw::MultiSectorFiniteWidthCollision,
+    model::AbstractSpectralModel;
+    ω::Union{Nothing,Real}=nothing,
 )
     out = Dict{ParameterMonomial,Any}()
     for (pm, fw) in mfw.sectors
@@ -974,7 +977,7 @@ end
 
 function linearize(
     mfw::MultiSectorFiniteWidthCollision,
-    model::Lorentzian,
+    model::AbstractSpectralModel,
     bg;
     response=nothing,
     ω::Union{Nothing,Real}=nothing,
@@ -1037,7 +1040,7 @@ function _compile_collision_sectors(
 )
     return throw(
         ArgumentError(
-            "resolved_only=true / pinch=AllPinch() is only supported for strict-quasiparticle kinetics, not spectral=$spectral",
+            "pinch=AllPinch() is only supported for strict-quasiparticle kinetics, not spectral=$spectral",
         ),
     )
 end

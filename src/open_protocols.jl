@@ -134,16 +134,15 @@ end
 function _evaluate_occupation_poly_by_style(
     ::PointwiseBackground, poly::OccupationPolynomial{C}, bg
 ) where {C<:Number}
-    T = promote_type(C, _background_eltype(typeof(bg)))
-    acc = zero(T)
+    acc = nothing
     for (monomial, coefficient) in poly
-        term = convert(T, coefficient)
+        term = coefficient
         for atom in monomial
-            term = term * convert(T, background_value(bg, atom))
+            term = term * background_value(bg, atom)
         end
-        acc = acc + term
+        acc = acc === nothing ? term : (acc + term)
     end
-    return acc
+    return acc === nothing ? zero(C) : acc
 end
 function _evaluate_occupation_poly_by_style(
     ::PointwiseBackground, poly::OccupationPolynomial, bg, _basis_momenta
@@ -158,20 +157,16 @@ end
 function _evaluate_occupation_poly_by_style(
     ::MomentumBackground, poly::OccupationPolynomial{C}, bg, basis_momenta
 ) where {C<:Number}
-    V = _promote_nonbottom(
-        _background_eltype(typeof(bg)), _momenta_eltype(typeof(basis_momenta))
-    )
-    T = promote_type(C, V)
-    acc = zero(T)
+    acc = nothing
     for (monomial, coefficient) in poly
-        term = convert(T, coefficient)
+        term = coefficient
         for atom in monomial
             p = evaluate_linear_momentum(atom.momentum, basis_momenta)
-            term = term * convert(T, background_value(bg, atom.family, p))
+            term = term * background_value(bg, atom.family, p)
         end
-        acc = acc + term
+        acc = acc === nothing ? term : (acc + term)
     end
-    return acc
+    return acc === nothing ? zero(C) : acc
 end
 
 function _evaluate_occupation_lin_by_style(

@@ -946,9 +946,6 @@ function component(Σ::NambuSelfEnergy, which::AbstractComponent)
         ),
     )
 end
-function component(Σ::NambuSelfEnergy, which::NonInstanceComponentArg)
-    return component(Σ, as_component(which))
-end
 Base.getindex(Σ::NambuSelfEnergy, which::ComponentArg) = component(Σ, which)
 
 function map_coefficients(f, Σ::NambuSelfEnergy{Rep})::NambuSelfEnergy{Rep} where {Rep}
@@ -1851,9 +1848,6 @@ function component(Gp::NambuPropagator, which::AbstractComponent)
         ),
     )
 end
-function component(Gp::NambuPropagator, which::NonInstanceComponentArg)
-    return component(Gp, as_component(which))
-end
 Base.getindex(Gp::NambuPropagator, which::ComponentArg) = component(Gp, which)
 
 function matrix(Gp::NambuPropagator{Rep}) where {Rep}
@@ -1866,7 +1860,7 @@ end
 function matrix(W::NambuResummedPropagator{MomentumRep})
     return matrix(dyson_expand(W; max_order=1))
 end
-function component(W::NambuResummedPropagator{MomentumRep}, which::ComponentArg)
+function component(W::NambuResummedPropagator{MomentumRep}, which::AbstractComponent)
     return component(dyson_expand(W; max_order=1), which)
 end
 function Base.getindex(W::NambuResummedPropagator{MomentumRep}, which::ComponentArg)
@@ -2594,7 +2588,7 @@ function bare_family_from_arg(bare, bare_spec::PropagatorLineSpec)::FieldFamily{
     )
 end
 
-function component(W::ResummedPropagator, which::ComponentArg)
+function component(W::ResummedPropagator, which::AbstractComponent)
     return component(dyson_expand(W; max_order=1), which)
 end
 Base.getindex(W::ResummedPropagator, which::ComponentArg) = component(W, which)
@@ -3623,7 +3617,7 @@ function dyson_expand(
     return dyson_expand(B.resummed; max_order=max_order)
 end
 
-function component(B::BetheSalpeterResummation, which::ComponentArg)
+function component(B::BetheSalpeterResummation, which::AbstractComponent)
     return component(B.resummed, which)
 end
 Base.getindex(B::BetheSalpeterResummation, which::ComponentArg) = component(B, which)

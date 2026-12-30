@@ -128,12 +128,14 @@ Imaginary-time (`Matsubara`) branch fields are preserved untouched.
 """
 function keldysh_rotate(
     expr;
-    contour::AbstractContour=KeldyshContour(),
-    basis::AbstractContourBasis=default_basis(contour),
+    contour::ContourArg=KeldyshContour(),
+    basis::ContourBasisArg=default_basis(as_contour(contour)),
 )::QExpr
+    c = as_contour(contour)
+    b = as_contour_basis(basis)
     e = qexpr(expr)
-    sb = _as_stored_basis(contour, basis)
-    sc = as_stored_contour(contour)
+    sb = _as_stored_basis(c, b)
+    sc = as_stored_contour(c)
     is_f, is_r = _infer_action_fermion_flags(e)
     cm = contour_meta(sc, sb; is_fermion=is_f, is_real=is_r)
     result = QExpr(cm)
@@ -270,26 +272,28 @@ end
 
 function change_basis(
     expr,
-    to_basis::AbstractContourBasis;
-    from_basis::Union{Nothing,AbstractContourBasis}=nothing,
-    contour::AbstractContour=KeldyshContour(),
+    to_basis::ContourBasisArg;
+    from_basis::Union{Nothing,ContourBasisArg}=nothing,
+    contour::ContourArg=KeldyshContour(),
 )::QExpr
+    c = as_contour(contour)
+    tb = as_contour_basis(to_basis)
     e = qexpr(expr)
-    dst = _as_stored_basis(contour, to_basis)
+    dst = _as_stored_basis(c, tb)
     src = if from_basis !== nothing
-        _as_stored_basis(contour, from_basis)
+        _as_stored_basis(c, as_contour_basis(from_basis))
     else
         stored_basis(e.contour)
     end
-    sc = as_stored_contour(contour)
+    sc = as_stored_contour(c)
     return _change_basis_concrete(e, src, dst, sc)
 end
 
 function change_basis(
     a::Action,
-    to_basis::AbstractContourBasis;
-    from_basis::Union{Nothing,AbstractContourBasis}=nothing,
-    contour::AbstractContour=KeldyshContour(),
+    to_basis::ContourBasisArg;
+    from_basis::Union{Nothing,ContourBasisArg}=nothing,
+    contour::ContourArg=KeldyshContour(),
 )::Action
     return split_action(
         change_basis(a.S_bg + a.S_lin + a.S0 + a.S_int, to_basis; from_basis, contour)
@@ -304,8 +308,8 @@ unrotated Schwinger-Keldysh `(+, -)` contour basis (`ContourPM()`).
 """
 function to_contour_basis(
     expr;
-    from_basis::Union{Nothing,AbstractContourBasis}=nothing,
-    contour::AbstractContour=KeldyshContour(),
+    from_basis::Union{Nothing,ContourBasisArg}=nothing,
+    contour::ContourArg=KeldyshContour(),
 )
     return change_basis(expr, ContourPM(); from_basis, contour)
 end
@@ -405,7 +409,7 @@ Check the Keldysh reality / unitarity condition `(i S[Φ_+, Φ_-])^* == i S[Φ_-
 equivalently `bar(S_pm) == -swap_pm(S_pm)` in the `(+, -)` contour basis (for coherent
 unitary actions `S = ∫ (L_+ - L_-)` and Markovian Lindblad actions alike!).
 """
-function is_keldysh_real(S::QExpr; contour::AbstractContour=KeldyshContour())::Bool
+function is_keldysh_real(S::QExpr; contour::ContourArg=KeldyshContour())::Bool
     S_pm = to_contour_basis(S; contour)
     # Strip Trotter regulators before comparing reality (since dt -> 0+) and identify
     # branch-independent quenched disorder V_imp^+ == V_imp^-.
@@ -427,7 +431,7 @@ end
 Check the Keldysh causality / probability-conservation identity `S[Φ_+, Φ_-]|_{Φ_+ = Φ_-} == 0`
 (equivalently `S|_{Φ_q = 0} == 0` for bosonic actions).
 """
-function is_keldysh_causal(S::QExpr; contour::AbstractContour=KeldyshContour())::Bool
+function is_keldysh_causal(S::QExpr; contour::ContourArg=KeldyshContour())::Bool
     S_pm = to_contour_basis(S; contour)
     raw = Pair{FieldMonomial,WeightExpr}[]
     for (mono, w) in S_pm.terms
@@ -484,8 +488,8 @@ Keldysh composite operator from a microscopic operator `op`, rotated into `basis
 function keldysh_op(
     op,
     comp::BosonIndex.T;
-    contour::AbstractContour=KeldyshContour(),
-    basis::AbstractContourBasis=default_basis(contour),
+    contour::ContourArg=KeldyshContour(),
+    basis::ContourBasisArg=default_basis(as_contour(contour)),
 )::QExpr
     e = qexpr(op)
     op_p = at_branch(e, Forward)
@@ -524,11 +528,13 @@ Works for any open [`AbstractContour`](@ref) subtype ([`KeldyshContour`](@ref),
 """
 function keldysh_action(
     L;
-    contour::AbstractContour=KeldyshContour(),
-    basis::AbstractContourBasis=default_basis(contour),
+    contour::ContourArg=KeldyshContour(),
+    basis::ContourBasisArg=default_basis(as_contour(contour)),
     jump_ops=(),
     regularize::Bool=true,
 )::QExpr
+    c = as_contour(contour)
+    b = as_contour_basis(basis)
     e = qexpr(L)
     if _contains_retarded_kernel(e)
         throw(
@@ -539,11 +545,11 @@ function keldysh_action(
     end
     acc = zero(QExpr)
     if !iszero(e)
-        for b in branches(contour)
-            s = branch_sign(contour, b)
-            acc = acc + s * at_branch(e, b)
+        for br in branches(c)
+            s = branch_sign(c, br)
+            acc = acc + s * at_branch(e, br)
         end
-        acc = keldysh_rotate(acc; contour, basis)
+        acc = keldysh_rotate(acc; contour=c, basis=b)
     end
     for item in jump_ops
         item isa Pair || throw(
@@ -551,7 +557,7 @@ function keldysh_action(
                 "keldysh_action `jump_ops` entries must be `L => γ` Pairs (operator first), got $(typeof(item)): $(item)",
             ),
         )
-        acc = acc + lindblad_action(item; contour, basis, regularize)
+        acc = acc + lindblad_action(item; contour=c, basis=b, regularize)
     end
     return acc
 end
@@ -569,12 +575,14 @@ and rotates fields into `basis`.
 """
 function influence_action(
     expr;
-    contour::AbstractContour=KeldyshContour(),
-    basis::AbstractContourBasis=default_basis(contour),
+    contour::ContourArg=KeldyshContour(),
+    basis::ContourBasisArg=default_basis(as_contour(contour)),
 )::QExpr
+    c = as_contour(contour)
+    b = as_contour_basis(basis)
     e = qexpr(expr)
     is_f, is_r = _infer_action_fermion_flags(e)
-    cm = contour_meta(contour, basis; is_fermion=is_f, is_real=is_r)
+    cm = contour_meta(c, b; is_fermion=is_f, is_real=is_r)
     result = QExpr(cm)
 
     for (mono, w) in e.terms
@@ -752,8 +760,8 @@ Automatically tracks Grassmann parity and applies Trotter time-step regularizati
 """
 function lindblad_action(
     pair::Pair;
-    contour::AbstractContour=KeldyshContour(),
-    basis::AbstractContourBasis=default_basis(contour),
+    contour::ContourArg=KeldyshContour(),
+    basis::ContourBasisArg=default_basis(as_contour(contour)),
     regularize::Bool=true,
 )::QExpr
     return lindblad_action(pair.first, pair.second; contour, basis, regularize)
@@ -763,8 +771,8 @@ function lindblad_action(
     p1::Pair,
     p2::Pair,
     rest::Pair...;
-    contour::AbstractContour=KeldyshContour(),
-    basis::AbstractContourBasis=default_basis(contour),
+    contour::ContourArg=KeldyshContour(),
+    basis::ContourBasisArg=default_basis(as_contour(contour)),
     regularize::Bool=true,
 )::QExpr
     acc =
@@ -779,8 +787,8 @@ end
 function lindblad_action(
     L_op,
     rate;
-    contour::AbstractContour=KeldyshContour(),
-    basis::AbstractContourBasis=default_basis(contour),
+    contour::ContourArg=KeldyshContour(),
+    basis::ContourBasisArg=default_basis(as_contour(contour)),
     regularize::Bool=true,
 )::QExpr
     return lindblad_action(L_op; rate, contour, basis, regularize)
@@ -789,8 +797,8 @@ end
 function lindblad_action(
     L_op;
     rate=1,
-    contour::AbstractContour=KeldyshContour(),
-    basis::AbstractContourBasis=default_basis(contour),
+    contour::ContourArg=KeldyshContour(),
+    basis::ContourBasisArg=default_basis(as_contour(contour)),
     regularize::Bool=true,
 )::QExpr
     J, R = _validate_jump_pair(L_op, rate)

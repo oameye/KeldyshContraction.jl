@@ -43,9 +43,7 @@ can_contract
 propagator_spec
 edge_index_tensor
 Orientation
-FieldStatistics
 FieldFamily
-FieldKindTag
 FieldSpec
 PropagatorLineSpec
 LineRole
