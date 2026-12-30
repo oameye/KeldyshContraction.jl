@@ -35,6 +35,8 @@ Cγ1 = collision_kernel(Sγ, 1)
 ```@docs
 collision_kernel
 CollisionKernel
+OffsetComponent
+DistributionComponent
 regular_branch
 pinch_branch
 dilute_limit

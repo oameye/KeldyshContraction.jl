@@ -37,17 +37,17 @@ using KeldyshContraction: G
         @test occursin("[formal; call physical_project(...)]", formal_plain)
 
         # Rendered{Fmt} wrapper behaves as AbstractString + supports rich MIME display
-        r_tex = render(Σ, :latex)
-        r_typ = render(Σ, :typst)
-        r_svg = render(Σ, :svg; component=:R, caption="Self-Energy")
-        r_tikz = render(Σ, :tikz; standalone=true, component=:R)
-        r_dot = render(Σ, :dot; component=:R)
+        r_tex = render(Σ, LaTeX)
+        r_typ = render(Σ, Typst)
+        r_svg = render(Σ, SVG; component=Retarded, caption="Self-Energy")
+        r_tikz = render(Σ, TikZ; standalone=true, component=Retarded)
+        r_dot = render(Σ, DOT; component=Retarded)
 
-        @test r_tex isa KC.Rendered{:latex}
-        @test r_typ isa KC.Rendered{:typst}
-        @test r_svg isa KC.Rendered{:svg}
-        @test r_tikz isa KC.Rendered{:tikz}
-        @test r_dot isa KC.Rendered{:dot}
+        @test r_tex isa KC.Rendered{LaTeX}
+        @test r_typ isa KC.Rendered{Typst}
+        @test r_svg isa KC.Rendered{SVG}
+        @test r_tikz isa KC.Rendered{TikZ}
+        @test r_dot isa KC.Rendered{DOT}
         @test r_svg isa AbstractString
         @test String(r_svg) == r_svg.content
 
@@ -69,8 +69,8 @@ using KeldyshContraction: G
         @test startswith(sprint(show, MIME"text/latex"(), r_tex), "\$")
         @test startswith(sprint(show, MIME"text/latex"(), Σ), "\$")
         @test !occursin("//", String(r_tex))
-        sg_tex = String(render(Sg, :latex))
-        sg_typ = String(render(Sg, :typst))
+        sg_tex = String(render(Sg, LaTeX))
+        sg_typ = String(render(Sg, Typst))
         @test occursin("\\bar{b}", sg_tex) && occursin("g", sg_tex)
         @test occursin("macron(b)", sg_typ) && occursin("g", sg_typ)
     end
@@ -85,23 +85,23 @@ using KeldyshContraction: G
         @kernels V_inst
         S_bilocal = keldysh_action(-g * V_inst(x - y) * bar(b(x)) * b(x) * bar(b(y)) * b(y))
         Σ_bilocal = self_energy(S_bilocal, 1)
-        svg_bi = render(Σ_bilocal, :svg)
-        tikz_bi = render(Σ_bilocal, :tikz)
+        svg_bi = render(Σ_bilocal, SVG)
+        tikz_bi = render(Σ_bilocal, TikZ)
         @test occursin("Q ", svg_bi) # wavy quadratic Bezier segments for LineRole.Kernel
         @test occursin("boson", tikz_bi)
 
         # Quenched disorder dashed line
         S_dis = keldysh_action(-g * u * bar(b) * b)
         Σ_dis = self_energy(S_dis, 2; target=b)
-        svg_dis = render(Σ_dis, :svg)
-        dot_dis = render(Σ_dis, :dot)
+        svg_dis = render(Σ_dis, SVG)
+        dot_dis = render(Σ_dis, DOT)
         @test occursin("stroke-dasharray", svg_dis)
         @test occursin("style=dashed", dot_dis)
 
         # Bold skeleton double-line rendering
         Σ_skel = self_energy(keldysh_action(-(g // 2) * bar(b)^2 * b^2), 1; skeleton=true)
-        svg_skel = render(Σ_skel, :svg)
-        tikz_skel = render(Σ_skel, :tikz)
+        svg_skel = render(Σ_skel, SVG)
+        tikz_skel = render(Σ_skel, TikZ)
         @test occursin("stroke-width=\"3.0\"", svg_skel)
         @test occursin("double", tikz_skel)
 
@@ -128,8 +128,8 @@ using KeldyshContraction: G
         Π_r = bubble(ψ_r, ψ_r)
         W_eff = dyson_resum(V_eff, Π_r; name=:W_eff, channel=:ph)
         W_greek = dyson_resum(V_eff, Π_r; name=:Γ_ph, channel=:ph)
-        w_eff_tex = String(render(W_eff, :latex))
-        w_greek_tex = String(render(W_greek, :latex))
+        w_eff_tex = String(render(W_eff, LaTeX))
+        w_greek_tex = String(render(W_greek, LaTeX))
         @test occursin("W_{\\text{eff}}", w_eff_tex)
         @test occursin("\\Pi", w_eff_tex)
         @test occursin("\\Gamma", w_greek_tex)
@@ -140,8 +140,8 @@ using KeldyshContraction: G
         S_hub = keldysh_action(-U * bar(cu) * bar(cd) * cd * cu)
         Γ_bcs = twopi_action(S_hub, 1, PropagatorRule(; anomalous_pairs=[(cu, cd)]))
         Σ_nambu = self_energy(Γ_bcs, (cu, cd))
-        nambu_tex = String(render(Σ_nambu, :latex))
-        nambu_typ = String(render(Σ_nambu, :typst))
+        nambu_tex = String(render(Σ_nambu, LaTeX))
+        nambu_typ = String(render(Σ_nambu, Typst))
         @test occursin("\\begin{pmatrix}", nambu_tex) ||
             occursin("\\begin{bmatrix}", nambu_tex)
         @test occursin("mat(", nambu_typ)
@@ -157,8 +157,8 @@ using KeldyshContraction: G
             γ_d *
             KC.at_branch(b_d[a_d](x_d), Backward) *
             KC.at_branch(b_d[a_d](x_d), Matsubara)
-        rich_tex = String(render(expr_rich, :latex))
-        rich_typ = String(render(expr_rich, :typst))
+        rich_tex = String(render(expr_rich, LaTeX))
+        rich_typ = String(render(expr_rich, Typst))
         @test occursin("\\partial", rich_tex) && occursin("x_d", rich_tex) ||
             occursin("x_{d}", rich_tex)
         @test occursin("partial", rich_typ)
@@ -166,15 +166,15 @@ using KeldyshContraction: G
         A_trot = split_action(
             keldysh_action(bar(b_d) * b_d - (g_d // 2) * bar(b_d)^2 * b_d^2) + S_trot
         )
-        @test occursin("\\gamma", String(render(S_trot, :latex)))
-        @test occursin("gamma", String(render(S_trot, :typst)))
-        @test occursin("g", String(render(A_trot, :latex)))
-        @test occursin("g", String(render(A_trot, :typst)))
+        @test occursin("\\gamma", String(render(S_trot, LaTeX)))
+        @test occursin("gamma", String(render(S_trot, Typst)))
+        @test occursin("g", String(render(A_trot, LaTeX)))
+        @test occursin("g", String(render(A_trot, Typst)))
 
-        # 5. render(..., :latex | :typst) throws ArgumentError (not MethodError) on compiled objects
+        # 5. render(..., LaTeX | Typst) throws ArgumentError (not MethodError) on compiled objects
         Sg_d = keldysh_action(-(g_d // 2) * bar(b_d)^2 * b_d^2)
         Σ_d = self_energy(Sg_d, 1)
-        plan_d = compile(Σ_d; G=(c, f, p) -> inv(p[1]^2 + 1.0 + 0.1im), component=:R)
+        plan_d = compile(Σ_d; G=(c, f, p) -> inv(p[1]^2 + 1.0 + 0.1im), component=Retarded)
         C_d = collision_kernel(lindblad_action(b_d^2 => γ_d), 1)
         cc_d = compile(
             C_d;
@@ -184,8 +184,8 @@ using KeldyshContraction: G
         )
         cse_d = compile(Σ_d, ContourGrid(KeldyshContour(); nt=4, dt=0.1))
         for obj in (plan_d, cc_d, cse_d)
-            @test_throws ArgumentError render(obj, :latex)
-            @test_throws ArgumentError render(obj, :typst)
+            @test_throws ArgumentError render(obj, LaTeX)
+            @test_throws ArgumentError render(obj, Typst)
         end
 
         # 6. Compact Base.show byte sizes for FiniteWidthFrequencyCollision and PropagatorHandle
@@ -216,23 +216,23 @@ using KeldyshContraction: G
         j0 = WignerJet(1.5)
         j1 = WignerJet(1.5, (0.2,), (-0.3,))
         j2 = WignerJet(1.5, 0.2, -0.3, 0.4, 0.5, 0.6)
-        @test occursin("W =", String(render(j0, :latex)))
-        @test occursin("\\partial_X W", String(render(j1, :latex)))
-        @test occursin("partial_X W", String(render(j1, :typst)))
-        @test occursin("\\partial_p^2 W", String(render(j2, :latex)))
-        @test occursin("partial_p^2 W", String(render(j2, :typst)))
+        @test occursin("W =", String(render(j0, LaTeX)))
+        @test occursin("\\partial_X W", String(render(j1, LaTeX)))
+        @test occursin("partial_X W", String(render(j1, Typst)))
+        @test occursin("\\partial_p^2 W", String(render(j2, LaTeX)))
+        @test occursin("partial_p^2 W", String(render(j2, Typst)))
 
         # 10. 4-point BetheSalpeter leg labels
         BS_d = bethe_salpeter(
             twopi_action(keldysh_action(-(λ_p / 24) * ϕ_p^4), 1), G(ϕ_p), G(ϕ_p)
         )
-        bs_svg = String(render(BS_d, :svg))
+        bs_svg = String(render(BS_d, SVG))
         @test occursin("<svg", bs_svg)
         bs_doc = KC.project_display(BS_d)
         @test all(t -> length(t.legs) == 4, bs_doc.terms)
 
         # 11. TikZ self-loop `loop` option on 1-loop tadpole
-        tikz_tadpole = String(render(Σ_d, :tikz; component=:R))
+        tikz_tadpole = String(render(Σ_d, TikZ; component=Retarded))
         @test occursin("loop,", tikz_tadpole)
     end
 end

@@ -954,17 +954,18 @@ end
 #  Curried `|>` Pipeline Combinators
 #########################
 
-struct ComponentSelector
-    which::Symbol
+struct ComponentSelector{C<:AbstractComponent}
+    which::C
 end
 (sel::ComponentSelector)(x) = component(x, sel.which)
 
 """
-    component(which::Symbol)
+    component(which)
 
-Curried `|>` pipeline combinator returning `x -> component(x, which)` (e.g. `Σ |> component(:R)`).
+Curried `|>` pipeline combinator returning `x -> component(x, which)` (e.g.
+`Σ |> component(Retarded)`).
 """
-component(which::Symbol) = ComponentSelector(which)
+component(which::ComponentArg) = ComponentSelector(as_component(which))
 
 struct SectorSelector{M,V}
     mono::M

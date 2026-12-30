@@ -937,18 +937,21 @@ function Base.hash(x::NambuSelfEnergy, h::UInt)
     )
 end
 
-function component(Σ::NambuSelfEnergy, which::Symbol)
-    which === :normal && return Σ.normal
-    which === :anomalous && return Σ.anomalous
-    which === :anomalous_bar && return Σ.anomalous_bar
-    which === :normal_transpose && return Σ.normal_transpose
+component(Σ::NambuSelfEnergy, ::NormalBlock) = Σ.normal
+component(Σ::NambuSelfEnergy, ::AnomalousBlock) = Σ.anomalous
+component(Σ::NambuSelfEnergy, ::AnomalousBarBlock) = Σ.anomalous_bar
+component(Σ::NambuSelfEnergy, ::NormalTransposeBlock) = Σ.normal_transpose
+function component(Σ::NambuSelfEnergy, which::AbstractComponent)
     return throw(
         ArgumentError(
-            "unknown NambuSelfEnergy component :$which; expected :normal, :anomalous, :anomalous_bar, or :normal_transpose",
+            "unknown NambuSelfEnergy component $(typeof(which)); expected NormalBlock, AnomalousBlock, AnomalousBarBlock, or NormalTransposeBlock",
         ),
     )
 end
-Base.getindex(Σ::NambuSelfEnergy, which::Symbol) = component(Σ, which)
+function component(Σ::NambuSelfEnergy, which::NonInstanceComponentArg)
+    return component(Σ, as_component(which))
+end
+Base.getindex(Σ::NambuSelfEnergy, which::ComponentArg) = component(Σ, which)
 
 function map_coefficients(f, Σ::NambuSelfEnergy{Rep})::NambuSelfEnergy{Rep} where {Rep}
     return NambuSelfEnergy{Rep}(
@@ -1896,12 +1899,12 @@ end
 
 """
     substitute(d::DiagramExpr{MomentumRep}, ansatz::FDTAnsatz)
-    substitute(d::DiagramExpr{MomentumRep}, rules::Pair{Symbol,<:Function}...)
+    substitute(d::DiagramExpr{MomentumRep}, rules::Pair{<:ComponentArg,<:Function}...)
 
-Substitute an analytic [`FDTAnsatz`](@ref) or component callable rules (`:R => (ω, p) -> ...`,
-`:A => ...`, `:K => ...`) into a momentum-space [`DiagramExpr`](@ref), returning an exact
-`Symbolics.Num` (or `Complex{Symbolics.Num}`) integrand over the diagram's routed external
-and loop `(ω, p)` variables.
+Substitute an analytic [`FDTAnsatz`](@ref) or component callable rules
+(`Retarded => (ω, p) -> ...`, `Advanced => ...`, `Keldysh => ...`) into a momentum-space
+[`DiagramExpr`](@ref), returning an exact `Symbolics.Num` (or `Complex{Symbolics.Num}`)
+integrand over the diagram's routed external and loop `(ω, p)` variables.
 """
 function substitute(d::DiagramExpr{MomentumRep}, ansatz::FDTAnsatz)
     return _substitute_component_fns(
@@ -1917,10 +1920,10 @@ function substitute(d::DiagramExpr{MomentumRep}, ansatz::FDTAnsatz)
     )
 end
 
-function substitute(d::DiagramExpr{MomentumRep}, rules::Pair{Symbol,<:Function}...)
+function substitute(d::DiagramExpr{MomentumRep}, rules::Pair{<:ComponentArg,<:Function}...)
     isempty(d) && return Num(0)
     rmap = Dict{PropagatorComponent.T,Function}(
-        _normalize_component_symbol(k) => fn for (k, fn) in rules
+        to_propagator_component(as_component(k)) => fn for (k, fn) in rules
     )
     return _substitute_component_fns(d, rmap)
 end
@@ -2158,10 +2161,10 @@ function bare_family_from_arg(bare, bare_spec::PropagatorLineSpec)::FieldFamily{
     )
 end
 
-function component(W::ResummedPropagator, which::Symbol)
+function component(W::ResummedPropagator, which::ComponentArg)
     return component(dyson_expand(W; max_order=1), which)
 end
-Base.getindex(W::ResummedPropagator, which::Symbol) = component(W, which)
+Base.getindex(W::ResummedPropagator, which::ComponentArg) = component(W, which)
 
 """
     dyson_resum(bare, Σ::DiagramExpr{MomentumRep, SelfEnergyRole};
@@ -3179,7 +3182,7 @@ function dyson_expand(
     return dyson_expand(B.resummed; max_order=max_order)
 end
 
-function component(B::BetheSalpeterResummation, which::Symbol)
+function component(B::BetheSalpeterResummation, which::ComponentArg)
     return component(B.resummed, which)
 end
-Base.getindex(B::BetheSalpeterResummation, which::Symbol) = component(B, which)
+Base.getindex(B::BetheSalpeterResummation, which::ComponentArg) = component(B, which)

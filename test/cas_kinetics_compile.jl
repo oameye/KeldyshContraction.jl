@@ -248,30 +248,30 @@ end
         @test G_ferm.storage isa KC.KPStorage
         @test KC.check_kms_boundary(
             Fermion;
-            gm_tau=G_ferm[:matsubara][5, end],
-            gm_tau_plus_beta=G_ferm[:matsubara][5, 1],
-            g_rm_0=G_ferm[:right_mixing][:, 1],
-            g_lesser_t0=G_ferm[:lesser][:, 1],
-            g_rm_beta=G_ferm[:right_mixing][:, end],
-            g_greater_t0=G_ferm[:greater][:, 1],
-            g_lm_0=G_ferm[:left_mixing][1, :],
-            g_greater_t0_left=G_ferm[:greater][1, :],
-            g_lm_beta=G_ferm[:left_mixing][end, :],
-            g_lesser_t0_left=G_ferm[:lesser][1, :],
+            gm_tau=G_ferm[Matsubara][5, end],
+            gm_tau_plus_beta=G_ferm[Matsubara][5, 1],
+            g_rm_0=G_ferm[RightMixing][:, 1],
+            g_lesser_t0=G_ferm[Lesser][:, 1],
+            g_rm_beta=G_ferm[RightMixing][:, end],
+            g_greater_t0=G_ferm[Greater][:, 1],
+            g_lm_0=G_ferm[LeftMixing][1, :],
+            g_greater_t0_left=G_ferm[Greater][1, :],
+            g_lm_beta=G_ferm[LeftMixing][end, :],
+            g_lesser_t0_left=G_ferm[Lesser][1, :],
             atol=1e-12,
         )
         @test KC.check_kms_boundary(
             Boson;
-            gm_tau=G_bos[:matsubara][5, end],
-            gm_tau_plus_beta=G_bos[:matsubara][5, 1],
-            g_rm_0=G_bos[:right_mixing][:, 1],
-            g_lesser_t0=G_bos[:lesser][:, 1],
-            g_rm_beta=G_bos[:right_mixing][:, end],
-            g_greater_t0=G_bos[:greater][:, 1],
-            g_lm_0=G_bos[:left_mixing][1, :],
-            g_greater_t0_left=G_bos[:greater][1, :],
-            g_lm_beta=G_bos[:left_mixing][end, :],
-            g_lesser_t0_left=G_bos[:lesser][1, :],
+            gm_tau=G_bos[Matsubara][5, end],
+            gm_tau_plus_beta=G_bos[Matsubara][5, 1],
+            g_rm_0=G_bos[RightMixing][:, 1],
+            g_lesser_t0=G_bos[Lesser][:, 1],
+            g_rm_beta=G_bos[RightMixing][:, end],
+            g_greater_t0=G_bos[Greater][:, 1],
+            g_lm_0=G_bos[LeftMixing][1, :],
+            g_greater_t0_left=G_bos[Greater][1, :],
+            g_lm_beta=G_bos[LeftMixing][end, :],
+            g_lesser_t0_left=G_bos[Lesser][1, :],
             atol=1e-12,
         )
 
@@ -307,10 +307,10 @@ end
         @test length(res_kp.hf) == length(grid_kp.times)
         @test any(!iszero, res_kp.hf)
         @test res_kp.corr isa ContourBlock{<:KonstantinovPerelContour,Boson}
-        @test any(!iszero, res_kp.corr[:lesser])
-        @test any(!iszero, res_kp.corr[:matsubara])
+        @test any(!iszero, res_kp.corr[Lesser])
+        @test any(!iszero, res_kp.corr[Matsubara])
         @test isapprox(
-            res_kp.corr[:matsubara][1, 1], -im * res_kp.corr[:greater][1, 1]; rtol=1e-12
+            res_kp.corr[Matsubara][1, 1], -im * res_kp.corr[Greater][1, 1]; rtol=1e-12
         )
 
         # Real-boson CompiledContourSelfEnergy: SymmetricRAK == ContourPM + ForwardDiff w.r.t. coupling
@@ -324,11 +324,11 @@ end
         out_r_sym = fn_r_sym(G_real_kp; params=(λ_r=0.6,))
         out_r_pm = fn_r_pm(G_real_kp; params=(λ_r=0.6,))
         @test isapprox(out_r_sym.hf, out_r_pm.hf; rtol=1e-12)
-        @test isapprox(out_r_sym.corr[:lesser], out_r_pm.corr[:lesser]; rtol=1e-12)
-        @test isapprox(out_r_sym.corr[:matsubara], out_r_pm.corr[:matsubara]; rtol=1e-12)
+        @test isapprox(out_r_sym.corr[Lesser], out_r_pm.corr[Lesser]; rtol=1e-12)
+        @test isapprox(out_r_sym.corr[Matsubara], out_r_pm.corr[Matsubara]; rtol=1e-12)
         f_cse_ad(lv) = begin
             res = fn_r_sym(G_real_kp; params=(λ_r=lv[1],))
-            return real(res.hf[1]) + imag(res.corr[:lesser][1, 1])
+            return real(res.hf[1]) + imag(res.corr[Lesser][1, 1])
         end
         g_cse_ad = ForwardDiff.gradient(f_cse_ad, [0.6])
         h_cse = 1e-6
@@ -350,7 +350,7 @@ end
             A=p -> inv(p^2 + 0.5 - 0.1im),
             K=p -> -im * 0.2 / ((p^2 + 0.5)^2 + 0.01),
         )
-        plan = compile(Σ; G=G_funcs, component=:R, include_measure=true)
+        plan = compile(Σ; G=G_funcs, component=Retarded, include_measure=true)
         @test !isempty(KC.ext_vars(plan))
         @test !isempty(KC.loop_vars(plan))
         @test KC.param_vars(plan) == [:g]
@@ -410,19 +410,19 @@ end
         end
         @test isapprox(J_ad, J_fd; rtol=1e-7, atol=1e-10)
 
-        # 2D and 3D CompiledPlan + ForwardDiff.gradient + :retarded alias
+        # 2D and 3D CompiledPlan + ForwardDiff.gradient + Retarded instance vs type
         G_multi = (comp, _fam, p) -> begin
             r2 = sum(abs2, p)
-            if comp === :R
+            if comp isa Retarded
                 return inv(r2 + 0.5 + 0.2im)
-            elseif comp === :A
+            elseif comp isa Advanced
                 return inv(r2 + 0.5 - 0.2im)
             else
                 return -0.4im / ((r2 + 0.5)^2 + 0.04)
             end
         end
-        plan_2d = compile(Σ; G=G_multi, component=:retarded, spatial_dim=2)
-        plan_2d_R = compile(Σ; G=G_multi, component=:R, spatial_dim=2)
+        plan_2d = compile(Σ; G=G_multi, component=Retarded(), spatial_dim=2)
+        plan_2d_R = compile(Σ; G=G_multi, component=Retarded, spatial_dim=2)
         @test isapprox(
             plan_2d([0.3, -0.2], (q=(0.5, 0.1), g=1.2)),
             plan_2d_R([0.3, -0.2], (q=(0.5, 0.1), g=1.2));
@@ -436,7 +436,7 @@ end
         ]
         @test isapprox(g_2d_ad, g_2d_fd; rtol=1e-7)
 
-        plan_3d = compile(Σ; G=G_multi, component=:R, spatial_dim=3)
+        plan_3d = compile(Σ; G=G_multi, component=Retarded, spatial_dim=3)
         f_3d(u) = real(plan_3d(u, (q=(0.2, -0.1, 0.4), g=1.2)))
         g_3d_ad = ForwardDiff.gradient(f_3d, [0.1, -0.3, 0.2])
         g_3d_fd = [

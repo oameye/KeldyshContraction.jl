@@ -1892,7 +1892,7 @@ function collective_mode_poles(
                 "collective_mode_poles(W; G=...) requires `grid::MomentumGrid` (or `loop_grid::MomentumGrid`) to integrate W.insertion",
             ),
         )
-        plan = compile(W.insertion; G=G, component=:R)
+        plan = compile(W.insertion; G=G, component=Retarded())
         pts = loop_grid.points
         wts = loop_grid.weights
         mf = loop_grid.measure_factor

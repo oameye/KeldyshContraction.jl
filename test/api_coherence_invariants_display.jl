@@ -48,11 +48,15 @@ using KeldyshContraction
 
         Γ_bec = twopi_action(keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2), 1; anomalous=true)
         Σ_nambu = nambu_self_energy(Γ_bec, ψ)
-        @test Σ_nambu[:normal] == component(Σ_nambu, :normal)
-        @test Σ_nambu[:anomalous] == component(Σ_nambu, :anomalous)
+        @test Σ_nambu[KeldyshContraction.NormalBlock] ==
+            component(Σ_nambu, KeldyshContraction.NormalBlock)
+        @test Σ_nambu[KeldyshContraction.AnomalousBlock] ==
+            component(Σ_nambu, KeldyshContraction.AnomalousBlock)
         Σ_nambu2 = map_coefficients(c -> 2 * c, Σ_nambu)
-        @test Σ_nambu2[:normal] == 2 * Σ_nambu[:normal]
-        @test Σ_nambu2[:anomalous] == 2 * Σ_nambu[:anomalous]
+        @test Σ_nambu2[KeldyshContraction.NormalBlock] ==
+            2 * Σ_nambu[KeldyshContraction.NormalBlock]
+        @test Σ_nambu2[KeldyshContraction.AnomalousBlock] ==
+            2 * Σ_nambu[KeldyshContraction.AnomalousBlock]
 
         C_loss = collision_kernel(lindblad_action(ψ^2 => γ), 1)
         @test map_coefficients(v -> 2 * v, C_loss) == 2 * C_loss
@@ -99,10 +103,10 @@ using KeldyshContraction
         Π_sh = shift_momentum(Π, :l1 => :(l1 - q))
         @test length(Π_sh) == length(Π)
 
-        # ResummedPropagator bare FieldFamily & [:R] indexing
+        # ResummedPropagator bare FieldFamily & [Retarded] indexing
         W = dyson_resum(c, Π; name=:W_test, channel=:ph)
-        @test !isempty(W[:R])
-        @test !isempty(W[:K])
+        @test !isempty(W[Retarded])
+        @test !isempty(W[Keldysh])
 
         # Uniform Int gradient_order, Symbol representation, Symbol moment, Vector ops, grid= compile
         @test wigner_transform(Σ_phi4; gradient_order=1) ==
@@ -221,8 +225,8 @@ using KeldyshContraction
 
         # Planar 2D TikZ/SVG layout with canonical bend signs & weight node
         Σ2 = self_energy(keldysh_action(-(λ / 24) * ϕ^4), 2)
-        tikz2 = String(render(Σ2, :tikz; component=:R))
-        svg2 = String(render(Σ2, :svg; component=:R))
+        tikz2 = String(render(Σ2, TikZ; component=Retarded))
+        svg2 = String(render(Σ2, SVG; component=Retarded))
         @test occursin("\\node[anchor=west]", tikz2)
         @test occursin("bend left=", tikz2) && occursin("bend right=", tikz2)
         @test occursin("<svg", svg2)

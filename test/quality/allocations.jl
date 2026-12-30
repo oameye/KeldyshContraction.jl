@@ -17,7 +17,7 @@ function check_compiled_plan_allocations()
     Σ = self_energy(S, 1)
 
     gf1 = (comp, _fam, p) -> ComplexF64(inv(p[1]^2 + 1.0))
-    plan1 = compile(Σ; G=gf1, component=:R)
+    plan1 = compile(Σ; G=gf1, component=Retarded)
     u1 = [0.1]
     p1_vec = [0.2, 1.0]
     p1_nt = (q=0.2, λ=1.0)
@@ -25,7 +25,7 @@ function check_compiled_plan_allocations()
     @test measure_alloc(() -> plan1(u1, p1_nt)) == 0
 
     gf2 = (comp, _fam, p) -> ComplexF64(inv(p[1]^2 + p[2]^2 + 1.0 + 0.1im))
-    plan2 = compile(Σ; G=gf2, component=:R, spatial_dim=2)
+    plan2 = compile(Σ; G=gf2, component=Retarded, spatial_dim=2)
     u2 = [0.1, -0.3]
     p2_nt = (q=(0.2, -0.1), λ=0.5)
     @test measure_alloc(() -> plan2(u2, p2_nt)) == 0

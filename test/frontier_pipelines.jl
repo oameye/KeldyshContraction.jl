@@ -137,11 +137,11 @@ import KeldyshContraction as KC
         @test all(((k, _),) -> k.graph.n_sites >= 1, W_nambu_exp[:anomalous].terms)
         @test check_causality(W_nambu_exp[:normal]).passed
 
-        # 3d. Full (:R, :A, :K) bubble + causality invariant
+        # 3d. Full (Retarded, Advanced, Keldysh) bubble + causality invariant
         Π_ph = bubble(c_up, c_up; channel=:ph)
-        @test !isempty(Π_ph[:R])
-        @test !isempty(Π_ph[:A])
-        @test !isempty(Π_ph[:K])
+        @test !isempty(Π_ph[Retarded])
+        @test !isempty(Π_ph[Advanced])
+        @test !isempty(Π_ph[Keldysh])
         @test check_causality(Π_ph).passed
         @test size(matrix(Π_ph)) == (2, 2)
 
@@ -336,7 +336,7 @@ import KeldyshContraction as KC
         Γ_s = KC.Symbolics.variable(:Γ_s)
         Σ1 = self_energy(keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2), 1)
         ans = fdt_ansatz(ψ; β=β_s, Γ=Γ_s, dispersion=p -> p^2)
-        num_R = substitute(Σ1[:R], ans)
+        num_R = substitute(Σ1[Retarded], ans)
         @test num_R isa Union{KC.Num,Complex{KC.Num}}
         @test !iszero(num_R)
     end

@@ -38,7 +38,7 @@ C_full = langreth_convolution(G_kp, G_kp, grid_kp)
 grid_kel = ContourGrid(KeldyshContour(); nt=8, dt=0.2)
 G_kel = restrict_contour(G_kp, KeldyshContour())
 C_asym = langreth_convolution(G_kel, G_kel, grid_kel)
-size(component(C_full, :lesser)), size(component(C_asym, :lesser))
+size(component(C_full, Lesser)), size(component(C_asym, Lesser))
 ```
 
 ```@docs
@@ -56,6 +56,9 @@ default_basis
 block_components
 ContourGrid
 ContourBlock
+RightMixing
+LeftMixing
+Wightman
 thermal_propagator
 restrict_contour
 langreth_convolution

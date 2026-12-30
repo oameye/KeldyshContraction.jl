@@ -24,7 +24,7 @@ is treated via the `ω` keyword:
 
 ```@example finite_width
 using KeldyshContraction
-using KeldyshContraction: component
+using KeldyshContraction: OccupationComponent, SpectralComponent
 
 @qfields ϕ::Boson
 @params g
@@ -35,12 +35,15 @@ lor = Lorentzian(1.0, 0.25)
 ev_ext = evaluate(fw, lor)
 ev_fix = evaluate(fw, lor; ω=1.0)
 lin_sc = linearize(fw, lor, 1.0; response=(_atom, _line) -> (0.0, 0.1, 0.0))
-(length(component(lin_sc, :occupation)), length(component(lin_sc, :spectral)))
+(
+    length(component(lin_sc, OccupationComponent)),
+    length(component(lin_sc, SpectralComponent)),
+)
 ```
 
 Inspect the total, occupation, and spectral-response pieces of `lin_sc` with
-[`component`](@ref) (`:total`, `:occupation`, `:spectral`), and project the result onto a
-matrix with [`project`](@ref).
+[`component`](@ref) ([`TotalComponent`](@ref), [`OccupationComponent`](@ref),
+[`SpectralComponent`](@ref)), and project the result onto a matrix with [`project`](@ref).
 
 ```@docs
 AbstractSpectralModel
@@ -48,4 +51,7 @@ Quasiparticle
 Lorentzian
 FiniteWidthFrequencyCollision
 MultiSectorFiniteWidthCollision
+TotalComponent
+OccupationComponent
+SpectralComponent
 ```

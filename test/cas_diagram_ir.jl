@@ -118,10 +118,10 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
         Σ_multi = self_energy(S_both, 1:2)
         @test Σ_multi isa KC.DiagramExpr{KC.MomentumRep,KC.SelfEnergyRole}
 
-        # Indexing by component (:R, :A, :K), by coupling sector (g, γ, g^2, g*γ, γ^2), and by integer
-        Σ_R = Σ_multi[:R]
+        # Indexing by component (Retarded, Advanced, Keldysh), by coupling sector (g, γ, g^2, g*γ, γ^2), and by integer
+        Σ_R = Σ_multi[Retarded]
         @test !isempty(Σ_R)
-        @test Σ_R == component(Σ_multi, :retarded)
+        @test Σ_R == component(Σ_multi, Retarded)
         @test !isempty(Σ_R[g])
         @test !isempty(Σ_R[γ])
         @test !isempty(Σ_R[g ^ 2])
@@ -179,12 +179,12 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
         # Impurity scattering V_imp * bar(ψ) * ψ on Keldysh contour
         S_imp = keldysh_action(-u_imp * V_imp * bar(ψ) * ψ)
         Σ_imp = self_energy(S_imp, 2; target=ψ)
-        @test !isempty(Σ_imp[:R])
+        @test !isempty(Σ_imp[Retarded])
         # Every QuenchedDisorder edge must carry strictly zero frequency (ω_q == 0),
         # and Fock/Born rainbow diagrams transfer non-zero spatial momentum!
         found_disorder_edge = false
         found_spatial_transfer = false
-        for (k, _) in terms(Σ_imp[:R])
+        for (k, _) in terms(Σ_imp[Retarded])
             for (ei, e) in enumerate(k.graph.edges)
                 if e.spec.role === KC.LineRole.Disorder
                     found_disorder_edge = true
@@ -208,15 +208,15 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
         # 1. Static bilocal Coulomb-like interaction -> Hartree & Fock 1-loop self-energies
         S_stat = keldysh_action(-V_stat(x - y) * bar(ψ(x)) * ψ(x) * bar(ψ(y)) * ψ(y))
         Σ_hf = self_energy(S_stat, 1; target=ψ)
-        @test !isempty(Σ_hf[:R])
-        @test any(is_hartree, terms(Σ_hf[:R]))
-        @test any(is_fock, terms(Σ_hf[:R]))
+        @test !isempty(Σ_hf[Retarded])
+        @test any(is_hartree, terms(Σ_hf[Retarded]))
+        @test any(is_fock, terms(Σ_hf[Retarded]))
 
         # 2. Dynamic retarded influence_action -> preserves V^R and V^K kernel edges
         S_dyn = influence_action(V_ret(x - y) * bar(ψ(x)) * ψ(x) * bar(ψ(y)) * ψ(y))
         Σ_gw_bare = self_energy(S_dyn, 1; target=ψ)
-        @test !isempty(Σ_gw_bare[:R])
-        @test !isempty(Σ_gw_bare[:K])
+        @test !isempty(Σ_gw_bare[Retarded])
+        @test !isempty(Σ_gw_bare[Keldysh])
 
         # 3. RPA / T-matrix / Dyson ResummedPropagator + dyson_expand
         Π_ph = bubble(ψ, ψ; channel=:ph)
@@ -239,7 +239,8 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
         Σ_gw = substitute(Σ_gw_bare, V_ret => W)
         @test !isempty(Σ_gw.resummed)
         @test any(
-            p -> any(e -> e.spec.role === KC.LineRole.Resummed, edges(p)), terms(Σ_gw[:R])
+            p -> any(e -> e.spec.role === KC.LineRole.Resummed, edges(p)),
+            terms(Σ_gw[Retarded]),
         )
     end
 
@@ -272,18 +273,18 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
         Σ_skel = self_energy(S_sym, 1:3; skeleton=true)
         Σ_bare = self_energy(S_sym, 1:3; skeleton=false)
         Σ_exp = expand_skeleton(Σ_skel; max_order=3)
-        @test Σ_exp[:R] == Σ_bare[:R]
-        @test Σ_exp[:A] == Σ_bare[:A]
-        @test Σ_exp[:K] == Σ_bare[:K]
+        @test Σ_exp[Retarded] == Σ_bare[Retarded]
+        @test Σ_exp[Advanced] == Σ_bare[Advanced]
+        @test Σ_exp[Keldysh] == Σ_bare[Keldysh]
 
         # 2. Role-aware contravariant change_basis commutes with self_energy!
         S_asym = change_basis(S_sym, AsymmetricRAK())
         Σ_sym_1 = self_energy(S_sym, 1)
         Σ_asym_direct = self_energy(S_asym, 1)
         Σ_asym_rot = change_basis(Σ_sym_1, AsymmetricRAK())
-        @test Σ_asym_rot[:R] == Σ_asym_direct[:R]
-        @test Σ_asym_rot[:A] == Σ_asym_direct[:A]
-        @test Σ_asym_rot[:K] == Σ_asym_direct[:K]
+        @test Σ_asym_rot[Retarded] == Σ_asym_direct[Retarded]
+        @test Σ_asym_rot[Advanced] == Σ_asym_direct[Advanced]
+        @test Σ_asym_rot[Keldysh] == Σ_asym_direct[Keldysh]
         # Roundtrip back to SymmetricRAK recovers exact original self-energy!
         @test change_basis(Σ_asym_rot, SymmetricRAK()) == Σ_sym_1
     end
@@ -297,11 +298,11 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
         Σ_rak = self_energy(S_maj_rak, 2; target=η1, skeleton=true)
         Σ_pm = self_energy(S_maj_pm, 2; target=η1, skeleton=true)
 
-        # comp=:R is strictly causal (zero closed causal cycles)
-        @test !isempty(Σ_rak[:R])
+        # comp=Retarded is strictly causal (zero closed causal cycles)
+        @test !isempty(Σ_rak[Retarded])
         @test all(
             k -> !KC._has_causal_cycle(Int(k.graph.n_sites), k.graph.edges),
-            keys(Σ_rak[:R].terms),
+            keys(Σ_rak[Retarded].terms),
         )
         # Exact invertible MajoranaRAK <-> ContourPM basis rotation
         @test change_basis(Σ_pm, KC.MajoranaRAK()) == Σ_rak
@@ -316,17 +317,17 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
                 ω = p[1]
                 gr = 1.0 / (ω + 0.6im) - 2.0 / (ω + 1.2im) + 1.0 / (ω + 1.8im)
                 ga = 1.0 / (ω - 0.6im) - 2.0 / (ω - 1.2im) + 1.0 / (ω - 1.8im)
-                if comp === :R
+                if comp isa Retarded
                     return gr
-                elseif comp === :A
+                elseif comp isa Advanced
                     return ga
                 else
                     return tanh(0.5 * β * ω) * (gr - ga)
                 end
             end
-        pR = compile(Σ_rak; G=G_maj_th, component=:R)
-        pA = compile(Σ_rak; G=G_maj_th, component=:A)
-        pK = compile(Σ_rak; G=G_maj_th, component=:K)
+        pR = compile(Σ_rak; G=G_maj_th, component=Retarded)
+        pA = compile(Σ_rak; G=G_maj_th, component=Advanced)
+        pK = compile(Σ_rak; G=G_maj_th, component=Keldysh)
         ws = collect(range(-18.0, 18.0; length=100))
         dw = ws[2] - ws[1]
         ω_ext = 1.3
@@ -371,17 +372,17 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
         @test maximum(abs, du_neq) > 1e-6
     end
 
-    @testset "Bubble 5 Channels Full (:R, :A, :K), O(N) Bethe-Salpeter Cross-Channel Tensor & Keldysh QED Ward" begin
-        # 1. All 5 bubble channels return full physical (:R, :A, :K) Keldysh components
+    @testset "Bubble 5 Channels Full (Retarded, Advanced, Keldysh), O(N) Bethe-Salpeter Cross-Channel Tensor & Keldysh QED Ward" begin
+        # 1. All 5 bubble channels return full physical (Retarded, Advanced, Keldysh) Keldysh components
         @qfields cu::Fermion cd::Fermion ψ_b::Boson
         for (f1, f2, ch) in
             ((cu, cu, :ph), (cu, cu, :pp), (cu, cd, :pp), (ψ_b, ψ_b, :ph), (ψ_b, ψ_b, :pp))
             Π_ch = bubble(f1, f2; channel=ch)
             @test !isempty(Π_ch)
-            @test !isempty(Π_ch[:R])
-            @test !isempty(Π_ch[:A])
-            @test !isempty(Π_ch[:K])
-            @test Π_ch == Π_ch[:R] + Π_ch[:A] + Π_ch[:K]
+            @test !isempty(Π_ch[Retarded])
+            @test !isempty(Π_ch[Advanced])
+            @test !isempty(Π_ch[Keldysh])
+            @test Π_ch == Π_ch[Retarded] + Π_ch[Advanced] + Π_ch[Keldysh]
             @test check_causality(Π_ch).passed
         end
 

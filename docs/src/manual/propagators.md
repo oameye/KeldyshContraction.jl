@@ -57,13 +57,14 @@ CausalDirection
 Resum a self-energy into a symbolic [`ResummedPropagator`](@ref) with [`dyson_resum`](@ref),
 re-expand resummed lines to finite order with [`dyson_expand`](@ref), or expand 2PI skeleton
 self-energies into bare perturbative diagrams with [`expand_skeleton`](@ref). Extract semantic
-Keldysh entries via [`component`](@ref) (or `Σ[:R]`, `Σ[:A]`, `Σ[:K]`), assemble matrix blocks
-with [`matrix`](@ref), and export any symbolic expression or diagram to plain text, LaTeX,
-Typst, TikZ, Graphviz DOT, or standalone SVG with [`render`](@ref).
+Keldysh entries via [`component`](@ref) (or `Σ[Retarded]`, `Σ[Advanced]`, `Σ[Keldysh]`),
+assemble matrix blocks with [`matrix`](@ref), and export any symbolic expression or diagram
+to plain text, LaTeX, Typst, CeTZ, TikZ, Graphviz DOT, or standalone SVG with [`render`](@ref)
+(returning a [`Rendered`](@ref) string wrapper).
 
 ```@example propagators
 G_res = dyson_resum(Propagator(ϕ), Σ1)
-(Σ1[:R], render(Σ1[:R], :latex))
+(Σ1[Retarded], render(Σ1[Retarded], LaTeX))
 ```
 
 ```@docs
@@ -75,8 +76,27 @@ bethe_salpeter_resum
 dyson_expand
 expand_skeleton
 component
+AbstractComponent
+Retarded
+Advanced
+Keldysh
+Lesser
+Greater
+TimeOrdered
+AntiTimeOrdered
+Formal
+AllComponents
 matrix
 render
+AbstractRenderFormat
+Rendered
+Plain
+LaTeX
+Typst
+CeTZ
+SVG
+TikZ
+DOT
 terms
 weight
 edges

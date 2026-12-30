@@ -43,14 +43,14 @@ using KeldyshContraction: G, F, One, Two, Ghost, NumberMoment, EnergyMoment, com
         # PropagatorRole :K under AsymmetricRAK vs SymmetricRAK matches identically (no factor-of-4 drift!)
         S_b_sym = keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2; basis=SymmetricRAK())
         S_b_asy = keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2; basis=AsymmetricRAK())
-        G_p_eval = (comp, _fam, p) -> if comp === :R
+        G_p_eval = (comp, _fam, p) -> if comp isa Retarded
             1.0 / (p[1] + 0.4im)
-        elseif comp === :A
+        elseif comp isa Advanced
             1.0 / (p[1] - 0.4im)
         else
             -0.8im / (p[1]^2 + 0.16)
         end
-        for comp in (:R, :A, :K)
+        for comp in (Retarded, Advanced, Keldysh)
             p_sym = compile(propagator(S_b_sym, 1); G=G_p_eval, component=comp)(
                 [0.3], [0.8, 0.5]
             )
@@ -71,17 +71,17 @@ using KeldyshContraction: G, F, One, Two, Ghost, NumberMoment, EnergyMoment, com
             ω = p[1]
             gr = 1.0 / ((ω + im * η)^2 - m^2)
             ga = 1.0 / ((ω - im * η)^2 - m^2)
-            if comp === :R
+            if comp isa Retarded
                 return gr
-            elseif comp === :A
+            elseif comp isa Advanced
                 return ga
             else
                 return coth(0.5 * β * ω) * (gr - ga)
             end
         end
-        plan_R = compile(Σ2_phi4; G=G_thermal, component=:R)
-        plan_A = compile(Σ2_phi4; G=G_thermal, component=:A)
-        plan_K = compile(Σ2_phi4; G=G_thermal, component=:K)
+        plan_R = compile(Σ2_phi4; G=G_thermal, component=Retarded)
+        plan_A = compile(Σ2_phi4; G=G_thermal, component=Advanced)
+        plan_K = compile(Σ2_phi4; G=G_thermal, component=Keldysh)
 
         # Even grid symmetric around 0 avoids ω = 0 singularity of coth(βω/2)
         ws = collect(range(-24.0, 24.0; length=120))
@@ -135,14 +135,14 @@ using KeldyshContraction: G, F, One, Two, Ghost, NumberMoment, EnergyMoment, com
 
         # Exact O(N) combinatorial coefficients:
         # 1-loop tadpole Σ^R has weight i * (N + 2) * λ / 12 * δ(e1, e2)
-        @test length(Σ1_2pi[:R]) == 1
-        w1 = only(values(Σ1_2pi[:R].terms))
+        @test length(Σ1_2pi[Retarded]) == 1
+        w1 = only(values(Σ1_2pi[Retarded].terms))
         w1_expr = only(w1.terms).second
         @test iszero(w1_expr - KC.Coeff(Complex{Rational{Int}}(0, 1 // 12)) * λ * (N + 2))
 
         # 2-loop sunset Σ^R has two causal diagrams with weights -(N+2)/24 and -(N+2)/72
-        @test length(Σ2_2pi[:R]) == 2
-        sunset_coeffs = [only(w.terms).second for w in values(Σ2_2pi[:R].terms)]
+        @test length(Σ2_2pi[Retarded]) == 2
+        sunset_coeffs = [only(w.terms).second for w in values(Σ2_2pi[Retarded].terms)]
         expected_c1 = KC.Coeff(Complex{Rational{Int}}(-1 // 24, 0)) * λ^2 * (N + 2)
         expected_c2 = KC.Coeff(Complex{Rational{Int}}(-1 // 72, 0)) * λ^2 * (N + 2)
         @test any(c -> iszero(c - expected_c1), sunset_coeffs)
@@ -299,11 +299,11 @@ using KeldyshContraction: G, F, One, Two, Ghost, NumberMoment, EnergyMoment, com
         @test iszero(substitute(S_bath_cont, ψ[Quantum] => 0, bar(ψ[Quantum]) => 0))
         S_bath_b = lindblad_action(ψ => γ_down, bar(ψ) => γ_up)
         Σ_bath_b = self_energy(S_bath_b, 1)
-        @test !isempty(Σ_bath_b[:R]) && !isempty(Σ_bath_b[:K])
+        @test !isempty(Σ_bath_b[Retarded]) && !isempty(Σ_bath_b[Keldysh])
         # Exact single-particle bath self-energy in SymmetricRAK:
         # Σ^R = (-i/2)(γ_down - γ_up), Σ^K = -i (γ_down + γ_up) (so n_ss = γ_up / (γ_down - γ_up))
-        wR_bath = sum(only(w.terms).second for w in values(Σ_bath_b[:R].terms))
-        wK_bath = sum(only(w.terms).second for w in values(Σ_bath_b[:K].terms))
+        wR_bath = sum(only(w.terms).second for w in values(Σ_bath_b[Retarded].terms))
+        wK_bath = sum(only(w.terms).second for w in values(Σ_bath_b[Keldysh].terms))
         @test iszero(
             wR_bath - KC.Coeff(Complex{Rational{Int}}(0, -1 // 2)) * (γ_down - γ_up)
         )
@@ -380,13 +380,13 @@ using KeldyshContraction: G, F, One, Two, Ghost, NumberMoment, EnergyMoment, com
         Σ_e_2pi = self_energy(Γ2_ep, G(e))
         Σ_e_dir = self_energy(S_ep, 2; target=e, skeleton=true)
         @test Σ_e_2pi == Σ_e_dir
-        @test !isempty(Σ_e_2pi[:R]) && !isempty(Σ_e_2pi[:K])
+        @test !isempty(Σ_e_2pi[Retarded]) && !isempty(Σ_e_2pi[Keldysh])
 
         # Phonon polarization bubble Π_ph = 2 δΓ₂ / δD_ph matches direct phonon self-energy identically
         Π_ph_2pi = self_energy(Γ2_ep, G(φ))
         Π_ph_dir = self_energy(S_ep, 2; target=φ, skeleton=true)
         @test Π_ph_2pi == Π_ph_dir
-        @test !isempty(Π_ph_2pi[:R]) && !isempty(Π_ph_2pi[:K])
+        @test !isempty(Π_ph_2pi[Retarded]) && !isempty(Π_ph_2pi[Keldysh])
     end
 
     @testset "7. QED Ward Identity & SU(N_c) QCD Color Casimirs (Peskin & Schroeder)" begin
@@ -488,9 +488,9 @@ using KeldyshContraction: G, F, One, Two, Ghost, NumberMoment, EnergyMoment, com
         # Verify WignerRep{1} `dX` AND `dp` both match central finite differences via chain rule!
         G_val_X(comp, X, ω) = begin
             mX = 0.5 + 0.25 * X
-            if comp === :R
+            if comp isa Retarded
                 return 1.0 / (ω + im * mX)
-            elseif comp === :A
+            elseif comp isa Advanced
                 return 1.0 / (ω - im * mX)
             else
                 return -2.0im * mX / (ω^2 + mX^2)
@@ -499,9 +499,9 @@ using KeldyshContraction: G, F, One, Two, Ghost, NumberMoment, EnergyMoment, com
         dG_dX(comp, X, ω) = begin
             mX = 0.5 + 0.25 * X
             dm = 0.25
-            if comp === :R
+            if comp isa Retarded
                 return -im * dm / (ω + im * mX)^2
-            elseif comp === :A
+            elseif comp isa Advanced
                 return im * dm / (ω - im * mX)^2
             else
                 return -2.0im * dm * (ω^2 - mX^2) / (ω^2 + mX^2)^2
@@ -509,9 +509,9 @@ using KeldyshContraction: G, F, One, Two, Ghost, NumberMoment, EnergyMoment, com
         end
         dG_dω(comp, X, ω) = begin
             mX = 0.5 + 0.25 * X
-            if comp === :R
+            if comp isa Retarded
                 return -1.0 / (ω + im * mX)^2
-            elseif comp === :A
+            elseif comp isa Advanced
                 return -1.0 / (ω - im * mX)^2
             else
                 return 4.0im * mX * ω / (ω^2 + mX^2)^2
@@ -527,16 +527,16 @@ using KeldyshContraction: G, F, One, Two, Ghost, NumberMoment, EnergyMoment, com
                     G_val_X(comp, X0, ω), (dG_dX(comp, X0, ω),), (dG_dω(comp, X0, ω),)
                 )
             end
-        plan_w0 = compile(Σ2_mom; G=G_w0_at(X0), component=:R)
-        plan_w1 = compile(Σ2_w1; G=G_w1, component=:R)
+        plan_w0 = compile(Σ2_mom; G=G_w0_at(X0), component=Retarded)
+        plan_w1 = compile(Σ2_w1; G=G_w1, component=Retarded)
 
         res_w1 = plan_w1([0.3, -0.4], [0.7, 1.0])
         h = 1e-6
         fd_dp =
             (plan_w0([0.3, -0.4], [0.7 + h, 1.0]) - plan_w0([0.3, -0.4], [0.7 - h, 1.0])) /
             (2 * h)
-        plan_w0_p = compile(Σ2_mom; G=G_w0_at(X0 + h), component=:R)
-        plan_w0_m = compile(Σ2_mom; G=G_w0_at(X0 - h), component=:R)
+        plan_w0_p = compile(Σ2_mom; G=G_w0_at(X0 + h), component=Retarded)
+        plan_w0_m = compile(Σ2_mom; G=G_w0_at(X0 - h), component=Retarded)
         fd_dX =
             (plan_w0_p([0.3, -0.4], [0.7, 1.0]) - plan_w0_m([0.3, -0.4], [0.7, 1.0])) /
             (2 * h)
@@ -545,20 +545,20 @@ using KeldyshContraction: G, F, One, Two, Ghost, NumberMoment, EnergyMoment, com
         @test isapprox(res_w1.dp[1], fd_dp; rtol=1e-6)
         @test isapprox(res_w1.dX[1], fd_dX; rtol=1e-6)
 
-        # 1-loop complex boson propagator WignerRep{1} :K matches i*(G^R ⋆ T ⋆ G^K + G^K ⋆ T ⋆ G^A)
+        # 1-loop complex boson propagator WignerRep{1} Keldysh matches i*(G^R ⋆ T ⋆ G^K + G^K ⋆ T ⋆ G^A)
         # and is strictly anti-Hermitian (|real| < 1e-12)!
         @qfields ψ_w::Boson
         @params g_w::Real
         S_w = keldysh_action(-(g_w / 2) * bar(ψ_w)^2 * ψ_w^2)
         P1_w1 = wigner_transform(propagator(S_w, 1); gradient_order=Val(1))
-        plan_p1_K = compile(P1_w1; G=G_w1, component=:K)
+        plan_p1_K = compile(P1_w1; G=G_w1, component=Keldysh)
         q_w, l_w, g_val = 0.7, 0.3, 0.8
         res_p1_K = plan_p1_K([l_w], (q=q_w, g_w=g_val))
         # Exact tadpole jet T(X) = +g_w * G^K(X, l) (independent of external momentum q)
-        G_R_j = G_w1(:R, ψ_w, (q_w,))
-        G_A_j = G_w1(:A, ψ_w, (q_w,))
-        G_K_j = G_w1(:K, ψ_w, (q_w,))
-        G_K_l = G_w1(:K, ψ_w, (l_w,))
+        G_R_j = G_w1(Retarded(), ψ_w, (q_w,))
+        G_A_j = G_w1(Advanced(), ψ_w, (q_w,))
+        G_K_j = G_w1(Keldysh(), ψ_w, (q_w,))
+        G_K_l = G_w1(Keldysh(), ψ_w, (l_w,))
         T_j = WignerJet(g_val * G_K_l.value, (g_val * G_K_l.dX[1],), (0.0 + 0.0im,))
         # Order-1 Moyal triple product A ⋆ B ⋆ C = A*B*C + (i/2)({A,B}*C + {A*B,C})
         # Wait: exact WignerJet star composition at order 1:

@@ -21,9 +21,9 @@ using KeldyshContraction: G, F, NumberMoment, EnergyMoment, dilute_limit, classi
         Γ_2 = twopi_action(S, 2)
         Σ_2pi = self_energy(Γ_2, G(ϕ))
         Σ_dir_skel = self_energy(S, 2; skeleton=true)
-        @test Σ_2pi[:R] == Σ_dir_skel[:R]
-        @test Σ_2pi[:A] == Σ_dir_skel[:A]
-        @test Σ_2pi[:K] == Σ_dir_skel[:K]
+        @test Σ_2pi[Retarded] == Σ_dir_skel[Retarded]
+        @test Σ_2pi[Advanced] == Σ_dir_skel[Advanced]
+        @test Σ_2pi[Keldysh] == Σ_dir_skel[Keldysh]
         @test Σ_2pi == Σ_dir_skel
 
         # Exact Majorana 2PI parity (antisymmetric G(x,y) = -G(y,x)) on R, A, K
@@ -32,9 +32,9 @@ using KeldyshContraction: G, F, NumberMoment, EnergyMoment, dilute_limit, classi
         S_maj = keldysh_action(-g_m * η1 * η2 * η3 * η4)
         Σ_maj_2pi = self_energy(twopi_action(S_maj, 2), G(η1))
         Σ_maj_dir = self_energy(S_maj, 2; target=η1, skeleton=true)
-        @test length(Σ_maj_2pi[:R]) == 4
-        @test length(Σ_maj_2pi[:A]) == 4
-        @test length(Σ_maj_2pi[:K]) == 7
+        @test length(Σ_maj_2pi[Retarded]) == 4
+        @test length(Σ_maj_2pi[Advanced]) == 4
+        @test length(Σ_maj_2pi[Keldysh]) == 7
         @test Σ_maj_2pi == Σ_maj_dir
     end
 
@@ -79,14 +79,14 @@ using KeldyshContraction: G, F, NumberMoment, EnergyMoment, dilute_limit, classi
         S_yuk_asy = keldysh_action(-g * φ * bar(c_f) * c_f; basis=AsymmetricRAK())
         Σ_ys = self_energy(S_yuk_sym, 2; target=c_f)
         Σ_ya = self_energy(S_yuk_asy, 2; target=c_f)
-        G_eval = (comp, fam, p) -> if comp === :R
+        G_eval = (comp, fam, p) -> if comp isa Retarded
             1.0 / (p + 0.3im)
-        elseif comp === :A
+        elseif comp isa Advanced
             1.0 / (p - 0.3im)
         else
             -0.6im / (p^2 + 0.09)
         end
-        for comp in (:R, :A, :K)
+        for comp in (Retarded, Advanced, Keldysh)
             vs = compile(Σ_ys; G=G_eval, component=comp)([0.7], (q=1.2, g=0.5))
             va = compile(Σ_ya; G=G_eval, component=comp)([0.7], (q=1.2, g=0.5))
             @test isapprox(vs, va; rtol=1e-12)
@@ -124,14 +124,14 @@ using KeldyshContraction: G, F, NumberMoment, EnergyMoment, dilute_limit, classi
         lin_fw_2 = linearize(
             fw, Lorentzian(1.0, 0.25), 0.4; response=(_atom, _line) -> (0.0, 0.2, 0.0)
         )
-        occ_1 = component(lin_fw, :occupation)
-        spec_1 = component(lin_fw, :spectral)
-        spec_2 = component(lin_fw_2, :spectral)
+        occ_1 = component(lin_fw, KC.OccupationComponent)
+        spec_1 = component(lin_fw, KC.SpectralComponent)
+        spec_2 = component(lin_fw_2, KC.SpectralComponent)
         @test !isempty(occ_1)
         @test !isempty(spec_1)
-        @test occ_1 == component(lin_fw_0, :occupation)
-        @test occ_1 == component(lin_fw_2, :occupation)
-        @test isempty(component(lin_fw_0, :spectral))
+        @test occ_1 == component(lin_fw_0, KC.OccupationComponent)
+        @test occ_1 == component(lin_fw_2, KC.OccupationComponent)
+        @test isempty(component(lin_fw_0, KC.SpectralComponent))
         @test keys(spec_1) == keys(spec_2)
         # Spectral response is strictly linear in the supplied (δE, δΓ, δZ) callback
         for (term_k, r1) in spec_1
@@ -148,8 +148,12 @@ using KeldyshContraction: G, F, NumberMoment, EnergyMoment, dilute_limit, classi
         Σ_comb = self_energy(S_comb, 1)
         Σ_g = sector(Σ_comb, g)
         Σ_γ = sector(Σ_comb, γ)
-        @test length(Σ_g[:R]) == 1 && length(Σ_g[:A]) == 1 && length(Σ_g[:K]) == 0
-        @test length(Σ_γ[:R]) == 2 && length(Σ_γ[:A]) == 2 && length(Σ_γ[:K]) == 4
+        @test length(Σ_g[Retarded]) == 1 &&
+            length(Σ_g[Advanced]) == 1 &&
+            length(Σ_g[Keldysh]) == 0
+        @test length(Σ_γ[Retarded]) == 2 &&
+            length(Σ_γ[Advanced]) == 2 &&
+            length(Σ_γ[Keldysh]) == 4
     end
 
     @testset "4. Fermionic p-Wave, BEC Anomalous & BCS Nambu 2PI Exact Components" begin
@@ -168,8 +172,10 @@ using KeldyshContraction: G, F, NumberMoment, EnergyMoment, dilute_limit, classi
         S_bec = keldysh_action(-(g // 2) * bar(b)^2 * b^2)
         Γ_bec = twopi_action(S_bec, 1; anomalous=true)
         Δ_bec = self_energy(Γ_bec, F(b))
-        @test length(Δ_bec[:R]) == 1 && length(Δ_bec[:A]) == 1 && length(Δ_bec[:K]) == 0
-        @test first(values(Δ_bec[:R].terms)) ==
+        @test length(Δ_bec[Retarded]) == 1 &&
+            length(Δ_bec[Advanced]) == 1 &&
+            length(Δ_bec[Keldysh]) == 0
+        @test first(values(Δ_bec[Retarded].terms)) ==
             KC.WeightExpr(KC.Coeff(Complex{Rational{Int}}(0, 1 // 2)) * g)
 
         # Spin-1/2 Hubbard / BCS model in Larkin-Ovchinnikov basis: 2x2 Nambu self-energy
@@ -179,10 +185,11 @@ using KeldyshContraction: G, F, NumberMoment, EnergyMoment, dilute_limit, classi
         Γ_bcs1 = twopi_action(S_hub, 1, PropagatorRule(; anomalous_pairs=[(c_up, c_dn)]))
         Σ_nambu = self_energy(Γ_bcs1, (c_up, c_dn))
         @test size(matrix(Σ_nambu)) == (2, 2)
-        @test component(Σ_nambu, :normal) == Σ_nambu.normal
-        @test length(Σ_nambu.anomalous[:R]) == 1 && length(Σ_nambu.anomalous[:A]) == 1
-        @test length(Σ_nambu.anomalous_bar[:R]) == 1 &&
-            length(Σ_nambu.anomalous_bar[:A]) == 1
+        @test component(Σ_nambu, KC.NormalBlock) == Σ_nambu.normal
+        @test length(Σ_nambu.anomalous[Retarded]) == 1 &&
+            length(Σ_nambu.anomalous[Advanced]) == 1
+        @test length(Σ_nambu.anomalous_bar[Retarded]) == 1 &&
+            length(Σ_nambu.anomalous_bar[Advanced]) == 1
     end
 
     @testset "5. Konstantinov-Perel Contour: O(h^4) Gregory, Exact Causality & KMS Self-Energy" begin
@@ -348,18 +355,22 @@ using KeldyshContraction: G, F, NumberMoment, EnergyMoment, dilute_limit, classi
         @params g::Real γp::Real
         @dims N
         S_b = keldysh_action(-(g // 2) * bar(b)^2 * b^2)
-        G_eval = (comp, fam, p) -> if comp === :R
+        G_eval = (comp, fam, p) -> if comp isa Retarded
             1.0 / (p + 0.3im)
-        elseif comp === :A
+        elseif comp isa Advanced
             1.0 / (p - 0.3im)
         else
             -0.6im / (p^2 + 0.09)
         end
-        ev_prop = evaluate(propagator(S_b, 1)[:R], (1.2, 0.7); G=G_eval, params=(g=0.5,))
-        plan_prop_R = compile(propagator(S_b, 1); G=G_eval, component=:R)
+        ev_prop = evaluate(
+            propagator(S_b, 1)[Retarded], (1.2, 0.7); G=G_eval, params=(g=0.5,)
+        )
+        plan_prop_R = compile(propagator(S_b, 1); G=G_eval, component=Retarded)
         @test isapprox(ev_prop.R, plan_prop_R([0.7], (q=1.2, g=0.5)); rtol=1e-12)
         @test isapprox(
-            ev_prop.R, im * 0.5 * G_eval(:R, b, 1.2)^2 * G_eval(:K, b, 0.7); rtol=1e-12
+            ev_prop.R,
+            im * 0.5 * G_eval(Retarded(), b, 1.2)^2 * G_eval(Keldysh(), b, 0.7);
+            rtol=1e-12,
         )
         A_b = split_action(S_b)
         A_b_asym = change_basis(A_b, AsymmetricRAK())
@@ -384,9 +395,9 @@ using KeldyshContraction: G, F, NumberMoment, EnergyMoment, dilute_limit, classi
         G_simple =
             (comp, fam, p) -> begin
                 ω = p isa AbstractVector || p isa Tuple ? p[end] : p
-                if comp === :R
+                if comp isa Retarded
                     1.0 / (ω - 1.0 + 0.2im)
-                elseif comp === :A
+                elseif comp isa Advanced
                     1.0 / (ω - 1.0 - 0.2im)
                 else
                     1.0 / (ω - 1.0 + 0.2im)
@@ -402,7 +413,7 @@ using KeldyshContraction: G, F, NumberMoment, EnergyMoment, dilute_limit, classi
         )
         @test length(poles) == 1
         # Verify exact root of 1 - V_val * Π^R(Ω) == 0 against compiled Π^R(Ω) directly
-        plan_Ω = compile(Ω_χ; G=G_simple, component=:R)
+        plan_Ω = compile(Ω_χ; G=G_simple, component=Retarded)
         Ω_pole = complex(poles[1])
         @test abs(
             1.0 - 1.0 * plan_Ω([ComplexF64[0.0, 0.0]], (q=ComplexF64[0.0, Ω_pole], h=1.0))

@@ -29,6 +29,6 @@ let
     G_f = thermal_propagator(grid, Fermion; energy=0.8)
     langreth_convolution_slice(G_f, G_f, grid, 6; order=4)
 
-    render(Σ, :latex)
-    render(Σ, :svg)
+    render(Σ, LaTeX)
+    render(Σ, SVG)
 end

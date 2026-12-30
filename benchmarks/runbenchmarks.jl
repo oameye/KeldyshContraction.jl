@@ -29,7 +29,7 @@ let
 
     # Compiled numerical hot loops
     G_fn = (R=p -> inv(p + 0.3im), A=p -> inv(p - 0.3im), K=p -> -0.6im / (p^2 + 0.09))
-    plan2 = compile(Σ2_mom; G=G_fn, component=:R)
+    plan2 = compile(Σ2_mom; G=G_fn, component=Retarded)
     u2 = [0.2, -0.1]
     p2 = (q=0.5, g=1.0)
     SUITE["compile"]["plan_O2_R"] = @benchmarkable $plan2($u2, $p2)

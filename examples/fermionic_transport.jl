@@ -59,7 +59,9 @@ Cγp
 
 Σγp = self_energy(Sγ, 1)
 unit_G = (R=Returns(1.0), A=Returns(1.0), K=Returns(1.0))
-evaluate(Σγp[:R], ([0.0, 3.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0]); G=unit_G, params=(γp=1.0,))
+evaluate(
+    Σγp[Retarded], ([0.0, 3.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0]); G=unit_G, params=(γp=1.0,)
+)
 
 # ## Second-order coherent p-wave scattering
 #

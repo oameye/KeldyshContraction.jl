@@ -330,25 +330,23 @@ end
         )
         @test contour(G_kp) == kp
         @test KC.statistics(G_kp) === Fermion
-        @test KC.component(G_kp, :retarded) == GR
+        @test KC.component(G_kp, Retarded) == GR
         @test !occursin("Matrix{", repr(G_kp))
         @test !occursin("Dict{", repr(MIME"text/plain"(), G_kp))
 
         # Auto-inferred dtau = β / (nτ - 1) matches explicit dtau convolution
         C_kp = langreth_convolution(G_kp, G_kp; dt=dt)
         C_ref = langreth_convolution(G_kp, G_kp; dt=dt, dtau=β / (nτ - 1))
+        @test isapprox(KC.component(C_kp, Lesser), KC.component(C_ref, Lesser); atol=1e-12)
         @test isapprox(
-            KC.component(C_kp, :lesser), KC.component(C_ref, :lesser); atol=1e-12
-        )
-        @test isapprox(
-            KC.component(C_kp, :matsubara), KC.component(C_ref, :matsubara); atol=1e-12
+            KC.component(C_kp, Matsubara), KC.component(C_ref, Matsubara); atol=1e-12
         )
 
         # restrict_contour drops thermal memory cleanly and rejects Matsubara branch queries
         G_kel = restrict_contour(G_kp, kel)
         @test contour(G_kel) === kel
-        @test_throws ArgumentError KC.component(G_kel, :matsubara)
-        @test_throws ArgumentError KC.component(G_kel, :right_mixing)
+        @test_throws ArgumentError KC.component(G_kel, Matsubara)
+        @test_throws ArgumentError KC.component(G_kel, RightMixing)
         @test isapprox(G_kp + G_kp, 2 * G_kp)
         @test iszero(G_kp - G_kp)
         @test ContourBlock(
@@ -374,7 +372,7 @@ end
         @test contour(restrict_contour(G_view, kel)) === kel
         C_kel = langreth_convolution(G_kel, G_kel; dt=dt)
         # Difference in lesser component is purely the vertical Matsubara memory integral
-        diff_mem = KC.component(C_kp, :lesser) - KC.component(C_kel, :lesser)
+        diff_mem = KC.component(C_kp, Lesser) - KC.component(C_kel, Lesser)
         expected_mem = (-im) * (β / (nτ - 1)) * (Grm * Glm)
         @test isapprox(diff_mem, expected_mem; atol=1e-12)
     end
@@ -508,16 +506,16 @@ end
             G_k = KC.thermal_propagator(grid_kp, kind; energy=energy)
             @test KC.check_kms_boundary(
                 kind;
-                gm_tau=G_k[:matsubara][3, end],
-                gm_tau_plus_beta=G_k[:matsubara][3, 1],
-                g_rm_0=G_k[:right_mixing][:, 1],
-                g_lesser_t0=G_k[:lesser][:, 1],
-                g_rm_beta=G_k[:right_mixing][:, end],
-                g_greater_t0=G_k[:greater][:, 1],
-                g_lm_0=G_k[:left_mixing][1, :],
-                g_greater_t0_left=G_k[:greater][1, :],
-                g_lm_beta=G_k[:left_mixing][end, :],
-                g_lesser_t0_left=G_k[:lesser][1, :],
+                gm_tau=G_k[Matsubara][3, end],
+                gm_tau_plus_beta=G_k[Matsubara][3, 1],
+                g_rm_0=G_k[RightMixing][:, 1],
+                g_lesser_t0=G_k[Lesser][:, 1],
+                g_rm_beta=G_k[RightMixing][:, end],
+                g_greater_t0=G_k[Greater][:, 1],
+                g_lm_0=G_k[LeftMixing][1, :],
+                g_greater_t0_left=G_k[Greater][1, :],
+                g_lm_beta=G_k[LeftMixing][end, :],
+                g_lesser_t0_left=G_k[Lesser][1, :],
                 atol=1e-12,
             )
         end

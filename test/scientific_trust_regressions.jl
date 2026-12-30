@@ -12,7 +12,9 @@ const KC = KeldyshContraction
         # 1a. Quenched disorder elastic frequency routing: D_imp receives ω=0 while G keeps ω_ext
         S_imp = keldysh_action(-u_imp * V_imp * bar(ψ) * ψ)
         Σ_imp = self_energy(S_imp, 2; target=ψ)
-        @test_throws ArgumentError compile(Σ_imp; G=(comp, fam, p) -> 1.0, component=:R)
+        @test_throws ArgumentError compile(
+            Σ_imp; G=(comp, fam, p) -> 1.0, component=Retarded
+        )
         seen_D_freq = Float64[]
         seen_G_freq = Float64[]
         plan_imp = compile(
@@ -25,7 +27,7 @@ const KC = KeldyshContraction
                 push!(seen_D_freq, p[1])
                 return 1.0 / (1.0 + p[2]^2)
             end,
-            component=:R,
+            component=Retarded,
         )
         val_imp = plan_imp([(0.0, 0.4)], (q=(1.7, 0.3), u_imp=0.5))
         @test isfinite(abs(val_imp))
@@ -36,12 +38,14 @@ const KC = KeldyshContraction
         # 1b. Bilocal kernel edge requires K= evaluator
         S_dyn = influence_action(V_ret(x - y) * bar(ψ(x)) * ψ(x) * bar(ψ(y)) * ψ(y))
         Σ_gw = self_energy(S_dyn, 1; target=ψ)
-        @test_throws ArgumentError compile(Σ_gw; G=(comp, fam, p) -> 1.0, component=:R)
+        @test_throws ArgumentError compile(
+            Σ_gw; G=(comp, fam, p) -> 1.0, component=Retarded
+        )
         plan_gw = compile(
             Σ_gw;
             G=(comp, fam, p) -> 1.0 / (p[1] + 0.3im),
             K=(comp, name, p) -> 1.0 / (1.0 + p[1]^2),
-            component=:R,
+            component=Retarded,
         )
         @test isfinite(abs(plan_gw([0.2], (q=0.5,))))
 
@@ -52,7 +56,7 @@ const KC = KeldyshContraction
             self_energy(keldysh_action(-(g / 2) * bar(b)^2 * b^2), 1); gradient_order=Val(1)
         )
         plan_w1 = compile(
-            Σ_w1; G=(c, f, p) -> WignerJet(1.0 + 0.0im, (0.0,), (0.0,)), component=:R
+            Σ_w1; G=(c, f, p) -> WignerJet(1.0 + 0.0im, (0.0,), (0.0,)), component=Retarded
         )
         @test_throws ArgumentError KC.emit_code(plan_w1)
     end
@@ -100,7 +104,7 @@ const KC = KeldyshContraction
         dφ_up = partial(φ, KC.up(μ))
         S_der = keldysh_action(-(λ / 2) * dφ_dn * dφ_up * φ^2)
         Σ_der = self_energy(S_der, 1)
-        @test !isempty(Σ_der[:R])
+        @test !isempty(Σ_der[Retarded])
         has_mom_tensor = any(
             w -> any(
                 p -> any(
@@ -111,16 +115,16 @@ const KC = KeldyshContraction
                 ),
                 w.terms,
             ),
-            values(Σ_der[:R].terms),
+            values(Σ_der[Retarded].terms),
         )
         @test has_mom_tensor
 
         # Coordinate-axis partial derivative renders MomentumMonomial in Plain, LaTeX, Typst
         S_x = keldysh_action(-(λ / 2) * partial(φ, :x)^2 * φ^2)
-        Σ_x = self_energy(S_x, 1)[:R]
+        Σ_x = self_energy(S_x, 1)[Retarded]
         @test occursin("_x", repr(MIME"text/plain"(), Σ_x))
-        @test occursin("_{x}", String(render(Σ_x, :latex)))
-        @test occursin("_(x)", String(render(Σ_x, :typst)))
+        @test occursin("_{x}", String(render(Σ_x, LaTeX)))
+        @test occursin("_(x)", String(render(Σ_x, Typst)))
     end
 
     @testset "4. Cross-species BCS Grassmann sign & canonical anomalous edges" begin
@@ -129,8 +133,8 @@ const KC = KeldyshContraction
         S_hub = keldysh_action(-U * bar(c_up) * bar(c_dn) * c_dn * c_up)
         Γ_bcs = twopi_action(S_hub, 1, PropagatorRule(; anomalous_pairs=[(c_up, c_dn)]))
         Σ_nambu = self_energy(Γ_bcs, (c_up, c_dn))
-        ΔR = Σ_nambu.anomalous[:R]
-        ΔA = Σ_nambu.anomalous[:A]
+        ΔR = Σ_nambu.anomalous[Retarded]
+        ΔA = Σ_nambu.anomalous[Advanced]
         @test length(ΔR) == 1 && length(ΔA) == 1
         # Static BCS gap must be Hermitian: Δ^R and Δ^A carry the exact same scalar weight (not opposite sign!)
         wR = only(values(ΔR.terms))
@@ -161,8 +165,8 @@ const KC = KeldyshContraction
         S_qed = keldysh_action(e_q * bar(ψ[α]) * γ_mu * ψ[β] * A[KC.down(μ)])
         Γ_qed = twopi_action(S_qed, 2; propagators=KC.MatrixPropagatorRule(ψ))
         Π_2pi = self_energy(Γ_qed, Propagator(A))
-        @test !isempty(Π_2pi[:R])
-        for w in values(Π_2pi[:R].terms)
+        @test !isempty(Π_2pi[Retarded])
+        for w in values(Π_2pi[Retarded].terms)
             for (fk, _) in w.terms
                 @test count(
                     t ->
@@ -183,7 +187,9 @@ const KC = KeldyshContraction
         W = dyson_resum(V_ret, Π_ph; name=:W, channel=:ph)
         W_exp = KC.dyson_expand(W; max_order=1)
         @test W.bare_family.name === :V_ret
-        @test !isempty(W_exp[:R]) && !isempty(W_exp[:A]) && !isempty(W_exp[:K])
+        @test !isempty(W_exp[Retarded]) &&
+            !isempty(W_exp[Advanced]) &&
+            !isempty(W_exp[Keldysh])
 
         # 5d. ward_reduce must not falsely zero a scalar-propagator bubble with an arbitrary tensor
         @qfields φ_s::Boson
@@ -281,9 +287,9 @@ const KC = KeldyshContraction
             -(g / 2) * bar(b_kp)^2 * b_kp^2; contour=C_kp, basis=ContourPM()
         )
         Σ_kp = self_energy(S_kp, 1:2; contour=C_kp, basis=ContourPM())
-        @test !isempty(Σ_kp[:M])
-        @test !isempty(Σ_kp[:rm])
-        @test !isempty(Σ_kp[:lm])
+        @test !isempty(Σ_kp[Matsubara])
+        @test !isempty(Σ_kp[RightMixing])
+        @test !isempty(Σ_kp[LeftMixing])
     end
 
     @testset "8. Sign conventions (influence_action, QuenchedDisorder, V(x,y)) & Display fixes" begin
@@ -295,8 +301,8 @@ const KC = KeldyshContraction
         # 8a. 2-arg bilocal kernel V(x, y) splits into 2-site KernelEdge (no leaked coord KernelAtom)
         S_2arg = keldysh_action(-V_stat(x, y) * bar(ψ(x)) * ψ(x) * bar(ψ(y)) * ψ(y))
         Σ_2arg = self_energy(S_2arg, 1; target=ψ)
-        @test !isempty(Σ_2arg[:R])
-        for w in values(Σ_2arg[:R].terms)
+        @test !isempty(Σ_2arg[Retarded])
+        for w in values(Σ_2arg[Retarded].terms)
             for (fk, _) in w.terms
                 @test isempty(fk.kernels)
             end
@@ -305,7 +311,7 @@ const KC = KeldyshContraction
         # 8b. QuenchedDisorder Born self-energy has real u_imp^2 weight (no spurious dynamical i)
         S_imp = keldysh_action(-u_imp * V_imp * bar(ψ) * ψ)
         Σ_imp = self_energy(S_imp, 2; target=ψ)
-        for w in values(Σ_imp[:R].terms)
+        for w in values(Σ_imp[Retarded].terms)
             for (_, c) in w.terms
                 val = KC.ExactScalars.evaluate(ComplexF64, c, Dict(:u_imp => 1.0))
                 @test isapprox(imag(val), 0.0; atol=1e-12)
@@ -317,8 +323,8 @@ const KC = KeldyshContraction
         S_inf = influence_action(V_ret(x - y) * bar(ψ(x)) * ψ(x) * bar(ψ(y)) * ψ(y))
         S_loc = keldysh_action(V_stat(x - y) * bar(ψ(x)) * ψ(x) * bar(ψ(y)) * ψ(y))
         # Both carry positive +1 coefficient on O_q O_cl (same sign!)
-        Σ_inf = self_energy(S_inf, 1; target=ψ)[:R]
-        Σ_loc = self_energy(S_loc, 1; target=ψ)[:R]
+        Σ_inf = self_energy(S_inf, 1; target=ψ)[Retarded]
+        Σ_loc = self_energy(S_loc, 1; target=ψ)[Retarded]
         c_inf = [
             KC.ExactScalars.evaluate(ComplexF64, c) for w in values(Σ_inf.terms) for
             (_, c) in w.terms
@@ -335,14 +341,14 @@ const KC = KeldyshContraction
         @params u::Real
         @qfields ϕ::RealBoson
         S_on = keldysh_action(-(u / 8) * (ϕ[a] * ϕ[a]) * (ϕ[b] * ϕ[b]))
-        Σ_on = self_energy(S_on, 1)[:R]
+        Σ_on = self_energy(S_on, 1)[Retarded]
         s_plain = repr(MIME"text/plain"(), Σ_on)
         @test occursin("(", s_plain) && occursin(") * δ", s_plain)
 
         # 8e. Trotter regularization tags render distinctly on Lindblad diagrams
         @params γ::Real
         @qfields a_l::Boson
-        Σ_l = self_energy(lindblad_action(a_l^2 => γ), 1)[:R]
+        Σ_l = self_energy(lindblad_action(a_l^2 => γ), 1)[Retarded]
         l_plain = repr(MIME"text/plain"(), Σ_l)
         @test occursin("[+]", l_plain) || occursin("[-]", l_plain)
     end
