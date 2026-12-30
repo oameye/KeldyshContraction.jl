@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/src/assets/logo.svg" alt="KeldyshContraction.jl logo" width="160"/>
+</p>
+
 # KeldyshContraction.jl
 
 [![docs](https://img.shields.io/badge/docs-online-blue.svg)](https://oameye.github.io/KeldyshContraction.jl/)

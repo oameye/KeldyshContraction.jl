@@ -19,6 +19,9 @@ hero:
     - theme: alt
       text: View on GitHub
       link: https://github.com/oameye/KeldyshContraction.jl
+  image:
+    src: assets/logo.svg
+    alt: KeldyshContraction.jl logo
 
 features:
   - icon: 〰️

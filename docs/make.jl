@@ -22,6 +22,7 @@ makedocs(;
     modules=[KeldyshContraction],
     format=Documenter.HTML(;
         canonical="https://oameye.github.io/KeldyshContraction.jl",
+        assets=[asset("assets/favicon.ico"; class=:ico, islocal=true)],
         mathengine=Documenter.MathJax3(
             Dict(
                 :tex => Dict(
