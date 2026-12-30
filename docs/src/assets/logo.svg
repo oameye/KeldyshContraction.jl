@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240" role="img" aria-label="KeldyshContraction.jl logo">
+  <!-- Dressed propagator arcs bridging forward (+) and backward (-) branches -->
+  <path d="M 68 88 C 88 30, 152 30, 172 88" fill="none" stroke="#389826" stroke-width="9" stroke-linecap="round"/>
+  <path d="M 88 152 C 104 202, 136 202, 152 152" fill="none" stroke="#9558B2" stroke-width="7.5" stroke-linecap="round" stroke-dasharray="12 10"/>
+
+  <!-- Slate Schwinger-Keldysh hairpin contour -->
+  <path d="M 32 88 L 176 88 A 32 32 0 0 1 176 152 L 38 152"
+        fill="none" stroke="#64748B" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Forward (+) chevron -->
+  <path d="M 112 73 L 132 88 L 112 103" fill="none" stroke="#4063D8" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Backward (-) chevron -->
+  <path d="M 128 137 L 108 152 L 128 167" fill="none" stroke="#CB3C33" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Contour insertion vertices in Julia's 4 colors -->
+  <circle cx="68" cy="88" r="14" fill="#389826" stroke="#FFFFFF" stroke-width="4"/>
+  <circle cx="172" cy="88" r="14" fill="#4063D8" stroke="#FFFFFF" stroke-width="4"/>
+  <circle cx="152" cy="152" r="13" fill="#9558B2" stroke="#FFFFFF" stroke-width="4"/>
+  <circle cx="88" cy="152" r="13" fill="#CB3C33" stroke="#FFFFFF" stroke-width="4"/>
+</svg>
