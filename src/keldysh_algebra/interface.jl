@@ -50,32 +50,39 @@ end
     Second = 1
 end
 
+# User-facing bosonic Keldysh index enum (`Quantum`, `Classical`), distinct from
+# fermionic Larkin-Ovchinnikov indices `ψ[1]` / `ψ[2]` so `ψ[Classical]` is caught cleanly.
+@enumx BosonIndex::UInt8 begin
+    Quantum = 0
+    Classical = 1
+end
+
+@inline function to_keldysh_index(k::BosonIndex.T)::KeldyshIndex.T
+    return k === BosonIndex.Quantum ? KeldyshIndex.First : KeldyshIndex.Second
+end
+
+@inline function fermion_lo_keldysh_index(i::Integer)::KeldyshIndex.T
+    i == 1 && return KeldyshIndex.First
+    i == 2 && return KeldyshIndex.Second
+    return throw(ArgumentError("Fermionic Larkin-Ovchinnikov index must be 1 or 2, got $i"))
+end
+
 """
     Quantum
 
-Quantum bosonic Keldysh component.
+Quantum bosonic Keldysh component (`ϕ[Quantum]`).
 """
-const Quantum = KeldyshIndex.First
+const Quantum = BosonIndex.Quantum
 
 """
     Classical
 
-Classical bosonic Keldysh component.
+Classical bosonic Keldysh component (`ϕ[Classical]`).
 """
-const Classical = KeldyshIndex.Second
+const Classical = BosonIndex.Classical
 
-"""
-    One
-
-First fermionic Larkin-Ovchinnikov component.
-"""
+# Internal Larkin-Ovchinnikov slot aliases (`First` / `Second`).
 const One = KeldyshIndex.First
-
-"""
-    Two
-
-Second fermionic Larkin-Ovchinnikov component.
-"""
 const Two = KeldyshIndex.Second
 
 # Internal field-index kind used by `FieldIndices`.

@@ -64,7 +64,7 @@ end
 
 function field_spec(a::FieldAtom)::FieldSpec
     fam = FieldFamily{Mixed}(
-        a.name, a.family_indices, a.stats, a.real, Int(a.charge), a.kind
+        a.name, a.family_indices, a.stats, a.real, Int(a.charge), a.kind, a.traits
     )
     return FieldSpec(fam, a.orientation, a.branch, a.reg, a.deriv, copy(a.indexed_derivs))
 end

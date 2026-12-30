@@ -623,16 +623,36 @@ function at_branch(
     return CFieldAtom(f; branch=fold === nothing ? b : BranchId(b; fold=fold))
 end
 function at_branch(
-    f::Union{CFieldFamily,CFieldAtom}, k::KeldyshIndex.T; fold::Integer=1
+    f::Union{CFieldFamily,CFieldAtom},
+    k::Union{KeldyshIndex.T,BosonIndex.T};
+    fold::Integer=1,
 )::CFieldAtom
     return at_branch(f, branch_id(k; fold=fold))
 end
+function at_branch(f::Union{CFieldFamily,CFieldAtom}, i::Integer; fold::Integer=1)
+    return throw(
+        ArgumentError(
+            "Classical c-fields use `Classical` / `Quantum`, not integer Larkin-Ovchinnikov indices 1 / 2",
+        ),
+    )
+end
 
-function Base.getindex(f::CFieldFamily, k::KeldyshIndex.T; fold::Integer=1)
+function Base.getindex(
+    f::CFieldFamily, k::Union{KeldyshIndex.T,BosonIndex.T}; fold::Integer=1
+)
     return CFieldAtom(f; branch=branch_id(k; fold=fold))
 end
-function Base.getindex(f::CFieldFamily, k::KeldyshIndex.T, fold::Integer, idxs::SymIndex...)
+function Base.getindex(
+    f::CFieldFamily, k::Union{KeldyshIndex.T,BosonIndex.T}, fold::Integer, idxs::SymIndex...
+)
     return CFieldAtom(f; branch=branch_id(k; fold=fold), indices=SymIndex[idxs...])
+end
+function Base.getindex(f::CFieldFamily, ::Integer, args...; kwargs...)
+    return throw(
+        ArgumentError(
+            "Classical c-fields use `$(f.name)[Classical]` / `$(f.name)[Quantum]`, not integer Larkin-Ovchinnikov indices 1 / 2",
+        ),
+    )
 end
 function Base.getindex(f::CFieldFamily, b::BranchId; fold::Union{Nothing,Integer}=nothing)
     return CFieldAtom(f; branch=fold === nothing ? b : BranchId(b; fold=fold))
@@ -643,7 +663,9 @@ end
 Base.getindex(f::CFieldFamily, ::typeof(+)) = CFieldAtom(f; branch=Forward)
 Base.getindex(f::CFieldFamily, ::typeof(-)) = CFieldAtom(f; branch=Backward)
 Base.getindex(f::CFieldFamily, idxs::SymIndex...) = CFieldAtom(f; indices=SymIndex[idxs...])
-function Base.getindex(f::CFieldFamily, k::KeldyshIndex.T, idxs::SymIndex...)
+function Base.getindex(
+    f::CFieldFamily, k::Union{KeldyshIndex.T,BosonIndex.T}, idxs::SymIndex...
+)
     return CFieldAtom(f; branch=branch_id(k), indices=SymIndex[idxs...])
 end
 function Base.getindex(f::CFieldFamily, b::BranchId, idxs::SymIndex...)
@@ -691,7 +713,9 @@ function Base.getindex(a::CFieldAtom, b::BranchId, fold::Integer, idxs::SymIndex
         a.momentum,
     )
 end
-function Base.getindex(a::CFieldAtom, k::KeldyshIndex.T; fold::Integer=1)
+function Base.getindex(
+    a::CFieldAtom, k::Union{KeldyshIndex.T,BosonIndex.T}; fold::Integer=1
+)
     return CFieldAtom(
         a.family,
         a.orientation,
@@ -703,7 +727,9 @@ function Base.getindex(a::CFieldAtom, k::KeldyshIndex.T; fold::Integer=1)
         a.momentum,
     )
 end
-function Base.getindex(a::CFieldAtom, k::KeldyshIndex.T, fold::Integer, idxs::SymIndex...)
+function Base.getindex(
+    a::CFieldAtom, k::Union{KeldyshIndex.T,BosonIndex.T}, fold::Integer, idxs::SymIndex...
+)
     return CFieldAtom(
         a.family,
         a.orientation,
@@ -1134,6 +1160,24 @@ function at_branch(
 )::FieldAtom
     return at_branch(f, branch_id(k; fold=fold))
 end
+function at_branch(
+    f::Union{FieldFamily,FieldAtom}, k::BosonIndex.T; fold::Integer=1
+)::FieldAtom
+    is_fermionic(f) && throw(
+        ArgumentError(
+            "Fermionic fields use Larkin-Ovchinnikov indices `1` / `2`, not `Classical` / `Quantum`",
+        ),
+    )
+    return at_branch(f, branch_id(k; fold=fold))
+end
+function at_branch(f::Union{FieldFamily,FieldAtom}, i::Integer; fold::Integer=1)::FieldAtom
+    is_fermionic(f) || throw(
+        ArgumentError(
+            "Bosonic fields use `Classical` / `Quantum`, not integer Larkin-Ovchinnikov indices 1 / 2",
+        ),
+    )
+    return at_branch(f, branch_id(fermion_lo_keldysh_index(i); fold=fold))
+end
 
 # Indexing `[...]` binds contour branch and/or internal indices.
 function Base.getindex(f::FieldFamily, b::BranchId; fold::Union{Nothing,Integer}=nothing)
@@ -1141,6 +1185,40 @@ function Base.getindex(f::FieldFamily, b::BranchId; fold::Union{Nothing,Integer}
 end
 function Base.getindex(f::FieldFamily, k::KeldyshIndex.T, fold::Integer, idxs::SymIndex...)
     return field_atom(f; branch=branch_id(k; fold=fold), indices=SymIndex[idxs...])
+end
+function Base.getindex(f::FieldFamily, k::BosonIndex.T, fold::Integer, idxs::SymIndex...)
+    is_fermionic(f) && throw(
+        ArgumentError(
+            "Fermionic fields use Larkin-Ovchinnikov indices `$(name(f))[1]` / `$(name(f))[2]` (and `at_branch($(name(f)), 1; fold=$fold)` for multi-fold contours), not `Classical` / `Quantum`",
+        ),
+    )
+    return field_atom(f; branch=branch_id(k; fold=fold), indices=SymIndex[idxs...])
+end
+function Base.getindex(f::FieldFamily, i::Integer, fold::Integer, idxs::SymIndex...)
+    is_fermionic(f) || throw(
+        ArgumentError(
+            "Bosonic fields use `$(name(f))[Classical, $fold]` / `$(name(f))[Quantum, $fold]`, not integer Larkin-Ovchinnikov indices",
+        ),
+    )
+    return throw(
+        ArgumentError(
+            "Ambiguous positional fold on integer Larkin-Ovchinnikov index; write `at_branch($(name(f)), $i; fold=$fold)`",
+        ),
+    )
+end
+function Base.getindex(
+    f::FieldFamily, i::Integer, idx::SymIndex, rest::SymIndex...; fold::Integer=1
+)
+    is_fermionic(f) || throw(
+        ArgumentError(
+            "Bosonic fields use `$(name(f))[Classical, ...]` / `$(name(f))[Quantum, ...]`, not integer Larkin-Ovchinnikov indices 1 / 2",
+        ),
+    )
+    return field_atom(
+        f;
+        branch=branch_id(fermion_lo_keldysh_index(i); fold=fold),
+        indices=SymIndex[idx, rest...],
+    )
 end
 function Base.getindex(f::FieldFamily, b::BranchId, fold::Integer, idxs::SymIndex...)
     return field_atom(f; branch=BranchId(b; fold=fold), indices=SymIndex[idxs...])
@@ -1171,6 +1249,14 @@ end
 function Base.getindex(f::FieldFamily, k::KeldyshIndex.T, idx::SymIndex, rest::SymIndex...)
     return field_atom(f; branch=branch_id(k), indices=SymIndex[idx, rest...])
 end
+function Base.getindex(f::FieldFamily, k::BosonIndex.T, idx::SymIndex, rest::SymIndex...)
+    is_fermionic(f) && throw(
+        ArgumentError(
+            "Fermionic fields use Larkin-Ovchinnikov indices `$(name(f))[1, ...]` / `$(name(f))[2, ...]`, not `Classical` / `Quantum`",
+        ),
+    )
+    return field_atom(f; branch=branch_id(k), indices=SymIndex[idx, rest...])
+end
 function Base.getindex(f::FieldFamily, b::BranchId, idx::SymIndex, rest::SymIndex...)
     return field_atom(f; branch=b, indices=SymIndex[idx, rest...])
 end
@@ -1190,6 +1276,12 @@ end
 function Base.getindex(f::Field, k::KeldyshIndex.T, idxs::SymIndex...)
     return field_atom(f)[k, idxs...]
 end
+function Base.getindex(f::Field, k::BosonIndex.T, idxs::SymIndex...)
+    return field_atom(f)[k, idxs...]
+end
+function Base.getindex(f::Field, i::Integer, idxs::SymIndex...; fold::Integer=1)
+    return getindex(field_atom(f), i, idxs...; fold=fold)
+end
 function Base.getindex(f::Field, ::typeof(+), idxs::SymIndex...)
     return field_atom(f)[+, idxs...]
 end
@@ -1203,14 +1295,76 @@ end
 function Base.getindex(a::FieldAtom, k::KeldyshIndex.T; fold::Integer=1)
     return reconstruct_atom(a; branch=branch_id(k; fold=fold))
 end
+function Base.getindex(a::FieldAtom, k::BosonIndex.T; fold::Integer=1)
+    is_fermionic(a) && throw(
+        ArgumentError(
+            "Fermionic fields use Larkin-Ovchinnikov indices `$(a.name)[1]` / `$(a.name)[2]`, not `Classical` / `Quantum`",
+        ),
+    )
+    return reconstruct_atom(a; branch=branch_id(k; fold=fold))
+end
+function Base.getindex(a::FieldAtom, i::Integer; fold::Integer=1)
+    is_fermionic(a) || throw(
+        ArgumentError(
+            "Bosonic fields use `$(a.name)[Classical]` / `$(a.name)[Quantum]`, not integer Larkin-Ovchinnikov indices 1 / 2",
+        ),
+    )
+    return reconstruct_atom(a; branch=branch_id(fermion_lo_keldysh_index(i); fold=fold))
+end
 function Base.getindex(a::FieldAtom, k::KeldyshIndex.T, fold::Integer, idxs::SymIndex...)
     return reconstruct_atom(
         a; branch=branch_id(k; fold=fold), indices=vcat(a.indices, SymIndex[idxs...])
     )
 end
+function Base.getindex(a::FieldAtom, k::BosonIndex.T, fold::Integer, idxs::SymIndex...)
+    is_fermionic(a) && throw(
+        ArgumentError(
+            "Fermionic fields use Larkin-Ovchinnikov indices `$(a.name)[1]` / `$(a.name)[2]` (and `at_branch($(a.name), 1; fold=$fold)` for multi-fold contours), not `Classical` / `Quantum`",
+        ),
+    )
+    return reconstruct_atom(
+        a; branch=branch_id(k; fold=fold), indices=vcat(a.indices, SymIndex[idxs...])
+    )
+end
+function Base.getindex(a::FieldAtom, i::Integer, fold::Integer, idxs::SymIndex...)
+    is_fermionic(a) || throw(
+        ArgumentError(
+            "Bosonic fields use `$(a.name)[Classical, $fold]` / `$(a.name)[Quantum, $fold]`, not integer Larkin-Ovchinnikov indices",
+        ),
+    )
+    return throw(
+        ArgumentError(
+            "Ambiguous positional fold on integer Larkin-Ovchinnikov index; write `at_branch($(a.name), $i; fold=$fold)`",
+        ),
+    )
+end
 function Base.getindex(a::FieldAtom, k::KeldyshIndex.T, idx::SymIndex, rest::SymIndex...)
     return reconstruct_atom(
         a; branch=branch_id(k), indices=vcat(a.indices, SymIndex[idx, rest...])
+    )
+end
+function Base.getindex(a::FieldAtom, k::BosonIndex.T, idx::SymIndex, rest::SymIndex...)
+    is_fermionic(a) && throw(
+        ArgumentError(
+            "Fermionic fields use Larkin-Ovchinnikov indices `$(a.name)[1, ...]` / `$(a.name)[2, ...]`, not `Classical` / `Quantum`",
+        ),
+    )
+    return reconstruct_atom(
+        a; branch=branch_id(k), indices=vcat(a.indices, SymIndex[idx, rest...])
+    )
+end
+function Base.getindex(
+    a::FieldAtom, i::Integer, idx::SymIndex, rest::SymIndex...; fold::Integer=1
+)
+    is_fermionic(a) || throw(
+        ArgumentError(
+            "Bosonic fields use `$(a.name)[Classical, ...]` / `$(a.name)[Quantum, ...]`, not integer Larkin-Ovchinnikov indices 1 / 2",
+        ),
+    )
+    return reconstruct_atom(
+        a;
+        branch=branch_id(fermion_lo_keldysh_index(i); fold=fold),
+        indices=vcat(a.indices, SymIndex[idx, rest...]),
     )
 end
 function Base.getindex(a::FieldAtom, b::BranchId; fold::Union{Nothing,Integer}=nothing)

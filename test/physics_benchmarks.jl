@@ -392,17 +392,16 @@ using KeldyshContraction: G, F, NumberMoment, EnergyMoment, dilute_limit, classi
         Ω_χ = self_energy(twopi_action(S_hs, 2), G(χ))
         W_pp = dyson_resum(G(χ), Ω_χ; channel=KC.ChannelKind.ParticleParticle)
         lgrid = MomentumGrid([0.0]; weights=[1.0], measure_factor=1.0)
-        G_simple =
-            (comp, fam, p) -> begin
-                ω = p isa AbstractVector || p isa Tuple ? p[end] : p
-                if comp isa Retarded
-                    1.0 / (ω - 1.0 + 0.2im)
-                elseif comp isa Advanced
-                    1.0 / (ω - 1.0 - 0.2im)
-                else
-                    1.0 / (ω - 1.0 + 0.2im)
-                end
+        G_simple = (comp, fam, p) -> begin
+            ω = p isa AbstractVector || p isa Tuple ? p[1] : p
+            if comp isa Retarded
+                1.0 / (ω - 1.0 + 0.2im)
+            elseif comp isa Advanced
+                1.0 / (ω - 1.0 - 0.2im)
+            else
+                1.0 / (ω - 1.0 + 0.2im)
             end
+        end
         poles = KC.collective_mode_poles(
             W_pp;
             G=G_simple,
@@ -416,7 +415,7 @@ using KeldyshContraction: G, F, NumberMoment, EnergyMoment, dilute_limit, classi
         plan_Ω = compile(Ω_χ; G=G_simple, component=Retarded)
         Ω_pole = complex(poles[1])
         @test abs(
-            1.0 - 1.0 * plan_Ω([ComplexF64[0.0, 0.0]], (q=ComplexF64[0.0, Ω_pole], h=1.0))
+            1.0 - 1.0 * plan_Ω([ComplexF64[0.0, 0.0]], (q=ComplexF64[Ω_pole, 0.0], h=1.0))
         ) < 1e-12
         @test poles[1].residual < 1e-12
 

@@ -330,6 +330,28 @@ function Base.getindex(
     return field_atom(family; branch=branch_id(keldysh; fold=fold))
 end
 
+function Base.getindex(
+    family::FieldFamily, k::BosonIndex.T; fold::Union{Nothing,Integer}=nothing
+)
+    is_fermionic(family) && throw(
+        ArgumentError(
+            "Fermionic fields use Larkin-Ovchinnikov indices `$(name(family))[1]` / `$(name(family))[2]`, not `Classical` / `Quantum`",
+        ),
+    )
+    return getindex(family, to_keldysh_index(k); fold=fold)
+end
+
+function Base.getindex(
+    family::FieldFamily, i::Integer; fold::Union{Nothing,Integer}=nothing
+)
+    is_fermionic(family) || throw(
+        ArgumentError(
+            "Bosonic fields use `$(name(family))[Classical]` / `$(name(family))[Quantum]`, not integer Larkin-Ovchinnikov indices 1 / 2",
+        ),
+    )
+    return getindex(family, fermion_lo_keldysh_index(i); fold=fold)
+end
+
 FieldFamily(f::Field) = f.family
 
 """Return the physical `FieldFamily` shared by a field's Keldysh components."""

@@ -131,11 +131,15 @@ import KeldyshContraction as KC
         @test W_nambu isa KC.NambuResummedPropagator
         @test size(matrix(W_nambu)) == (2, 2)
         W_nambu_exp = dyson_expand(W_nambu; max_order=1)
-        @test !isempty(W_nambu_exp[:normal])
-        @test !isempty(W_nambu_exp[:anomalous])
+        @test W_nambu_exp isa KC.NambuPropagator
+        @test !isempty(W_nambu_exp[KC.NormalBlock])
+        @test !isempty(W_nambu_exp[KC.AnomalousBlock])
         # Off-diagonal anomalous Nambu expansion must contain no bare 0-vertex propagator
-        @test all(((k, _),) -> k.graph.n_sites >= 1, W_nambu_exp[:anomalous].terms)
-        @test KC.check_causality(W_nambu_exp[:normal]).passed
+        @test all(((k, _),) -> k.graph.n_sites >= 1, W_nambu_exp[KC.AnomalousBlock].terms)
+        @test KC.check_causality(W_nambu_exp[KC.NormalBlock]).passed
+        # Order-2 Nambu Dyson expansion includes anomalous feedback G_0 Δ G_{0,22} Δ̄ G_0
+        W_nambu_exp2 = dyson_expand(W_nambu; max_order=2)
+        @test length(W_nambu_exp2[KC.NormalBlock]) > length(W_nambu_exp[KC.NormalBlock])
 
         # 3d. Full (Retarded, Advanced, Keldysh) bubble + causality invariant
         Π_ph = bubble(c_up, c_up; channel=KC.ChannelKind.ParticleHole)

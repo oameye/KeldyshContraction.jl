@@ -2,6 +2,18 @@ using Test
 using KeldyshContraction
 const KC = KeldyshContraction
 
+struct _P0CustomBosonKind <: KC.AbstractFieldKind end
+KC.exchange_statistics(::Type{_P0CustomBosonKind}) = KC.CommutingExchange()
+KC.kms_statistics(::Type{_P0CustomBosonKind}) = KC.PeriodicKMS()
+KC.causal_structure(::Type{_P0CustomBosonKind}) = KC.DynamicalCausal()
+KC.conjugation_structure(::Type{_P0CustomBosonKind}) = KC.ComplexConjugation()
+
+struct _P0GrassmannDisorderKind <: KC.AbstractFieldKind end
+KC.exchange_statistics(::Type{_P0GrassmannDisorderKind}) = KC.GrassmannExchange()
+KC.kms_statistics(::Type{_P0GrassmannDisorderKind}) = KC.NoKMS()
+KC.causal_structure(::Type{_P0GrassmannDisorderKind}) = KC.StaticDisorderCausal()
+KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation()
+
 @testset "PR 1 Scientific Trust & Eager Canonicalization Regressions" begin
     @testset "1. CompiledPlan non-normal edges, elastic frequency & emit_code guards" begin
         @coords x y
@@ -351,5 +363,157 @@ const KC = KeldyshContraction
         Σ_l = self_energy(lindblad_action(a_l^2 => γ), 1)[Retarded]
         l_plain = repr(MIME"text/plain"(), Σ_l)
         @test occursin("[+]", l_plain) || occursin("[-]", l_plain)
+    end
+
+    @testset "9. P0 API Correctness & Semantic Regressions" begin
+        # 9a. substitute & simplify on NambuSelfEnergy
+        @qfields b_n::Boson
+        @params g_n::Real λ_n::Real
+        S_nambu = keldysh_action(-(g_n / 4) * bar(b_n)^2 * b_n^2)
+        Γ_nambu = twopi_action(S_nambu, 1; propagators=PropagatorRule(; anomalous=true))
+        Σ_nambu = nambu_self_energy(Γ_nambu, b_n)
+        Σ_nambu_sub = substitute(Σ_nambu, Dict(g_n => λ_n))
+        @test Σ_nambu_sub isa KC.NambuSelfEnergy
+        @test simplify(Σ_nambu_sub) isa KC.NambuSelfEnergy
+
+        # 9b. Nambu 2x2 Dyson expansion (max_order=2) & matrix(::NambuResummedPropagator)
+        W_nambu = dyson_resum(b_n, Σ_nambu)
+        W_nambu_2 = dyson_expand(W_nambu; max_order=2)
+        @test W_nambu_2 isa KC.NambuPropagator
+        @test size(matrix(W_nambu)) == (2, 2)
+        @test size(matrix(W_nambu_2)) == (2, 2)
+        @test !isempty(W_nambu_2[KC.NormalBlock][Retarded])
+        @test !isempty(W_nambu_2[KC.AnomalousBlock][Retarded])
+        @test !isempty(W_nambu[KC.NormalBlock][Retarded])
+
+        # 9c. MetricSignature.Canonical matches default signature=nothing sign
+        A_def = WignerJet(1.0, (2.0,), (0.0,))
+        B_def = WignerJet(1.0, (0.0,), (3.0,))
+        A_can = WignerJet(1.0, (2.0,), (0.0,); signature=KC.MetricSignature.Canonical)
+        B_can = WignerJet(1.0, (0.0,), (3.0,); signature=KC.MetricSignature.Canonical)
+        @test isapprox(moyal_star(A_def, B_def), moyal_star(A_can, B_can); atol=1e-12)
+
+        # 9d. compile(::CollisionKernel) respects MomentumGrid.measure_factor (radial_momentum_grid)
+        @qfields b_rad::Boson
+        @params g_rad::Real
+        S_rad = keldysh_action(-(g_rad / 4) * bar(b_rad)^2 * b_rad^2)
+        Σ_rad = self_energy(S_rad, 2; target=b_rad)
+        C_rad = collision_kernel(Σ_rad)
+        g_rad_1 = KC.radial_momentum_grid(collect(range(0.5, 2.5; length=6)); dim=3)
+        g_rad_unit = MomentumGrid(g_rad_1.points, g_rad_1.weights)
+        f_rad_w = compile(C_rad; grid=g_rad_1, dispersion=p -> p^2, params=(g_rad=0.5,))
+        f_rad_u = compile(C_rad; grid=g_rad_unit, dispersion=p -> p^2, params=(g_rad=0.5,))
+        n_test = [0.2 + 0.1 * i for i in 1:6]
+        @test !isapprox(f_rad_w(n_test), f_rad_u(n_test); rtol=1e-6)
+
+        # 9e. spectral=Quasiparticle works on disorder & nonlocal; compile(::NonlocalCollisionKernel) accepts D= and errors without evaluator
+        @qfields ψ_dis::Fermion V_dis::KC.QuenchedDisorder
+        @params u_dis::Real
+        S_dis = keldysh_action(-u_dis * V_dis * bar(ψ_dis) * ψ_dis)
+        Σ_dis = self_energy(S_dis, 2; target=ψ_dis)
+        C_dis = collision_kernel(Σ_dis; spectral=KC.Quasiparticle)
+        @test C_dis isa KC.CollisionKernel
+        @coords x_nl y_nl
+        @kernels V_nl
+        S_nl = keldysh_action(
+            -V_nl(x_nl - y_nl) *
+            bar(b_rad(x_nl)) *
+            b_rad(x_nl) *
+            bar(b_rad(y_nl)) *
+            b_rad(y_nl),
+        )
+        Σ_nl = self_energy(S_nl, 2; target=b_rad)
+        C_nl = collision_kernel(Σ_nl; spectral=KC.Quasiparticle, pinch=RegularPinch)
+        @test C_nl isa KC.NonlocalCollisionKernel
+        @test_throws ArgumentError compile(
+            C_nl; grid=MomentumGrid([0.5, 1.0]; weights=[0.5, 0.5]), dispersion=p -> p^2
+        )
+        f_nl = compile(
+            C_nl;
+            grid=MomentumGrid([0.5, 1.0]; weights=[0.5, 0.5]),
+            dispersion=p -> p^2,
+            D=q -> 1.0 / (1.0 + q[1]^2),
+        )
+        @test all(isfinite, f_nl([0.3, 0.6]))
+
+        # 9f. collision_kernel rejects parameterized AbstractSpectralModel instances
+        @test_throws ArgumentError collision_kernel(Σ_rad; spectral=Lorentzian(1.0, 0.2))
+
+        # 9g. substitute(Σ, Retarded => fn, ...) works with component Type keys
+        Σ_r_sub = substitute(
+            Σ_rad[Retarded],
+            Retarded => ((ω, p) -> KC.Symbolics.variable(:gr)),
+            Advanced => ((ω, p) -> KC.Symbolics.variable(:ga)),
+            Keldysh => ((ω, p) -> KC.Symbolics.variable(:gk)),
+        )
+        @test !iszero(Σ_r_sub)
+
+        # 9h. substitute(Σ, ::FDTAnsatz) checks species, applies momentum weight, rejects multi-component
+        @qfields b_a::Boson b_b::Boson
+        @params g_ab::Real
+        S_ab = keldysh_action(-g_ab * bar(b_a) * b_a * bar(b_b) * b_b)
+        Σ_ab = self_energy(S_ab, 2; target=b_a)
+        ans_a = KC.fdt_ansatz(b_a; β=1.0, dispersion=p -> p^2, Γ=0.1)
+        ans_b = KC.fdt_ansatz(b_b; β=1.0, dispersion=p -> 2 * p^2, Γ=0.2)
+        ans_b2 = KC.fdt_ansatz(b_b; β=2.0, dispersion=p -> 4 * p^2, Γ=0.2)
+        @test_throws ArgumentError substitute(Σ_ab, ans_a, ans_b)
+        @test_throws ArgumentError substitute(Σ_ab[Retarded], ans_a)
+        sub_ab = substitute(Σ_ab[Retarded], ans_a, ans_b)
+        sub_ab2 = substitute(Σ_ab[Retarded], ans_a, ans_b2)
+        @test !iszero(sub_ab)
+        @test !isequal(sub_ab, sub_ab2)
+
+        # 9i. Larkin-Ovchinnikov fermionic integer indexing & bosonic cross-rejection
+        @qfields ψ_lo::Fermion ϕ_lo::RealBoson
+        @test ψ_lo[1] isa KC.Field{Fermion}
+        @test ψ_lo[2] isa KC.Field{Fermion}
+        @test bar(ψ_lo)[1] isa KC.FieldAtom
+        @test bar(ψ_lo)[2] isa KC.FieldAtom
+        @test_throws ArgumentError ψ_lo[Classical]
+        @test_throws ArgumentError ψ_lo[Quantum]
+        @test_throws ArgumentError bar(ψ_lo)[Classical]
+        @test_throws ArgumentError ϕ_lo[1]
+        @test_throws ArgumentError ϕ_lo[2]
+        @test_throws ArgumentError ψ_lo[1, 2]
+
+        # 9j. Base.length(e::QExpr) matches lastindex(e)
+        e_len = ϕ_lo[Classical] + 2 * ϕ_lo[Quantum]
+        @test length(e_len) == lastindex(e_len) == 2
+
+        # 9k. covariant_partial: SUNGenerator uses AdjointSpace, fresh dummy indices, QExpr Leibniz
+        @dims N_sun
+        @indices i_sun::KC.FundamentalSpace(N_sun) μ_sun::KC.LorentzSpace(4)
+        @qfields q_sun::Fermion A_sun::RealBoson
+        @params g_sun::Real
+        D_q = KC.covariant_partial(
+            q_sun[i_sun], μ_sun, A_sun; coupling=g_sun, generator=KC.SUNGenerator
+        )
+        @test D_q isa KC.QExpr
+        @test length(D_q) == 2
+        D_sum = KC.covariant_partial(
+            q_sun[i_sun] + 2 * q_sun[i_sun],
+            μ_sun,
+            A_sun;
+            coupling=g_sun,
+            generator=KC.SUNGenerator,
+        )
+        @test D_sum isa KC.QExpr
+
+        # 9l. Custom AbstractFieldKind preserves traits through field_spec & Grassmann disorder is antisymmetric
+        @qfields cb::_P0CustomBosonKind gd::_P0GrassmannDisorderKind
+        fs_cb = KC.field_spec(KC.field_atom(cb))
+        fs_gd = KC.field_spec(KC.field_atom(gd))
+        @test KC.exchange_statistics(fs_cb.family) == KC.CommutingExchange()
+        @test KC.causal_structure(fs_gd.family) == KC.StaticDisorderCausal()
+        @test KC.exchange_statistics(fs_gd.family) == KC.GrassmannExchange()
+        ps_gd = KC.propagator_spec(
+            PropagatorRule(), fs_gd, fs_gd, KeldyshContour(), SymmetricRAK()
+        )
+        @test ps_gd !== nothing && !ps_gd.is_symmetric
+        # PopovFedotov (TwistedKMS) rejected by bosonic/fermionic KMS helpers
+        @qfields pf_f::KC.PopovFedotov
+        S_pf = keldysh_action(-g_rad * bar(pf_f)^2 * pf_f^2)
+        Σ_pf = self_energy(S_pf, 2; target=pf_f)
+        @test_throws ArgumentError collision_kernel(Σ_pf)
     end
 end

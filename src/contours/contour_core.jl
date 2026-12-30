@@ -93,10 +93,24 @@ end
 kms_statistics_sign(::Type{Boson}) = 1
 kms_statistics_sign(::Type{Fermion}) = -1
 function kms_statistics_sign(::Type{K}) where {K<:Union{Statistics,AbstractFieldKind}}
-    return kms_statistics(K) isa AntiperiodicKMS ? -1 : 1
+    kms = kms_statistics(K)
+    kms isa PeriodicKMS && return 1
+    kms isa AntiperiodicKMS && return -1
+    return throw(
+        ArgumentError(
+            "kms_statistics_sign requires PeriodicKMS or AntiperiodicKMS, got $(typeof(kms)) for $K",
+        ),
+    )
 end
 function kms_statistics_sign(f::FieldFamily)
-    return kms_statistics(f) isa AntiperiodicKMS ? -1 : 1
+    kms = kms_statistics(f)
+    kms isa PeriodicKMS && return 1
+    kms isa AntiperiodicKMS && return -1
+    return throw(
+        ArgumentError(
+            "kms_statistics_sign requires PeriodicKMS or AntiperiodicKMS, got $(typeof(kms)) for $(name(f))",
+        ),
+    )
 end
 
 function _kms_pair_ok(
@@ -1420,17 +1434,30 @@ end
 function _equilibrium_occupation(
     ::Type{K}, β::Real, ε::Real
 ) where {K<:Union{Statistics,AbstractFieldKind}}
-    return if kms_statistics(K) isa AntiperiodicKMS
-        _equilibrium_occupation(Fermion, β, ε)
-    else
-        _equilibrium_occupation(Boson, β, ε)
+    kms = kms_statistics(K)
+    if kms isa AntiperiodicKMS
+        return _equilibrium_occupation(Fermion, β, ε)
+    elseif kms isa PeriodicKMS
+        return _equilibrium_occupation(Boson, β, ε)
     end
+    return throw(
+        ArgumentError(
+            "thermal_propagator requires PeriodicKMS or AntiperiodicKMS statistics, got $(typeof(kms)) for $K",
+        ),
+    )
 end
 
 @inline function _contour_stats_type(
     ::Type{K}
 ) where {K<:Union{Statistics,AbstractFieldKind}}
-    return kms_statistics(K) isa AntiperiodicKMS ? Fermion : Boson
+    kms = kms_statistics(K)
+    kms isa AntiperiodicKMS && return Fermion
+    kms isa PeriodicKMS && return Boson
+    return throw(
+        ArgumentError(
+            "thermal_propagator requires PeriodicKMS or AntiperiodicKMS statistics, got $(typeof(kms)) for $K",
+        ),
+    )
 end
 
 """

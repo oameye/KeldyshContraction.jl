@@ -476,14 +476,14 @@ function is_keldysh_causal(S::QExpr; contour::AbstractContour=KeldyshContour()):
 end
 
 """
-    keldysh_op(op, comp::KeldyshIndex.T; basis=DefaultBasis(), contour=KeldyshContour())
+    keldysh_op(op, comp; basis=DefaultBasis(), contour=KeldyshContour())
 
 Build the classical (`Classical`, `(O_+ + O_-)/2`) or quantum (`Quantum`, `O_+ - O_-`)
 Keldysh composite operator from a microscopic operator `op`, rotated into `basis`.
 """
 function keldysh_op(
     op,
-    comp::KeldyshIndex.T;
+    comp::BosonIndex.T;
     contour::AbstractContour=KeldyshContour(),
     basis::AbstractContourBasis=default_basis(contour),
 )::QExpr

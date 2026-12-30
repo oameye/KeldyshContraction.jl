@@ -64,6 +64,9 @@ const ROTATED_SECOND = BranchId(BranchKind.Rotated, Int16(1), Int8(2))
         BranchId(BranchKind.Rotated, Int16(fold), Int8(2))
     end
 end
+@inline function branch_id(k::BosonIndex.T; fold::Integer=1)::BranchId
+    return branch_id(to_keldysh_index(k); fold=fold)
+end
 @inline branch_id(b::BranchId)::BranchId = b
 
 function Base.isequal(a::BranchId, b::BranchId)::Bool

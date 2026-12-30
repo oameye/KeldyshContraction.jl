@@ -13,9 +13,9 @@ Supports:
 - Scalar (`Float64`, `ComplexF64`, `BigFloat`, `ForwardDiff.Dual`, ...) and matrix
   (`Matrix`, `SMatrix`, spin-orbit / multi-band) values with non-commutative `*` and
   `inv(A)` (`inv(A).dX = -A⁻¹ * A.dX * A⁻¹`).
-- Optional explicit metric `signature` (`nothing` for canonical Euclidean `(r, p)` / `(t, -ω)`
-  pairing, `:minkowski` for `(+1, -1, ..., -1)` on `(T, R...)` vs `(ω, p...)`, or an explicit
-  tuple of `±1` signs).
+- Optional explicit metric `signature` (`nothing` or `MetricSignature.Canonical` for
+  canonical Euclidean `(r, p)` / `(t, -ω)` pairing, `MetricSignature.Minkowski` for
+  `(+1, -1, ..., -1)` on `(T, R...)` vs `(ω, p...)`, or an explicit tuple of `±1` signs).
 - Orders `O = 0`, `O = 1`, and `O = 2` (with second-order Moyal star product).
 """
 struct WignerJet{O,V,G,H,Sig}
@@ -36,7 +36,7 @@ end
         N >= 1 || throw(ArgumentError("MetricSignature.Minkowski requires dimension >= 1"))
         return ntuple(i -> i == 1 ? Int8(1) : Int8(-1), Val(N))
     end
-    return ntuple(_ -> Int8(1), Val(N))
+    return ntuple(_ -> Int8(-1), Val(N))
 end
 @inline function _normalize_signature(
     sig::NTuple{N,Integer}, ::Val{N}
@@ -73,7 +73,7 @@ end
             throw(ArgumentError("MetricSignature.Minkowski requires dimension >= 1"))
         return Int8[i == 1 ? Int8(1) : Int8(-1) for i in 1:dim]
     end
-    return fill(Int8(1), dim)
+    return fill(Int8(-1), dim)
 end
 @inline function _normalize_signature_vec(
     sig::Tuple{Vararg{Integer}}, dim::Int
@@ -1138,10 +1138,10 @@ end
 
 Evaluate the Wigner Poisson bracket `{A, B}_PB` for scalar or matrix [`WignerJet`](@ref)s.
 
-- Default (`signature=nothing`, canonical `(r, p)` / `(t, -ω)` pairing):
-  `∂_X A ⋅ ∂_p B - ∂_p A ⋅ ∂_X B`.
-- Minkowski (`signature=:minkowski` or `(+1, -1, ..., -1)` on `(T, R...)` vs `(ω, p...)`):
-  `Σ_μ η_μ (∂_{p_μ} A ∂_{X_μ} B - ∂_{X_μ} A ∂_{p_μ} B)`.
+- Default (`signature=nothing` or `MetricSignature.Canonical`, canonical `(r, p)` / `(t, -ω)`
+  pairing): `∂_X A ⋅ ∂_p B - ∂_p A ⋅ ∂_X B`.
+- Minkowski (`signature=MetricSignature.Minkowski` or `(+1, -1, ..., -1)` on `(T, R...)` vs
+  `(ω, p...)`): `Σ_μ η_μ (∂_{p_μ} A ∂_{X_μ} B - ∂_{X_μ} A ∂_{p_μ} B)`.
 """
 function moyal_poisson_bracket(A::WignerJet, B::WignerJet; signature=nothing)
     sig = _resolve_effective_signature(A, B, signature)

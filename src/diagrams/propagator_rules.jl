@@ -471,14 +471,14 @@ function propagator_spec(
     basis::AbstractContourBasis;
     role::LineRole.T=LineRole.Bare,
 )::PropagatorLineSpec
-    is_static = f1.family.kind === FieldKindTag.QuenchedDisorder
+    is_static = causal_structure(f1.family) isa StaticDisorderCausal
     if is_static
         return PropagatorLineSpec(
             :D_imp,
             LineRole.Disorder,
             PropagatorComponent.Static,
             CausalDirection.NonCausal,
-            true,
+            !is_fermionic(f1.family),
             !_is_matrix_family(rule, f1.family),
             true,
         )
@@ -581,7 +581,7 @@ function _to_mixed_fam(x)::FieldFamily{Mixed}
     x isa FieldFamily && return promote_family(Mixed, x)
     x isa Field && return promote_family(Mixed, field_family(x))
     x isa FieldAtom && return FieldFamily{Mixed}(
-        x.name, x.family_indices, x.stats, x.real, Int(x.charge), x.kind
+        x.name, x.family_indices, x.stats, x.real, Int(x.charge), x.kind, x.traits
     )
     return throw(
         ArgumentError(
