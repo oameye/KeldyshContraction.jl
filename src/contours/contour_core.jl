@@ -642,77 +642,166 @@ function Base.isapprox(
     return isapprox(a.storage, b.storage; kwargs...)
 end
 
+function component(G::ContourBlock{KeldyshContour,S,<:KeldyshStorage}, ::Retarded) where {S}
+    return G.storage.retarded
+end
+function component(G::ContourBlock{KeldyshContour,S,<:KeldyshStorage}, ::Advanced) where {S}
+    return G.storage.advanced
+end
+function component(G::ContourBlock{KeldyshContour,S,<:KeldyshStorage}, ::Keldysh) where {S}
+    return G.storage.greater + G.storage.lesser
+end
+function component(G::ContourBlock{KeldyshContour,S,<:KeldyshStorage}, ::Lesser) where {S}
+    return G.storage.lesser
+end
+function component(G::ContourBlock{KeldyshContour,S,<:KeldyshStorage}, ::Greater) where {S}
+    return G.storage.greater
+end
 function component(
-    G::ContourBlock{KeldyshContour,S,<:KeldyshStorage}, which::Symbol
+    ::ContourBlock{KeldyshContour,S,<:KeldyshStorage},
+    which::Union{MatsubaraComponent,RightMixing,LeftMixing},
 ) where {S}
-    s = G.storage
-    if which === :retarded || which === :R
-        return s.retarded
-    elseif which === :advanced || which === :A
-        return s.advanced
-    elseif which === :keldysh || which === :K
-        return s.greater + s.lesser
-    elseif which === :lesser || which === :lt
-        return s.lesser
-    elseif which === :greater || which === :gt
-        return s.greater
-    elseif which in
-        (:matsubara, :M, :right_mixing, :left_mixing, :rm, :lm, Symbol("⌉"), Symbol("⌈"))
-        throw(
-            ArgumentError(
-                "component :$which does not exist on KeldyshContour (no vertical Matsubara branch)",
-            ),
-        )
-    end
-    return throw(ArgumentError("unknown KeldyshContour component :$which"))
+    return throw(
+        ArgumentError(
+            "component $(typeof(which)) does not exist on KeldyshContour (no vertical Matsubara branch)",
+        ),
+    )
+end
+function component(
+    ::ContourBlock{KeldyshContour,S,<:KeldyshStorage}, which::AbstractComponent
+) where {S}
+    return throw(ArgumentError("unknown KeldyshContour component $(typeof(which))"))
 end
 
 function component(
-    G::ContourBlock{<:KonstantinovPerelContour,S,<:KPStorage}, which::Symbol
+    G::ContourBlock{<:KonstantinovPerelContour,S,<:KPStorage}, ::Retarded
 ) where {S}
-    s = G.storage
-    if which === :retarded || which === :R
-        return s.retarded
-    elseif which === :advanced || which === :A
-        return s.advanced
-    elseif which === :keldysh || which === :K
-        return s.greater + s.lesser
-    elseif which === :lesser || which === :lt
-        return s.lesser
-    elseif which === :greater || which === :gt
-        return s.greater
-    elseif which === :matsubara || which === :M
-        return s.matsubara
-    elseif which === :right_mixing || which === :rm || which === Symbol("⌉")
-        return s.right_mixing
-    elseif which === :left_mixing || which === :lm || which === Symbol("⌈")
-        return s.left_mixing
-    end
-    return throw(ArgumentError("unknown KonstantinovPerelContour component :$which"))
+    return G.storage.retarded
+end
+function component(
+    G::ContourBlock{<:KonstantinovPerelContour,S,<:KPStorage}, ::Advanced
+) where {S}
+    return G.storage.advanced
+end
+function component(
+    G::ContourBlock{<:KonstantinovPerelContour,S,<:KPStorage}, ::Keldysh
+) where {S}
+    return G.storage.greater + G.storage.lesser
+end
+function component(
+    G::ContourBlock{<:KonstantinovPerelContour,S,<:KPStorage}, ::Lesser
+) where {S}
+    return G.storage.lesser
+end
+function component(
+    G::ContourBlock{<:KonstantinovPerelContour,S,<:KPStorage}, ::Greater
+) where {S}
+    return G.storage.greater
+end
+function component(
+    G::ContourBlock{<:KonstantinovPerelContour,S,<:KPStorage}, ::MatsubaraComponent
+) where {S}
+    return G.storage.matsubara
+end
+function component(
+    G::ContourBlock{<:KonstantinovPerelContour,S,<:KPStorage}, ::RightMixing
+) where {S}
+    return G.storage.right_mixing
+end
+function component(
+    G::ContourBlock{<:KonstantinovPerelContour,S,<:KPStorage}, ::LeftMixing
+) where {S}
+    return G.storage.left_mixing
+end
+function component(
+    ::ContourBlock{<:KonstantinovPerelContour,S,<:KPStorage}, which::AbstractComponent
+) where {S}
+    return throw(
+        ArgumentError("unknown KonstantinovPerelContour component $(typeof(which))")
+    )
 end
 
-function component(
-    G::ContourBlock{C,S,GenericContourStorage{Names,T,N}}, which::Symbol
+function _generic_contour_field(
+    G::ContourBlock{C,S,GenericContourStorage{Names,T,N}}, key::Symbol
 )::T where {C<:AbstractContour,S,Names,T,N}
     for k in Names
-        k === which && return getfield(G.storage.data, k)
-    end
-    if which === :R && (:retarded in Names)
-        return getfield(G.storage.data, :retarded)
-    elseif which === :A && (:advanced in Names)
-        return getfield(G.storage.data, :advanced)
-    elseif which === :lt && (:lesser in Names)
-        return getfield(G.storage.data, :lesser)
-    elseif which === :gt && (:greater in Names)
-        return getfield(G.storage.data, :greater)
-    elseif (which === :K || which === :keldysh) && (:greater in Names) && (:lesser in Names)
-        return getfield(G.storage.data, :greater) + getfield(G.storage.data, :lesser)
+        k === key && return getfield(G.storage.data, k)
     end
     return throw(
         ArgumentError(
-            "unknown $(typeof(G.contour)) component :$which; expected one of $Names"
+            "unknown $(typeof(G.contour)) component :$key; expected one of $Names"
         ),
     )
+end
+
+function component(
+    G::ContourBlock{C,S,GenericContourStorage{Names,T,N}}, ::Retarded
+) where {C<:AbstractContour,S,Names,T,N}
+    return _generic_contour_field(G, :retarded)
+end
+function component(
+    G::ContourBlock{C,S,GenericContourStorage{Names,T,N}}, ::Advanced
+) where {C<:AbstractContour,S,Names,T,N}
+    return _generic_contour_field(G, :advanced)
+end
+function component(
+    G::ContourBlock{C,S,GenericContourStorage{Names,T,N}}, ::Lesser
+) where {C<:AbstractContour,S,Names,T,N}
+    return _generic_contour_field(G, :lesser)
+end
+function component(
+    G::ContourBlock{C,S,GenericContourStorage{Names,T,N}}, ::Greater
+) where {C<:AbstractContour,S,Names,T,N}
+    return _generic_contour_field(G, :greater)
+end
+function component(
+    G::ContourBlock{C,S,GenericContourStorage{Names,T,N}}, ::Keldysh
+) where {C<:AbstractContour,S,Names,T,N}
+    return _generic_contour_field(G, :greater) + _generic_contour_field(G, :lesser)
+end
+function component(
+    G::ContourBlock{C,S,GenericContourStorage{Names,T,N}}, ::MatsubaraComponent
+) where {C<:AbstractContour,S,Names,T,N}
+    return _generic_contour_field(G, :matsubara)
+end
+function component(
+    G::ContourBlock{C,S,GenericContourStorage{Names,T,N}}, ::RightMixing
+) where {C<:AbstractContour,S,Names,T,N}
+    return _generic_contour_field(G, :right_mixing)
+end
+function component(
+    G::ContourBlock{C,S,GenericContourStorage{Names,T,N}}, ::LeftMixing
+) where {C<:AbstractContour,S,Names,T,N}
+    return _generic_contour_field(G, :left_mixing)
+end
+function component(
+    G::ContourBlock{C,S,GenericContourStorage{Names,T,N}}, w::Wightman
+) where {C<:AbstractContour,S,Names,T,N}
+    f1, f2 = Int(w.fold1), Int(w.fold2)
+    s_compact = Symbol(:wightman_, f1, f2)
+    for k in Names
+        k === s_compact && return getfield(G.storage.data, k)
+    end
+    return _generic_contour_field(G, Symbol(:wightman_, f1, :_, f2))
+end
+function component(
+    G::ContourBlock{C,S,GenericContourStorage{Names,T,N}}, which::AbstractComponent
+) where {C<:AbstractContour,S,Names,T,N}
+    return throw(
+        ArgumentError(
+            "unknown $(typeof(G.contour)) component $(typeof(which)); available fields: $Names",
+        ),
+    )
+end
+# Custom user-defined AbstractContour field names in GenericContourStorage (e.g. :G11, :G12)
+function component(
+    G::ContourBlock{C,S,GenericContourStorage{Names,T,N}}, field_name::Symbol
+)::T where {C<:AbstractContour,S,Names,T,N}
+    return _generic_contour_field(G, field_name)
+end
+
+function component(G::ContourBlock, which::NonInstanceComponentArg)
+    return component(G, as_component(which))
 end
 
 function component(
@@ -725,22 +814,17 @@ function component(
     (1 <= Int(b1.fold) <= nf && 1 <= Int(b2.fold) <= nf) ||
         throw(BoundsError(G.contour, (Int(b1.fold), Int(b2.fold))))
     if b1.fold == b2.fold
-        r = component(G, :retarded)
-        a = component(G, :advanced)
-        l = component(G, :lesser)
-        g = component(G, :greater)
+        r = component(G, Retarded())
+        a = component(G, Advanced())
+        l = component(G, Lesser())
+        g = component(G, Greater())
         if b1.slot > 0
             return b2.slot > 0 ? (l + r) : l
         else
             return b2.slot > 0 ? g : (l - a)
         end
     end
-    wsym = if G.contour.n_folds == 2
-        Symbol(:wightman_, Int(b1.fold), Int(b2.fold))
-    else
-        Symbol(:wightman_, Int(b1.fold), :_, Int(b2.fold))
-    end
-    return component(G, wsym)
+    return component(G, Wightman(Int(b1.fold), Int(b2.fold)))
 end
 
 function component(
@@ -796,15 +880,20 @@ end
 function Base.getindex(G::ContourBlock, b1::BranchId, b2::BranchId)
     return component(G, b1, b2)
 end
-function Base.getindex(G::ContourBlock, which::Symbol)
+function Base.getindex(G::ContourBlock, which::ComponentArg)
     return component(G, which)
+end
+function Base.getindex(
+    G::ContourBlock{C,S,GenericContourStorage{Names,T,N}}, field_name::Symbol
+) where {C<:AbstractContour,S,Names,T,N}
+    return component(G, field_name)
 end
 Base.:*(A::ContourBlock, B::ContourBlock) = langreth_product(A, B)
 
 function matrix(G::ContourBlock{C,S}) where {C,S}
-    K = component(G, :keldysh)
-    R = component(G, :retarded)
-    A = component(G, :advanced)
+    K = component(G, Keldysh())
+    R = component(G, Retarded())
+    A = component(G, Advanced())
     Z = zero(R)
     M = promote_type(typeof(K), typeof(R), typeof(A), typeof(Z))
     k_m, r_m, a_m, z_m = convert(M, K), convert(M, R), convert(M, A), convert(M, Z)
@@ -828,10 +917,10 @@ function restrict_contour(
     return ContourBlock(
         c,
         S;
-        retarded=component(G, :retarded),
-        advanced=component(G, :advanced),
-        lesser=component(G, :lesser),
-        greater=component(G, :greater),
+        retarded=component(G, Retarded()),
+        advanced=component(G, Advanced()),
+        lesser=component(G, Lesser()),
+        greater=component(G, Greater()),
     )
 end
 

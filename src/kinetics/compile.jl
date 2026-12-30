@@ -21,7 +21,7 @@ end
 Evaluate a momentum-space or Wigner-space [`DiagramExpr`](@ref) at numeric `momenta` using
 explicit propagator evaluators `G`.
 
-Pass `G` as a callable `(comp::Symbol, family, p) -> val` or a `NamedTuple`
+Pass `G` as a callable `(comp::AbstractComponent, family, p) -> val` or a `NamedTuple`
 `(R=..., A=..., K=...)`. For `WignerRep{1}` and `WignerRep{2}`, passing a
 [`WignerJet`](@ref)-returning evaluator performs genuine [`moyal_star`](@ref) gradient
 expansion across site-separated edges. Calling `evaluate(d, momenta)` without `G=...` throws
@@ -33,7 +33,7 @@ function evaluate(d::DiagramExpr{MomentumRep}, momenta; G=nothing, params=NamedT
             "evaluate(::DiagramExpr, momenta) requires explicit propagator functions via keyword `G=...` (or use `compile(Σ; G=...)`)",
         ),
     )
-    plan = compile(d; G=G, component=:all)
+    plan = compile(d; G=G, component=AllComponents())
     n_ext = length(plan.ext_vars)
     n_loop = length(plan.loop_vars)
     length(momenta) == n_ext + n_loop || throw(
@@ -54,7 +54,7 @@ function evaluate(
             "evaluate(::DiagramExpr, momenta) requires explicit propagator functions via keyword `G=...` (or use `compile(Σ; G=...)`)",
         ),
     )
-    plan = compile(d; G=G, component=:all)
+    plan = compile(d; G=G, component=AllComponents())
     n_ext = length(plan.ext_vars)
     n_loop = length(plan.loop_vars)
     length(momenta) == n_ext + n_loop || throw(
@@ -271,9 +271,8 @@ function _basis_var_symbol(v::MomentumVariable)::Symbol
     return Symbol(string(v))
 end
 
-function _normalize_compile_component(comp::Symbol)::PropagatorComponent.T
-    comp === :all && return PropagatorComponent.General
-    return _normalize_component_symbol(comp)
+function _normalize_compile_component(comp::ComponentArg)::PropagatorComponent.T
+    return to_propagator_component(as_component(comp))
 end
 
 function _bfs_site_distances(adj::Vector{Vector{Int}}, start::Int)::Vector{Int}
@@ -368,11 +367,14 @@ function _order_wigner_bundles(g::FeynmanGraph)::Vector{Vector{Int}}
 end
 
 """
-    compile(d::DiagramExpr{MomentumRep, Role}; G, component=:all, spatial_dim=1, include_measure=false) -> CompiledPlan
-    compile(d::DiagramExpr{WignerRep{O}, Role}; G, component=:all, spatial_dim=1, include_measure=false) -> CompiledPlan
+    compile(d::DiagramExpr{MomentumRep, Role}; G, component=AllComponents, spatial_dim=1, include_measure=false) -> CompiledPlan
+    compile(d::DiagramExpr{WignerRep{O}, Role}; G, component=AllComponents, spatial_dim=1, include_measure=false) -> CompiledPlan
 
 Compile a momentum-space or Wigner-space `DiagramExpr` (any diagram role) into a concrete,
 AD-safe `CompiledPlan`.
+
+Pass `G` as a `NamedTuple` `(R=..., A=..., K=...)` or a callable `(comp::AbstractComponent, family, p) -> val`
+dispatching on component singletons ([`Retarded`](@ref), [`Advanced`](@ref), [`Keldysh`](@ref), ...).
 
 For `WignerRep{1}` and `WignerRep{2}`, edges connecting distinct site pairs are combined via
 [`moyal_star`](@ref) when `G` returns [`WignerJet`](@ref) values, preserving genuine
@@ -388,7 +390,7 @@ function compile(
     K=NoEdgeEvaluator(),
     D=NoEdgeEvaluator(),
     W=NoEdgeEvaluator(),
-    component::Symbol=:all,
+    component::ComponentArg=AllComponents(),
     backend::Symbol=:plan,
     spatial_dim::Int=1,
     include_measure::Bool=false,
@@ -421,7 +423,7 @@ function compile(
     K=NoEdgeEvaluator(),
     D=NoEdgeEvaluator(),
     W=NoEdgeEvaluator(),
-    component::Symbol=:all,
+    component::ComponentArg=AllComponents(),
     backend::Symbol=:plan,
     spatial_dim::Int=1,
     include_measure::Bool=false,
@@ -453,7 +455,11 @@ end
 # Closure-independent IR builder for CompiledPlan so `compile(Σ; G=user_fn)` does not
 # recompile the diagram-lowering pipeline for every new propagator closure type.
 @noinline function _build_plan_ir(
-    Σ::DiagramExpr{Rep,Role}, ::Val{O}, component::Symbol, backend::Symbol, spatial_dim::Int
+    Σ::DiagramExpr{Rep,Role},
+    ::Val{O},
+    component::ComponentArg,
+    backend::Symbol,
+    spatial_dim::Int,
 ) where {Rep<:AbstractDiagramRep,Role<:AbstractDiagramRole,O}
     backend === :plan || throw(
         ArgumentError("unsupported compile backend :$backend; supported backend is :plan"),
@@ -461,7 +467,7 @@ end
     spatial_dim >= 1 || throw(ArgumentError("spatial_dim must be >= 1"))
     norm_comp = _normalize_compile_component(component)
     norm_comp === PropagatorComponent.Formal &&
-        throw(ArgumentError("cannot compile formal zero component :$component"))
+        throw(ArgumentError("cannot compile formal zero component $(component)"))
 
     families = FieldFamily{Mixed}[]
     fam_index = Dict{FieldFamily{Mixed},Int}()
@@ -742,7 +748,7 @@ function _compile_diagram_plan(
     K,
     D,
     W,
-    component::Symbol,
+    component::ComponentArg,
     backend::Symbol,
     spatial_dim::Int,
     include_measure::Bool,
@@ -1015,7 +1021,32 @@ end
 end
 
 @inline function _invoke_edge_eval(ev, eop::CompiledEdgeOp, arg, p_edge)
-    return ev(_propagator_component_symbol(eop.component, eop.fold_pair), arg, p_edge)
+    comp = eop.component
+    if comp === PropagatorComponent.Retarded
+        return ev(Retarded(), arg, p_edge)
+    elseif comp === PropagatorComponent.Advanced
+        return ev(Advanced(), arg, p_edge)
+    elseif comp === PropagatorComponent.Keldysh
+        return ev(Keldysh(), arg, p_edge)
+    elseif comp === PropagatorComponent.Lesser
+        return ev(Lesser(), arg, p_edge)
+    elseif comp === PropagatorComponent.Greater
+        return ev(Greater(), arg, p_edge)
+    elseif comp === PropagatorComponent.TimeOrdered
+        return ev(TimeOrdered(), arg, p_edge)
+    elseif comp === PropagatorComponent.AntiTimeOrdered
+        return ev(AntiTimeOrdered(), arg, p_edge)
+    elseif comp === PropagatorComponent.Matsubara
+        return ev(Matsubara, arg, p_edge)
+    elseif comp === PropagatorComponent.RightMixing
+        return ev(RightMixing(), arg, p_edge)
+    elseif comp === PropagatorComponent.LeftMixing
+        return ev(LeftMixing(), arg, p_edge)
+    elseif comp === PropagatorComponent.Wightman
+        return ev(Wightman(eop.fold_pair[1], eop.fold_pair[2]), arg, p_edge)
+    else
+        return ev(AllComponents(), arg, p_edge)
+    end
 end
 
 @inline function eval_compiled_edge(
@@ -3639,7 +3670,30 @@ function emit_code(
             comp_str = propagator_component_tag(eop.component, eop.fold_pair)
             if multi_fam
                 fname = string(plan.families[eop.family_idx].name)
-                push!(efactors, "G(:$comp_str, :$fname, $m_expr)")
+                ctok = if eop.component === PropagatorComponent.Retarded
+                    "Retarded()"
+                elseif eop.component === PropagatorComponent.Advanced
+                    "Advanced()"
+                elseif eop.component === PropagatorComponent.Keldysh
+                    "Keldysh()"
+                elseif eop.component === PropagatorComponent.Lesser
+                    "Lesser()"
+                elseif eop.component === PropagatorComponent.Greater
+                    "Greater()"
+                elseif eop.component === PropagatorComponent.TimeOrdered
+                    "TimeOrdered()"
+                elseif eop.component === PropagatorComponent.AntiTimeOrdered
+                    "AntiTimeOrdered()"
+                elseif eop.component === PropagatorComponent.Matsubara
+                    "Matsubara"
+                elseif eop.component === PropagatorComponent.RightMixing
+                    "RightMixing()"
+                elseif eop.component === PropagatorComponent.LeftMixing
+                    "LeftMixing()"
+                else
+                    "AllComponents()"
+                end
+                push!(efactors, "G($ctok, :$fname, $m_expr)")
             else
                 push!(efactors, "G.$comp_str($m_expr)")
             end

@@ -115,7 +115,7 @@ Verify Keldysh causality invariants:
   the Keldysh identity `G^R - G^A == G^> - G^<`.
 """
 function check_causality(d::DiagramExpr)::InvariantCheckResult
-    formal = component(d, :formal)
+    formal = component(d, Formal())
     n_formal = length(formal)
     n_unphys_edges = 0
     n_cycles = 0
@@ -158,10 +158,10 @@ function check_causality(Σ::NambuSelfEnergy)::InvariantCheckResult
 end
 
 function check_causality(G::ContourBlock; atol::Real=1e-10)::InvariantCheckResult
-    GR = component(G, :R)
-    GA = component(G, :A)
-    GL = component(G, :lesser)
-    GG = component(G, :greater)
+    GR = component(G, Retarded())
+    GA = component(G, Advanced())
+    GL = component(G, Lesser())
+    GG = component(G, Greater())
     if !(GR isa AbstractMatrix && GA isa AbstractMatrix)
         diff_id = abs((GR - GA) - (GG - GL))
         err = Float64(diff_id)
@@ -222,11 +222,11 @@ function check_kms(
     G::ContourBlock{<:KonstantinovPerelContour,S}; atol::Real=1e-10
 )::InvariantCheckResult where {S<:Statistics}
     ξ = S === Fermion ? -1.0 : 1.0
-    GM = component(G, :M)
-    GL = component(G, :lesser)
-    GG = component(G, :greater)
-    Grm = component(G, :rm)
-    Glm = component(G, :lm)
+    GM = component(G, Matsubara)
+    GL = component(G, Lesser())
+    GG = component(G, Greater())
+    Grm = component(G, RightMixing())
+    Glm = component(G, LeftMixing())
     if !(GM isa AbstractMatrix)
         return InvariantCheckResult(
             :kms, false, Inf, "check_kms requires matrix-valued Konstantinov-Perel storage"
@@ -297,9 +297,9 @@ function check_fdt(
     else
         NaN
     end
-    GR = component(G, :R)
-    GA = component(G, :A)
-    GK = component(G, :K)
+    GR = component(G, Retarded())
+    GA = component(G, Advanced())
+    GK = component(G, Keldysh())
 
     if energy !== nothing
         isfinite(beta_val) && beta_val > 0 || throw(
@@ -334,8 +334,8 @@ function check_fdt(
 
     if G.contour isa KonstantinovPerelContour
         kms_res = check_kms(G; atol=atol)
-        GL = component(G, :lesser)
-        GG = component(G, :greater)
+        GL = component(G, Lesser())
+        GG = component(G, Greater())
         err_k = Float64(maximum(abs.(GK .- (GG .+ GL))))
         max_err = max(kms_res.max_error, err_k)
         passed = isfinite(max_err) && max_err <= atol

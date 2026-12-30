@@ -61,10 +61,8 @@ end
     @test_noboxing KC.langreth_convolution_slice(G_kel, G_kel, grid_kel, 6; order=4)
     @test_trim_compatible KC.langreth_convolution_slice(G_kel, G_kel, grid_kel, 6; order=4)
 
-    @test_strict KC.check_kms_boundary(Fermion, G_f[:matsubara][1], G_f[:matsubara][end])
-    @test_strict KC.check_kms_boundary(
-        RealBoson, G_rb[:matsubara][1], G_rb[:matsubara][end]
-    )
+    @test_strict KC.check_kms_boundary(Fermion, G_f[Matsubara][1], G_f[Matsubara][end])
+    @test_strict KC.check_kms_boundary(RealBoson, G_rb[Matsubara][1], G_rb[Matsubara][end])
     @test true
 end
 
@@ -76,12 +74,12 @@ end
     S_phi4 = keldysh_action(-(λ / 24) * ϕ^4)
     Σ1 = self_energy(S_phi4, 1)
     gf1 = (comp, _fam, p) -> ComplexF64(inv(p[1]^2 + 1.0))
-    plan1 = compile(Σ1; G=gf1, component=:R)
+    plan1 = compile(Σ1; G=gf1, component=Retarded)
     u1, p1 = [0.1], [0.2, 1.0]
     @test (@inferred plan1(u1, p1)) isa ComplexF64
 
     gf2 = (comp, _fam, p) -> inv(p[1]^2 + p[2]^2 + 1.0 + 0.1im)
-    plan2 = compile(Σ1; G=gf2, component=:R, spatial_dim=2)
+    plan2 = compile(Σ1; G=gf2, component=Retarded, spatial_dim=2)
     u2, p2 = [0.1, -0.3], (q=(0.2, -0.1), λ=0.5)
     @test (@inferred plan2(u2, p2)) isa ComplexF64
 

@@ -7,14 +7,14 @@
 #########################
 
 """
-    Rendered{Fmt}(content::String)
+    Rendered{F<:AbstractRenderFormat}(content::String)
 
 Concrete `AbstractString` wrapper returned by [`render`](@ref) that behaves as a normal
 string (`String(r)`, `occursin(...)`, `isempty(r)`) while providing native rich `MIME`
 display in Jupyter, Pluto, and VS Code (`image/svg+xml`, `text/html`, `text/latex`,
-`text/plain`).
+`text/typst`, `text/plain`).
 """
-struct Rendered{Fmt} <: AbstractString
+struct Rendered{F<:AbstractRenderFormat} <: AbstractString
     content::String
 end
 
@@ -32,15 +32,15 @@ function Base.show(io::IO, ::MIME"text/plain", r::Rendered)
     write(io, r.content)
     return nothing
 end
-function Base.show(io::IO, ::MIME"image/svg+xml", r::Rendered{:svg})
+function Base.show(io::IO, ::MIME"image/svg+xml", r::Rendered{SVG})
     write(io, r.content)
     return nothing
 end
-function Base.show(io::IO, ::MIME"text/html", r::Rendered{:svg})
+function Base.show(io::IO, ::MIME"text/html", r::Rendered{SVG})
     write(io, r.content)
     return nothing
 end
-function Base.show(io::IO, ::MIME"text/latex", r::Rendered{:latex})
+function Base.show(io::IO, ::MIME"text/latex", r::Rendered{LaTeX})
     s = r.content
     if occursin("\\begin{aligned}", s)
         write(io, "\$\$\n", s, "\n\$\$")
@@ -53,7 +53,7 @@ function Base.show(io::IO, ::MIME"text/latex", r::Rendered{:latex})
     end
     return nothing
 end
-function Base.show(io::IO, ::MIME"text/typst", r::Rendered{:typst})
+function Base.show(io::IO, ::MIME"text/typst", r::Rendered{Typst})
     s = r.content
     if occursin('\n', s) || occursin(" \\ ", s) || occursin('&', s)
         write(io, "\$\n", s, "\n\$")
@@ -62,7 +62,7 @@ function Base.show(io::IO, ::MIME"text/typst", r::Rendered{:typst})
     end
     return nothing
 end
-function Base.show(io::IO, ::MIME"text/typst", r::Rendered{:cetz})
+function Base.show(io::IO, ::MIME"text/typst", r::Rendered{CeTZ})
     write(io, r.content)
     return nothing
 end
@@ -215,11 +215,10 @@ end
 #########################
 #  Shared Math Format & Token Emitter
 #########################
-
-abstract type AbstractMathFormat end
-struct PlainMath <: AbstractMathFormat end
-struct LatexMath <: AbstractMathFormat end
-struct TypstMath <: AbstractMathFormat end
+# `AbstractMathFormat`, `Plain`, `LaTeX`, `Typst` are defined in `src/algebra/components.jl`.
+const PlainMath = Plain
+const LatexMath = LaTeX
+const TypstMath = Typst
 
 const _GREEK_LATEX = Dict{Symbol,String}(
     :α => "\\alpha",
@@ -2261,7 +2260,7 @@ function emit_math(io::IO, fmt::PlainMath, doc::DisplayDocument)::Nothing
             string(rem),
             " more diagram",
             rem == 1 ? "" : "s",
-            "; use render(d, :plain) to show all)",
+            "; use render(d, Plain) to show all)",
         )
     end
     return nothing
@@ -2416,9 +2415,10 @@ end
 #  Shared Graph Exporters (`:svg`, `:tikz`, `:dot`)
 #########################
 
-function _filter_doc_terms(doc::DisplayDocument, comp::Symbol)::Vector{DisplayTerm}
-    comp === :all && return doc.terms
-    norm = _normalize_component_symbol(comp)
+function _filter_doc_terms(doc::DisplayDocument, comp::ComponentArg)::Vector{DisplayTerm}
+    c = as_component(comp)
+    c isa AllComponents && return doc.terms
+    norm = to_propagator_component(c)
     return DisplayTerm[t for t in doc.terms if t.component === norm]
 end
 
@@ -2568,7 +2568,7 @@ function export_svg(
     width::Int=360,
     height::Int=220,
     columns::Int=2,
-    component::Symbol=:all,
+    component::ComponentArg=AllComponents(),
     caption::String="",
     max_panels::Int=0,
 )::String
@@ -2862,7 +2862,7 @@ function export_svg(
             max_panels,
             " of ",
             length(all_selected),
-            " diagrams (use render(d, :svg) for all)</text>\n",
+            " diagrams (use render(d, SVG) for all)</text>\n",
         )
     end
     write(io, "</svg>\n")
@@ -2893,7 +2893,7 @@ end
 function export_cetz(
     doc::DisplayDocument;
     standalone::Bool=false,
-    component::Symbol=:all,
+    component::ComponentArg=AllComponents(),
     caption::String="",
     boson_style::String="boson",
 )::String
@@ -3037,7 +3037,7 @@ end
 function export_tikz(
     doc::DisplayDocument;
     standalone::Bool=false,
-    component::Symbol=:all,
+    component::ComponentArg=AllComponents(),
     caption::String="",
     boson_style::String="boson",
 )::String
@@ -3174,7 +3174,7 @@ end
 function export_dot(
     doc::DisplayDocument;
     graph_name::String="FeynmanDiagram",
-    component::Symbol=:all,
+    component::ComponentArg=AllComponents(),
     caption::String="",
 )::String
     selected = _filter_doc_terms(doc, component)
@@ -3267,13 +3267,13 @@ function Base.show(io::IO, ::MIME"text/plain", Σ::NambuSelfEnergy)
 end
 
 function Base.show(io::IO, ::MIME"text/latex", Σ::NambuSelfEnergy)
-    show(io, MIME"text/latex"(), Rendered{:latex}(latex_string(Σ)))
+    show(io, MIME"text/latex"(), Rendered{LaTeX}(latex_string(Σ)))
     return nothing
 end
 
 for T in (QExpr, Action, ResummedPropagator, WignerJet, ContourBlock, PropagatorHandle)
     @eval function Base.show(io::IO, ::MIME"text/latex", x::$T)
-        show(io, MIME"text/latex"(), Rendered{:latex}(latex_string(x)))
+        show(io, MIME"text/latex"(), Rendered{LaTeX}(latex_string(x)))
         return nothing
     end
 end
@@ -3290,7 +3290,7 @@ for T in (
     PropagatorHandle,
 )
     @eval function Base.show(io::IO, ::MIME"text/typst", x::$T)
-        show(io, MIME"text/typst"(), Rendered{:typst}(typst_string(x)))
+        show(io, MIME"text/typst"(), Rendered{Typst}(typst_string(x)))
         return nothing
     end
 end
@@ -3768,41 +3768,117 @@ typst_string(h::PropagatorHandle)::String = _emit_propagator_handle_math(TypstMa
 
 function latex_string(x)::String
     return throw(
-        ArgumentError("render format :latex is not supported for $(typeof(x)); use :plain")
+        ArgumentError("render format LaTeX is not supported for $(typeof(x)); use Plain")
     )
 end
 function typst_string(x)::String
     return throw(
-        ArgumentError("render format :typst is not supported for $(typeof(x)); use :plain")
+        ArgumentError("render format Typst is not supported for $(typeof(x)); use Plain")
     )
 end
 
-struct CurriedRenderer{KW<:NamedTuple}
-    format::Symbol
+struct CurriedRenderer{F<:AbstractRenderFormat,KW<:NamedTuple}
+    format::F
     kwargs::KW
 end
 (r::CurriedRenderer)(x) = render(x, r.format; r.kwargs...)
 
-"""
-    render(x, format::Symbol=:plain; kwargs...) -> Rendered{format}
-    render(io::IO, x, format::Symbol=:plain; kwargs...) -> Nothing
-    render(format::Symbol; kwargs...) -> CurriedRenderer
+function _render_formatted(x, ::Plain; kwargs...)
+    return Rendered{Plain}(sprint(show, MIME"text/plain"(), x))
+end
+function _render_formatted(x, ::LaTeX; kwargs...)
+    return Rendered{LaTeX}(latex_string(x))
+end
+function _render_formatted(x, ::Typst; kwargs...)
+    return Rendered{Typst}(typst_string(x))
+end
+function _render_formatted(
+    x,
+    ::CeTZ;
+    standalone::Bool=false,
+    component::ComponentArg=AllComponents(),
+    caption::String="",
+    boson_style::String="boson",
+    kwargs...,
+)
+    (x isa DiagramExpr || x isa DisplayDocument) || throw(
+        ArgumentError(
+            "render format CeTZ is only supported for DiagramExpr (got $(typeof(x))); use Plain, LaTeX, or Typst",
+        ),
+    )
+    return Rendered{CeTZ}(to_cetz(x; standalone, component, caption, boson_style))
+end
+function _render_formatted(
+    x,
+    ::TikZ;
+    standalone::Bool=false,
+    component::ComponentArg=AllComponents(),
+    caption::String="",
+    boson_style::String="boson",
+    kwargs...,
+)
+    (x isa DiagramExpr || x isa DisplayDocument) || throw(
+        ArgumentError(
+            "render format TikZ is only supported for DiagramExpr (got $(typeof(x))); use Plain, LaTeX, or Typst",
+        ),
+    )
+    return Rendered{TikZ}(to_tikz(x; standalone, component, caption, boson_style))
+end
+function _render_formatted(
+    x,
+    ::DOT;
+    graph_name::String="FeynmanDiagram",
+    component::ComponentArg=AllComponents(),
+    caption::String="",
+    kwargs...,
+)
+    (x isa DiagramExpr || x isa DisplayDocument) || throw(
+        ArgumentError(
+            "render format DOT is only supported for DiagramExpr (got $(typeof(x))); use Plain, LaTeX, or Typst",
+        ),
+    )
+    return Rendered{DOT}(to_dot(x; graph_name, component, caption))
+end
+function _render_formatted(
+    x,
+    ::SVG;
+    width::Int=360,
+    height::Int=220,
+    columns::Int=2,
+    component::ComponentArg=AllComponents(),
+    caption::String="",
+    kwargs...,
+)
+    (x isa DiagramExpr || x isa DisplayDocument) || throw(
+        ArgumentError(
+            "render format SVG is only supported for DiagramExpr (got $(typeof(x))); use Plain, LaTeX, or Typst",
+        ),
+    )
+    return Rendered{SVG}(to_svg(x; width, height, columns, component, caption))
+end
 
-Render any Keldysh CAS object to `:plain`, `:latex`, `:typst`, `:cetz`, `:svg`, `:tikz`,
-or `:dot`. Calling `render(:latex)` (single `Symbol` argument) returns a curried `|>`
-combinator `x -> render(x, :latex; kwargs...)`.
-
-Returns a `Rendered` `AbstractString` wrapper with native rich `MIME` display in notebooks.
 """
-function render(format::Symbol; kwargs...)
-    return CurriedRenderer(format, NamedTuple(kwargs))
+    render(x, format=Plain; kwargs...) -> Rendered{F}
+    render(io::IO, x, format=Plain; kwargs...) -> Nothing
+    render(format; kwargs...) -> CurriedRenderer
+
+Render any Keldysh CAS object to a concrete [`AbstractRenderFormat`](@ref): [`Plain`](@ref),
+[`LaTeX`](@ref), [`Typst`](@ref), [`CeTZ`](@ref), [`SVG`](@ref), [`TikZ`](@ref), or
+[`DOT`](@ref) (accepting both the type and an instance). Calling `render(LaTeX)` returns a
+curried `|>` combinator `x -> render(x, LaTeX; kwargs...)`.
+
+Returns a [`Rendered`](@ref) `AbstractString` wrapper with native rich `MIME` display in
+notebooks.
+"""
+function render(format::RenderFormatArg; kwargs...)
+    return CurriedRenderer(as_render_format(format), NamedTuple(kwargs))
 end
 
 function render(
     x,
-    format::Symbol=:plain;
+    format::RenderFormatArg=Plain();
     standalone::Bool=false,
-    component::Symbol=:all,
+    component::ComponentArg=AllComponents(),
     caption::String="",
     boson_style::String="boson",
     graph_name::String="FeynmanDiagram",
@@ -3810,53 +3886,25 @@ function render(
     height::Int=220,
     columns::Int=2,
 )
-    if format === :plain
-        return Rendered{:plain}(sprint(show, MIME"text/plain"(), x))
-    elseif format === :latex
-        return Rendered{:latex}(latex_string(x))
-    elseif format === :typst
-        return Rendered{:typst}(typst_string(x))
-    elseif format === :cetz
-        (x isa DiagramExpr || x isa DisplayDocument) || throw(
-            ArgumentError(
-                "render format :cetz is only supported for DiagramExpr (got $(typeof(x))); use :plain, :latex, or :typst",
-            ),
-        )
-        return Rendered{:cetz}(to_cetz(x; standalone, component, caption, boson_style))
-    elseif format === :tikz
-        (x isa DiagramExpr || x isa DisplayDocument) || throw(
-            ArgumentError(
-                "render format :tikz is only supported for DiagramExpr (got $(typeof(x))); use :plain, :latex, or :typst",
-            ),
-        )
-        return Rendered{:tikz}(to_tikz(x; standalone, component, caption, boson_style))
-    elseif format === :dot
-        (x isa DiagramExpr || x isa DisplayDocument) || throw(
-            ArgumentError(
-                "render format :dot is only supported for DiagramExpr (got $(typeof(x))); use :plain, :latex, or :typst",
-            ),
-        )
-        return Rendered{:dot}(to_dot(x; graph_name, component, caption))
-    elseif format === :svg
-        (x isa DiagramExpr || x isa DisplayDocument) || throw(
-            ArgumentError(
-                "render format :svg is only supported for DiagramExpr (got $(typeof(x))); use :plain, :latex, or :typst",
-            ),
-        )
-        return Rendered{:svg}(to_svg(x; width, height, columns, component, caption))
-    end
-    return throw(
-        ArgumentError(
-            "unknown render format :$format; expected :plain, :latex, :typst, :cetz, :tikz, :dot, or :svg",
-        ),
+    return _render_formatted(
+        x,
+        as_render_format(format);
+        standalone,
+        component,
+        caption,
+        boson_style,
+        graph_name,
+        width,
+        height,
+        columns,
     )
 end
 
 function render(
     io::IO,
-    x::Symbol;
+    x::RenderFormatArg;
     standalone::Bool=false,
-    component::Symbol=:all,
+    component::ComponentArg=AllComponents(),
     caption::String="",
     boson_style::String="boson",
     graph_name::String="FeynmanDiagram",
@@ -3866,19 +3914,17 @@ function render(
 )::Nothing
     write(
         io,
-        String(
-            render(
-                x,
-                :plain;
-                standalone,
-                component,
-                caption,
-                boson_style,
-                graph_name,
-                width,
-                height,
-                columns,
-            ),
+        _render_formatted(
+            x,
+            Plain();
+            standalone,
+            component,
+            caption,
+            boson_style,
+            graph_name,
+            width,
+            height,
+            columns,
         ),
     )
     return nothing
@@ -3887,9 +3933,9 @@ end
 function render(
     io::IO,
     x,
-    format::Symbol=:plain;
+    format::RenderFormatArg=Plain();
     standalone::Bool=false,
-    component::Symbol=:all,
+    component::ComponentArg=AllComponents(),
     caption::String="",
     boson_style::String="boson",
     graph_name::String="FeynmanDiagram",
@@ -3920,7 +3966,7 @@ function to_svg(
     width::Int=360,
     height::Int=220,
     columns::Int=2,
-    component::Symbol=:all,
+    component::ComponentArg=AllComponents(),
     caption::String="",
 )::String
     return export_svg(d; width, height, columns, component, caption)
@@ -3930,7 +3976,7 @@ function to_svg(
     width::Int=360,
     height::Int=220,
     columns::Int=2,
-    component::Symbol=:all,
+    component::ComponentArg=AllComponents(),
     caption::String="",
 )::String
     return export_svg(project_display(d); width, height, columns, component, caption)
@@ -3939,7 +3985,7 @@ end
 function to_cetz(
     d::DisplayDocument;
     standalone::Bool=false,
-    component::Symbol=:all,
+    component::ComponentArg=AllComponents(),
     caption::String="",
     boson_style::String="boson",
 )::String
@@ -3948,7 +3994,7 @@ end
 function to_cetz(
     d::DiagramExpr;
     standalone::Bool=false,
-    component::Symbol=:all,
+    component::ComponentArg=AllComponents(),
     caption::String="",
     boson_style::String="boson",
 )::String
@@ -3958,7 +4004,7 @@ end
 function to_tikz(
     d::DisplayDocument;
     standalone::Bool=false,
-    component::Symbol=:all,
+    component::ComponentArg=AllComponents(),
     caption::String="",
     boson_style::String="boson",
 )::String
@@ -3967,7 +4013,7 @@ end
 function to_tikz(
     d::DiagramExpr;
     standalone::Bool=false,
-    component::Symbol=:all,
+    component::ComponentArg=AllComponents(),
     caption::String="",
     boson_style::String="boson",
 )::String
@@ -3977,7 +4023,7 @@ end
 function to_dot(
     d::DisplayDocument;
     graph_name::String="FeynmanDiagram",
-    component::Symbol=:all,
+    component::ComponentArg=AllComponents(),
     caption::String="",
 )::String
     return export_dot(d; graph_name, component, caption)
@@ -3985,7 +4031,7 @@ end
 function to_dot(
     d::DiagramExpr;
     graph_name::String="FeynmanDiagram",
-    component::Symbol=:all,
+    component::ComponentArg=AllComponents(),
     caption::String="",
 )::String
     return export_dot(project_display(d); graph_name, component, caption)

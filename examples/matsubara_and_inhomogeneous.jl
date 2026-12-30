@@ -53,7 +53,7 @@ G_blk = thermal_propagator(grid_kp, Fermion; energy=ω0)
 # the Kubo–Martin–Schwinger (KMS) antiperiodicity condition
 # ``G^\rceil(t, \beta) = -G^\rceil(t, 0)``:
 
-Grm = component(G_blk, :right_mixing)
+Grm = component(G_blk, RightMixing)
 kms_ratio = Grm[1, end] / Grm[1, 1]
 (kms_ratio=kms_ratio, fermionic_sign=-1.0)
 
@@ -82,7 +82,7 @@ grid_kel = ContourGrid(KeldyshContour(); nt=nt, dt=dt)
 G_kel = restrict_contour(G_blk, KeldyshContour())
 C_asym = langreth_convolution(G_kel, G_kel, grid_kel)
 
-memory_term = component(C_full, :lesser) - component(C_asym, :lesser)
+memory_term = component(C_full, Lesser) - component(C_asym, Lesser)
 exact_memory_diag =
     -im * β * (im * (1 / (exp(β * ω0) + 1))) * (-im * (1 - 1 / (exp(β * ω0) + 1)))
 (memory_norm=norm(memory_term), diag_t0_error=abs(memory_term[1, 1] - exact_memory_diag))

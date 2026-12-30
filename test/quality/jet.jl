@@ -23,7 +23,7 @@ const _JET_PLAN = let
     S = keldysh_action(-(λ / 24) * ϕ^4)
     Σ = self_energy(S, 1)
     gf = (comp, fam, p) -> ComplexF64(1.0 / (p[1]^2 + 1.0))
-    compile(Σ; G=gf, component=:R)
+    compile(Σ; G=gf, component=Retarded)
 end
 
 function cas_compiled_plan_workload()
@@ -106,7 +106,7 @@ const _JET_PLAN_2D = let
     S = keldysh_action(-(λ / 24) * ϕ^4)
     Σ = self_energy(S, 1)
     gf2 = (comp, _fam, p) -> inv(p[1]^2 + p[2]^2 + 1.0 + 0.1im)
-    compile(Σ; G=gf2, component=:R, spatial_dim=2)
+    compile(Σ; G=gf2, component=Retarded, spatial_dim=2)
 end
 _jet_2d_plan_obj(u) = real(_JET_PLAN_2D(u, (q=(0.2, -0.1), λ=0.5)))
 const _JET_PLAN_2D_X = [0.1, -0.3]
@@ -127,10 +127,10 @@ const _JET_PLAN_W1_K, _JET_PLAN_W1_ALL = let
     gf_w1 =
         (comp, _fam, p) -> begin
             ω = p[1]
-            if comp === :R
+            if comp isa Retarded
                 v = inv(ω + 0.5im)
                 return WignerJet(v, (0.2 * v,), (-v^2,))
-            elseif comp === :A
+            elseif comp isa Advanced
                 v = inv(ω - 0.5im)
                 return WignerJet(v, (0.2 * v,), (-v^2,))
             else
@@ -139,7 +139,10 @@ const _JET_PLAN_W1_K, _JET_PLAN_W1_ALL = let
                 return WignerJet(v, (0.2 * v,), (2.0im * ω / d^2,))
             end
         end
-    (compile(Σ_w1; G=gf_w1, component=:K), compile(Σ_w1; G=gf_w1, component=:all))
+    (
+        compile(Σ_w1; G=gf_w1, component=Keldysh),
+        compile(Σ_w1; G=gf_w1, component=KC.AllComponents),
+    )
 end
 
 function cas_w1_plan_k_workload()

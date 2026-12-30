@@ -173,15 +173,15 @@ KC.tensor_name(::CustomSymTensor) = :M_sym
               KC.ComplexRationals(0, 1 // 2) * γ * bar(ψ[Two]) * ψ[Two] +
               KC.ComplexRationals(0, 1) * γ * bar(ψ[One]) * ψ[Two]
         Σ_f1 = self_energy(S_f1, 1)
-        @test !isempty(Σ_f1[:R])
-        @test !isempty(Σ_f1[:A])
-        @test !isempty(Σ_f1[:K])
+        @test !isempty(Σ_f1[Retarded])
+        @test !isempty(Σ_f1[Advanced])
+        @test !isempty(Σ_f1[Keldysh])
 
         # Fermionic p-wave two-body loss preserves derivative momentum factors
         S_pw = lindblad_action(ψ(x) * partial(ψ(x), x), γ)
         Σ_pw = self_energy(S_pw, 1)
-        @test !isempty(Σ_pw[:R])
-        @test !isempty(Σ_pw[:K])
+        @test !isempty(Σ_pw[Retarded])
+        @test !isempty(Σ_pw[Keldysh])
 
         # Charge-violating action rejected cleanly when check_charge=true
         S_bad = keldysh_action(-g * (b * b * b + bar(b) * bar(b) * bar(b)))
@@ -197,11 +197,11 @@ KC.tensor_name(::CustomSymTensor) = :M_sym
 
         S_on = keldysh_action(-(λ / (4 * N)) * (ϕ[a] * ϕ[a]) * (ϕ[b] * ϕ[b]))
         Σ1 = self_energy(S_on, 1)
-        @test !isempty(Σ1[:R])
+        @test !isempty(Σ1[Retarded])
         Γ2 = twopi_action(S_on, 2)
         Σ2 = self_energy(Γ2, G(ϕ))
-        @test !isempty(Σ2[:R])
-        @test !isempty(Σ2[:K])
+        @test !isempty(Σ2[Retarded])
+        @test !isempty(Σ2[Keldysh])
 
         # 2. Electron-phonon Yukawa 2PI
         @dims Ns

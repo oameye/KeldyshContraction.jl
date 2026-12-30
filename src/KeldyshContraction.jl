@@ -47,6 +47,7 @@ include("propagator_algebra/momentum_polynomial.jl")
 include("algebra/dim_poly.jl")
 include("algebra/spaces_tensors.jl")
 include("algebra/contours_bases.jl")
+include("algebra/components.jl")
 include("algebra/atoms.jl")
 include("algebra/weight_expr.jl")
 include("algebra/qexpr.jl")
@@ -122,6 +123,23 @@ export @qfields,
     Matsubara,
     Classical,
     Quantum,
+    Retarded,
+    Advanced,
+    Keldysh,
+    Lesser,
+    Greater,
+    TimeOrdered,
+    AntiTimeOrdered,
+    RightMixing,
+    LeftMixing,
+    Wightman,
+    Plain,
+    LaTeX,
+    Typst,
+    CeTZ,
+    SVG,
+    TikZ,
+    DOT,
     at_branch,
     SymmetricRAK,
     AsymmetricRAK,
@@ -228,6 +246,20 @@ export @qfields,
 
 # Qualified Public API (user types, shorthand handles, advanced tools & open-protocol hooks)
 public ExactScalar,
+    AbstractComponent,
+    Formal,
+    AllComponents,
+    NormalBlock,
+    AnomalousBlock,
+    AnomalousBarBlock,
+    NormalTransposeBlock,
+    OffsetComponent,
+    DistributionComponent,
+    TotalComponent,
+    OccupationComponent,
+    SpectralComponent,
+    AbstractRenderFormat,
+    Rendered,
     QExpr,
     Action,
     DiagramExpr,

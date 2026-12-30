@@ -43,7 +43,7 @@ S_nl_b = keldysh_action(
 # tadpole weighted by ``N = 2`` at zero momentum transfer ``V(0)`` and the bosonic Fock
 # exchange graph weighted by ``+1`` at transfer momentum ``V(k - q)``:
 
-substitute(Σ_nl_b[:R], N => 2)
+substitute(Σ_nl_b[Retarded], N => 2)
 
 # ## Fermionic exchange sign for spin-1/2 electrons
 #
@@ -58,7 +58,7 @@ S_nl_f = keldysh_action(
 # Substituting `N => 2` for spin-1/2 electrons shows Grassmann permutation parity flipping
 # the Fock exchange sign automatically relative to the closed Hartree loop:
 
-substitute(Σ_nl_f[:R], N => 2)
+substitute(Σ_nl_f[Retarded], N => 2)
 
 # ## Large-N suppression of Fock exchange
 #
@@ -69,9 +69,9 @@ S_nl_largeN = keldysh_action(
     -(1 / (2 * N)) * V(x - y) * bar(ψ[a](x)) * bar(ψ[b](y)) * ψ[b](y) * ψ[a](x)
 )
 Σ_largeN = self_energy(S_nl_largeN, 1)
-Σ_largeN[:R]
+Σ_largeN[Retarded]
 
-# Inspecting the exact weights in `Σ_largeN[:R]` confirms that the closed Hartree loop stays
+# Inspecting the exact weights in `Σ_largeN[Retarded]` confirms that the closed Hartree loop stays
 # ``\mathcal{O}(1)`` while the exchange diagram scales explicitly as ``1/N``. For the
 # two-loop ``\mathcal{O}(N^{-1})`` sunset diagram that restores scattering and
 # thermalization at next-to-leading order, see

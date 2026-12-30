@@ -26,50 +26,56 @@ Transform a coordinate- or momentum-space [`DiagramExpr`](@ref) to Wigner repres
 #########################
 
 """
-    component(x, which::Symbol)
+    component(x, which)
     component(block::ContourBlock, b1::BranchId, b2::BranchId)
 
-Select a semantic component from any multi-component Keldysh object.
+Select a semantic component from any multi-component Keldysh object using a concrete
+[`AbstractComponent`](@ref) selector (type or instance) or [`Matsubara`](@ref).
 
 Supported targets:
-- Two-point [`DiagramExpr`](@ref): `:R`/`:retarded`, `:A`/`:advanced`, `:K`/`:keldysh`,
-  `:lesser`, `:greater`, `:M`/`:matsubara`, `:rm`/`:right_mixing`, `:lm`/`:left_mixing`.
-- [`ContourBlock`](@ref): `:R`, `:A`, `:K`, `:lesser`, `:greater`, `:matsubara`,
-  `:right_mixing`, `:left_mixing`, or a pair of [`BranchId`](@ref) branches (`Forward`,
-  `Backward`, `Matsubara`).
-- [`NambuSelfEnergy`](@ref): `:normal`, `:anomalous`, `:anomalous_bar`, `:normal_transpose`.
-- Affine collision containers: `:offset` or `:distribution`.
-- Finite-width linearizations: `:total`, `:occupation`, or `:spectral`.
+- Two-point [`DiagramExpr`](@ref): [`Retarded`](@ref), [`Advanced`](@ref), [`Keldysh`](@ref),
+  [`Lesser`](@ref), [`Greater`](@ref), [`TimeOrdered`](@ref), [`AntiTimeOrdered`](@ref),
+  [`Matsubara`](@ref), [`RightMixing`](@ref), [`LeftMixing`](@ref), [`Formal`](@ref).
+- [`ContourBlock`](@ref): [`Retarded`](@ref), [`Advanced`](@ref), [`Keldysh`](@ref),
+  [`Lesser`](@ref), [`Greater`](@ref), [`Matsubara`](@ref), [`RightMixing`](@ref),
+  [`LeftMixing`](@ref), [`Wightman`](@ref), or a pair of [`BranchId`](@ref) branches
+  (`Forward`, `Backward`, `Matsubara`).
+- [`NambuSelfEnergy`](@ref): [`NormalBlock`](@ref), [`AnomalousBlock`](@ref),
+  [`AnomalousBarBlock`](@ref), [`NormalTransposeBlock`](@ref).
+- Affine collision containers: [`OffsetComponent`](@ref) or [`DistributionComponent`](@ref).
+- Finite-width linearizations: [`TotalComponent`](@ref), [`OccupationComponent`](@ref), or
+  [`SpectralComponent`](@ref).
 """
-function component(collision::AffineCollision, which::Symbol)
-    if which === :offset
-        return collision_offset(collision)
-    elseif which === :distribution
-        return collision_distribution_coefficient(collision)
-    end
+component(collision::AffineCollision, ::OffsetComponent) = collision_offset(collision)
+function component(collision::AffineCollision, ::DistributionComponent)
+    return collision_distribution_coefficient(collision)
+end
+function component(collision::AffineCollision, which::AbstractComponent)
     return throw(
         ArgumentError(
-            "unknown affine collision component :$which; expected :offset or :distribution"
+            "unknown affine collision component $(typeof(which)); expected OffsetComponent or DistributionComponent",
         ),
     )
 end
-Base.getindex(collision::AffineCollision, which::Symbol) = component(collision, which)
+function component(collision::AffineCollision, which::NonInstanceComponentArg)
+    return component(collision, as_component(which))
+end
+Base.getindex(collision::AffineCollision, which::ComponentArg) = component(collision, which)
 
-function component(response::FiniteWidthLinearization, which::Symbol)
-    if which === :total
-        return response.terms
-    elseif which === :occupation
-        return response.occupation
-    elseif which === :spectral
-        return response.spectral
-    end
+component(response::FiniteWidthLinearization, ::TotalComponent) = response.terms
+component(response::FiniteWidthLinearization, ::OccupationComponent) = response.occupation
+component(response::FiniteWidthLinearization, ::SpectralComponent) = response.spectral
+function component(response::FiniteWidthLinearization, which::AbstractComponent)
     return throw(
         ArgumentError(
-            "unknown finite-width linearization component :$which; expected :total, :occupation, or :spectral",
+            "unknown finite-width linearization component $(typeof(which)); expected TotalComponent, OccupationComponent, or SpectralComponent",
         ),
     )
 end
-function Base.getindex(response::FiniteWidthLinearization, which::Symbol)
+function component(response::FiniteWidthLinearization, which::NonInstanceComponentArg)
+    return component(response, as_component(which))
+end
+function Base.getindex(response::FiniteWidthLinearization, which::ComponentArg)
     return component(response, which)
 end
 

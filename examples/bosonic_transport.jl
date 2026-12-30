@@ -8,7 +8,7 @@
 # linear-response matrices and finite-width Lorentzian spectral functions.
 
 using KeldyshContraction
-using KeldyshContraction: component
+using KeldyshContraction: OccupationComponent, SpectralComponent, TotalComponent
 
 # ## Microscopic Keldysh action
 #
@@ -93,13 +93,13 @@ lor = Lorentzian(1.0, 0.25)
 ev_ext = evaluate(fw, lor)
 lin_fw = linearize(fw, lor, 1.0; response=(_atom, _line) -> (0.0, 0.1, 0.0))
 (
-    occupation_sectors=length(component(lin_fw, :occupation)),
-    spectral_sectors=length(component(lin_fw, :spectral)),
+    occupation_sectors=length(component(lin_fw, OccupationComponent)),
+    spectral_sectors=length(component(lin_fw, SpectralComponent)),
 )
 
 # Both the explicit occupation response and the induced spectral-width response remain
-# accessible separately via `component(lin_fw, :occupation)` and
-# `component(lin_fw, :spectral)` (or combined via `:total`), ready for downstream
+# accessible separately via `component(lin_fw, OccupationComponent)` and
+# `component(lin_fw, SpectralComponent)` (or combined via `TotalComponent`), ready for downstream
 # transport projections once any repeated-line offset sectors are resolved.
 #
 # ## References

@@ -1108,36 +1108,31 @@ function symmetry_factor(d::DiagramExpr)::Rational{Int}
 end
 
 # Component classification for 2-point DiagramExpr (PropagatorRole / SelfEnergyRole / CorrelatorRole)
-function _normalize_component_symbol(comp::Symbol)::PropagatorComponent.T
-    if comp === :R || comp === :retarded
-        return PropagatorComponent.Retarded
-    elseif comp === :A || comp === :advanced
-        return PropagatorComponent.Advanced
-    elseif comp === :K || comp === :keldysh
-        return PropagatorComponent.Keldysh
-    elseif comp === :formal || comp === :qq
-        return PropagatorComponent.Formal
-    elseif comp === :M || comp === :matsubara
-        return PropagatorComponent.Matsubara
-    elseif comp === :rm || comp === :right_mixing
-        return PropagatorComponent.RightMixing
-    elseif comp === :lm || comp === :left_mixing
-        return PropagatorComponent.LeftMixing
-    elseif comp === :lesser || comp === :lt
-        return PropagatorComponent.Lesser
-    elseif comp === :greater || comp === :gt
-        return PropagatorComponent.Greater
-    elseif comp === :T || comp === :time_ordered || comp === :pp
-        return PropagatorComponent.TimeOrdered
-    elseif comp === :Ttilde || comp === :anti_time_ordered || comp === :mm
-        return PropagatorComponent.AntiTimeOrdered
-    else
-        throw(
-            ArgumentError(
-                "unknown diagram component :$comp; expected one of :R/:retarded, :A/:advanced, :K/:keldysh, :formal, :M/:matsubara, :rm/:right_mixing, :lm/:left_mixing, :lesser, :greater, :T/:time_ordered, :Ttilde/:anti_time_ordered",
-            ),
-        )
-    end
+to_propagator_component(::Retarded)::PropagatorComponent.T = PropagatorComponent.Retarded
+to_propagator_component(::Advanced)::PropagatorComponent.T = PropagatorComponent.Advanced
+to_propagator_component(::Keldysh)::PropagatorComponent.T = PropagatorComponent.Keldysh
+to_propagator_component(::Formal)::PropagatorComponent.T = PropagatorComponent.Formal
+to_propagator_component(::MatsubaraComponent)::PropagatorComponent.T =
+    PropagatorComponent.Matsubara
+to_propagator_component(::RightMixing)::PropagatorComponent.T =
+    PropagatorComponent.RightMixing
+to_propagator_component(::LeftMixing)::PropagatorComponent.T =
+    PropagatorComponent.LeftMixing
+to_propagator_component(::Lesser)::PropagatorComponent.T = PropagatorComponent.Lesser
+to_propagator_component(::Greater)::PropagatorComponent.T = PropagatorComponent.Greater
+to_propagator_component(::TimeOrdered)::PropagatorComponent.T =
+    PropagatorComponent.TimeOrdered
+to_propagator_component(::AntiTimeOrdered)::PropagatorComponent.T =
+    PropagatorComponent.AntiTimeOrdered
+to_propagator_component(::AllComponents)::PropagatorComponent.T =
+    PropagatorComponent.General
+to_propagator_component(::Wightman)::PropagatorComponent.T = PropagatorComponent.Wightman
+function to_propagator_component(c::AbstractComponent)::PropagatorComponent.T
+    return throw(
+        ArgumentError(
+            "unsupported diagram component $(typeof(c)); expected Retarded, Advanced, Keldysh, Lesser, Greater, TimeOrdered, AntiTimeOrdered, Matsubara, RightMixing, LeftMixing, Wightman, or Formal",
+        ),
+    )
 end
 
 function _two_point_component(
@@ -1287,8 +1282,8 @@ function _two_point_component(
     return PropagatorComponent.General
 end
 
-function component(d::DiagramExpr{Rep,Role}, comp::Symbol) where {Rep,Role}
-    target = _normalize_component_symbol(comp)
+function component(d::DiagramExpr{Rep,Role}, comp::AbstractComponent) where {Rep,Role}
+    target = to_propagator_component(comp)
     out = Dict{DiagramKey{Rep},WeightExpr}()
     for (k, w) in d.terms
         if _two_point_component(k.graph, Role) === target
@@ -1300,7 +1295,8 @@ function component(d::DiagramExpr{Rep,Role}, comp::Symbol) where {Rep,Role}
     )
 end
 
-Base.getindex(d::DiagramExpr, comp::Symbol) = component(d, comp)
+component(d::DiagramExpr, comp::NonInstanceComponentArg) = component(d, as_component(comp))
+Base.getindex(d::DiagramExpr, comp::ComponentArg) = component(d, comp)
 Base.lastindex(d::DiagramExpr) = length(d)
 
 function Base.getindex(d::DiagramExpr{Rep,Role}, i::Int) where {Rep,Role}
@@ -1373,15 +1369,27 @@ end
 
 function matrix(d::DiagramExpr{Rep,SelfEnergyRole}) where {Rep}
     if _diagram_is_lo_fermion(d)
-        return [component(d, :R) component(d, :K); component(d, :formal) component(d, :A)]
+        return [
+            component(d, Retarded()) component(d, Keldysh())
+            component(d, Formal()) component(d, Advanced())
+        ]
     end
-    return [component(d, :formal) component(d, :A); component(d, :R) component(d, :K)]
+    return [
+        component(d, Formal()) component(d, Advanced())
+        component(d, Retarded()) component(d, Keldysh())
+    ]
 end
 
 function matrix(d::DiagramExpr{Rep,PropagatorRole}) where {Rep}
     if _diagram_is_lo_fermion(d)
-        return [component(d, :R) component(d, :K); component(d, :formal) component(d, :A)]
+        return [
+            component(d, Retarded()) component(d, Keldysh())
+            component(d, Formal()) component(d, Advanced())
+        ]
     end
-    return [component(d, :K) component(d, :R); component(d, :A) component(d, :formal)]
+    return [
+        component(d, Keldysh()) component(d, Retarded())
+        component(d, Advanced()) component(d, Formal())
+    ]
 end
 # Note: `Base.show` methods for `DiagramExpr` are provided by `src/display/display_trait.jl`.

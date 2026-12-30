@@ -36,6 +36,10 @@ twopi_action
 bethe_salpeter
 NambuSelfEnergy
 nambu_self_energy
+NormalBlock
+AnomalousBlock
+AnomalousBarBlock
+NormalTransposeBlock
 δ
 vary
 Propagator

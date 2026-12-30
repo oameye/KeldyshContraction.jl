@@ -448,13 +448,14 @@ KC.block_components(::TestOTOCContour{K}) where {K} = ntuple(i -> Symbol(:fold_,
             @test change_basis(change_basis(S_dis_b, ContourPM()), b_obj) == S_dis_b
         end
 
-        # 3. component long names (:matsubara, :right_mixing, :left_mixing) + ArgumentError on bogus
+        # 3. component selectors (Matsubara, RightMixing, LeftMixing) + MethodError/ArgumentError on bogus
         grid_kp = ContourGrid(KonstantinovPerelContour(1.0); nt=4, dt=0.1, nτ=5)
         G_kp = KC.thermal_propagator(grid_kp, Boson; energy=1.0)
-        @test KC.component(G_kp, :matsubara) == G_kp.storage.matsubara
-        @test KC.component(G_kp, :right_mixing) == G_kp.storage.right_mixing
-        @test KC.component(G_kp, :left_mixing) == G_kp.storage.left_mixing
-        @test_throws ArgumentError KC.component(G_kp, :not_a_component)
+        @test KC.component(G_kp, Matsubara) == G_kp.storage.matsubara
+        @test KC.component(G_kp, RightMixing) == G_kp.storage.right_mixing
+        @test KC.component(G_kp, LeftMixing) == G_kp.storage.left_mixing
+        @test_throws MethodError KC.component(G_kp, :not_a_component)
+        @test_throws ArgumentError KC.component(G_kp, KC.Formal)
 
         Σ_kp_sym = self_energy(
             keldysh_action(
@@ -462,10 +463,11 @@ KC.block_components(::TestOTOCContour{K}) where {K} = ntuple(i -> Symbol(:fold_,
             ),
             1,
         )
-        @test KC.component(Σ_kp_sym, :matsubara) == KC.component(Σ_kp_sym, :M)
-        @test KC.component(Σ_kp_sym, :right_mixing) == KC.component(Σ_kp_sym, :rm)
-        @test KC.component(Σ_kp_sym, :left_mixing) == KC.component(Σ_kp_sym, :lm)
-        @test_throws ArgumentError KC.component(Σ_kp_sym, :not_a_component)
+        @test KC.component(Σ_kp_sym, Matsubara) == Σ_kp_sym[Matsubara]
+        @test KC.component(Σ_kp_sym, RightMixing) == Σ_kp_sym[RightMixing]
+        @test KC.component(Σ_kp_sym, LeftMixing) == Σ_kp_sym[LeftMixing]
+        @test_throws MethodError KC.component(Σ_kp_sym, :not_a_component)
+        @test_throws ArgumentError KC.component(Σ_kp_sym, KC.NormalBlock)
 
         # 4. sector(A::Action, g)
         @params γ_a::Real

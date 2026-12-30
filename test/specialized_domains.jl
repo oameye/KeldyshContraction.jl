@@ -94,11 +94,11 @@ const KC = KeldyshContraction
         @test occursin("γ(μ", string(DiracGamma(down(μ), α, β)))
         @test occursin(
             "\\gamma^{\\mu}",
-            String(render(bar(ψ)[α] * DiracGamma(up(μ), α, β) * ψ[β], :latex)),
+            String(render(bar(ψ)[α] * DiracGamma(up(μ), α, β) * ψ[β], LaTeX)),
         )
         @test occursin(
             "\\gamma_{\\mu",
-            String(render(bar(ψ)[α] * DiracGamma(down(μ), α, β) * ψ[β], :latex)),
+            String(render(bar(ψ)[α] * DiracGamma(down(μ), α, β) * ψ[β], LaTeX)),
         )
     end
 
@@ -186,16 +186,16 @@ const KC = KeldyshContraction
             wightman_12=W12,
             wightman_21=W21,
         )
-        @test G_otoc[:R] == R
-        @test G_otoc[:K] == Gg + L
-        @test G_otoc[:wightman_12] == W12
+        @test G_otoc[Retarded] == R
+        @test G_otoc[Keldysh] == Gg + L
+        @test G_otoc[Wightman(1, 2)] == W12
         @test G_otoc[b1p, b2p] == W12
         @test G_otoc[b2m, b1p] == W21
         @test_throws BoundsError G_otoc[KC.BranchId(Forward; fold=3), b1p]
         @test size(matrix(G_otoc)) == (10, 10)
         G_k = restrict_contour(G_otoc, KeldyshContour())
-        @test G_k[:R] == R
-        @test G_k[:K] == Gg + L
+        @test G_k[Retarded] == R
+        @test G_k[Keldysh] == Gg + L
     end
 
     @testset "3. Lattice 3D & Multi-Orbital 4D ContourBlock + Periodic FFT k_convolution" begin
@@ -212,13 +212,13 @@ const KC = KeldyshContraction
             KeldyshContour(), Boson; retarded=B_R3, advanced=B_A3, lesser=B_L3
         )
         C3 = langreth_convolution(G3, S3; dt=0.25)
-        @test size(C3[:R]) == (nk, nt, nt)
+        @test size(C3[Retarded]) == (nk, nt, nt)
         for k in 1:nk
             @test isapprox(
-                C3[:R][k, :, :], 0.25 * (R3[k, :, :] * B_R3[k, :, :]); atol=1e-12
+                C3[Retarded][k, :, :], 0.25 * (R3[k, :, :] * B_R3[k, :, :]); atol=1e-12
             )
             @test isapprox(
-                C3[:lesser][k, :, :],
+                C3[Lesser][k, :, :],
                 0.25 * (R3[k, :, :] * B_L3[k, :, :] + L3[k, :, :] * B_A3[k, :, :]);
                 atol=1e-12,
             )
@@ -237,14 +237,14 @@ const KC = KeldyshContraction
             KeldyshContour(), Fermion; retarded=B_R4, advanced=B_A4, lesser=B_L4
         )
         C4 = langreth_convolution(G4, S4; dt=0.5)
-        @test size(C4[:R]) == (norb, norb, nt, nt)
+        @test size(C4[Retarded]) == (norb, norb, nt, nt)
         # Verify exact (orbital x time) contraction against explicit nested sum
         ref_R4 = zeros(ComplexF64, norb, norb, nt, nt)
         for a in 1:norb, b in 1:norb, i in 1:nt, j in 1:nt
             ref_R4[a, b, i, j] =
                 0.5 * sum(R4[a, c, i, s] * B_R4[c, b, s, j] for c in 1:norb, s in 1:nt)
         end
-        @test isapprox(C4[:R], ref_R4; atol=1e-12)
+        @test isapprox(C4[Retarded], ref_R4; atol=1e-12)
 
         # 3c. Periodic FFT k_convolution (both power-of-2 radix-2 FFT and prime DFT fallback)
         for N_k in (8, 7)
@@ -267,7 +267,9 @@ const KC = KeldyshContraction
         end
 
         # 3d. Lattice ContourBlock `*`, 3D KP ContourBlock, and `k_convolution` (:self_energy & :bubble)
-        @test isapprox((G3 * S3)[:R], langreth_convolution(G3, S3; dt=1)[:R]; atol=1e-12)
+        @test isapprox(
+            (G3 * S3)[Retarded], langreth_convolution(G3, S3; dt=1)[Retarded]; atol=1e-12
+        )
         M3 = randn(ComplexF64, nk, 5, 5)
         G3_kp = KC.ContourBlock(
             KonstantinovPerelContour(2.0),
@@ -277,14 +279,14 @@ const KC = KeldyshContraction
             lesser=L3,
             matsubara=M3,
         )
-        @test size(G3_kp[:rm]) == (nk, nt, 5)
-        @test size(langreth_convolution(G3_kp, G3_kp; dt=0.1)[:M]) == (nk, 5, 5)
+        @test size(G3_kp[RightMixing]) == (nk, nt, 5)
+        @test size(langreth_convolution(G3_kp, G3_kp; dt=0.1)[Matsubara]) == (nk, 5, 5)
 
         K_blk = k_convolution(G3, S3; mode=:self_energy)
         @test K_blk isa KC.ContourBlock
-        @test size(K_blk[:lesser]) == (nk, nt, nt)
+        @test size(K_blk[Lesser]) == (nk, nt, nt)
         @test isapprox(
-            K_blk[:lesser][:, 1, 2],
+            K_blk[Lesser][:, 1, 2],
             k_convolution(L3[:, 1, 2], B_L3[:, 1, 2]; mode=:self_energy);
             atol=1e-12,
         )
@@ -316,11 +318,13 @@ const KC = KeldyshContraction
         Π_blk = k_convolution(G3_f, G3_f; mode=:bubble)
         @test KC.statistics(Π_blk) === Boson
         @test isapprox(
-            Π_blk[:lesser][:, 1, 3],
+            Π_blk[Lesser][:, 1, 3],
             k_convolution(L3_c[:, 1, 3], G3_gt[:, 3, 1]; mode=:bubble);
             atol=1e-12,
         )
-        @test isapprox(Π_blk[:R] - Π_blk[:A], Π_blk[:greater] - Π_blk[:lesser]; atol=1e-12)
+        @test isapprox(
+            Π_blk[Retarded] - Π_blk[Advanced], Π_blk[Greater] - Π_blk[Lesser]; atol=1e-12
+        )
         # Mixed Fermion-Boson GW self-energy k_convolution returns Fermion statistics
         Σ_gw = k_convolution(G3_f, G3; mode=:self_energy)
         @test KC.statistics(Σ_gw) === Fermion
@@ -333,8 +337,8 @@ const KC = KeldyshContraction
         @qfields ψ::Boson ϕ::RealBoson
 
         S = keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2)
-        # Curried component(:R), render(:latex), render(:cetz)
-        Σ_R_tex = S |> (s -> self_energy(s, 2)) |> component(:R) |> render(:latex)
+        # Curried component(Retarded), render(LaTeX), render(CeTZ)
+        Σ_R_tex = S |> (s -> self_energy(s, 2)) |> component(Retarded) |> render(LaTeX)
         @test !isempty(String(Σ_R_tex))
         @test occursin("G_0^", String(Σ_R_tex))
 
@@ -364,7 +368,7 @@ const KC = KeldyshContraction
         Σ2 = self_energy(S, 2)
 
         # Tadpole diagram (self-loop circle)
-        cetz1 = render(Σ1, :cetz; component=:R, standalone=true)
+        cetz1 = render(Σ1, CeTZ; component=Retarded, standalone=true)
         s1 = String(cetz1)
         @test occursin("#import \"@preview/cetz:0.3.4\"", s1)
         @test occursin("#cetz.canvas", s1)
@@ -373,7 +377,7 @@ const KC = KeldyshContraction
         @test occursin("content(", s1)
 
         # Sunset diagram (bent bezier edges + mid-edge arrow + curried pipe)
-        cetz2 = Σ2 |> component(:R) |> render(:cetz)
+        cetz2 = Σ2 |> component(Retarded) |> render(CeTZ)
         s2 = String(cetz2)
         @test occursin("bezier(", s2)
         @test occursin("mark: (pos: 0.55, end: \">\")", s2)
@@ -383,7 +387,7 @@ const KC = KeldyshContraction
         @params u_d::Real
         @qfields ψ_d::Fermion V_d::QuenchedDisorder
         Σ_d = self_energy(keldysh_action(-u_d * V_d * bar(ψ_d) * ψ_d), 2; target=ψ_d)
-        s_d = String(render(Σ_d, :cetz; component=:R))
+        s_d = String(render(Σ_d, CeTZ; component=Retarded))
         @test occursin("dash: \"dotted\"", s_d)
         for line in split(s_d, '\n')
             if occursin("dash: \"dotted\"", line)

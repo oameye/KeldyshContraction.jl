@@ -19,6 +19,23 @@ const EXPECTED_EXPORTS = Set{Symbol}([
     :Matsubara,
     :Classical,
     :Quantum,
+    :Retarded,
+    :Advanced,
+    :Keldysh,
+    :Lesser,
+    :Greater,
+    :TimeOrdered,
+    :AntiTimeOrdered,
+    :RightMixing,
+    :LeftMixing,
+    :Wightman,
+    :Plain,
+    :LaTeX,
+    :Typst,
+    :CeTZ,
+    :SVG,
+    :TikZ,
+    :DOT,
     :at_branch,
     :SymmetricRAK,
     :AsymmetricRAK,
@@ -126,6 +143,20 @@ const EXPECTED_EXPORTS = Set{Symbol}([
 
 const EXPECTED_QUALIFIED_PUBLIC = Set{Symbol}([
     :ExactScalar,
+    :AbstractComponent,
+    :Formal,
+    :AllComponents,
+    :NormalBlock,
+    :AnomalousBlock,
+    :AnomalousBarBlock,
+    :NormalTransposeBlock,
+    :OffsetComponent,
+    :DistributionComponent,
+    :TotalComponent,
+    :OccupationComponent,
+    :SpectralComponent,
+    :AbstractRenderFormat,
+    :Rendered,
     :QExpr,
     :Action,
     :DiagramExpr,
@@ -300,13 +331,13 @@ end
     @params g::Real γ::Real
     S = keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2; jump_ops=[ψ^2 => γ])
     Σ = self_energy(S, 1)
-    @test !isempty(Σ[:R])
-    @test !isempty(Σ[:K])
+    @test !isempty(Σ[Retarded])
+    @test !isempty(Σ[Keldysh])
     @test !isempty(sector(Σ, g))
     @test !isempty(sector(Σ, :γ))
     @test size(matrix(Σ)) == (2, 2)
-    @test !isempty(String(render(Σ, :latex)))
-    @test occursin("<svg", String(render(Σ, :svg)))
+    @test !isempty(String(render(Σ, LaTeX)))
+    @test occursin("<svg", String(render(Σ, SVG)))
 
     # 2. Loss collision kernel, linearization, and finite-width Lorentzian evaluation
     S_loss = lindblad_action(ψ^2 => γ)
@@ -315,7 +346,7 @@ end
     @test !isempty(lin.terms)
     fw = collision_kernel(S_loss, 1; spectral=Lorentzian)
     ev = evaluate(fw, Lorentzian(1.0, 0.25))
-    @test !isempty(ev[:distribution].resolved)
+    @test !isempty(ev[KeldyshContraction.DistributionComponent].resolved)
 
     # 3. 2PI effective action, functional derivative δ/vary, physical_project, Bethe-Salpeter
     @qfields ϕ::RealBoson

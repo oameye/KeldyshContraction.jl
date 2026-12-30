@@ -187,14 +187,20 @@ statistics(::KineticSelfEnergy{C,S}) where {C,S} = S
 gradient_order(::KineticSelfEnergy{C,S,G}) where {C,S,G} = Val(G)
 wigner_context(Σ::KineticSelfEnergy) = Σ.meta
 
-function component(Σ::KineticSelfEnergy, which::Symbol)
-    (which === :keldysh || which === :K) && return Σ.keldysh
-    (which === :retarded || which === :R) && return Σ.retarded
-    (which === :advanced || which === :A) && return Σ.advanced
+component(Σ::KineticSelfEnergy, ::Keldysh) = Σ.keldysh
+component(Σ::KineticSelfEnergy, ::Retarded) = Σ.retarded
+component(Σ::KineticSelfEnergy, ::Advanced) = Σ.advanced
+function component(Σ::KineticSelfEnergy, which::AbstractComponent)
     return throw(
-        ArgumentError("unknown KineticSelfEnergy component :$which; expected :R, :A, or :K")
+        ArgumentError(
+            "unknown KineticSelfEnergy component $(typeof(which)); expected Retarded, Advanced, or Keldysh",
+        ),
     )
 end
+function component(Σ::KineticSelfEnergy, which::NonInstanceComponentArg)
+    return component(Σ, as_component(which))
+end
+Base.getindex(Σ::KineticSelfEnergy, which::ComponentArg) = component(Σ, which)
 
 function Base.isequal(a::KineticSelfEnergy, b::KineticSelfEnergy)::Bool
     return a.order == b.order &&

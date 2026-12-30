@@ -67,7 +67,7 @@ S_on = keldysh_action(-(λ / (4 * N)) * (ϕ[a] * ϕ[a]) * (ϕ[b] * ϕ[b]))
 
 Γ2_on = twopi_action(S_on, 2)
 Σ2_on = self_energy(Γ2_on, Propagator(ϕ))
-(sunset_diagrams=length(Σ2_on), retarded_sunset=Σ2_on[:R])
+(sunset_diagrams=length(Σ2_on), retarded_sunset=Σ2_on[Retarded])
 
 # Every sunset diagram carries ``\mathcal{O}(N^{-1})`` (planar single-loop contraction) plus
 # ``\mathcal{O}(N^{-2})`` (non-planar contraction), with exact symbolic ``N``-dependence
