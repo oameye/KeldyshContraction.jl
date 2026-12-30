@@ -7,12 +7,27 @@
 #########################
 
 """
-    InvariantCheckResult(name, passed, max_error, details)
+    InvariantKind
+
+Closed 1-byte enum classifying automated physics invariant checks in
+[`InvariantCheckResult`](@ref) and [`InvariantReport`](@ref):
+`Causality`, `FDT`, `KMS`, `DetailedBalance`, `Conservation`.
+"""
+@enumx InvariantKind::UInt8 begin
+    Causality
+    FDT
+    KMS
+    DetailedBalance
+    Conservation
+end
+
+"""
+    InvariantCheckResult(kind, passed, max_error, details)
 
 Concrete outcome of a single automated physics invariant check.
 """
 struct InvariantCheckResult
-    name::Symbol
+    kind::InvariantKind.T
     passed::Bool
     max_error::Float64
     details::String
@@ -22,7 +37,7 @@ Base.Bool(r::InvariantCheckResult) = r.passed
 
 function Base.show(io::IO, r::InvariantCheckResult)
     tag = r.passed ? "PASS" : "FAIL"
-    print(io, "InvariantCheckResult(:", r.name, " => ", tag)
+    print(io, "InvariantCheckResult(", r.kind, " => ", tag)
     if !(r.max_error == 0.0)
         print(
             io,
@@ -36,7 +51,7 @@ end
 
 function Base.show(io::IO, ::MIME"text/plain", r::InvariantCheckResult)
     tag = r.passed ? "PASS" : "FAIL"
-    print(io, "[", tag, "] ", r.name, ": ", r.details)
+    print(io, "[", tag, "] ", r.kind, ": ", r.details)
     if !(r.max_error == 0.0)
         print(io, " (max_error = ", r.max_error, ")")
     end
@@ -47,8 +62,8 @@ end
     InvariantReport(passed, checks)
 
 Aggregated report returned by [`check_invariants`](@ref).
-Supports `Bool(report)`, `report.passed`, indexing `report[:causality]` or `report[i]`,
-and iteration over [`InvariantCheckResult`](@ref) entries.
+Supports `Bool(report)`, `report.passed`, indexing `report[InvariantKind.Causality]` or
+`report[i]`, and iteration over [`InvariantCheckResult`](@ref) entries.
 """
 struct InvariantReport
     passed::Bool
@@ -65,11 +80,11 @@ Base.isempty(r::InvariantReport) = isempty(r.checks)
 Base.iterate(r::InvariantReport) = iterate(r.checks)
 Base.iterate(r::InvariantReport, state) = iterate(r.checks, state)
 Base.getindex(r::InvariantReport, i::Int) = r.checks[i]
-function Base.getindex(r::InvariantReport, name::Symbol)::InvariantCheckResult
+function Base.getindex(r::InvariantReport, kind::InvariantKind.T)::InvariantCheckResult
     for c in r.checks
-        c.name === name && return c
+        c.kind === kind && return c
     end
-    return throw(KeyError(name))
+    return throw(KeyError(kind))
 end
 
 function Base.show(io::IO, r::InvariantReport)
@@ -108,7 +123,7 @@ end
 
 Verify Keldysh causality invariants:
 - On a two-point [`DiagramExpr`](@ref) or [`NambuSelfEnergy`](@ref): checks that the
-  unphysical `:formal` (`c-c` self-energy / `q-q` propagator) sector vanishes and no
+  unphysical [`Formal`](@ref) (`c-c` self-energy / `q-q` propagator) sector vanishes and no
   diagram contains a closed causal `R`/`A` loop.
 - On a numeric [`ContourBlock`](@ref): checks triangular support (`G^R(t1, t2) == 0` for
   `t1 < t2`, `G^A(t1, t2) == 0` for `t1 > t2`), Hermitian adjointness `G^A == (G^R)'`, and
@@ -132,7 +147,7 @@ function check_causality(d::DiagramExpr)::InvariantCheckResult
     else
         "found $total_formal formal/unphysical term(s) and $n_cycles closed causal loop(s)"
     end
-    return InvariantCheckResult(:causality, passed, err, details)
+    return InvariantCheckResult(InvariantKind.Causality, passed, err, details)
 end
 
 function check_causality(Σ::NambuSelfEnergy)::InvariantCheckResult
@@ -154,7 +169,7 @@ function check_causality(Σ::NambuSelfEnergy)::InvariantCheckResult
         ]
         "causality violation in Nambu block(s): $(join(bad, ", "))"
     end
-    return InvariantCheckResult(:causality, passed, err, details)
+    return InvariantCheckResult(InvariantKind.Causality, passed, err, details)
 end
 
 function check_causality(G::ContourBlock; atol::Real=1e-10)::InvariantCheckResult
@@ -167,7 +182,7 @@ function check_causality(G::ContourBlock; atol::Real=1e-10)::InvariantCheckResul
         err = Float64(diff_id)
         passed = err <= atol
         return InvariantCheckResult(
-            :causality,
+            InvariantKind.Causality,
             passed,
             err,
             if passed
@@ -200,7 +215,7 @@ function check_causality(G::ContourBlock; atol::Real=1e-10)::InvariantCheckResul
     else
         "errors: upper(G^R)=$err_upper, lower(G^A)=$err_lower, |G^A-(G^R)'|=$err_adj, |(G^R-G^A)-(G^>-G^<)|=$err_id"
     end
-    return InvariantCheckResult(:causality, passed, max_err, details)
+    return InvariantCheckResult(InvariantKind.Causality, passed, max_err, details)
 end
 
 #########################
@@ -229,7 +244,10 @@ function check_kms(
     Glm = component(G, LeftMixing())
     if !(GM isa AbstractMatrix)
         return InvariantCheckResult(
-            :kms, false, Inf, "check_kms requires matrix-valued Konstantinov-Perel storage"
+            InvariantKind.KMS,
+            false,
+            Inf,
+            "check_kms requires matrix-valued Konstantinov-Perel storage",
         )
     end
     nτ = size(GM, 1)
@@ -260,7 +278,7 @@ function check_kms(
     else
         "KMS errors: per=$err_per, jump=$err_jump, rm(0)=$err_rm0, rm(β)=$err_rmβ, lm(0)=$err_lm0, lm(β)=$err_lmβ"
     end
-    return InvariantCheckResult(:kms, passed, max_err, details)
+    return InvariantCheckResult(InvariantKind.KMS, passed, max_err, details)
 end
 
 #########################
@@ -310,7 +328,7 @@ function check_fdt(
         ε = Float64(energy) - Float64(μ)
         if S !== Fermion && abs(ε) < 1e-12
             return InvariantCheckResult(
-                :fdt,
+                InvariantKind.FDT,
                 false,
                 Inf,
                 "bosonic FDT coth(β(energy - μ)/2) has a pole at energy == μ ($energy)",
@@ -329,7 +347,7 @@ function check_fdt(
         else
             "pointwise FDT mismatch max|G^K - F_eq*(G^R - G^A)| = $err"
         end
-        return InvariantCheckResult(:fdt, passed, Float64(err), details)
+        return InvariantCheckResult(InvariantKind.FDT, passed, Float64(err), details)
     end
 
     if G.contour isa KonstantinovPerelContour
@@ -344,7 +362,7 @@ function check_fdt(
         else
             "KP FDT/KMS violation: $(kms_res.details), |G^K-(G^>+G^<)|=$err_k"
         end
-        return InvariantCheckResult(:fdt, passed, max_err, details)
+        return InvariantCheckResult(InvariantKind.FDT, passed, max_err, details)
     end
 
     # Frequency-space DFT check for stationary KeldyshContour blocks when dt & β are provided
@@ -393,7 +411,7 @@ function check_fdt(
         end
         passed = n_checked > 0 && isfinite(max_err) && max_err <= atol
         return InvariantCheckResult(
-            :fdt,
+            InvariantKind.FDT,
             passed,
             max_err,
             if passed
@@ -413,7 +431,7 @@ end
 
 function check_fdt(C::CollisionKernel; kwargs...)::InvariantCheckResult
     res = check_detailed_balance(C; kwargs...)
-    return InvariantCheckResult(:fdt, res.passed, res.max_error, res.details)
+    return InvariantCheckResult(InvariantKind.FDT, res.passed, res.max_error, res.details)
 end
 
 #########################
@@ -644,7 +662,7 @@ function check_detailed_balance(
     else
         "detailed balance violated across $n_sectors sector(s) (dissipative/non-thermal channel present)"
     end
-    return InvariantCheckResult(:detailed_balance, passed, max_err, details)
+    return InvariantCheckResult(InvariantKind.DetailedBalance, passed, max_err, details)
 end
 
 #########################
@@ -652,28 +670,28 @@ end
 #########################
 
 """
-    check_conservation(C::CollisionKernel; moments=(:number, :energy)) -> InvariantCheckResult
+    check_conservation(C::CollisionKernel; moments=(NumberMoment(), EnergyMoment())) -> InvariantCheckResult
 
 Verify exact symbolic moment conservation (`dN/dt == 0`, `dE/dt == 0`) for a
 [`CollisionKernel`](@ref) via `iszero(project(C, NumberMoment()))` and
 `iszero(project(C, EnergyMoment()))`.
 """
 function check_conservation(
-    C::CollisionKernel; moments=(:number, :energy)
+    C::CollisionKernel; moments=(NumberMoment(), EnergyMoment())
 )::InvariantCheckResult
-    violated = Symbol[]
-    checked = Symbol[]
+    violated = String[]
+    checked = String[]
     for m in moments
-        if m === :number || m isa NumberMoment
-            push!(checked, :number)
-            iszero(project(C, NumberMoment())) || push!(violated, :number)
-        elseif m === :energy || m isa EnergyMoment
-            push!(checked, :energy)
-            iszero(project(C, EnergyMoment())) || push!(violated, :energy)
+        if m isa NumberMoment || m === NumberMoment
+            push!(checked, "NumberMoment")
+            iszero(project(C, NumberMoment())) || push!(violated, "NumberMoment")
+        elseif m isa EnergyMoment || m === EnergyMoment
+            push!(checked, "EnergyMoment")
+            iszero(project(C, EnergyMoment())) || push!(violated, "EnergyMoment")
         else
             throw(
                 ArgumentError(
-                    "unknown conservation moment $m; expected :number, :energy, NumberMoment(), or EnergyMoment()",
+                    "unknown conservation moment $m; expected NumberMoment() or EnergyMoment()",
                 ),
             )
         end
@@ -685,7 +703,7 @@ function check_conservation(
     else
         "conservation violated for moment(s): $(join(violated, ", "))"
     end
-    return InvariantCheckResult(:conservation, passed, err, details)
+    return InvariantCheckResult(InvariantKind.Conservation, passed, err, details)
 end
 
 #########################
@@ -711,7 +729,7 @@ end
 
 function check_invariants(
     C::CollisionKernel;
-    moments=(:number, :energy),
+    moments=(NumberMoment(), EnergyMoment()),
     β::Real=1.0,
     μ::Union{Nothing,Real}=nothing,
     atol::Real=1e-10,

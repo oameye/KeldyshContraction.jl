@@ -391,7 +391,7 @@ function compile(
     D=NoEdgeEvaluator(),
     W=NoEdgeEvaluator(),
     component::ComponentArg=AllComponents(),
-    backend::Symbol=:plan,
+    backend::CompileBackendArg=PlanBackend(),
     spatial_dim::Int=1,
     include_measure::Bool=false,
 ) where {O,Role<:AbstractDiagramRole}
@@ -424,7 +424,7 @@ function compile(
     D=NoEdgeEvaluator(),
     W=NoEdgeEvaluator(),
     component::ComponentArg=AllComponents(),
-    backend::Symbol=:plan,
+    backend::CompileBackendArg=PlanBackend(),
     spatial_dim::Int=1,
     include_measure::Bool=false,
 ) where {Role<:AbstractDiagramRole}
@@ -458,11 +458,13 @@ end
     Σ::DiagramExpr{Rep,Role},
     ::Val{O},
     component::ComponentArg,
-    backend::Symbol,
+    backend::CompileBackendArg,
     spatial_dim::Int,
 ) where {Rep<:AbstractDiagramRep,Role<:AbstractDiagramRole,O}
-    backend === :plan || throw(
-        ArgumentError("unsupported compile backend :$backend; supported backend is :plan"),
+    as_compile_backend(backend) isa PlanBackend || throw(
+        ArgumentError(
+            "unsupported compile backend $(backend); supported backend is PlanBackend()"
+        ),
     )
     spatial_dim >= 1 || throw(ArgumentError("spatial_dim must be >= 1"))
     norm_comp = _normalize_compile_component(component)
@@ -749,7 +751,7 @@ function _compile_diagram_plan(
     D,
     W,
     component::ComponentArg,
-    backend::Symbol,
+    backend::CompileBackendArg,
     spatial_dim::Int,
     include_measure::Bool,
 ) where {Rep<:AbstractDiagramRep,Role<:AbstractDiagramRole,O}
@@ -2134,15 +2136,17 @@ end
 
 function compile(
     K::CollisionKernel{C,S};
-    backend::Symbol=:plan,
+    backend::CompileBackendArg=PlanBackend(),
     grid::MomentumGrid{D,T},
     dispersion,
     params::P=NamedTuple(),
     width::Real=0.05,
     measure_factor::Union{Nothing,Real}=nothing,
 ) where {C<:Number,S<:Statistics,D,T<:Real,P}
-    backend === :plan || throw(
-        ArgumentError("unsupported compile backend :$backend; supported backend is :plan"),
+    as_compile_backend(backend) isa PlanBackend || throw(
+        ArgumentError(
+            "unsupported compile backend $(backend); supported backend is PlanBackend()"
+        ),
     )
     mf = if measure_factor === nothing
         inv((2 * convert(T, pi))^D)
@@ -3585,7 +3589,7 @@ function _emit_kinematic_expr(
 end
 
 """
-    emit_code(expr; lang=:julia) -> String
+    emit_code(expr; fn_name=:eval_self_energy) -> String
 
 Emit self-contained standalone Julia source code evaluating a compiled plan or
 momentum-space [`DiagramExpr`](@ref).
@@ -3594,13 +3598,8 @@ Preserves all derivative kinematic factors and supports both 2-point `(R, A, K)`
 N-point roles.
 """
 function emit_code(
-    plan::CompiledPlan{GF,SD,SC,O,SMode};
-    lang::Symbol=:julia,
-    fn_name::Symbol=:eval_self_energy,
+    plan::CompiledPlan{GF,SD,SC,O,SMode}; fn_name::Symbol=:eval_self_energy
 )::String where {GF,SD,SC,O,SMode}
-    lang === :julia || throw(
-        ArgumentError("unsupported emit_code language :$lang; only :julia is supported")
-    )
     O == 0 || throw(
         ArgumentError(
             "emit_code does not support WignerRep{$O} Moyal-star plans; evaluate the CompiledPlan directly or use WignerRep{0}",
@@ -3720,10 +3719,10 @@ function emit_code(
 end
 
 function emit_code(
-    Σ::DiagramExpr{MomentumRep,Role}; lang::Symbol=:julia
+    Σ::DiagramExpr{MomentumRep,Role}; fn_name::Symbol=:eval_self_energy
 )::String where {Role<:AbstractDiagramRole}
     dummy = (R=identity, A=identity, K=identity)
-    return emit_code(compile(Σ; G=dummy); lang=lang)
+    return emit_code(compile(Σ; G=dummy); fn_name=fn_name)
 end
 
 #########################

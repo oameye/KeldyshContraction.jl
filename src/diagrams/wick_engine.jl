@@ -1497,56 +1497,35 @@ function _two_point_ext_pairs_for_action(
 end
 
 const _DiagramRepArg = Union{
-    Val{:momentum},Val{:coordinate},Type{MomentumRep},Type{CoordinateRep},Symbol
+    Type{MomentumRep},
+    Type{CoordinateRep},
+    Type{<:WignerRep},
+    MomentumRep,
+    CoordinateRep,
+    WignerRep,
 }
 
-@inline function _validate_rep_arg(rep::Val{:momentum})::Nothing
-    return nothing
-end
-@inline function _validate_rep_arg(rep::Val{:coordinate})::Nothing
-    return nothing
-end
-@inline function _validate_rep_arg(::Type{MomentumRep})::Nothing
-    return nothing
-end
-@inline function _validate_rep_arg(::Type{CoordinateRep})::Nothing
-    return nothing
-end
-function _validate_rep_arg(rep::Symbol)::Nothing
-    rep in (:coordinate, :momentum, :wigner) || throw(
-        ArgumentError(
-            "representation must be :coordinate, :momentum, or :wigner, got :$rep"
-        ),
-    )
-    return nothing
-end
+@inline _validate_rep_arg(::_DiagramRepArg)::Nothing = nothing
 
 @inline function _finalize_diagram_rep(
-    coord_expr::DiagramExpr{CoordinateRep,Role}, ::Val{:momentum}
+    coord_expr::DiagramExpr{CoordinateRep,Role}, ::Union{Type{MomentumRep},MomentumRep}
 )::DiagramExpr{MomentumRep,Role} where {Role<:AbstractDiagramRole}
     return fourier_transform(coord_expr)
 end
 @inline function _finalize_diagram_rep(
-    coord_expr::DiagramExpr{CoordinateRep,Role}, ::Val{:coordinate}
+    coord_expr::DiagramExpr{CoordinateRep,Role}, ::Union{Type{CoordinateRep},CoordinateRep}
 )::DiagramExpr{CoordinateRep,Role} where {Role<:AbstractDiagramRole}
     return coord_expr
 end
 @inline function _finalize_diagram_rep(
-    coord_expr::DiagramExpr{CoordinateRep,Role}, ::Type{MomentumRep}
-)::DiagramExpr{MomentumRep,Role} where {Role<:AbstractDiagramRole}
-    return fourier_transform(coord_expr)
+    coord_expr::DiagramExpr{CoordinateRep,Role}, ::Union{Type{WignerRep{O}},WignerRep{O}}
+)::DiagramExpr{WignerRep{O},Role} where {O,Role<:AbstractDiagramRole}
+    return wigner_transform(fourier_transform(coord_expr); gradient_order=Val(O))
 end
 @inline function _finalize_diagram_rep(
-    coord_expr::DiagramExpr{CoordinateRep,Role}, ::Type{CoordinateRep}
-)::DiagramExpr{CoordinateRep,Role} where {Role<:AbstractDiagramRole}
-    return coord_expr
-end
-function _finalize_diagram_rep(
-    coord_expr::DiagramExpr{CoordinateRep,Role}, rep::Symbol
-) where {Role<:AbstractDiagramRole}
-    rep === :coordinate && return coord_expr
-    rep === :momentum && return fourier_transform(coord_expr)
-    return wigner_transform(fourier_transform(coord_expr))
+    coord_expr::DiagramExpr{CoordinateRep,Role}, ::Type{WignerRep}
+)::DiagramExpr{WignerRep{0},Role} where {Role<:AbstractDiagramRole}
+    return wigner_transform(fourier_transform(coord_expr); gradient_order=Val(0))
 end
 
 function _cartesian_ext_ops(
@@ -1643,7 +1622,7 @@ end
     correlator(S::QExpr, ops, order;
                connected=true, amputated=false, onepi=false, twopi=false,
                skeleton=false, physical=true, propagators=DefaultPropagatorRule(),
-               contour=nothing, basis=nothing, representation=:momentum,
+               contour=nothing, basis=nothing, representation=MomentumRep,
                check_charge=true, role=nothing)
 
 Unified general `N`-point Wick contraction engine producing a [`DiagramExpr`](@ref).
@@ -1672,7 +1651,7 @@ function correlator(
     anomalous::Bool=false,
     contour=nothing,
     basis=nothing,
-    representation::_DiagramRepArg=Val(:momentum),
+    representation::_DiagramRepArg=MomentumRep,
     check_charge::Bool=true,
     role::Union{Type{<:AbstractDiagramRole},AbstractDiagramRole}=CorrelatorRole(),
 )
@@ -3185,47 +3164,53 @@ function _retag_bubble_legs(
 end
 
 """
-    bubble(op1, op2; channel=:ph, propagators=DefaultPropagatorRule(),
+    bubble(op1, op2; channel=ParticleHole, propagators=DefaultPropagatorRule(),
            contour=KeldyshContour(), basis=SymmetricRAK()) -> DiagramExpr{MomentumRep, SelfEnergyRole}
 
-Construct the 1-loop polarization (`channel=:ph`) or Cooper-pair (`channel=:pp`) bubble
-from either two composite `QExpr` operators (e.g. currents `j_μ, j_ν`) or two `FieldFamily`s.
+Construct the 1-loop polarization (`channel=ParticleHole`) or Cooper-pair
+(`channel=ParticleParticle`) bubble from either two composite `QExpr` operators (e.g.
+currents `j_μ, j_ν`) or two `FieldFamily`s.
 """
 function bubble(
     op1,
     op2;
-    channel::Symbol=:ph,
+    channel::ChannelArg=ParticleHole(),
     propagators::AbstractPropagatorRule=DefaultPropagatorRule(),
     anomalous::Bool=false,
     contour::AbstractContour=KeldyshContour(),
     basis::AbstractContourBasis=SymmetricRAK(),
 )::DiagramExpr{MomentumRep,SelfEnergyRole}
     propagators = _resolve_anomalous_propagators(propagators, anomalous)
-    channel in (:ph, :pp) ||
-        throw(ArgumentError("bubble channel must be :ph or :pp, got :$channel"))
+    ch = as_channel(channel)
+    (ch isa ParticleHole || ch isa ParticleParticle) || throw(
+        ArgumentError(
+            "bubble channel must be ParticleHole or ParticleParticle, got $(typeof(ch))"
+        ),
+    )
+    is_ph = ch isa ParticleHole
     if op1 isa PropagatorHandle && op2 isa PropagatorHandle
         return bubble(
             op1.family1,
             op2.family1;
-            channel=channel,
+            channel=ch,
             propagators=propagators,
             contour=contour,
             basis=basis,
         )
     end
     chi_fam = FieldFamily{Mixed}(
-        channel === :ph ? :Π_ph : :Π_pp,
+        is_ph ? :Π_ph : :Π_pp,
         FieldIndices(),
         FieldStatistics.Bosonic,
-        channel === :ph,
-        channel === :ph ? 0 : 2,
-        channel === :ph ? FieldKindTag.RealBoson : FieldKindTag.Boson,
+        is_ph,
+        is_ph ? 0 : 2,
+        is_ph ? FieldKindTag.RealBoson : FieldKindTag.Boson,
     )
     if op1 isa FieldFamily && op2 isa FieldFamily
-        # Same-species fermionic :pp pairing vanishes identically at a single local point
+        # Same-species fermionic ParticleParticle pairing vanishes identically at a single local point
         # (ψ(x)ψ(x) = 0); construct the non-local/point-split Cooper-pair bubble via a
         # distinct fermionic copy and project both propagator lines back onto `op1`.
-        same_ferm_pp = (channel === :pp) && is_fermionic(op1) && isequal(op1, op2)
+        same_ferm_pp = (!is_ph) && is_fermionic(op1) && isequal(op1, op2)
         eff_op2 = if same_ferm_pp
             FieldFamily{Fermion}(
                 Symbol(:__pp_partner_, name(op1)),
@@ -3237,15 +3222,15 @@ function bubble(
         else
             op2
         end
-        O1 = channel === :ph ? (bar(op1) * eff_op2) : (op1 * eff_op2)
-        O2 = channel === :ph ? (bar(eff_op2) * op1) : (bar(eff_op2) * bar(op1))
+        O1 = is_ph ? (bar(op1) * eff_op2) : (op1 * eff_op2)
+        O2 = is_ph ? (bar(eff_op2) * op1) : (bar(eff_op2) * bar(op1))
 
         m1 = promote_family(Mixed, op1)
         m2 = promote_family(Mixed, op2)
         out_fams = isequal(m1, m2) ? FieldFamily{Mixed}[m1] : FieldFamily{Mixed}[m1, m2]
         rename_pair = same_ferm_pp ? (promote_family(Mixed, eff_op2) => m1) : nothing
         phase = Coeff(ComplexRationals(0, -1))
-        leg1_orient = channel === :ph ? Orientation.Unbarred : Orientation.Barred
+        leg1_orient = is_ph ? Orientation.Unbarred : Orientation.Barred
 
         if _is_pm_basis(basis)
             q1 = at_branch(O1, Forward)
@@ -3264,7 +3249,7 @@ function bubble(
                 propagators,
                 contour,
                 basis,
-                Val(:coordinate),
+                CoordinateRep,
                 true,
             )
             leg1_spec = FieldSpec(chi_fam, leg1_orient, Forward)
@@ -3319,7 +3304,7 @@ function bubble(
                     propagators,
                     contour,
                     basis,
-                    Val(:coordinate),
+                    CoordinateRep,
                     true,
                 )
                 leg1_spec = FieldSpec(chi_fam, leg1_orient, lb1)
@@ -3346,7 +3331,7 @@ function bubble(
         propagators,
         contour,
         basis,
-        Val(:coordinate),
+        CoordinateRep,
         true,
     )
     if !_is_pm_basis(basis) && (op1 isa QExpr || op2 isa QExpr)

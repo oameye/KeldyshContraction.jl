@@ -11,7 +11,7 @@ definitions, see [Quantum kinetic theory](@ref kinetics-theory).
 ## Fourier, Wigner, and Ward transforms
 
 [`propagator`](@ref) and [`self_energy`](@ref) return momentum-space [`DiagramExpr`](@ref)
-diagrams by default (`representation=:momentum`); pass `representation=:coordinate` when
+diagrams by default (`representation=MomentumRep`); pass `representation=CoordinateRep` when
 working in position space and apply [`fourier_transform`](@ref) to route momenta and lower
 endpoint derivatives. Pass `gradient_order=Val(0)` to [`wigner_transform`](@ref) for
 homogeneous kinetics or `Val(1)` / `Val(2)` for gradient expansions. Check gauge-invariance
@@ -31,6 +31,8 @@ length(Σ1_w0)
 ```@docs
 fourier_transform
 wigner_transform
+CoordinateRep
+MomentumRep
 WignerRep
 ward_reduce
 ```
@@ -40,8 +42,8 @@ ward_reduce
 For spatially or temporally inhomogeneous systems, encode the local value, phase-space
 gradients, and optional second-order Hessians of any scalar or matrix two-point function in a
 [`WignerJet`](@ref). Jets support exact arithmetic (`+`, `-`, `*`, `/`, `inv`, `real`, `imag`,
-`conj`), non-commutative [`moyal_star`](@ref) products (including Minkowski metric signatures),
-and [`kadanoff_baym_lhs`](@ref) gradient cancellation checks.
+`conj`), non-commutative [`moyal_star`](@ref) products (with [`CanonicalSignature`](@ref) or
+[`MinkowskiSignature`](@ref)), and [`kadanoff_baym_lhs`](@ref) gradient cancellation checks.
 
 ```@example transforms
 using KeldyshContraction: moyal_star, kadanoff_baym_lhs
@@ -58,6 +60,9 @@ abs(lhs) < 1e-14
 
 ```@docs
 WignerJet
+AbstractMetricSignature
+CanonicalSignature
+MinkowskiSignature
 moyal_star
 moyal_star_jet
 kadanoff_baym_lhs

@@ -29,6 +29,8 @@ using KeldyshContraction
         KeldyshContraction.KernelComponent,
         KeldyshContraction.PropagatorComponent,
         KeldyshContraction.PropagatorPairing,
+        KeldyshContraction.ChannelKind,
+        KeldyshContraction.InvariantKind,
     )
 
     @test check_no_implicit_imports(KeldyshContraction; allow_unanalyzable) === nothing

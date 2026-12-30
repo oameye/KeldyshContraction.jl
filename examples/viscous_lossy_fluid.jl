@@ -97,10 +97,10 @@ Cg2
 
 # Now examine second order in pure two-body loss (``\gamma^2``, with ``g = 0``). Expanding
 # a Markovian Lindblad vertex to second order produces equal-time causal pinch blockers
-# alongside the regular energy-conserving shell branch. Passing `pinch=:regular` extracts
+# alongside the regular energy-conserving shell branch. Passing `pinch=RegularPinch()` extracts
 # the finite regular shell branch explicitly:
 
-Cγ2_reg = collision_kernel(Sγ, 2; pinch=:regular)
+Cγ2_reg = collision_kernel(Sγ, 2; pinch=RegularPinch())
 Cγ2_reg
 
 # Comparing the dilute (``n \ll 1``) quadratic terms of `Cg2` and `Cγ2_reg` reveals the two

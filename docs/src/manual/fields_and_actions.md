@@ -80,6 +80,7 @@ L_nl = -(g // 2) * V(x - y) * bar(c(x)) * bar(c(y)) * c(y) * c(x)
 ```@docs
 partial
 covariant_partial
+FundamentalGenerator
 keldysh_op
 Regularization
 @params
@@ -138,6 +139,9 @@ keldysh_action
 lindblad_action
 influence_action
 msr_action
+AbstractStochasticCalculus
+Ito
+Stratonovich
 split_action
 change_basis
 ```

@@ -476,26 +476,24 @@ function is_keldysh_causal(S::QExpr; contour::AbstractContour=KeldyshContour()):
 end
 
 """
-    keldysh_op(op, comp::Symbol; basis=DefaultBasis(), contour=KeldyshContour())
+    keldysh_op(op, comp::KeldyshIndex.T; basis=DefaultBasis(), contour=KeldyshContour())
 
-Build the classical (`:cl` / `:c`, `(O_+ + O_-)/2`) or quantum (`:q`, `O_+ - O_-`) Keldysh
-composite operator from a microscopic operator `op`, rotated into `basis`.
+Build the classical (`Classical`, `(O_+ + O_-)/2`) or quantum (`Quantum`, `O_+ - O_-`)
+Keldysh composite operator from a microscopic operator `op`, rotated into `basis`.
 """
 function keldysh_op(
     op,
-    comp::Symbol;
+    comp::KeldyshIndex.T;
     contour::AbstractContour=KeldyshContour(),
     basis::AbstractContourBasis=default_basis(contour),
 )::QExpr
     e = qexpr(op)
     op_p = at_branch(e, Forward)
     op_m = at_branch(e, Backward)
-    pm_expr = if comp === :cl || comp === :c || comp === :classical
+    pm_expr = if comp === Classical
         (1 // 2) * (op_p + op_m)
-    elseif comp === :q || comp === :quantum
-        op_p - op_m
     else
-        throw(ArgumentError("keldysh_op component must be :cl or :q, got :$comp"))
+        op_p - op_m
     end
     return keldysh_rotate(pm_expr; contour, basis)
 end
@@ -856,7 +854,7 @@ function _normalize_nonpoly_qexpr(e::QExpr)::QExpr
 end
 
 """
-    msr_action(drift, noise; field, response, regularization=:ito, time_axis=:t) -> QExpr
+    msr_action(drift, noise; field, response, regularization=Ito, time_axis=:t) -> QExpr
 
 Construct the Martin-Siggia-Rose-Janssen-De Dominicis (MSRJD) stochastic path-integral
 action for a Langevin equation ``\\partial_t \\phi = F[\\phi] + \\xi`` with noise
@@ -871,17 +869,19 @@ S_{\\mathrm{MSR}}[\\phi, \\tilde\\phi]
 
 - `field`: classical stochastic field (e.g. `ϕ[Classical]` or `FieldFamily` of kind `MSRField` / `RealBoson`).
 - `response`: response field (e.g. `ϕ[Quantum]` or a separate response `FieldFamily`).
-- `regularization`: `:ito` (default, zero Jacobian) or `:stratonovich` (adds the exact
-  Stratonovich Jacobian term `+(i/2) * diff(drift, field)` under the `e^{i S}` convention).
+- `regularization`: [`Ito`](@ref) (default, zero Jacobian) or [`Stratonovich`](@ref) (adds
+  the exact Stratonovich Jacobian term `+(i/2) * diff(drift, field)` under the `e^{i S}`
+  convention).
 """
 function msr_action(
-    drift, noise; field, response, regularization::Symbol=:ito, time_axis::Symbol=:t
+    drift,
+    noise;
+    field,
+    response,
+    regularization::StochasticCalculusArg=Ito(),
+    time_axis::Symbol=:t,
 )::QExpr
-    regularization in (:ito, :stratonovich) || throw(
-        ArgumentError(
-            "msr_action regularization must be :ito or :stratonovich, got :$regularization",
-        ),
-    )
+    reg = as_stochastic_calculus(regularization)
     phi_expr = field isa FieldFamily ? qexpr(field[Classical]) : qexpr(field)
     resp_expr = response isa FieldFamily ? qexpr(response[Quantum]) : qexpr(response)
     drift_expr = qexpr(drift)
@@ -889,7 +889,7 @@ function msr_action(
     S =
         resp_expr * (partial(phi_expr, time_axis) - drift_expr) +
         ComplexRationals(0, 1 // 2) * resp_expr * noise_expr * resp_expr
-    if regularization === :stratonovich
+    if reg isa Stratonovich
         phi_target = if field isa FieldFamily
             field[Classical]
         elseif field isa FieldAtom

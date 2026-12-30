@@ -29,18 +29,16 @@ struct WignerJet{O,V,G,H,Sig}
 end
 
 @inline _normalize_signature(::Nothing, ::Val{N}) where {N} = nothing
-@inline function _normalize_signature(sig::Symbol, ::Val{N})::NTuple{N,Int8} where {N}
-    if sig === :minkowski
-        N >= 1 || throw(ArgumentError("Minkowski signature requires dimension >= 1"))
-        return ntuple(i -> i == 1 ? Int8(1) : Int8(-1), Val(N))
-    elseif sig === :euclidean || sig === :canonical
-        return ntuple(_ -> Int8(1), Val(N))
-    end
-    return throw(
-        ArgumentError(
-            "unknown WignerJet signature :$sig; expected :minkowski, :euclidean, or a tuple of ±1",
-        ),
-    )
+@inline function _normalize_signature(
+    ::Union{MinkowskiSignature,Type{MinkowskiSignature}}, ::Val{N}
+)::NTuple{N,Int8} where {N}
+    N >= 1 || throw(ArgumentError("MinkowskiSignature requires dimension >= 1"))
+    return ntuple(i -> i == 1 ? Int8(1) : Int8(-1), Val(N))
+end
+@inline function _normalize_signature(
+    ::Union{CanonicalSignature,Type{CanonicalSignature}}, ::Val{N}
+)::NTuple{N,Int8} where {N}
+    return ntuple(_ -> Int8(1), Val(N))
 end
 @inline function _normalize_signature(
     sig::NTuple{N,Integer}, ::Val{N}
@@ -71,18 +69,16 @@ end
     return out
 end
 @inline _normalize_signature_vec(::Nothing, ::Int) = nothing
-@inline function _normalize_signature_vec(sig::Symbol, dim::Int)::Vector{Int8}
-    if sig === :minkowski
-        dim >= 1 || throw(ArgumentError("Minkowski signature requires dimension >= 1"))
-        return Int8[i == 1 ? Int8(1) : Int8(-1) for i in 1:dim]
-    elseif sig === :euclidean || sig === :canonical
-        return fill(Int8(1), dim)
-    end
-    return throw(
-        ArgumentError(
-            "unknown WignerJet signature :$sig; expected :minkowski, :euclidean, or a tuple of ±1",
-        ),
-    )
+@inline function _normalize_signature_vec(
+    ::Union{MinkowskiSignature,Type{MinkowskiSignature}}, dim::Int
+)::Vector{Int8}
+    dim >= 1 || throw(ArgumentError("MinkowskiSignature requires dimension >= 1"))
+    return Int8[i == 1 ? Int8(1) : Int8(-1) for i in 1:dim]
+end
+@inline function _normalize_signature_vec(
+    ::Union{CanonicalSignature,Type{CanonicalSignature}}, dim::Int
+)::Vector{Int8}
+    return fill(Int8(1), dim)
 end
 @inline function _normalize_signature_vec(
     sig::Tuple{Vararg{Integer}}, dim::Int

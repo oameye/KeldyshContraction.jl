@@ -139,7 +139,7 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
         end
     end
 
-    @testset "Kubo 2-Pt Density Correlator, 3-Pt Vertex & Dyson Chain-Rule δ(Σ, A; mode=:total)" begin
+    @testset "Kubo 2-Pt Density Correlator, 3-Pt Vertex & Dyson Chain-Rule δ(Σ, A; mode=TotalVariation())" begin
         @params g_k
         @qfields b::Boson
         @cfields A_ext
@@ -160,11 +160,11 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
         @test V3 isa KC.DiagramExpr{KC.MomentumRep,KC.VertexRole}
         @test !isempty(V3)
 
-        # Dyson chain rule δ(Σ, A; mode=:total) vs explicit δ(Σ, A; mode=:partial)
+        # Dyson chain rule δ(Σ, A; mode=TotalVariation()) vs explicit δ(Σ, A; mode=PartialVariation())
         S_bg = keldysh_action(-g_k * A_ext * bar(b) * b - (g_k // 2) * bar(b)^2 * b^2)
         Σ_bg = self_energy(S_bg, 1; check_charge=false)
-        d_partial = δ(Σ_bg, A_ext; mode=:partial)
-        d_total = δ(Σ_bg, A_ext; mode=:total)
+        d_partial = δ(Σ_bg, A_ext; mode=PartialVariation())
+        d_total = δ(Σ_bg, A_ext; mode=TotalVariation())
         @test d_partial isa KC.DiagramExpr{KC.MomentumRep,KC.VertexRole}
         @test d_total isa KC.DiagramExpr{KC.MomentumRep,KC.VertexRole}
         # Total derivative contains both explicit ∂Σ/∂A and implicit chain-rule G Λ_A G insertions
@@ -219,15 +219,20 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
         @test !isempty(Σ_gw_bare[Keldysh])
 
         # 3. RPA / T-matrix / Dyson ResummedPropagator + dyson_expand
-        Π_ph = bubble(ψ, ψ; channel=:ph)
-        W = dyson_resum(V_ret, Π_ph; name=:W, channel=:ph)
+        Π_ph = bubble(ψ, ψ; channel=ParticleHole())
+        W = dyson_resum(V_ret, Π_ph; name=:W, channel=ParticleHole())
         @test W isa KC.ResummedPropagator
         W_exp = dyson_expand(W; max_order=2)
         @test W_exp isa KC.DiagramExpr{KC.MomentumRep,KC.PropagatorRole}
         @test length(W_exp) >= 2
 
-        T_pp = dyson_resum(V_ret, bubble(ψ, ψ; channel=:pp); name=:T, channel=:pp)
-        @test T_pp.channel === :pp
+        T_pp = dyson_resum(
+            V_ret,
+            bubble(ψ, ψ; channel=ParticleParticle());
+            name=:T,
+            channel=ParticleParticle(),
+        )
+        @test T_pp.channel === ParticleParticle()
 
         D_reg = dyson_resum(G0(ψ), Π_ph; name=:D_reg, subtract_bare=true)
         D_exp = dyson_expand(D_reg; max_order=1)
@@ -375,8 +380,13 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
     @testset "Bubble 5 Channels Full (Retarded, Advanced, Keldysh), O(N) Bethe-Salpeter Cross-Channel Tensor & Keldysh QED Ward" begin
         # 1. All 5 bubble channels return full physical (Retarded, Advanced, Keldysh) Keldysh components
         @qfields cu::Fermion cd::Fermion ψ_b::Boson
-        for (f1, f2, ch) in
-            ((cu, cu, :ph), (cu, cu, :pp), (cu, cd, :pp), (ψ_b, ψ_b, :ph), (ψ_b, ψ_b, :pp))
+        for (f1, f2, ch) in (
+            (cu, cu, ParticleHole()),
+            (cu, cu, ParticleParticle()),
+            (cu, cd, ParticleParticle()),
+            (ψ_b, ψ_b, ParticleHole()),
+            (ψ_b, ψ_b, ParticleParticle()),
+        )
             Π_ch = bubble(f1, f2; channel=ch)
             @test !isempty(Π_ch)
             @test !isempty(Π_ch[Retarded])
@@ -429,10 +439,10 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
         γ_mu_w = _QEDDiracGamma(up(μ_w), α_w, β_w)
         γ_nu_w = _QEDDiracGamma(up(ν_w), γ_w, δ_w)
         j_mu_cl = KC.keldysh_op(
-            e_w * bar(ψ_w[α_w]) * γ_mu_w * ψ_w[β_w], :cl; basis=KC.LarkinOvchinnikov()
+            e_w * bar(ψ_w[α_w]) * γ_mu_w * ψ_w[β_w], Classical; basis=KC.LarkinOvchinnikov()
         )
         j_nu_q = KC.keldysh_op(
-            e_w * bar(ψ_w[γ_w]) * γ_nu_w * ψ_w[δ_w], :q; basis=KC.LarkinOvchinnikov()
+            e_w * bar(ψ_w[γ_w]) * γ_nu_w * ψ_w[δ_w], Quantum; basis=KC.LarkinOvchinnikov()
         )
         Π_kel_qed = bubble(
             j_mu_cl,

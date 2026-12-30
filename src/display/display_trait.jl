@@ -514,7 +514,6 @@ end
 _emit_symbol(::PlainMath, s::Symbol)::String = string(s)
 function _emit_symbol(::LatexMath, s::Symbol)::String
     haskey(_GREEK_LATEX, s) && return _GREEK_LATEX[s]
-    s === :Ttilde && return "\\tilde{T}"
     str = string(s)
     if occursin('_', str)
         parts = split(str, "_"; limit=2)
@@ -526,7 +525,6 @@ function _emit_symbol(::LatexMath, s::Symbol)::String
 end
 function _emit_symbol(::TypstMath, s::Symbol)::String
     haskey(_GREEK_TYPST, s) && return _GREEK_TYPST[s]
-    s === :Ttilde && return "tilde(T)"
     str = string(s)
     if occursin('_', str)
         parts = split(str, "_"; limit=2)
@@ -2059,7 +2057,7 @@ function project_display(W::ResummedPropagator)::DisplayDocument
         "ResummedPropagator($(W.name))",
         "ResummedPropagator",
         false,
-        "channel=:$(W.channel), bare=$(W.bare.name), subtract_bare=$(W.subtract_bare)",
+        "channel=$(nameof(typeof(W.channel))), bare=$(W.bare.name), subtract_bare=$(W.subtract_bare)",
         DisplayTerm[],
     )
 end

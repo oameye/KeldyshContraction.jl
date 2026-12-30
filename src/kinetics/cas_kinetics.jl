@@ -847,7 +847,7 @@ struct Quasiparticle <: AbstractSpectralModel end
 #  Direct collision_kernel on DiagramExpr & Extended QExpr pinch/spectral Contract
 #########################
 
-function _compile_qp_kinetic_sector(KΣ::KineticSelfEnergy, ::Val{:regular})
+function _compile_qp_kinetic_sector(KΣ::KineticSelfEnergy, ::RegularPinch)
     I = off_shell_collision(KΣ)
     SD = spectral_dispersive(I)
     R = reduce_frequencies(SD)
@@ -855,7 +855,7 @@ function _compile_qp_kinetic_sector(KΣ::KineticSelfEnergy, ::Val{:regular})
     return collision_kernel(quotient_momenta(occ))
 end
 
-function _compile_qp_kinetic_sector(KΣ::KineticSelfEnergy, ::Val{:error})
+function _compile_qp_kinetic_sector(KΣ::KineticSelfEnergy, ::StrictPinch)
     I = off_shell_collision(KΣ)
     SD = spectral_dispersive(I)
     R = reduce_frequencies(SD)
@@ -864,7 +864,7 @@ end
 
 function _compile_qp_sectors(
     sectors::Vector{KineticSelfEnergy{ComplexRationals,Mixed,0,HomogeneousWignerContext}},
-    pinch::Union{Val{:error},Val{:regular}},
+    pinch::Union{StrictPinch,RegularPinch},
 )
     acc = _compile_qp_kinetic_sector(sectors[1], pinch)
     for i in 2:length(sectors)
@@ -879,27 +879,27 @@ const _FiniteWidthSpectralArg = Union{Type{<:AbstractSpectralModel},AbstractSpec
 function _compile_collision_sectors(
     sectors::Vector{KineticSelfEnergy{ComplexRationals,Mixed,0,HomogeneousWignerContext}},
     ::_QPSpectralArg,
-    ::Val{:error},
+    ::StrictPinch,
 )
-    return _compile_qp_sectors(sectors, Val(:error))
+    return _compile_qp_sectors(sectors, StrictPinch())
 end
 
 function _compile_collision_sectors(
     sectors::Vector{KineticSelfEnergy{ComplexRationals,Mixed,0,HomogeneousWignerContext}},
     ::_QPSpectralArg,
-    ::Val{:regular},
+    ::RegularPinch,
 )
-    return _compile_qp_sectors(sectors, Val(:regular))
+    return _compile_qp_sectors(sectors, RegularPinch())
 end
 
 function _compile_collision_sectors(
     sectors::Vector{KineticSelfEnergy{ComplexRationals,Mixed,0,HomogeneousWignerContext}},
     ::_QPSpectralArg,
-    ::Val{:all},
+    ::AllPinch,
 )
     length(sectors) == 1 || throw(
         ArgumentError(
-            "multi-coupling DiagramExpr collision compilation currently supports quasiparticle kernels (pinch=:error or :regular); select a single sector via Σ[g^2] for finite-width or pinch=:all",
+            "multi-coupling DiagramExpr collision compilation currently supports quasiparticle kernels (pinch=StrictPinch or RegularPinch); select a single sector via Σ[g^2] for finite-width or pinch=AllPinch",
         ),
     )
     return reduce_frequencies(spectral_dispersive(off_shell_collision(sectors[1])))
@@ -989,7 +989,7 @@ end
 function _compile_collision_sectors(
     sectors::Vector{KineticSelfEnergy{ComplexRationals,Mixed,0,HomogeneousWignerContext}},
     ::_FiniteWidthSpectralArg,
-    ::Val{:error},
+    ::StrictPinch,
 )
     if length(sectors) == 1
         return finite_width_frequency_collision(
@@ -1016,11 +1016,11 @@ end
 function _compile_collision_sectors(
     ::Vector{KineticSelfEnergy{ComplexRationals,Mixed,0,HomogeneousWignerContext}},
     spectral::_FiniteWidthSpectralArg,
-    ::Val{:regular},
+    ::RegularPinch,
 )
     return throw(
         ArgumentError(
-            "resolved_only=true / pinch=:regular is only supported for strict-quasiparticle kinetics, not spectral=$spectral",
+            "resolved_only=true / pinch=RegularPinch() is only supported for strict-quasiparticle kinetics, not spectral=$spectral",
         ),
     )
 end
@@ -1028,11 +1028,11 @@ end
 function _compile_collision_sectors(
     ::Vector{KineticSelfEnergy{ComplexRationals,Mixed,0,HomogeneousWignerContext}},
     spectral::_FiniteWidthSpectralArg,
-    ::Val{:all},
+    ::AllPinch,
 )
     return throw(
         ArgumentError(
-            "resolved_only=true / pinch=:all is only supported for strict-quasiparticle kinetics, not spectral=$spectral",
+            "resolved_only=true / pinch=AllPinch() is only supported for strict-quasiparticle kinetics, not spectral=$spectral",
         ),
     )
 end
@@ -1040,7 +1040,7 @@ end
 function _compile_collision_sectors(
     ::Vector{KineticSelfEnergy{ComplexRationals,Mixed,0,HomogeneousWignerContext}},
     spectral,
-    ::Val,
+    ::AbstractPinchPolicy,
 )
     return throw(ArgumentError("unsupported spectral argument $(spectral)"))
 end
@@ -1133,7 +1133,7 @@ function _canonicalize_nonlocal_momentum(m::LinearMomentum)::LinearMomentum
 end
 
 function _lower_nonlocal_collision_kernel(
-    Σ::DiagramExpr{WignerRep{0},SelfEnergyRole}, pinch::Val
+    Σ::DiagramExpr{WignerRep{0},SelfEnergyRole}, pinch::AbstractPinchPolicy
 )::NonlocalCollisionKernel{ComplexRationals,Mixed}
     ctx = HomogeneousWignerContext()
     dim_vars = Set{Symbol}()
@@ -1250,10 +1250,10 @@ function _lower_nonlocal_collision_kernel(
     for ((pm, kfactors), (eR, eA, eK, vord)) in grouped
         kse = KineticSelfEnergy(eK, eR, eA, vord, pm, target_fam, ctx)
         red = reduce_frequencies(spectral_dispersive(off_shell_collision(kse)))
-        if pinch === Val(:error) && !isempty(red.blocked)
+        if pinch isa StrictPinch && !isempty(red.blocked)
             throw(
                 ArgumentError(
-                    "non-local collision kernel encountered unresolved causal-frequency pinches; pass `pinch=:regular` to keep regular sectors",
+                    "non-local collision kernel encountered unresolved causal-frequency pinches; pass `pinch=RegularPinch` to keep regular sectors",
                 ),
             )
         end
@@ -1350,7 +1350,7 @@ function _lower_elastic_disorder_collision_kernel(
 end
 
 function _collision_kernel_stable(
-    Σ::DiagramExpr{WignerRep{0},SelfEnergyRole}, spectral, pinch::Val
+    Σ::DiagramExpr{WignerRep{0},SelfEnergyRole}, spectral, pinch::AbstractPinchPolicy
 )
     if spectral isa Quasiparticle && _has_static_nonlocal_kernel_edges(Σ)
         return _lower_nonlocal_collision_kernel(Σ, pinch)
@@ -1364,41 +1364,26 @@ function _collision_kernel_stable(
     return _compile_collision_sectors(sectors, spectral, pinch)
 end
 
-function _normalize_pinch_policy(pinch::Symbol, resolved_only::Bool)
-    if resolved_only
-        return Val(:regular)
-    elseif pinch === :error
-        return Val(:error)
-    elseif pinch === :regular
-        return Val(:regular)
-    elseif pinch === :all
-        return Val(:all)
-    else
-        throw(
-            ArgumentError(
-                "unknown pinch policy :$pinch; expected :error, :regular, or :all"
-            ),
-        )
-    end
-end
-function _normalize_pinch_policy(pinch::Val, resolved_only::Bool)
-    return resolved_only ? Val(:regular) : pinch
+@inline function _resolve_pinch_policy(
+    pinch::PinchPolicyArg, resolved_only::Bool
+)::AbstractPinchPolicy
+    return resolved_only ? RegularPinch() : as_pinch_policy(pinch)
 end
 
 function collision_kernel(
     Σ::DiagramExpr{WignerRep{0},SelfEnergyRole};
     spectral=Quasiparticle(),
-    pinch::Union{Symbol,Val}=Val(:error),
+    pinch::PinchPolicyArg=StrictPinch(),
     resolved_only::Bool=false,
 )
-    p = _normalize_pinch_policy(pinch, resolved_only)
+    p = _resolve_pinch_policy(pinch, resolved_only)
     return _collision_kernel_stable(Σ, spectral, p)
 end
 
 function collision_kernel(
     Σ::DiagramExpr{WignerRep{O},SelfEnergyRole};
     spectral=Quasiparticle(),
-    pinch::Union{Symbol,Val}=Val(:error),
+    pinch::PinchPolicyArg=StrictPinch(),
     resolved_only::Bool=false,
 ) where {O}
     return throw(
@@ -1411,7 +1396,7 @@ end
 function collision_kernel(
     Σ::DiagramExpr{MomentumRep,SelfEnergyRole};
     spectral=Quasiparticle(),
-    pinch::Union{Symbol,Val}=Val(:error),
+    pinch::PinchPolicyArg=StrictPinch(),
     resolved_only::Bool=false,
 )
     return collision_kernel(
@@ -1425,23 +1410,23 @@ end
 function collision_kernel(
     Σ::DiagramExpr{CoordinateRep,SelfEnergyRole};
     spectral=Quasiparticle(),
-    pinch::Union{Symbol,Val}=Val(:error),
+    pinch::PinchPolicyArg=StrictPinch(),
     resolved_only::Bool=false,
 )
     return collision_kernel(fourier_transform(Σ); spectral, pinch, resolved_only)
 end
 
 """
-    collision_kernel(S::QExpr, order; target=nothing, spectral=Quasiparticle(), pinch=:error)
-    collision_kernel(A::Action, order; target=nothing, spectral=Quasiparticle(), pinch=:error)
-    collision_kernel(Σ::DiagramExpr; spectral=Quasiparticle(), pinch=:error)
+    collision_kernel(S::QExpr, order; target=nothing, spectral=Quasiparticle(), pinch=StrictPinch)
+    collision_kernel(A::Action, order; target=nothing, spectral=Quasiparticle(), pinch=StrictPinch)
+    collision_kernel(Σ::DiagramExpr; spectral=Quasiparticle(), pinch=StrictPinch)
 
 Compile a perturbative action, [`DiagramExpr`](@ref) self-energy, or intermediate kinetic
 expression to a canonical strict-quasiparticle [`CollisionKernel`](@ref).
 
 Throws an error if genuine causal-frequency pinches or unresolved finite-Trotter states remain;
-pass `pinch=:regular` (or `resolved_only=true`) to discard unresolved branches explicitly,
-`pinch=:all` to retain both branches, or `spectral=Lorentzian` for finite-width evaluation.
+pass `pinch=RegularPinch` (or `resolved_only=true`) to discard unresolved branches explicitly,
+`pinch=AllPinch` to retain both branches, or `spectral=Lorentzian` for finite-width evaluation.
 
 # Examples
 
@@ -1461,7 +1446,7 @@ function collision_kernel(
     order::Union{Int,AbstractUnitRange{Int}};
     target=nothing,
     spectral=Quasiparticle(),
-    pinch::Union{Symbol,Val}=Val(:error),
+    pinch::PinchPolicyArg=StrictPinch(),
     resolved_only::Bool=false,
     propagators::AbstractPropagatorRule=DefaultPropagatorRule(),
     contour=nothing,
@@ -1476,7 +1461,7 @@ function collision_kernel(
         contour,
         basis,
         physical=true,
-        representation=Val(:momentum),
+        representation=MomentumRep,
         check_charge,
     )
     return collision_kernel(Σ; spectral, pinch, resolved_only)
@@ -1623,12 +1608,6 @@ function radial_momentum_grid(ks::AbstractVector{T}; dim::Int=2) where {T<:Real}
     pts = NTuple{1,FT}[(convert(FT, k),) for k in ks]
     wts = FT[pref * (convert(FT, ks[i])^(dim - 1)) * dk[i] for i in 1:n]
     return MomentumGrid{1,FT}(pts, wts, one(FT), false)
-end
-
-function MomentumGrid(kind::Symbol, ks::AbstractVector{<:Real}; dim::Int=2)
-    kind === :radial ||
-        throw(ArgumentError("unknown MomentumGrid kind :$kind; expected :radial"))
-    return radial_momentum_grid(ks; dim=dim)
 end
 
 Base.length(g::MomentumGrid) = length(g.points)

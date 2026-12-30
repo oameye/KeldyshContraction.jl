@@ -183,8 +183,8 @@ const KC = KeldyshContraction
         @coords x y
         @kernels V_ret(retarded=true)
         @qfields c::Fermion
-        Π_ph = KC.bubble(c, c; channel=:ph)
-        W = dyson_resum(V_ret, Π_ph; name=:W, channel=:ph)
+        Π_ph = KC.bubble(c, c; channel=ParticleHole())
+        W = dyson_resum(V_ret, Π_ph; name=:W, channel=ParticleHole())
         W_exp = KC.dyson_expand(W; max_order=1)
         @test W.bare_family.name === :V_ret
         @test !isempty(W_exp[Retarded]) &&
@@ -210,8 +210,8 @@ const KC = KeldyshContraction
         @qfields b::Boson
         Sg = keldysh_action(-(g / 2) * bar(b)^2 * b^2)
 
-        # 6a. 3rd-order pinch=:regular has zero collinear δ(Δε)*PV(1/Δε) supports
-        C3_reg = collision_kernel(Sg, 3; pinch=:regular)
+        # 6a. 3rd-order pinch=RegularPinch() has zero collinear δ(Δε)*PV(1/Δε) supports
+        C3_reg = collision_kernel(Sg, 3; pinch=RegularPinch())
         for sec in keys(C3_reg.terms)
             supp = KC.frequency_support(sec)
             @test !KC.has_singular_support_pinch(supp)

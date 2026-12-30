@@ -270,11 +270,12 @@ Project a collision kernel onto a moment or a linearized collision operator onto
 Galerkin matrix.
 """
 project(kernel::_MomentProjectablePublic, ::NumberMoment) = number_moment_projection(kernel)
+function project(kernel::_MomentProjectablePublic, ::Type{NumberMoment})
+    return number_moment_projection(kernel)
+end
 project(kernel::_MomentProjectablePublic, ::EnergyMoment) = energy_moment_projection(kernel)
-function project(kernel::_MomentProjectablePublic, which::Symbol)
-    which === :number && return number_moment_projection(kernel)
-    which === :energy && return energy_moment_projection(kernel)
-    return project_collision_moment(kernel, which)
+function project(kernel::_MomentProjectablePublic, ::Type{EnergyMoment})
+    return energy_moment_projection(kernel)
 end
 function project(kernel::_MomentProjectablePublic, descriptor)
     return project_collision_moment(kernel, descriptor)
