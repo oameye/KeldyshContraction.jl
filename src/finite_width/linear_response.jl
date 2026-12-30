@@ -144,17 +144,24 @@ function _push_background_linearization!(
     return out
 end
 
+abstract type AbstractLinearizationMode end
+struct FixedFrequencyMode <: AbstractLinearizationMode end
+struct ExternalSpectralMode <: AbstractLinearizationMode end
+
 """
 Self-consistent finite-width collision response around a supplied occupation background.
 
-Parameterized by `Mode` (`:fixed_frequency` for [`FiniteWidthCollisionLinearization`](@ref)
-and `:external_spectral` for [`ExternalSpectralCollisionLinearization`](@ref)). For every
-analytically resolved finite-width term, the response is retained in three inspectable forms:
-the fixed-model occupation response (`occupation`), the spectral-data response (`spectral`),
-and their exact product-rule sum (`terms`). Unsupported affine sectors remain explicit and
-are not assigned a response value.
+Parameterized by `Mode <: AbstractLinearizationMode` (`FixedFrequencyMode` for
+[`FiniteWidthCollisionLinearization`](@ref) and `ExternalSpectralMode` for
+[`ExternalSpectralCollisionLinearization`](@ref)). For every analytically resolved
+finite-width term, the response is retained in three inspectable forms: the fixed-model
+occupation response (`occupation`), the spectral-data response (`spectral`), and their
+exact product-rule sum (`terms`). Unsupported affine sectors remain explicit and are not
+assigned a response value.
 """
-struct FiniteWidthLinearization{C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext,Mode}
+struct FiniteWidthLinearization{
+    C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext,Mode<:AbstractLinearizationMode
+}
     terms::Dict{FiniteWidthFrequencyTerm{S},BackgroundOccupationLinearization{C,S}}
     occupation::Dict{FiniteWidthFrequencyTerm{S},BackgroundOccupationLinearization{C,S}}
     spectral::Dict{FiniteWidthFrequencyTerm{S},BackgroundOccupationLinearization{C,S}}
@@ -168,18 +175,18 @@ end
 
 """
 Self-consistent finite-width collision response evaluated at a fixed microscopic external
-frequency. Distinct concrete alias of `FiniteWidthLinearization` with `Mode = :fixed_frequency`.
+frequency. Distinct concrete alias of `FiniteWidthLinearization` with `Mode = FixedFrequencyMode`.
 """
 const FiniteWidthCollisionLinearization{C,S,G,Ctx} = FiniteWidthLinearization{
-    C,S,G,Ctx,:fixed_frequency
+    C,S,G,Ctx,FixedFrequencyMode
 }
 
 """
 Self-consistent collision response after integrating the microscopic external spectral line.
-Distinct concrete alias of `FiniteWidthLinearization` with `Mode = :external_spectral`.
+Distinct concrete alias of `FiniteWidthLinearization` with `Mode = ExternalSpectralMode`.
 """
 const ExternalSpectralCollisionLinearization{C,S,G,Ctx} = FiniteWidthLinearization{
-    C,S,G,Ctx,:external_spectral
+    C,S,G,Ctx,ExternalSpectralMode
 }
 
 order(response::FiniteWidthLinearization) = response.order

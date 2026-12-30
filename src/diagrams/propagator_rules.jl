@@ -173,7 +173,7 @@ end
 
 function _classify_keldysh_component(
     f1::FieldSpec, f2::FieldSpec, contour::AbstractContour, basis::AbstractContourBasis
-)::Tuple{Symbol,CausalDirection.T,Bool}
+)::Tuple{PropagatorComponent.T,CausalDirection.T,Bool,Tuple{Int16,Int16}}
     b1, b2 = f1.branch, f2.branch
     is_fermion = f1.family.stats === FieldStatistics.Fermionic
     is_real = f1.family.self_conjugate && f2.family.self_conjugate
@@ -185,25 +185,65 @@ function _classify_keldysh_component(
                 # Only self-conjugate bosons have symmetric G^K(x,y) = G^K(y,x);
                 # complex bosons carry U(1) arrow src(Unbarred) -> dst(Barred).
                 if s1 == Int8(2) && s2 == Int8(1)
-                    return (:R, CausalDirection.Forward, false)
+                    return (
+                        PropagatorComponent.Retarded,
+                        CausalDirection.Forward,
+                        false,
+                        ZERO_FOLD_PAIR,
+                    )
                 elseif s1 == Int8(1) && s2 == Int8(2)
-                    return (:A, CausalDirection.Backward, false)
+                    return (
+                        PropagatorComponent.Advanced,
+                        CausalDirection.Backward,
+                        false,
+                        ZERO_FOLD_PAIR,
+                    )
                 elseif s1 == Int8(2) && s2 == Int8(2)
-                    return (:K, CausalDirection.NonCausal, is_real)
+                    return (
+                        PropagatorComponent.Keldysh,
+                        CausalDirection.NonCausal,
+                        is_real,
+                        ZERO_FOLD_PAIR,
+                    )
                 else
-                    return (:formal, CausalDirection.NonCausal, is_real)
+                    return (
+                        PropagatorComponent.Formal,
+                        CausalDirection.NonCausal,
+                        is_real,
+                        ZERO_FOLD_PAIR,
+                    )
                 end
             elseif is_real || _is_majorana_basis(basis)
                 # Majorana RAK: (1,1)=K, (1,2)=R, (2,1)=A, (2,2)=formal.
                 # Antisymmetric Grassmann G^K(y,x) = -G^K(x,y), so is_symmetric = false!
                 if s1 == Int8(1) && s2 == Int8(2)
-                    return (:R, CausalDirection.Forward, false)
+                    return (
+                        PropagatorComponent.Retarded,
+                        CausalDirection.Forward,
+                        false,
+                        ZERO_FOLD_PAIR,
+                    )
                 elseif s1 == Int8(2) && s2 == Int8(1)
-                    return (:A, CausalDirection.Backward, false)
+                    return (
+                        PropagatorComponent.Advanced,
+                        CausalDirection.Backward,
+                        false,
+                        ZERO_FOLD_PAIR,
+                    )
                 elseif s1 == Int8(1) && s2 == Int8(1)
-                    return (:K, CausalDirection.NonCausal, false)
+                    return (
+                        PropagatorComponent.Keldysh,
+                        CausalDirection.NonCausal,
+                        false,
+                        ZERO_FOLD_PAIR,
+                    )
                 else
-                    return (:formal, CausalDirection.NonCausal, false)
+                    return (
+                        PropagatorComponent.Formal,
+                        CausalDirection.NonCausal,
+                        false,
+                        ZERO_FOLD_PAIR,
+                    )
                 end
             else
                 # Larkin-Ovchinnikov complex fermions:
@@ -213,34 +253,94 @@ function _classify_keldysh_component(
                 if f1.orientation === f2.orientation
                     if f1.orientation === Orientation.Unbarred
                         if s1 == Int8(1) && s2 == Int8(2)
-                            return (:R, CausalDirection.Forward, false)
+                            return (
+                                PropagatorComponent.Retarded,
+                                CausalDirection.Forward,
+                                false,
+                                ZERO_FOLD_PAIR,
+                            )
                         elseif s1 == Int8(2) && s2 == Int8(1)
-                            return (:A, CausalDirection.Backward, false)
+                            return (
+                                PropagatorComponent.Advanced,
+                                CausalDirection.Backward,
+                                false,
+                                ZERO_FOLD_PAIR,
+                            )
                         elseif s1 == Int8(1) && s2 == Int8(1)
-                            return (:K, CausalDirection.NonCausal, false)
+                            return (
+                                PropagatorComponent.Keldysh,
+                                CausalDirection.NonCausal,
+                                false,
+                                ZERO_FOLD_PAIR,
+                            )
                         else
-                            return (:formal, CausalDirection.NonCausal, false)
+                            return (
+                                PropagatorComponent.Formal,
+                                CausalDirection.NonCausal,
+                                false,
+                                ZERO_FOLD_PAIR,
+                            )
                         end
                     else
                         if s1 == Int8(2) && s2 == Int8(1)
-                            return (:R, CausalDirection.Forward, false)
+                            return (
+                                PropagatorComponent.Retarded,
+                                CausalDirection.Forward,
+                                false,
+                                ZERO_FOLD_PAIR,
+                            )
                         elseif s1 == Int8(1) && s2 == Int8(2)
-                            return (:A, CausalDirection.Backward, false)
+                            return (
+                                PropagatorComponent.Advanced,
+                                CausalDirection.Backward,
+                                false,
+                                ZERO_FOLD_PAIR,
+                            )
                         elseif s1 == Int8(2) && s2 == Int8(2)
-                            return (:K, CausalDirection.NonCausal, false)
+                            return (
+                                PropagatorComponent.Keldysh,
+                                CausalDirection.NonCausal,
+                                false,
+                                ZERO_FOLD_PAIR,
+                            )
                         else
-                            return (:formal, CausalDirection.NonCausal, false)
+                            return (
+                                PropagatorComponent.Formal,
+                                CausalDirection.NonCausal,
+                                false,
+                                ZERO_FOLD_PAIR,
+                            )
                         end
                     end
                 else
                     if s1 == Int8(1) && s2 == Int8(1)
-                        return (:R, CausalDirection.Forward, false)
+                        return (
+                            PropagatorComponent.Retarded,
+                            CausalDirection.Forward,
+                            false,
+                            ZERO_FOLD_PAIR,
+                        )
                     elseif s1 == Int8(1) && s2 == Int8(2)
-                        return (:K, CausalDirection.NonCausal, false)
+                        return (
+                            PropagatorComponent.Keldysh,
+                            CausalDirection.NonCausal,
+                            false,
+                            ZERO_FOLD_PAIR,
+                        )
                     elseif s1 == Int8(2) && s2 == Int8(2)
-                        return (:A, CausalDirection.Backward, false)
+                        return (
+                            PropagatorComponent.Advanced,
+                            CausalDirection.Backward,
+                            false,
+                            ZERO_FOLD_PAIR,
+                        )
                     else
-                        return (:formal, CausalDirection.NonCausal, false)
+                        return (
+                            PropagatorComponent.Formal,
+                            CausalDirection.NonCausal,
+                            false,
+                            ZERO_FOLD_PAIR,
+                        )
                     end
                 end
             end
@@ -269,43 +369,77 @@ function _classify_keldysh_component(
                 end
             end
             if is_cl_cl
-                lbl = Symbol(:W_f, Int(b1.fold), :_f, Int(b2.fold))
-                return (lbl, CausalDirection.NonCausal, false)
+                return (
+                    PropagatorComponent.Wightman,
+                    CausalDirection.NonCausal,
+                    false,
+                    (b1.fold, b2.fold),
+                )
             else
-                return (:formal, CausalDirection.NonCausal, false)
+                return (
+                    PropagatorComponent.Formal,
+                    CausalDirection.NonCausal,
+                    false,
+                    ZERO_FOLD_PAIR,
+                )
             end
         end
     elseif b1.kind === BranchKind.Imaginary && b2.kind === BranchKind.Imaginary
-        return (:M, CausalDirection.NonCausal, false)
+        return (
+            PropagatorComponent.Matsubara, CausalDirection.NonCausal, false, ZERO_FOLD_PAIR
+        )
     elseif b1.kind === BranchKind.Imaginary || b2.kind === BranchKind.Imaginary
-        comp = b1.kind === BranchKind.Imaginary ? :lm : :rm
-        return (comp, CausalDirection.NonCausal, false)
+        comp = if b1.kind === BranchKind.Imaginary
+            PropagatorComponent.LeftMixing
+        else
+            PropagatorComponent.RightMixing
+        end
+        return (comp, CausalDirection.NonCausal, false, ZERO_FOLD_PAIR)
     elseif b1.kind === BranchKind.Contour && b2.kind === BranchKind.Contour
         if b1.fold == b2.fold
             if b1.slot == Int8(1) && b2.slot == Int8(1)
-                return (:T, CausalDirection.NonCausal, is_real && !is_fermion)
+                return (
+                    PropagatorComponent.TimeOrdered,
+                    CausalDirection.NonCausal,
+                    is_real && !is_fermion,
+                    ZERO_FOLD_PAIR,
+                )
             elseif b1.slot == Int8(-1) && b2.slot == Int8(-1)
-                return (:Ttilde, CausalDirection.NonCausal, is_real && !is_fermion)
+                return (
+                    PropagatorComponent.AntiTimeOrdered,
+                    CausalDirection.NonCausal,
+                    is_real && !is_fermion,
+                    ZERO_FOLD_PAIR,
+                )
             elseif b1.slot == Int8(1) && b2.slot == Int8(-1)
-                return (:lesser, CausalDirection.NonCausal, false)
+                return (
+                    PropagatorComponent.Lesser,
+                    CausalDirection.NonCausal,
+                    false,
+                    ZERO_FOLD_PAIR,
+                )
             else
-                return (:greater, CausalDirection.NonCausal, false)
+                return (
+                    PropagatorComponent.Greater,
+                    CausalDirection.NonCausal,
+                    false,
+                    ZERO_FOLD_PAIR,
+                )
             end
         else
             # Inter-fold contour propagators (e.g. OTOC) are Wightman functions:
             # non-zero for both t1 > t2 and t1 < t2, so strictly NonCausal.
-            lbl = Symbol(
-                :G_f,
-                Int(b1.fold),
-                b1.slot > 0 ? :p : :m,
-                :_f,
-                Int(b2.fold),
-                b2.slot > 0 ? :p : :m,
+            sf1 = b1.slot > 0 ? b1.fold : -b1.fold
+            sf2 = b2.slot > 0 ? b2.fold : -b2.fold
+            return (
+                PropagatorComponent.InterfoldContour,
+                CausalDirection.NonCausal,
+                false,
+                (sf1, sf2),
             )
-            return (lbl, CausalDirection.NonCausal, false)
         end
     end
-    return (:G, CausalDirection.NonCausal, false)
+    return (PropagatorComponent.Generic, CausalDirection.NonCausal, false, ZERO_FOLD_PAIR)
 end
 
 """
@@ -342,7 +476,7 @@ function propagator_spec(
         return PropagatorLineSpec(
             :D_imp,
             LineRole.Disorder,
-            :static,
+            PropagatorComponent.Static,
             CausalDirection.NonCausal,
             true,
             !_is_matrix_family(rule, f1.family),
@@ -352,22 +486,20 @@ function propagator_spec(
     is_anomalous =
         !(f1.family.self_conjugate && f2.family.self_conjugate) &&
         f1.orientation === f2.orientation
-    comp, causal, is_sym = _classify_keldysh_component(f1, f2, contour, basis)
-    base_name = if is_anomalous
+    comp, causal, is_sym, fold_pair = _classify_keldysh_component(f1, f2, contour, basis)
+    base_name, pairing = if is_anomalous
         if f1.orientation === Orientation.Unbarred
-            role === LineRole.Full ? :F : :F0
+            (role === LineRole.Full ? :F : :F0, PropagatorPairing.Anomalous)
         else
-            role === LineRole.Full ? :Fbar : :F0bar
+            (role === LineRole.Full ? :Fbar : :F0bar, PropagatorPairing.AnomalousBar)
         end
     else
-        if f1.family.stats === FieldStatistics.Fermionic
-            role === LineRole.Full ? :G : :G0
-        else
-            role === LineRole.Full ? :G : :G0
-        end
+        (role === LineRole.Full ? :G : :G0, PropagatorPairing.Normal)
     end
     is_diag = !_is_matrix_family(rule, f1.family) && !_is_matrix_family(rule, f2.family)
-    return PropagatorLineSpec(base_name, role, comp, causal, is_sym, is_diag, false)
+    return PropagatorLineSpec(
+        base_name, role, comp, causal, is_sym, is_diag, false, fold_pair, pairing
+    )
 end
 
 """
@@ -376,8 +508,8 @@ end
 Emit index tensors associated with a contracted propagator edge.
 
 Diagonal families emit Kronecker [`Delta`](@ref) (or [`Metric`](@ref) for Lorentz indices),
-while non-diagonal matrix families emit `TensorAtom(:edge_prop, ...)` so matrix chains stay
-uncontracted and ordered along the loop.
+while non-diagonal matrix families emit `TensorAtom(TensorSpecies.EdgeProp, ...)` so matrix
+chains stay uncontracted and ordered along the loop.
 """
 function edge_index_tensor(
     rule::PropagatorRule,
@@ -402,7 +534,7 @@ function edge_index_tensor(
             push!(
                 out,
                 TensorAtom(
-                    :edge_prop,
+                    TensorSpecies.EdgeProp,
                     :G_mat,
                     SymIndex[i1, i2];
                     edge_id=edge_id,

@@ -118,7 +118,7 @@ struct DisplayEdge
     src_site::Int
     dst_site::Int
     name::Symbol
-    component::Symbol
+    component::PropagatorComponent.T
     role::LineRole.T
     momentum_label::String
     is_static::Bool
@@ -126,13 +126,14 @@ struct DisplayEdge
     family_label::String
     src_reg::Regularization.T
     dst_reg::Regularization.T
+    fold_pair::Tuple{Int16,Int16}
 end
 
 function DisplayEdge(
     src_site::Int,
     dst_site::Int,
     name::Symbol,
-    component::Symbol,
+    component::PropagatorComponent.T,
     role::LineRole.T,
     momentum_label::String,
     is_static::Bool,
@@ -150,13 +151,14 @@ function DisplayEdge(
         "",
         Regularization.Zero,
         Regularization.Zero,
+        ZERO_FOLD_PAIR,
     )
 end
 function DisplayEdge(
     src_site::Int,
     dst_site::Int,
     name::Symbol,
-    component::Symbol,
+    component::PropagatorComponent.T,
     role::LineRole.T,
     momentum_label::String,
     is_static::Bool,
@@ -175,6 +177,7 @@ function DisplayEdge(
         family_label,
         Regularization.Zero,
         Regularization.Zero,
+        ZERO_FOLD_PAIR,
     )
 end
 
@@ -192,7 +195,7 @@ end
 struct DisplayTerm
     index::Int
     sector_label::String
-    component::Symbol
+    component::PropagatorComponent.T
     weights::Vector{DisplayWeight}
     legs::Vector{DisplayExternalLeg}
     edges::Vector{DisplayEdge}
@@ -667,41 +670,50 @@ function _append_math_subscript(fmt::AbstractMathFormat, base::String, sub::Stri
     return string(base, "_", sub)
 end
 
-function _emit_component(::PlainMath, c::Symbol)::String
-    c === :R && return "ᴿ"
-    c === :A && return "ᴬ"
-    c === :K && return "ᴷ"
-    c === :M && return "ᴹ"
-    c === :T && return "ᵀ"
-    c === :Ttilde && return "T̃"
-    c === :lesser && return "<"
-    c === :greater && return ">"
-    c === :formal && return "qq"
-    return string(c)
+function _emit_component(
+    ::PlainMath, c::PropagatorComponent.T, fold_pair::Tuple{Int16,Int16}=ZERO_FOLD_PAIR
+)::String
+    c === PropagatorComponent.Retarded && return "ᴿ"
+    c === PropagatorComponent.Advanced && return "ᴬ"
+    c === PropagatorComponent.Keldysh && return "ᴷ"
+    c === PropagatorComponent.Matsubara && return "ᴹ"
+    c === PropagatorComponent.TimeOrdered && return "ᵀ"
+    c === PropagatorComponent.AntiTimeOrdered && return "T̃"
+    c === PropagatorComponent.Lesser && return "<"
+    c === PropagatorComponent.Greater && return ">"
+    c === PropagatorComponent.Formal && return "qq"
+    return propagator_component_tag(c, fold_pair)
 end
-function _emit_component(::LatexMath, c::Symbol)::String
-    c === :R && return "R"
-    c === :A && return "A"
-    c === :K && return "K"
-    c === :M && return "M"
-    c === :T && return "T"
-    c === :Ttilde && return "\\tilde{T}"
-    c === :lesser && return "<"
-    c === :greater && return ">"
-    c === :formal && return "\\text{qq}"
-    return _format_latex_sub(string(c))
+function _emit_component(
+    ::LatexMath, c::PropagatorComponent.T, fold_pair::Tuple{Int16,Int16}=ZERO_FOLD_PAIR
+)::String
+    c === PropagatorComponent.Retarded && return "R"
+    c === PropagatorComponent.Advanced && return "A"
+    c === PropagatorComponent.Keldysh && return "K"
+    c === PropagatorComponent.Matsubara && return "M"
+    c === PropagatorComponent.TimeOrdered && return "T"
+    c === PropagatorComponent.AntiTimeOrdered && return "\\tilde{T}"
+    c === PropagatorComponent.Lesser && return "<"
+    c === PropagatorComponent.Greater && return ">"
+    c === PropagatorComponent.Formal && return "\\text{qq}"
+    return _format_latex_sub(propagator_component_tag(c, fold_pair))
 end
-function _emit_component(::TypstMath, c::Symbol)::String
-    c === :R && return "R"
-    c === :A && return "A"
-    c === :K && return "K"
-    c === :M && return "M"
-    c === :T && return "T"
-    c === :Ttilde && return "tilde(T)"
-    c === :lesser && return "<"
-    c === :greater && return ">"
-    c === :formal && return "\"qq\""
-    return _format_typst_atom(string(c))
+function _emit_component(
+    ::TypstMath, c::PropagatorComponent.T, fold_pair::Tuple{Int16,Int16}=ZERO_FOLD_PAIR
+)::String
+    c === PropagatorComponent.Retarded && return "R"
+    c === PropagatorComponent.Advanced && return "A"
+    c === PropagatorComponent.Keldysh && return "K"
+    c === PropagatorComponent.Matsubara && return "M"
+    c === PropagatorComponent.TimeOrdered && return "T"
+    c === PropagatorComponent.AntiTimeOrdered && return "tilde(T)"
+    c === PropagatorComponent.Lesser && return "<"
+    c === PropagatorComponent.Greater && return ">"
+    c === PropagatorComponent.Formal && return "\"qq\""
+    return _format_typst_atom(propagator_component_tag(c, fold_pair))
+end
+function _emit_component(fmt::AbstractMathFormat, c::KernelComponent.T)::String
+    return _emit_component(fmt, kernel_to_propagator_component(c))
 end
 
 function _format_branch_math(fmt::AbstractMathFormat, bl::String)::String
@@ -822,7 +834,7 @@ function _sector_label_from_weight(w::WeightExpr)::String
 end
 
 function _emit_tensor_atom(fmt::AbstractMathFormat, t::TensorAtom)::String
-    if t.species === :DiracGamma && length(t.indices) == 3
+    if t.species === TensorSpecies.DiracGamma && length(t.indices) == 3
         mu_idx = t.indices[1]
         mu = _emit_symbol(fmt, mu_idx.name)
         a = _emit_symbol(fmt, t.indices[2].name)
@@ -847,14 +859,16 @@ function _emit_tensor_atom(fmt::AbstractMathFormat, t::TensorAtom)::String
     idxs = join(
         [_emit_symbol(fmt, idx.name) for idx in t.indices], fmt isa PlainMath ? "," : " "
     )
-    sp = if t.species === :Delta || t.species === :delta
+    sp = if t.species === TensorSpecies.Delta
         fmt isa PlainMath ? "δ" : (fmt isa LatexMath ? "\\delta" : "delta")
-    elseif t.species === :Metric
+    elseif t.species === TensorSpecies.Metric
         fmt isa PlainMath ? "η" : (fmt isa LatexMath ? "\\eta" : "eta")
+    elseif t.species === TensorSpecies.Custom
+        _emit_symbol(fmt, t.custom_species)
     else
-        _emit_symbol(fmt, t.species)
+        _emit_symbol(fmt, t.name)
     end
-    if t.species === :Metric &&
+    if t.species === TensorSpecies.Metric &&
         length(t.indices) == 2 &&
         t.indices[1].variance === IndexVariance.Upper &&
         t.indices[2].variance === IndexVariance.Upper
@@ -958,7 +972,11 @@ end
 
 function _emit_edge(fmt::AbstractMathFormat, e::DisplayEdge)::String
     nm = _format_edge_name(fmt, e.name, e.family_label)
-    cp = e.component === :static ? "" : _emit_component(fmt, e.component)
+    cp = if e.component === PropagatorComponent.Static
+        ""
+    else
+        _emit_component(fmt, e.component, e.fold_pair)
+    end
     reg_tag = format_edge_reg_tag(fmt, e.src_reg, e.dst_reg)
     arg = if isempty(e.momentum_label)
         "($(e.src_site),$(e.dst_site))"
@@ -1860,7 +1878,7 @@ function _emit_weight(fmt::AbstractMathFormat, w::DisplayWeight)::String
     for k in w.kernels
         arg_str = join([_emit_coord_expr_math(fmt, a) for a in k.args], ", ")
         k_sym = _emit_symbol(fmt, k.name)
-        if k.component !== :static
+        if k.component !== KernelComponent.Static
             cp = _emit_component(fmt, k.component)
             if fmt isa PlainMath
                 k_sym = string(k_sym, cp)
@@ -2006,6 +2024,7 @@ function project_display(
                     flbl,
                     e.src_field.reg,
                     e.dst_field.reg,
+                    e.spec.fold_pair,
                 ),
             )
         end
@@ -2217,11 +2236,11 @@ function emit_math(io::IO, fmt::PlainMath, doc::DisplayDocument)::Nothing
         for t in sectors[s]
             shown >= max_terms && break
             shown += 1
-            comp_tag = if t.component === :general && length(t.legs) >= 3
+            comp_tag = if t.component === PropagatorComponent.General && length(t.legs) >= 3
                 ch_lbl = _term_leg_channel_label(fmt, t, vary_fields)
-                isempty(ch_lbl) ? string(t.component) : ch_lbl
+                isempty(ch_lbl) ? propagator_component_tag(t.component) : ch_lbl
             else
-                string(t.component)
+                propagator_component_tag(t.component)
             end
             write(io, "\n    [", string(t.index), "] (", comp_tag, ") ")
             wstr = join([_emit_weight(fmt, w) for w in t.weights], " + ")
@@ -2316,8 +2335,8 @@ function emit_math(io::IO, fmt::Union{LatexMath,TypstMath}, doc::DisplayDocument
     isempty(doc.terms) && (write(io, "0"); return nothing)
     # Group distinct two-point components (R, A, K, ...) so multi-component expressions
     # never silently add distinct matrix entries together!
-    comp_order = Symbol[]
-    by_comp = Dict{Symbol,Vector{DisplayTerm}}()
+    comp_order = PropagatorComponent.T[]
+    by_comp = Dict{PropagatorComponent.T,Vector{DisplayTerm}}()
     for t in doc.terms
         if !haskey(by_comp, t.component)
             by_comp[t.component] = DisplayTerm[]
@@ -2330,7 +2349,7 @@ function emit_math(io::IO, fmt::Union{LatexMath,TypstMath}, doc::DisplayDocument
         # vertices), group by external leg channel signature so distinct Keldysh matrix
         # elements never collapse into an unlabeled sum.
         if length(comp_order) == 1 &&
-            comp_order[1] === :general &&
+            comp_order[1] === PropagatorComponent.General &&
             any(t -> length(t.legs) >= 3, doc.terms)
             first_pat = Tuple{String,Bool}[
                 (l.label, l.is_barred) for
@@ -2612,7 +2631,7 @@ function export_svg(
             t.index,
             "] ",
         )
-        write_xml_escaped(io, string(t.component))
+        write_xml_escaped(io, propagator_component_tag(t.component))
         write(io, "  sector ")
         write_xml_escaped(io, t.sector_label)
         write(io, "</text>\n")
@@ -2897,7 +2916,7 @@ function export_cetz(
         println(io, "  import cetz.draw: *")
         println(
             io,
-            "  // Diagram [$(t.index)] ($(t.component)) sector $(_ascii_tikz_comment(t.sector_label))",
+            "  // Diagram [$(t.index)] ($(propagator_component_tag(t.component))) sector $(_ascii_tikz_comment(t.sector_label))",
         )
         ns = max(1, t.n_sites)
         coords = _planar_vertex_coords(ns, 0.0, 0.0, 1.5, 1.3; y_down=false)
@@ -3041,7 +3060,7 @@ function export_tikz(
             println(io, "  \\begin{feynman}")
             println(
                 io,
-                "    % Diagram [$(t.index)] ($(t.component)) sector $(_ascii_tikz_comment(t.sector_label))",
+                "    % Diagram [$(t.index)] ($(propagator_component_tag(t.component))) sector $(_ascii_tikz_comment(t.sector_label))",
             )
             ns = max(1, t.n_sites)
             coords = _planar_vertex_coords(ns, 0.0, 0.0, 1.5, 1.3; y_down=false)
@@ -3166,7 +3185,7 @@ function export_dot(
         println(io, "  subgraph cluster_$(t.index) {")
         println(
             io,
-            "    label=\"$(_dot_escape("[$(t.index)] $(t.component) sector $(t.sector_label)"))\";",
+            "    label=\"$(_dot_escape("[$(t.index)] $(propagator_component_tag(t.component)) sector $(t.sector_label)"))\";",
         )
         for leg in t.legs
             lbase = leg.is_barred ? "bar($(leg.label))" : leg.label
@@ -3356,9 +3375,9 @@ function typst_string(W::ResummedPropagator)::String
 end
 
 function _emit_doc_block_for_comp(
-    fmt::Union{LatexMath,TypstMath}, doc::DisplayDocument, comp::Symbol
+    fmt::Union{LatexMath,TypstMath}, doc::DisplayDocument, comp::PropagatorComponent.T
 )::String
-    selected = if comp === :all
+    selected = if comp === PropagatorComponent.General
         doc.terms
     else
         DisplayTerm[t for t in doc.terms if t.component === comp]
@@ -3369,9 +3388,11 @@ function _emit_doc_block_for_comp(
     return String(take!(io))
 end
 
-function _nambu_component_order(docs::NTuple{4,DisplayDocument})::Vector{Symbol}
-    seen = Set{Symbol}()
-    raw = Symbol[]
+function _nambu_component_order(
+    docs::NTuple{4,DisplayDocument}
+)::Vector{PropagatorComponent.T}
+    seen = Set{PropagatorComponent.T}()
+    raw = PropagatorComponent.T[]
     for doc in docs
         for t in doc.terms
             if !(t.component in seen)
@@ -3380,8 +3401,17 @@ function _nambu_component_order(docs::NTuple{4,DisplayDocument})::Vector{Symbol}
             end
         end
     end
-    ordered = Symbol[]
-    for canonical in (:R, :A, :K, :T, :Ttilde, :lesser, :greater, :M)
+    ordered = PropagatorComponent.T[]
+    for canonical in (
+        PropagatorComponent.Retarded,
+        PropagatorComponent.Advanced,
+        PropagatorComponent.Keldysh,
+        PropagatorComponent.TimeOrdered,
+        PropagatorComponent.AntiTimeOrdered,
+        PropagatorComponent.Lesser,
+        PropagatorComponent.Greater,
+        PropagatorComponent.Matsubara,
+    )
         if canonical in seen
             push!(ordered, canonical)
         end
@@ -3401,7 +3431,7 @@ function _emit_nambu_math(fmt::Union{LatexMath,TypstMath}, Σ::NambuSelfEnergy):
     )
     comps = _nambu_component_order(docs)
     if length(comps) <= 1
-        c = isempty(comps) ? :all : comps[1]
+        c = isempty(comps) ? PropagatorComponent.General : comps[1]
         e11 = _emit_doc_block_for_comp(fmt, docs[1], c)
         e12 = _emit_doc_block_for_comp(fmt, docs[2], c)
         e21 = _emit_doc_block_for_comp(fmt, docs[3], c)

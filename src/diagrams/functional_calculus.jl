@@ -25,7 +25,7 @@ function physical_project(
         _has_causal_cycle(Int(g.n_sites), g.edges) && continue
         if is_se &&
             length(g.legs) == 2 &&
-            _two_point_component(g, SelfEnergyRole) === :formal
+            _two_point_component(g, SelfEnergyRole) === PropagatorComponent.Formal
             continue
         end
         out[k] = w
@@ -66,7 +66,10 @@ function _rebuild_key_for_rep(
 end
 
 @inline function _has_diag_edge_skeleton(sk::IndexSkeleton)::Bool
-    return any(t -> t.species === :diag_edge || t.species === :edge_prop, sk.edge_tensors)
+    return any(
+        t -> t.species === TensorSpecies.DiagEdge || t.species === TensorSpecies.EdgeProp,
+        sk.edge_tensors,
+    )
 end
 
 function _synthesize_cut_leg_indices(
@@ -104,7 +107,8 @@ function _cut_diag_skeleton(
     new_ets = TensorAtom[]
     cut_slot = 0
     for t in sk.edge_tensors
-        if (t.species === :diag_edge || t.species === :edge_prop) && t.edge_id == cut_eid
+        if (t.species === TensorSpecies.DiagEdge || t.species === TensorSpecies.EdgeProp) &&
+            t.edge_id == cut_eid
             cut_slot += 1
             if cut_slot <= length(idx1) && length(t.indices) == 2
                 src_i, dst_i = t.indices[1], t.indices[2]
@@ -140,7 +144,7 @@ function _cut_diag_skeleton(
                     push!(new_vts, to_tensor_atom(Delta(dst_i, ext2)))
                 end
             end
-        elseif t.species === :diag_edge || t.species === :edge_prop
+        elseif t.species === TensorSpecies.DiagEdge || t.species === TensorSpecies.EdgeProp
             new_eid = t.edge_id > cut_eid ? UInt16(Int(t.edge_id) - 1) : t.edge_id
             push!(
                 new_ets,
@@ -148,6 +152,7 @@ function _cut_diag_skeleton(
                     t.species,
                     t.name,
                     copy(t.indices);
+                    custom_species=t.custom_species,
                     edge_id=new_eid,
                     mom1=t.mom1,
                     mom2=t.mom2,
@@ -166,7 +171,7 @@ function _contract_diag_skeleton_weight(sk::IndexSkeleton)::WeightExpr
     sizehint!(all_ts, length(sk.vertex_tensors) + length(sk.edge_tensors))
     append!(all_ts, sk.vertex_tensors)
     for t in sk.edge_tensors
-        if t.species === :diag_edge && length(t.indices) == 2
+        if t.species === TensorSpecies.DiagEdge && length(t.indices) == 2
             if t.name === :η
                 push!(all_ts, to_tensor_atom(Metric(t.indices[1], t.indices[2])))
             else
@@ -190,7 +195,7 @@ function _contract_diag_skeleton(
         if _has_diag_edge_skeleton(sk) || (
             isempty(sk.edge_tensors) &&
             !isempty(sk.vertex_tensors) &&
-            !any(t -> t.species === :edge_prop, sk.vertex_tensors)
+            !any(t -> t.species === TensorSpecies.EdgeProp, sk.vertex_tensors)
         )
             any_diag = true
             break
@@ -204,7 +209,7 @@ function _contract_diag_skeleton(
         if _has_diag_edge_skeleton(sk) || (
             isempty(sk.edge_tensors) &&
             !isempty(sk.vertex_tensors) &&
-            !any(t -> t.species === :edge_prop, sk.vertex_tensors)
+            !any(t -> t.species === TensorSpecies.EdgeProp, sk.vertex_tensors)
         )
             tw = _contract_diag_skeleton_weight(sk)
             nw = w * tw
@@ -282,6 +287,7 @@ function _swap_bs_ext_pair_indices(w::WeightExpr)::WeightExpr
                     t.species,
                     t.name,
                     SymIndex[_swap_idx(i) for i in t.indices];
+                    custom_species=t.custom_species,
                     edge_id=t.edge_id,
                     mom1=t.mom1,
                     mom2=t.mom2,
@@ -774,13 +780,16 @@ function _differentiate_cfield_cb(
                         e.src_field.deriv,
                         e.src_field.indexed_derivs,
                     )
-                    cL, causL, symL = _classify_keldysh_component(
+                    cL, causL, symL, fpL = _classify_keldysh_component(
                         e.src_field, f_md, c_obj, b_obj
                     )
-                    cR, causR, symR = _classify_keldysh_component(
+                    cR, causR, symR, fpR = _classify_keldysh_component(
                         f_ms, e.dst_field, c_obj, b_obj
                     )
-                    if (d.is_physical || physical) && (cL === :formal || cR === :formal)
+                    if (d.is_physical || physical) && (
+                        cL === PropagatorComponent.Formal ||
+                        cR === PropagatorComponent.Formal
+                    )
                         continue
                     end
                     specL = PropagatorLineSpec(
@@ -791,6 +800,8 @@ function _differentiate_cfield_cb(
                         symL,
                         e.spec.is_index_diagonal,
                         e.spec.is_static,
+                        fpL,
+                        e.spec.pairing,
                     )
                     specR = PropagatorLineSpec(
                         e.spec.name,
@@ -800,6 +811,8 @@ function _differentiate_cfield_cb(
                         symR,
                         e.spec.is_index_diagonal,
                         e.spec.is_static,
+                        fpR,
+                        e.spec.pairing,
                     )
                     e_left = PropagatorEdge(
                         e.src_site,
@@ -1673,7 +1686,7 @@ function contract_vacuum(
         all_ts = TensorAtom[]
         append!(all_ts, sk.vertex_tensors)
         for t in sk.edge_tensors
-            if t.species === :diag_edge && length(t.indices) == 2
+            if t.species === TensorSpecies.DiagEdge && length(t.indices) == 2
                 if t.name === :η
                     push!(all_ts, to_tensor_atom(Metric(t.indices[1], t.indices[2])))
                 else
@@ -1861,13 +1874,13 @@ function _eval_linear_momentum_symbolic(m::LinearMomentum, sym_vars::Vector{Num}
     return acc
 end
 
-function _eval_ansatz_edge(ansatz::FDTAnsatz, comp::Symbol, ω::Num, p::Num)
+function _eval_ansatz_edge(ansatz::FDTAnsatz, comp::PropagatorComponent.T, ω::Num, p::Num)
     ε = ansatz.dispersion(p) - ansatz.μ
-    if comp === :R
+    if comp === PropagatorComponent.Retarded
         return inv(ω - ε + im * ansatz.Γ / 2)
-    elseif comp === :A
+    elseif comp === PropagatorComponent.Advanced
         return inv(ω - ε - im * ansatz.Γ / 2)
-    elseif comp === :K
+    elseif comp === PropagatorComponent.Keldysh
         GR = inv(ω - ε + im * ansatz.Γ / 2)
         GA = inv(ω - ε - im * ansatz.Γ / 2)
         x = ansatz.β * ω / 2
@@ -1876,7 +1889,7 @@ function _eval_ansatz_edge(ansatz::FDTAnsatz, comp::Symbol, ω::Num, p::Num)
     end
     return throw(
         ArgumentError(
-            "fdt_ansatz does not support propagator component :$comp; expected :R, :A, or :K",
+            "fdt_ansatz does not support propagator component $(propagator_component_tag(comp)); expected :R, :A, or :K",
         ),
     )
 end
@@ -1891,17 +1904,31 @@ Substitute an analytic [`FDTAnsatz`](@ref) or component callable rules (`:R => (
 and loop `(ω, p)` variables.
 """
 function substitute(d::DiagramExpr{MomentumRep}, ansatz::FDTAnsatz)
-    return substitute(
+    return _substitute_component_fns(
         d,
-        :R => (ω, p) -> _eval_ansatz_edge(ansatz, :R, ω, p),
-        :A => (ω, p) -> _eval_ansatz_edge(ansatz, :A, ω, p),
-        :K => (ω, p) -> _eval_ansatz_edge(ansatz, :K, ω, p),
+        Dict{PropagatorComponent.T,Function}(
+            PropagatorComponent.Retarded =>
+                (ω, p) -> _eval_ansatz_edge(ansatz, PropagatorComponent.Retarded, ω, p),
+            PropagatorComponent.Advanced =>
+                (ω, p) -> _eval_ansatz_edge(ansatz, PropagatorComponent.Advanced, ω, p),
+            PropagatorComponent.Keldysh =>
+                (ω, p) -> _eval_ansatz_edge(ansatz, PropagatorComponent.Keldysh, ω, p),
+        ),
     )
 end
 
 function substitute(d::DiagramExpr{MomentumRep}, rules::Pair{Symbol,<:Function}...)
     isempty(d) && return Num(0)
-    rmap = Dict{Symbol,Function}(rules...)
+    rmap = Dict{PropagatorComponent.T,Function}(
+        _normalize_component_symbol(k) => fn for (k, fn) in rules
+    )
+    return _substitute_component_fns(d, rmap)
+end
+
+function _substitute_component_fns(
+    d::DiagramExpr{MomentumRep}, rmap::Dict{PropagatorComponent.T,Function}
+)
+    isempty(d) && return Num(0)
     total = Num(0)
     for (k, w) in weighted_pairs(d)
         iszero(w) && continue
@@ -1920,7 +1947,7 @@ function substitute(d::DiagramExpr{MomentumRep}, rules::Pair{Symbol,<:Function}.
             comp = e.spec.component
             haskey(rmap, comp) || throw(
                 ArgumentError(
-                    "analytic ansatz substitute missing rule for component :$comp (provided: $(collect(keys(rmap))))",
+                    "analytic ansatz substitute missing rule for component $(propagator_component_tag(comp, e.spec.fold_pair))",
                 ),
             )
             ef = flow.edge_flows[ei]
@@ -2059,20 +2086,36 @@ function _bare_line_from_arg(bare)::PropagatorLineSpec
     elseif bare isa FieldFamily || bare isa Field || bare isa FieldAtom
         return _bare_line_from_arg(G(bare))
     elseif bare isa PropagatorHandle
+        pairing = if bare.kind === HandleKind.Anomalous
+            PropagatorPairing.Anomalous
+        elseif bare.kind === HandleKind.AnomalousBar
+            PropagatorPairing.AnomalousBar
+        else
+            PropagatorPairing.Normal
+        end
+        bname = if bare.kind === HandleKind.Anomalous
+            :F0
+        elseif bare.kind === HandleKind.AnomalousBar
+            :F0bar
+        else
+            :G0
+        end
         return PropagatorLineSpec(
-            bare.kind === HandleKind.Anomalous ? :F0 : :G0,
+            bname,
             LineRole.Bare,
-            :R,
+            PropagatorComponent.Retarded,
             CausalDirection.Forward,
             false,
             true,
             false,
+            ZERO_FOLD_PAIR,
+            pairing,
         )
     elseif bare isa Kernel
         return PropagatorLineSpec(
             bare.name,
             LineRole.Kernel,
-            bare.retarded ? :R : :instant,
+            bare.retarded ? PropagatorComponent.Retarded : PropagatorComponent.Static,
             bare.retarded ? CausalDirection.Forward : CausalDirection.NonCausal,
             bare.symmetric,
             true,
@@ -2082,7 +2125,13 @@ function _bare_line_from_arg(bare)::PropagatorLineSpec
         vs = ExactScalars.variables(bare)
         cname = length(vs) == 1 ? Symbol(string(only(vs))) : :V
         return PropagatorLineSpec(
-            cname, LineRole.Kernel, :instant, CausalDirection.NonCausal, true, true, true
+            cname,
+            LineRole.Kernel,
+            PropagatorComponent.Static,
+            CausalDirection.NonCausal,
+            true,
+            true,
+            true,
         )
     else
         throw(
@@ -2137,12 +2186,12 @@ function dyson_resum(
 end
 
 function bare_spec_with_component(
-    base::PropagatorLineSpec, comp::Symbol
+    base::PropagatorLineSpec, comp::PropagatorComponent.T
 )::PropagatorLineSpec
     base.is_static && return base
-    causal = if comp === :R
+    causal = if comp === PropagatorComponent.Retarded
         CausalDirection.Forward
-    elseif comp === :A
+    elseif comp === PropagatorComponent.Advanced
         CausalDirection.Backward
     else
         CausalDirection.NonCausal
@@ -2152,40 +2201,45 @@ function bare_spec_with_component(
         base.role,
         comp,
         causal,
-        comp === :K ? true : base.is_symmetric,
+        comp === PropagatorComponent.Keldysh ? true : base.is_symmetric,
         base.is_index_diagonal,
         base.is_static,
+        base.fold_pair,
+        base.pairing,
     )
 end
 
 function dyson_external_legs(
-    fam::FieldFamily{Mixed}, comp::Symbol, left_site::UInt16, right_site::UInt16
+    fam::FieldFamily{Mixed},
+    comp::PropagatorComponent.T,
+    left_site::UInt16,
+    right_site::UInt16,
 )::Tuple{ExternalLeg,ExternalLeg,FieldSpec,FieldSpec}
     bar_or = fam.self_conjugate ? Orientation.Unbarred : Orientation.Barred
     is_fermion = fam.stats === FieldStatistics.Fermionic
     if !is_fermion
         # Boson RAK PropagatorRole: (2,1)=R, (1,2)=A, (2,2)=K
-        b1, b2 = if comp === :A
+        b1, b2 = if comp === PropagatorComponent.Advanced
             (ROTATED_FIRST, ROTATED_SECOND)
-        elseif comp === :K
+        elseif comp === PropagatorComponent.Keldysh
             (ROTATED_SECOND, ROTATED_SECOND)
         else
             (ROTATED_SECOND, ROTATED_FIRST)
         end
     elseif fam.self_conjugate
         # Majorana RAK PropagatorRole: (1,2)=R, (2,1)=A, (1,1)=K
-        b1, b2 = if comp === :A
+        b1, b2 = if comp === PropagatorComponent.Advanced
             (ROTATED_SECOND, ROTATED_FIRST)
-        elseif comp === :K
+        elseif comp === PropagatorComponent.Keldysh
             (ROTATED_FIRST, ROTATED_FIRST)
         else
             (ROTATED_FIRST, ROTATED_SECOND)
         end
     else
         # Larkin-Ovchinnikov complex fermion PropagatorRole: (1,1)=R, (2,2)=A, (1,2)=K
-        b1, b2 = if comp === :A
+        b1, b2 = if comp === PropagatorComponent.Advanced
             (ROTATED_SECOND, ROTATED_SECOND)
-        elseif comp === :K
+        elseif comp === PropagatorComponent.Keldysh
             (ROTATED_FIRST, ROTATED_SECOND)
         else
             (ROTATED_FIRST, ROTATED_FIRST)
@@ -2205,8 +2259,8 @@ function accumulate_dyson_chain!(
     out::Dict{DiagramKey{MomentumRep},WeightExpr},
     fam::FieldFamily{Mixed},
     bare_base::PropagatorLineSpec,
-    out_comp::Symbol,
-    bare_comps::Vector{Symbol},
+    out_comp::PropagatorComponent.T,
+    bare_comps::Vector{PropagatorComponent.T},
     chosen_terms::Vector{Tuple{DiagramKey{MomentumRep},WeightExpr}},
 )
     total_w = one(WeightExpr)
@@ -2292,8 +2346,8 @@ function expand_dyson_order_terms!(
     out::Dict{DiagramKey{MomentumRep},WeightExpr},
     fam::FieldFamily{Mixed},
     bare_base::PropagatorLineSpec,
-    out_comp::Symbol,
-    bare_comps::Vector{Symbol},
+    out_comp::PropagatorComponent.T,
+    bare_comps::Vector{PropagatorComponent.T},
     slot_lists::Vector{Vector{Tuple{DiagramKey{MomentumRep},WeightExpr}}},
 )
     m = length(slot_lists)
@@ -2341,11 +2395,11 @@ function dyson_expand(
     ins_other = Tuple{DiagramKey{MomentumRep},WeightExpr}[]
     for (k, w) in weighted_pairs(R.insertion)
         comp = _two_point_component(k.graph, SelfEnergyRole)
-        if comp === :R
+        if comp === PropagatorComponent.Retarded
             push!(ins_R, (k, w))
-        elseif comp === :A
+        elseif comp === PropagatorComponent.Advanced
             push!(ins_A, (k, w))
-        elseif comp === :K
+        elseif comp === PropagatorComponent.Keldysh
             push!(ins_K, (k, w))
         else
             push!(ins_other, (k, w))
@@ -2356,9 +2410,13 @@ function dyson_expand(
     # Order 0 (bare line G₀), omitted if subtract_bare == true
     if !R.subtract_bare
         bare_comps0 = if is_rak && !R.bare.is_static
-            Symbol[:R, :A, :K]
+            PropagatorComponent.T[
+                PropagatorComponent.Retarded,
+                PropagatorComponent.Advanced,
+                PropagatorComponent.Keldysh,
+            ]
         else
-            Symbol[R.bare.component]
+            PropagatorComponent.T[R.bare.component]
         end
         for comp in bare_comps0
             l1, l2, fl, fr = dyson_external_legs(fam, comp, UInt16(1), UInt16(2))
@@ -2378,29 +2436,59 @@ function dyson_expand(
     if is_rak
         for m in 1:max_order
             # Retarded chain: (G0 Σ ... Σ G0)^R = G0^R Σ^R ... Σ^R G0^R
-            expand_dyson_order_terms!(out, fam, R.bare, :R, fill(:R, m + 1), fill(ins_R, m))
+            expand_dyson_order_terms!(
+                out,
+                fam,
+                R.bare,
+                PropagatorComponent.Retarded,
+                fill(PropagatorComponent.Retarded, m + 1),
+                fill(ins_R, m),
+            )
             # Advanced chain: (G0 Σ ... Σ G0)^A = G0^A Σ^A ... Σ^A G0^A
-            expand_dyson_order_terms!(out, fam, R.bare, :A, fill(:A, m + 1), fill(ins_A, m))
+            expand_dyson_order_terms!(
+                out,
+                fam,
+                R.bare,
+                PropagatorComponent.Advanced,
+                fill(PropagatorComponent.Advanced, m + 1),
+                fill(ins_A, m),
+            )
             # Keldysh chain by exact Langreth product rule:
-            # exactly one factor in (G0_1, Σ_1, G0_2, ..., Σ_m, G0_{m+1}) is :K;
-            # all factors to its left are :R and all factors to its right are :A.
+            # exactly one factor in (G0_1, Σ_1, G0_2, ..., Σ_m, G0_{m+1}) is Keldysh;
+            # all factors to its left are Retarded and all factors to its right are Advanced.
             if !R.bare.is_static
                 for k_bare in 1:(m + 1)
-                    bcomps = Symbol[
-                        j < k_bare ? :R : (j == k_bare ? :K : :A) for j in 1:(m + 1)
+                    bcomps = PropagatorComponent.T[
+                        if j < k_bare
+                            PropagatorComponent.Retarded
+                        elseif j == k_bare
+                            PropagatorComponent.Keldysh
+                        else
+                            PropagatorComponent.Advanced
+                        end for j in 1:(m + 1)
                     ]
                     slists = Vector{Tuple{DiagramKey{MomentumRep},WeightExpr}}[
                         j < k_bare ? ins_R : ins_A for j in 1:m
                     ]
-                    expand_dyson_order_terms!(out, fam, R.bare, :K, bcomps, slists)
+                    expand_dyson_order_terms!(
+                        out, fam, R.bare, PropagatorComponent.Keldysh, bcomps, slists
+                    )
                 end
             end
             for k_ins in 1:m
-                bcomps = Symbol[j <= k_ins ? :R : :A for j in 1:(m + 1)]
+                bcomps = PropagatorComponent.T[
+                    if j <= k_ins
+                        PropagatorComponent.Retarded
+                    else
+                        PropagatorComponent.Advanced
+                    end for j in 1:(m + 1)
+                ]
                 slists = Vector{Tuple{DiagramKey{MomentumRep},WeightExpr}}[
                     j < k_ins ? ins_R : (j == k_ins ? ins_K : ins_A) for j in 1:m
                 ]
-                expand_dyson_order_terms!(out, fam, R.bare, :K, bcomps, slists)
+                expand_dyson_order_terms!(
+                    out, fam, R.bare, PropagatorComponent.Keldysh, bcomps, slists
+                )
             end
         end
     else
@@ -2677,27 +2765,27 @@ function _splice_self_energy_into_edge(
     isequal(e.dst_field.family, l2.field.family) || return (false, g, Int8(1))
 
     # Left bare propagator connects (e.src_field, l1.field)
-    comp_L, causal_L, sym_L = _classify_keldysh_component(
+    comp_L, causal_L, sym_L, fp_L = _classify_keldysh_component(
         e.src_field, l1.field, c_obj, b_obj
     )
-    if is_physical && comp_L === :formal
+    if is_physical && comp_L === PropagatorComponent.Formal
         return (false, g, Int8(1))
     end
     # Right bold propagator connects (l2.field, e.dst_field) per G = G_0 + G_0 Σ[G] G,
     # ensuring exact multi-insertions G_0 Σ G_0 Σ G_0 and nested insertions at all orders >= 3!
-    comp_R, causal_R, sym_R = _classify_keldysh_component(
+    comp_R, causal_R, sym_R, fp_R = _classify_keldysh_component(
         l2.field, e.dst_field, c_obj, b_obj
     )
-    if is_physical && comp_R === :formal
+    if is_physical && comp_R === PropagatorComponent.Formal
         return (false, g, Int8(1))
     end
 
-    bname_L = if e.spec.name === :G
-        :G0
-    elseif e.spec.name === :F
+    bname_L = if e.spec.pairing === PropagatorPairing.Anomalous
         :F0
-    elseif e.spec.name === :Fbar
+    elseif e.spec.pairing === PropagatorPairing.AnomalousBar
         :F0bar
+    elseif e.spec.role === LineRole.Full
+        :G0
     else
         e.spec.name
     end
@@ -2709,6 +2797,8 @@ function _splice_self_energy_into_edge(
         sym_L,
         e.spec.is_index_diagonal,
         e.spec.is_static,
+        fp_L,
+        e.spec.pairing,
     )
     spec_R = PropagatorLineSpec(
         e.spec.name,
@@ -2718,6 +2808,8 @@ function _splice_self_energy_into_edge(
         sym_R,
         e.spec.is_index_diagonal,
         e.spec.is_static,
+        fp_R,
+        e.spec.pairing,
     )
 
     offset = Int(g.n_sites)
@@ -2810,7 +2902,7 @@ function _strip_insertion_ext_deltas(w_ins::WeightExpr, g_ins::FeynmanGraph)::We
         kept = TensorAtom[]
         for t in fk.tensors
             is_ext_delta = false
-            if (t.species === :Delta || t.species === :delta) && length(t.indices) == 2
+            if t.species === TensorSpecies.Delta && length(t.indices) == 2
                 a, b = t.indices[1], t.indices[2]
                 for r in eachindex(i1)
                     if (isequal(a, i1[r]) && isequal(b, i2[r])) ||
@@ -2868,12 +2960,12 @@ function _expand_skeleton_rec!(
 
     # Branch 1: replace bold edge `next_full` by bare G₀ (0 insertions on this line)
     e = g.edges[next_full]
-    bname = if e.spec.name === :G
-        :G0
-    elseif e.spec.name === :F
+    bname = if e.spec.pairing === PropagatorPairing.Anomalous
         :F0
-    elseif e.spec.name === :Fbar
+    elseif e.spec.pairing === PropagatorPairing.AnomalousBar
         :F0bar
+    elseif e.spec.role === LineRole.Full
+        :G0
     else
         e.spec.name
     end
@@ -2885,6 +2977,8 @@ function _expand_skeleton_rec!(
         e.spec.is_symmetric,
         e.spec.is_index_diagonal,
         e.spec.is_static,
+        e.spec.fold_pair,
+        e.spec.pairing,
     )
     edges_bare = copy(g.edges)
     edges_bare[next_full] = PropagatorEdge(

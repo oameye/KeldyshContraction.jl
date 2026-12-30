@@ -1393,6 +1393,8 @@ function TermInterface.maketerm(::Type{QExpr}, f, args, metadata=nothing)
             acc = acc * qexpr(a)
         end
         acc
+    elseif f isa TensorSpecies.T
+        qexpr(TermInterface.maketerm(TensorAtom, f, args, metadata))
     elseif f isa Symbol
         throw(ArgumentError("unsupported symbolic QExpr maketerm operation :$f"))
     else

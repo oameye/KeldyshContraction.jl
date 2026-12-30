@@ -147,7 +147,9 @@ const KC = KeldyshContraction
         G_cq = physical_project(correlator(S_free, (ϕ_c1, ϕ_q2), 0; contour=c2))
         G_qc = physical_project(correlator(S_free, (ϕ_q1, ϕ_c2), 0; contour=c2))
         @test !isempty(G_cc)
-        @test only(edges(only(terms(G_cc)))).spec.component === :W_f1_f2
+        spec_cc = only(edges(only(terms(G_cc)))).spec
+        @test spec_cc.component === KC.PropagatorComponent.Wightman
+        @test spec_cc.fold_pair == (Int16(1), Int16(2))
         @test iszero(G_qq)
         @test iszero(G_cq)
         @test iszero(G_qc)

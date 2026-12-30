@@ -226,20 +226,43 @@ macro kernels(ks...)
     return Expr(:block, defs..., :(tuple($(names...))))
 end
 
+@enumx KernelComponent::UInt8 begin
+    Static = 1
+    Contour = 2
+    Retarded = 3
+    Advanced = 4
+    Keldysh = 5
+    PlusPlus = 6
+    PlusMinus = 7
+    MinusPlus = 8
+    MinusMinus = 9
+end
+
+function _kernel_component_label(c::KernelComponent.T)::String
+    c === KernelComponent.Retarded && return "R"
+    c === KernelComponent.Advanced && return "A"
+    c === KernelComponent.Keldysh && return "K"
+    c === KernelComponent.PlusPlus && return "pp"
+    c === KernelComponent.PlusMinus && return "pm"
+    c === KernelComponent.MinusPlus && return "mp"
+    c === KernelComponent.MinusMinus && return "mm"
+    return ""
+end
+
 """Concrete non-local or retarded kernel evaluation `V(x - y)` / `V^R(x - y)` inside `WeightExpr` and `QExpr`."""
 struct KernelAtom
     name::Symbol
     args::Vector{CoordExpr}
     symmetric::Bool
     retarded::Bool
-    component::Symbol          # :static, :R, :A, :K, :pp, :pm, :mp, :mm
+    component::KernelComponent.T
     mom_args::Vector{LinearMomentum}
 end
 
 const EMPTY_MOM_ARGS = LinearMomentum[]
 
 function KernelAtom(name::Symbol, args::Vector{CoordExpr}, symmetric::Bool)
-    return KernelAtom(name, args, symmetric, false, :static, EMPTY_MOM_ARGS)
+    return KernelAtom(name, args, symmetric, false, KernelComponent.Static, EMPTY_MOM_ARGS)
 end
 
 function (k::Kernel)(args::CoordExpr...)::KernelAtom
@@ -252,22 +275,32 @@ function (k::Kernel)(args::CoordExpr...)::KernelAtom
             a
         end for a in args
     ]
-    comp = k.retarded ? :contour : :static
+    comp = k.retarded ? KernelComponent.Contour : KernelComponent.Static
     return KernelAtom(k.name, vargs, k.symmetric, k.retarded, comp, EMPTY_MOM_ARGS)
 end
 
 """Canonicalize a retarded kernel under causal transposition `V^A(x - y) == V^R(y - x)`."""
 function _canonicalize_kernel_atom(k::KernelAtom)::KernelAtom
-    if k.retarded && k.component === :A && length(k.args) == 1
+    if k.retarded && k.component === KernelComponent.Advanced && length(k.args) == 1
         # Enforce V^A(x - y) == V^R(y - x)
-        return KernelAtom(k.name, CoordExpr[-k.args[1]], k.symmetric, true, :R, k.mom_args)
-    elseif k.retarded && k.component === :K && k.symmetric && length(k.args) == 1
+        return KernelAtom(
+            k.name,
+            CoordExpr[-k.args[1]],
+            k.symmetric,
+            true,
+            KernelComponent.Retarded,
+            k.mom_args,
+        )
+    elseif k.retarded &&
+        k.component === KernelComponent.Keldysh &&
+        k.symmetric &&
+        length(k.args) == 1
         return KernelAtom(
             k.name,
             CoordExpr[_canonical_symmetric_coord(k.args[1])],
             true,
             true,
-            :K,
+            KernelComponent.Keldysh,
             k.mom_args,
         )
     end
@@ -317,8 +350,10 @@ end
 
 function Base.show(io::IO, k::KernelAtom)
     write(io, string(k.name))
-    if k.retarded && k.component !== :static && k.component !== :contour
-        write(io, "^", string(k.component))
+    if k.retarded &&
+        k.component !== KernelComponent.Static &&
+        k.component !== KernelComponent.Contour
+        write(io, "^", _kernel_component_label(k.component))
     end
     write(io, "(")
     for (i, a) in enumerate(k.args)

@@ -118,8 +118,9 @@ using KeldyshContraction: G
         @test KC._emit_symbol(KC.TypstMath(), :gp) == "\"gp\""
         @test KC._emit_symbol(KC.TypstMath(), :imp) == "\"imp\""
         @test KC._emit_symbol(KC.TypstMath(), :e1) == "e_1"
-        @test KC._emit_component(KC.TypstMath(), :Ttilde) == "tilde(T)"
-        @test KC._emit_component(KC.TypstMath(), :formal) == "\"qq\""
+        @test KC._emit_component(KC.TypstMath(), KC.PropagatorComponent.AntiTimeOrdered) ==
+            "tilde(T)"
+        @test KC._emit_component(KC.TypstMath(), KC.PropagatorComponent.Formal) == "\"qq\""
 
         # 2. ResummedPropagator LaTeX escaping and Greek rendering
         @qfields ψ_r::Fermion

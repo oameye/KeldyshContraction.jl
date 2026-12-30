@@ -180,10 +180,10 @@ end
 
 @inline function _is_majorana_antisym_self_edge(e::PropagatorEdge)::Bool
     return _is_majorana_prop_edge(e) && (
-        e.spec.component === :K ||
-        e.spec.component === :T ||
-        e.spec.component === :Ttilde ||
-        e.spec.component === :formal
+        e.spec.component === PropagatorComponent.Keldysh ||
+        e.spec.component === PropagatorComponent.TimeOrdered ||
+        e.spec.component === PropagatorComponent.AntiTimeOrdered ||
+        e.spec.component === PropagatorComponent.Formal
     )
 end
 
@@ -208,16 +208,19 @@ function _canonicalize_edge_direction_signed(
             flipped = true
         end
     elseif _is_real_boson_prop_edge(e)
-        if e.spec.component === :A && e.spec.causal === CausalDirection.Backward
+        if e.spec.component === PropagatorComponent.Advanced &&
+            e.spec.causal === CausalDirection.Backward
             # Exact self-conjugate bosonic symmetry: G^A(u, v) === +G^R(v, u)
             rspec = PropagatorLineSpec(
                 e.spec.name,
                 e.spec.role,
-                :R,
+                PropagatorComponent.Retarded,
                 CausalDirection.Forward,
                 e.spec.is_symmetric,
                 e.spec.is_index_diagonal,
                 e.spec.is_static,
+                e.spec.fold_pair,
+                e.spec.pairing,
             )
             out_edge = PropagatorEdge(
                 e.dst_site,
@@ -229,16 +232,18 @@ function _canonicalize_edge_direction_signed(
                 e.index_spaces,
             )
             flipped = true
-        elseif e.spec.component === :greater
+        elseif e.spec.component === PropagatorComponent.Greater
             # Exact self-conjugate bosonic contour symmetry: G^>(u, v) === +G^<(v, u)
             lspec = PropagatorLineSpec(
                 e.spec.name,
                 e.spec.role,
-                :lesser,
+                PropagatorComponent.Lesser,
                 CausalDirection.NonCausal,
                 false,
                 e.spec.is_index_diagonal,
                 e.spec.is_static,
+                e.spec.fold_pair,
+                e.spec.pairing,
             )
             out_edge = PropagatorEdge(
                 e.dst_site,
@@ -252,16 +257,19 @@ function _canonicalize_edge_direction_signed(
             flipped = true
         end
     elseif _is_majorana_prop_edge(e)
-        if e.spec.component === :A && e.spec.causal === CausalDirection.Backward
+        if e.spec.component === PropagatorComponent.Advanced &&
+            e.spec.causal === CausalDirection.Backward
             # Exact Majorana Grassmann antisymmetry: G^A(u, v) === -G^R(v, u)
             rspec = PropagatorLineSpec(
                 e.spec.name,
                 e.spec.role,
-                :R,
+                PropagatorComponent.Retarded,
                 CausalDirection.Forward,
                 false,
                 e.spec.is_index_diagonal,
                 e.spec.is_static,
+                e.spec.fold_pair,
+                e.spec.pairing,
             )
             out_edge = PropagatorEdge(
                 e.dst_site,
@@ -274,16 +282,18 @@ function _canonicalize_edge_direction_signed(
             )
             sgn = Int8(-1)
             flipped = true
-        elseif e.spec.component === :greater
+        elseif e.spec.component === PropagatorComponent.Greater
             # Exact Majorana contour antisymmetry: G^>(u, v) === -G^<(v, u)
             lspec = PropagatorLineSpec(
                 e.spec.name,
                 e.spec.role,
-                :lesser,
+                PropagatorComponent.Lesser,
                 CausalDirection.NonCausal,
                 false,
                 e.spec.is_index_diagonal,
                 e.spec.is_static,
+                e.spec.fold_pair,
+                e.spec.pairing,
             )
             out_edge = PropagatorEdge(
                 e.dst_site,
@@ -320,14 +330,14 @@ function _canonicalize_edge_direction_signed(
         # Canonicalize cross-species anomalous propagator orientation so F_{ba}(2,1)
         # always lowers to ±F_{ab}(1,2) with a < b (bosonic +1, fermionic -1) and
         # conjugate Keldysh/contour component (R <-> A, lesser <-> greater).
-        new_comp, new_causal = if e.spec.component === :R
-            (:A, CausalDirection.Backward)
-        elseif e.spec.component === :A
-            (:R, CausalDirection.Forward)
-        elseif e.spec.component === :lesser
-            (:greater, CausalDirection.NonCausal)
-        elseif e.spec.component === :greater
-            (:lesser, CausalDirection.NonCausal)
+        new_comp, new_causal = if e.spec.component === PropagatorComponent.Retarded
+            (PropagatorComponent.Advanced, CausalDirection.Backward)
+        elseif e.spec.component === PropagatorComponent.Advanced
+            (PropagatorComponent.Retarded, CausalDirection.Forward)
+        elseif e.spec.component === PropagatorComponent.Lesser
+            (PropagatorComponent.Greater, CausalDirection.NonCausal)
+        elseif e.spec.component === PropagatorComponent.Greater
+            (PropagatorComponent.Lesser, CausalDirection.NonCausal)
         else
             (e.spec.component, e.spec.causal)
         end
@@ -339,6 +349,8 @@ function _canonicalize_edge_direction_signed(
             e.spec.is_symmetric,
             e.spec.is_index_diagonal,
             e.spec.is_static,
+            e.spec.fold_pair,
+            e.spec.pairing,
         )
         out_edge = PropagatorEdge(
             e.dst_site,
@@ -389,6 +401,7 @@ function _canon_diag_skeleton_relabel(
             t.species,
             t.name,
             new_idxs;
+            custom_species=t.custom_species,
             edge_id=t.edge_id,
             mom1=t.mom1,
             mom2=t.mom2,
@@ -404,6 +417,7 @@ function _canon_diag_skeleton_relabel(
             t.species,
             t.name,
             new_idxs;
+            custom_species=t.custom_species,
             edge_id=t.edge_id,
             mom1=t.mom1,
             mom2=t.mom2,
@@ -421,13 +435,15 @@ function _canonicalize_diag_skeleton(
     flipped::Vector{Bool},
 )::IndexSkeleton
     isempty(skeleton.edge_tensors) && return skeleton
-    any(t -> t.species === :diag_edge || t.species === :edge_prop, skeleton.edge_tensors) ||
-        return skeleton
+    any(
+        t -> t.species === TensorSpecies.DiagEdge || t.species === TensorSpecies.EdgeProp,
+        skeleton.edge_tensors,
+    ) || return skeleton
 
     remapped_ets = Vector{TensorAtom}(undef, length(skeleton.edge_tensors))
     for i in eachindex(skeleton.edge_tensors)
         t = skeleton.edge_tensors[i]
-        if t.species === :diag_edge || t.species === :edge_prop
+        if t.species === TensorSpecies.DiagEdge || t.species === TensorSpecies.EdgeProp
             old_id = Int(t.edge_id)
             new_id = old_to_new_eid[old_id]
             idxs = if flipped[old_id] && length(t.indices) == 2
@@ -439,6 +455,7 @@ function _canonicalize_diag_skeleton(
                 t.species,
                 t.name,
                 idxs;
+                custom_species=t.custom_species,
                 edge_id=new_id,
                 mom1=t.mom1,
                 mom2=t.mom2,
@@ -504,11 +521,12 @@ function _canonicalize_diag_skeleton(
             end
         end
         cand_ets = TensorAtom[
-            if t.species === :diag_edge || t.species === :edge_prop
+            if t.species === TensorSpecies.DiagEdge || t.species === TensorSpecies.EdgeProp
                 TensorAtom(
                     t.species,
                     t.name,
                     copy(t.indices);
+                    custom_species=t.custom_species,
                     edge_id=eid_map[Int(t.edge_id)],
                     mom1=t.mom1,
                     mom2=t.mom2,
@@ -790,7 +808,13 @@ struct _SiteFieldSlot
 end
 
 const _DUMMY_KERNEL_LINE_SPEC = PropagatorLineSpec(
-    :_, LineRole.Kernel, :instant, CausalDirection.NonCausal, true, true, true
+    :_,
+    LineRole.Kernel,
+    PropagatorComponent.Static,
+    CausalDirection.NonCausal,
+    true,
+    true,
+    true,
 )
 
 struct _VertexTemplate
@@ -816,6 +840,7 @@ function _scope_tensor_for_copy(ta::TensorAtom, copy_id::Int)::TensorAtom
         ta.species,
         ta.name,
         new_idxs;
+        custom_species=ta.custom_species,
         edge_id=ta.edge_id,
         mom1=ta.mom1,
         mom2=ta.mom2,
@@ -884,9 +909,9 @@ function _extract_vertex_templates(
                         site1_coord = coord_symbol(ka.args[1])
                         site2_coord = coord_symbol(ka.args[2])
                     end
-                    causal = if ka.component === :R
+                    causal = if ka.component === KernelComponent.Retarded
                         CausalDirection.Forward
-                    elseif ka.component === :A
+                    elseif ka.component === KernelComponent.Advanced
                         CausalDirection.Backward
                     else
                         CausalDirection.NonCausal
@@ -894,9 +919,10 @@ function _extract_vertex_templates(
                     bilocal_k = PropagatorLineSpec(
                         ka.name,
                         LineRole.Kernel,
-                        ka.component,
+                        kernel_to_propagator_component(ka.component),
                         causal,
-                        ka.symmetric && ka.component === :K || !ka.retarded,
+                        ka.symmetric && ka.component === KernelComponent.Keldysh ||
+                            !ka.retarded,
                         true,
                         !ka.retarded,
                     )
@@ -1007,6 +1033,7 @@ function _parse_external_op(op, leg_id::Int, copy_id::Int)::Vector{_ExternalOpSi
                         t.species,
                         t.name,
                         SymIndex[_freshen_op_idx(i) for i in t.indices];
+                        custom_species=t.custom_species,
                         edge_id=t.edge_id,
                         mom1=t.mom1,
                         mom2=t.mom2,
@@ -1376,7 +1403,7 @@ function _normalize_edge_endpoints(
 end
 
 function _is_edge_physical(spec::PropagatorLineSpec)::Bool
-    spec.component === :formal && return false
+    spec.component === PropagatorComponent.Formal && return false
     return true
 end
 
@@ -1389,8 +1416,8 @@ function _contract_site_tensors(
     append!(all_ts, edge_tensors)
     isempty(all_ts) && return (one(WeightExpr), EMPTY_INDEX_SKELETON)
 
-    # Separate matrix propagator edge tensors (:edge_prop) from Delta/vertex tensors
-    has_edge_prop = any(t -> t.species === :edge_prop, all_ts)
+    # Separate matrix propagator edge tensors (EdgeProp) from Delta/vertex tensors
+    has_edge_prop = any(t -> t.species === TensorSpecies.EdgeProp, all_ts)
     if !has_edge_prop
         # Fast path: contract all Kronecker Deltas / Pauli / SU(N) / custom tensors via Phase 1 engine!
         te = TensorExpr(Pair{Vector{TensorAtom},DimPoly}[all_ts => one(DimPoly)])
@@ -1399,14 +1426,12 @@ function _contract_site_tensors(
     end
 
     # Matrix/spinor path: contract all Delta tensors first (eliminating redundant internal indices
-    # via substitution while keeping :edge_prop and vertex matrix tensors intact for traces/Ward)
+    # via substitution while keeping EdgeProp and vertex matrix tensors intact for traces/Ward)
     te = TensorExpr(Pair{Vector{TensorAtom},DimPoly}[all_ts => one(DimPoly)])
     contracted = contract_tensors(te)
     # Build IndexSkeleton recording the non-trivial matrix chain
-    vts = TensorAtom[
-        t for t in vertex_tensors if t.species !== :Delta && t.species !== :delta
-    ]
-    ets = TensorAtom[t for t in edge_tensors if t.species === :edge_prop]
+    vts = TensorAtom[t for t in vertex_tensors if t.species !== TensorSpecies.Delta]
+    ets = TensorAtom[t for t in edge_tensors if t.species === TensorSpecies.EdgeProp]
     # Free indices are those with copy_id == EXTERNAL_COPY_ID
     free_idxs = SymIndex[]
     for t in vts
@@ -1425,13 +1450,13 @@ end
 #########################
 
 function _meta_canonical_basis(cm::ContourMeta)::StoredContourBasis
-    basis_tag = cm.basis_tag
-    (basis_tag === :DefaultBasis || basis_tag === :SymmetricRAK) &&
+    bkind = cm.basis_kind
+    (bkind === BasisKind.Default || bkind === BasisKind.SymmetricRAK) &&
         return STORED_SYMMETRIC_RAK
-    basis_tag === :AsymmetricRAK && return STORED_ASYMMETRIC_RAK
-    basis_tag === :LarkinOvchinnikov && return STORED_LARKIN_OVCHINNIKOV
-    basis_tag === :MajoranaRAK && return STORED_MAJORANA_RAK
-    basis_tag === :ContourPM && return STORED_CONTOUR_PM
+    bkind === BasisKind.AsymmetricRAK && return STORED_ASYMMETRIC_RAK
+    bkind === BasisKind.LarkinOvchinnikov && return STORED_LARKIN_OVCHINNIKOV
+    bkind === BasisKind.MajoranaRAK && return STORED_MAJORANA_RAK
+    bkind === BasisKind.ContourPM && return STORED_CONTOUR_PM
     return stored_basis(cm)
 end
 
@@ -2628,7 +2653,7 @@ function _accumulate_order_correlator!(
                                 push!(
                                     diag_edge_atoms,
                                     TensorAtom(
-                                        :diag_edge,
+                                        TensorSpecies.DiagEdge,
                                         is_mink ? :η : :δ,
                                         SymIndex[si[r], di[r]];
                                         edge_id=eid,
@@ -2637,7 +2662,8 @@ function _accumulate_order_correlator!(
                             end
                         else
                             for t in et
-                                t.species === :edge_prop && push!(diag_edge_atoms, t)
+                                t.species === TensorSpecies.EdgeProp &&
+                                    push!(diag_edge_atoms, t)
                             end
                         end
                     end
@@ -3571,7 +3597,7 @@ function _walk_leg_choices!(
                     Int[],
                 ),
                 SelfEnergyRole,
-            ) === :formal
+            ) === PropagatorComponent.Formal
             return nothing
         end
         _walk_edge_choices!(
@@ -3739,7 +3765,9 @@ function _rotate_graph_to_basis!(
                 e.dst_field.deriv,
                 e.dst_field.indexed_derivs,
             )
-            comp, causal, is_sym = _classify_keldysh_component(nsf, ndf, c_obj, dst_basis)
+            comp, causal, is_sym, fold_pair = _classify_keldysh_component(
+                nsf, ndf, c_obj, dst_basis
+            )
             nspec = PropagatorLineSpec(
                 e.spec.name,
                 e.spec.role,
@@ -3748,6 +3776,8 @@ function _rotate_graph_to_basis!(
                 is_sym,
                 e.spec.is_index_diagonal,
                 e.spec.is_static,
+                fold_pair,
+                e.spec.pairing,
             )
             if is_physical && !_is_edge_physical(nspec)
                 continue
@@ -3846,11 +3876,13 @@ function _unbranched_topology_key(g::FeynmanGraph)::FeynmanGraph
             uspec = PropagatorLineSpec(
                 e.spec.name,
                 e.spec.role,
-                :G,
+                PropagatorComponent.Generic,
                 CausalDirection.NonCausal,
                 is_self,
                 e.spec.is_index_diagonal,
                 e.spec.is_static,
+                ZERO_FOLD_PAIR,
+                e.spec.pairing,
             )
             PropagatorEdge(
                 e.src_site, e.dst_site, sf, df, uspec, e.edge_id, e.index_spaces
@@ -3945,7 +3977,7 @@ function _solve_site_consistent_pm!(
                     e.dst_field.deriv,
                     e.dst_field.indexed_derivs,
                 )
-                comp, causal, is_sym = _classify_keldysh_component(
+                comp, causal, is_sym, fold_pair = _classify_keldysh_component(
                     nsf, ndf, c_obj, STORED_CONTOUR_PM
                 )
                 nspec = PropagatorLineSpec(
@@ -3956,6 +3988,8 @@ function _solve_site_consistent_pm!(
                     is_sym,
                     e.spec.is_index_diagonal,
                     e.spec.is_static,
+                    fold_pair,
+                    e.spec.pairing,
                 )
                 PropagatorEdge(
                     e.src_site, e.dst_site, nsf, ndf, nspec, e.edge_id, e.index_spaces
