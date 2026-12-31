@@ -3609,12 +3609,12 @@ end
     v = Int(e.dst_site)
     if c === CausalDirection.Forward
         if u == v
-            return (0, 0, subtraction((e.src_field.reg, e.dst_field.reg)) > 0)
+            return (0, 0, equal_time_arc_survives(e.src_field, e.dst_field, c))
         end
         return (u, v, true)
     else
         if u == v
-            return (0, 0, subtraction((e.src_field.reg, e.dst_field.reg)) < 0)
+            return (0, 0, equal_time_arc_survives(e.src_field, e.dst_field, c))
         end
         return (v, u, true)
     end
@@ -3640,10 +3640,16 @@ function _walk_edge_choices!(
             _has_causal_cycle(Int(g.n_sites), new_edges)
             return nothing
         end
+        edges = prune_rotated_physical ? copy(new_edges) : new_edges
+        arc_sign = if prune_rotated_physical
+            canonicalize_equal_time_arcs!(edges, _equal_time_classes(Int(g.n_sites), edges))
+        else
+            1
+        end
         ng, csgn = canonicalize_graph_signed(
-            Int(g.n_vertices), Int(g.n_sites), new_legs, new_edges, g.skeleton
+            Int(g.n_vertices), Int(g.n_sites), new_legs, edges, g.skeleton
         )
-        nw = WeightExpr(csgn == Int8(1) ? c_acc : -c_acc) * w
+        nw = WeightExpr(arc_sign * Int(csgn) == 1 ? c_acc : -c_acc) * w
         if haskey(coord_acc, ng)
             merged = coord_acc[ng] + nw
             if iszero(merged)
@@ -3852,6 +3858,7 @@ function _rotate_graph_to_basis!(
         if e.spec.role === LineRole.Kernel ||
             e.spec.role === LineRole.Disorder ||
             e.spec.role === LineRole.Resummed ||
+            is_equal_time_line(e.spec) ||
             e.src_field.branch.kind === BranchKind.Imaginary ||
             e.dst_field.branch.kind === BranchKind.Imaginary
             edge_choices[ei] = Tuple{PropagatorEdge,Coeff}[(e, one(Coeff))]
@@ -4301,6 +4308,7 @@ function _change_basis_diagram_cb(
     is_f, is_r = _infer_families_fermion_flags(d.families)
     new_meta = contour_meta(c_obj, dst_basis; is_fermion=is_f, is_real=is_r)
     isequal(d.contour, new_meta) && return d
+    _is_pm_basis(dst_basis) && (d = restore_equal_time_lines(d))
 
     contravariant =
         Role <: SelfEnergyRole || Role <: VertexRole || Role <: BetheSalpeterRole

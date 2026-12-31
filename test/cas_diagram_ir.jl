@@ -14,7 +14,6 @@ using KeldyshContraction:
     SpinorSpace,
     up,
     down,
-    terms,
     edges,
     loop_order,
     vertex_order,
@@ -86,7 +85,7 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
         @test Π isa KC.DiagramExpr{KC.MomentumRep,KC.SelfEnergyRole}
         @test length(Π) == 1
         d1 = Π[1]
-        @test loop_order(first(terms(d1))) == 1
+        @test loop_order(first(collect(d1))) == 1
         @test length(edges(d1)) == 2
         @test all(e -> !e.spec.is_index_diagonal, edges(d1))
 
@@ -165,7 +164,7 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
         @test !isempty(topologies(Σ_R))
 
         # Pure order-1 g^1 γ^0 terms are 1-loop tadpoles / Hartree diagrams
-        for p in terms(sector(Σ_R, g; vars=(g, γ)))
+        for p in collect(sector(Σ_R, g; vars=(g, γ)))
             @test vertex_order(p) == 1
             @test loop_order(p) == 1
             @test is_tadpole(p)
@@ -184,7 +183,7 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
         S_int = keldysh_action(-(g_k // 2) * bar(b)^2 * b^2)
         χ0 = correlator(S_int, (ρ_c, ρ_q), 0)
         @test !isempty(χ0)
-        @test all(p -> loop_order(p) == 1, terms(χ0))
+        @test all(p -> loop_order(p) == 1, collect(χ0))
 
         # 3-point amputated vertex with background condensate A_ext
         S_3pt = keldysh_action(-g_k * (A_ext * bar(b)^2 * b + conj(A_ext) * bar(b) * b^2))
@@ -216,7 +215,7 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
         # and Fock/Born rainbow diagrams transfer non-zero spatial momentum!
         found_disorder_edge = false
         found_spatial_transfer = false
-        for (k, _) in terms(Σ_imp[Retarded])
+        for (k, _) in collect(Σ_imp[Retarded])
             for (ei, e) in enumerate(k.graph.edges)
                 if e.spec.role === KC.LineRole.Disorder
                     found_disorder_edge = true
@@ -241,8 +240,8 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
         S_stat = keldysh_action(-V_stat(x - y) * bar(ψ(x)) * ψ(x) * bar(ψ(y)) * ψ(y))
         Σ_hf = self_energy(S_stat, 1; target=ψ)
         @test !isempty(Σ_hf[Retarded])
-        @test any(is_hartree, terms(Σ_hf[Retarded]))
-        @test any(is_fock, terms(Σ_hf[Retarded]))
+        @test any(is_hartree, collect(Σ_hf[Retarded]))
+        @test any(is_fock, collect(Σ_hf[Retarded]))
 
         # 2. Dynamic retarded influence_action -> preserves V^R and V^K kernel edges
         S_dyn = influence_action(V_ret(x - y) * bar(ψ(x)) * ψ(x) * bar(ψ(y)) * ψ(y))
@@ -268,7 +267,7 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
 
         D_reg = dyson_resum(G0(ψ), Π_ph; name=:D_reg, subtract_bare=true)
         D_exp = dyson_expand(D_reg; max_order=1)
-        @test all(p -> vertex_order(p) >= 1, terms(D_exp))
+        @test all(p -> vertex_order(p) >= 1, collect(D_exp))
 
         # 4. Static-to-dynamic safety guard: substituting static V_stat => W MUST throw!
         @test_throws ArgumentError substitute(Σ_hf, V_stat => W)
@@ -277,7 +276,7 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
         @test !isempty(Σ_gw.resummed)
         @test any(
             p -> any(e -> e.spec.role === KC.LineRole.Resummed, edges(p)),
-            terms(Σ_gw[Retarded]),
+            collect(Σ_gw[Retarded]),
         )
     end
 
@@ -296,7 +295,7 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
         G4_1 = correlator(S_otoc, ops_otoc, 1)
         @test G4_1 isa KC.DiagramExpr{KC.MomentumRep,KC.CorrelatorRole}
         @test !isempty(G4_1)
-        @test all(p -> length(p.first.graph.legs) == 4, terms(G4_1))
+        @test all(p -> length(p.first.graph.legs) == 4, collect(G4_1))
     end
 
     @testset "Self-Contained expand_skeleton == self_energy & Contravariant change_basis" begin

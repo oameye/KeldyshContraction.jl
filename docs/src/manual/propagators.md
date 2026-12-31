@@ -52,6 +52,35 @@ LineRole
 CausalDirection
 ```
 
+## Free propagator
+
+[`free_propagator`](@ref) reads G₀ from the quadratic terms of the action, as formulas in the
+frequency `ω` and the momentum `k`. Its entries are lines, and [`substitute`](@ref) writes the
+lines of a diagram out. A mode `a` that couples to a lossy mode `b`:
+
+```@example propagators
+@qfields a::Boson b::Boson
+@params J κ
+S_bath = keldysh_action(
+    im * bar(a) * partial(a, :t) + im * bar(b) * partial(b, :t);
+    interaction=-J * (bar(a) * b + bar(b) * a),
+    jump_ops=[b => κ],
+)
+G₀ = free_propagator(S_bath)
+Σ_bath = self_energy(S_bath, 2; target=a)[Retarded]
+(G₀[Propagator(b, bar(b))][Retarded()], substitute(Σ_bath, G₀))
+```
+
+A line that starts and ends at one time is fixed by the canonical commutator, whatever the
+state. Such a line is evaluated for you: `1(l1)` in a printed diagram is the commutator at one
+point, ``\int_{l_1} 1``, and for a single mode it is the number 1.
+
+```@docs
+free_propagator
+thermal
+PropagatorMatrix
+```
+
 ## Dyson resummation, skeleton expansion, and rendering
 
 Resum a self-energy into a symbolic [`ResummedPropagator`](@ref) with [`dyson_resum`](@ref),

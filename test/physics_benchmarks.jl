@@ -173,7 +173,7 @@ using KeldyshContraction:
             length(Σ_g[Keldysh]) == 0
         @test length(Σ_γ[Retarded]) == 2 &&
             length(Σ_γ[Advanced]) == 2 &&
-            length(Σ_γ[Keldysh]) == 4
+            length(Σ_γ[Keldysh]) == 2
     end
 
     @testset "4. Fermionic p-Wave, BEC Anomalous & BCS Nambu 2PI Exact Components" begin

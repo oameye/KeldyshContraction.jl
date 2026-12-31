@@ -63,7 +63,9 @@ include("diagrams/ir.jl")
 include("diagrams/propagator_rules.jl")
 include("diagrams/momentum_routing.jl")
 include("diagrams/wick_engine.jl")
+include("diagrams/equal_time.jl")
 include("diagrams/functional_calculus.jl")
+include("diagrams/free_propagator.jl")
 
 # Layer 4: Kinetics, Frequency Reduction, Finite-Width Models, Contours & Two-Tier Compilation
 include("kinetics/spectral_dispersive_collision.jl")
@@ -148,6 +150,8 @@ export @qfields,
     fourier_transform,
     wigner_transform,
     moyal_star,
+    free_propagator,
+    thermal,
     collision_kernel,
     compile,
     check_invariants,
@@ -316,6 +320,7 @@ public ExactScalar,
     Line,
     line_value,
     AbstractLineModel,
+    PropagatorMatrix,
     G,
     G0,
     F,

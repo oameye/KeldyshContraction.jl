@@ -556,6 +556,7 @@ function vary(
     physical::Bool=false,
 )::DiagramExpr{Rep,BetheSalpeterRole} where {Rep<:AbstractDiagramRep}
     handle = to_line(target)
+    Σ = restore_equal_time_lines(Σ)
     graph_acc = Dict{FeynmanGraph,WeightExpr}()
 
     for (k, w) in Σ.terms
@@ -1350,7 +1351,7 @@ function self_energy(
             S.S_int, orders, fam, lines, full_rule, c_obj, b_obj, skeleton, physical
         )
     end
-    return _finalize_diagram_rep(acc, representation)
+    return _finalize_diagram_rep(evaluate_equal_time_lines(acc, S), representation)
 end
 
 """
@@ -1391,7 +1392,7 @@ function propagator(
         )
         acc = isempty(acc) ? part : (acc + part)
     end
-    return _finalize_diagram_rep(acc, representation)
+    return _finalize_diagram_rep(evaluate_equal_time_lines(acc, S), representation)
 end
 
 """
@@ -1453,7 +1454,7 @@ function effective_vertex(
     legs = FieldFamily{Mixed}[
         _to_mixed_fam(a) for op in ops for (mono, _) in qexpr(op).terms for a in mono.fields
     ]
-    return _correlator_impl(
+    diagrams = _correlator_impl(
         VertexRole,
         S.S_int,
         ops,
@@ -1467,8 +1468,9 @@ function effective_vertex(
         combine_rules(rule, S),
         nothing,
         nothing,
-        representation,
+        CoordinateRep,
     )
+    return _finalize_diagram_rep(evaluate_equal_time_lines(diagrams, S), representation)
 end
 
 function bethe_salpeter(
@@ -3054,6 +3056,7 @@ function expand_skeleton(
     Σ_skel::DiagramExpr{Rep,SelfEnergyRole}, Σ_ins=Σ_skel; max_order::Int
 )::DiagramExpr{Rep,SelfEnergyRole} where {Rep<:AbstractDiagramRep}
     max_order >= 1 || throw(ArgumentError("max_order must be positive, got $max_order"))
+    Σ_skel = restore_equal_time_lines(Σ_skel)
     return _with_meta_cb(Σ_skel.contour) do c_obj, b_obj
         return _expand_skeleton_cb(Σ_skel, Σ_ins, max_order, c_obj, b_obj)
     end

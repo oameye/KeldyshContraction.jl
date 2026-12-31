@@ -203,11 +203,11 @@ using KeldyshContraction:
         cfw_f = compile(fw_f; grid=grid_unit, model=Lorentzian(1.0, 0.25), params=(γ=0.5,))
         @test isapprox(cfw_f([1.0])[1], -0.5; rtol=1e-12)
 
-        # Two-body loss has equal-time terms without a finite-width value
+        # Two-body loss: C_n(k) = -4γ n(k) ∫n, whatever the width
         fw1 = collision_kernel(lindblad_action(ψ^2 => γ), 1; spectral=Lorentzian)
-        @test_throws ArgumentError compile(
-            fw1; grid=grid_fw, model=Lorentzian(1.0, 0.25), params=(γ=0.4,)
-        )
+        cfw1 = compile(fw1; grid=grid_fw, model=Lorentzian(1.0, 0.25), params=(γ=0.4,))
+        density = grid_fw.measure_factor * sum(grid_fw.weights .* n_fw)
+        @test cfw1(n_fw) ≈ -4 * 0.4 * density .* n_fw
 
         # 4b. Physical Chapman-Enskog Galerkin projection with exact conserved zero mode
         C_el = collision_kernel(keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2), 2)

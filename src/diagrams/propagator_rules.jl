@@ -852,3 +852,36 @@ function edge_matches_line(e::PropagatorEdge, l::Line)::Bool
                )
     end
 end
+
+"""
+    RoutedLine(line, component, momentum)
+
+One line of a diagram with its Keldysh component and the momentum it carries.
+"""
+struct RoutedLine
+    line::Line
+    component::PropagatorComponent.T
+    momentum::String
+end
+Base.:(==)(a::RoutedLine, b::RoutedLine)::Bool =
+    isequal(a.line, b.line) && a.component === b.component && a.momentum == b.momentum
+function Base.hash(l::RoutedLine, h::UInt)
+    return hash(l.momentum, hash(l.component, hash(l.line, hash(RoutedLine, h))))
+end
+
+"""
+    terms(Σ::DiagramExpr)
+
+The diagrams of `Σ` as a vector of `(weight, lines)`, with the exact weight and the list of
+lines of each diagram. Iterating `Σ` gives the underlying graphs.
+"""
+function terms(d::DiagramExpr)
+    return map(weighted_pairs(d)) do (key, w)
+        lines = map(enumerate(key.graph.edges)) do (i, e)
+            return RoutedLine(
+                Line(e), e.spec.component, _emit_momentum_label(key.momentum, i)
+            )
+        end
+        return (weight=w, lines=lines)
+    end
+end

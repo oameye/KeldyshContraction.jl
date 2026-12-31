@@ -456,6 +456,22 @@ function _diagram_expr_to_kinetic_sectors(
                 end
                 continue
             end
+            if is_equal_time_line(e.spec)
+                # 1 = ∫dω/2π A(ω): a spectral line that carries no occupation
+                push!(
+                    lines,
+                    KineticLine{Mixed}(
+                        e.src_field.family,
+                        Position(Int(e.src_site)),
+                        Position(Int(e.dst_site)),
+                        Int8(0),
+                        flow.edge_flows[i].spatial,
+                        KineticSpectral,
+                        NoStatisticalWeight,
+                    ),
+                )
+                continue
+            end
             if e.spec.role === LineRole.Kernel ||
                 e.spec.role === LineRole.Resummed ||
                 e.spec.role === LineRole.Custom ||
