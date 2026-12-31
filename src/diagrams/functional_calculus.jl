@@ -32,7 +32,9 @@ function physical_project(
         merged = haskey(out, nk) ? out[nk] + nw : nw
         iszero(merged) ? delete!(out, nk) : (out[nk] = merged)
     end
-    return DiagramExpr{Rep,Role}(out, true, copy(d.families), d.contour, copy(d.resummed))
+    return DiagramExpr{Rep,Role}(
+        out, true, copy(d.families), d.contour, copy(d.resummed), d.free_action
+    )
 end
 
 # Equal-time G^A = -G^R on a finished diagram, see `canonicalize_equal_time_arcs!`. A weight that
@@ -273,7 +275,7 @@ function _contract_diag_skeleton(
         end
     end
     return DiagramExpr{Rep,Role}(
-        out, d.is_physical, copy(d.families), d.contour, copy(d.resummed)
+        out, d.is_physical, copy(d.families), d.contour, copy(d.resummed), d.free_action
     )
 end
 
@@ -545,7 +547,7 @@ function vary(
     end
 
     res = DiagramExpr{Rep,SelfEnergyRole}(
-        out, false, copy(Γ.families), Γ.contour, copy(Γ.resummed)
+        out, false, copy(Γ.families), Γ.contour, copy(Γ.resummed), Γ.free_action
     )
     return physical ? physical_project(_contract_diag_skeleton(res)) : res
 end
@@ -623,7 +625,7 @@ function vary(
     end
 
     res = DiagramExpr{Rep,BetheSalpeterRole}(
-        out, false, copy(Σ.families), Σ.contour, copy(Σ.resummed)
+        out, false, copy(Σ.families), Σ.contour, copy(Σ.resummed), Σ.free_action
     )
     return physical ? physical_project(res) : res
 end
@@ -874,7 +876,7 @@ function _differentiate_cfield_cb(
     end
 
     res = DiagramExpr{Rep,VertexRole}(
-        out, false, copy(d.families), d.contour, copy(d.resummed)
+        out, false, copy(d.families), d.contour, copy(d.resummed), d.free_action
     )
     return physical ? physical_project(res) : res
 end
@@ -1416,7 +1418,7 @@ function twopi_action(
             ),
         )
     end
-    return _correlator_impl(
+    diagrams = _correlator_impl(
         EffectiveActionRole,
         S.S_int,
         (),
@@ -1432,6 +1434,7 @@ function twopi_action(
         nothing,
         representation,
     )
+    return with_free_action(diagrams, S.S0)
 end
 
 """
@@ -1624,7 +1627,7 @@ function contract_vacuum(
         end
     end
     return DiagramExpr{Rep,EffectiveActionRole}(
-        out, Γ.is_physical, copy(Γ.families), Γ.contour, copy(Γ.resummed)
+        out, Γ.is_physical, copy(Γ.families), Γ.contour, copy(Γ.resummed), Γ.free_action
     )
 end
 
@@ -2035,6 +2038,7 @@ function wigner_gradient_expand(
         copy(d.families),
         d.contour,
         copy(d.resummed),
+        d.free_action,
     )
     ord1 = Tuple{DiagramKey{WignerRep{1}},WeightExpr,Vector{Tuple{Int,Int}}}[]
     for (k, w) in weighted_pairs(d)
@@ -2531,7 +2535,7 @@ function dyson_expand(
     end
 
     return DiagramExpr{MomentumRep,PropagatorRole}(
-        out, true, out_fams, R.contour, EMPTY_RESUMMED
+        out, true, out_fams, R.contour, EMPTY_RESUMMED, NO_FREE_ACTION
     )
 end
 # Note: `Base.show(::IO, ::ResummedPropagator)` is in `src/display/display_trait.jl`.
@@ -2694,7 +2698,12 @@ function substitute(
     end
 
     return DiagramExpr{Rep,Role}(
-        out, d.is_physical, copy(d.families), d.contour, new_resummed
+        out,
+        d.is_physical,
+        copy(d.families),
+        d.contour,
+        new_resummed,
+        isempty(scalar_rules) ? d.free_action : substitute(d.free_action, scalar_rules...),
     )
 end
 
@@ -2721,7 +2730,7 @@ function simplify(
         out[k] = sw
     end
     return DiagramExpr{Rep,Role}(
-        out, d.is_physical, copy(d.families), d.contour, copy(d.resummed)
+        out, d.is_physical, copy(d.families), d.contour, copy(d.resummed), d.free_action
     )
 end
 
@@ -3114,6 +3123,7 @@ function _expand_skeleton_cb(
         copy(Σ_skel.families),
         Σ_skel.contour,
         copy(Σ_skel.resummed),
+        Σ_skel.free_action,
     )
 end
 

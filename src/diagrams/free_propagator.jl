@@ -27,24 +27,31 @@ abstract type AbstractDistribution end
 struct NoDistribution <: AbstractDistribution end
 
 """Equilibrium distribution with inverse temperature `β` and chemical potential `μ`; see [`thermal`](@ref)."""
-struct ThermalDistribution <: AbstractDistribution
+struct ThermalDistribution{W} <: AbstractDistribution
     β::Coeff
     μ::Coeff
+    width::W
+    on_shell::Bool
 end
 
 """
-    thermal(β; μ)
+    thermal(β; μ, width=0, on_shell=false)
 
 Equilibrium: ``G^K = F(ω)(G^R - G^A)`` with ``F = \\coth(β(ω-μ)/2)`` for bosons,
 ``\\tanh(β(ω-μ)/2)`` for fermions and ``-1/(βω)`` for classical (MSRJ) fields. `β` and `μ` are
 numbers or symbols. Use `μ=0` if S₀ already holds the chemical potential.
 
 For a field without damping in S₀, ``G^R - G^A`` is a δ function. Its formula keeps the
-infinitesimal `η`, ``G^R(ω + iη) - G^A(ω - iη)``.
+infinitesimal `η`, ``G^R(ω + iη) - G^A(ω - iη)``. `width` broadens the line instead: a half width
+Γ, or a function `ω -> Γ(ω)`. A constant width needs `on_shell=true` for a boson, which takes F
+at the energy of the pole, because F diverges at ω = μ.
 
 See also [`free_propagator`](@ref).
 """
-thermal(β; μ) = ThermalDistribution(Coeff(β), Coeff(μ))
+function thermal(β; μ, width=0, on_shell::Bool=false)
+    line_width = width isa Union{Number,Coeff} ? Coeff(width) : width
+    return ThermalDistribution(Coeff(β), Coeff(μ), line_width, on_shell)
+end
 
 """
     PropagatorMatrix
@@ -91,9 +98,13 @@ See also [`PropagatorMatrix`](@ref), [`thermal`](@ref), [`substitute`](@ref).
 function free_propagator(
     S::Action; distribution::AbstractDistribution=NoDistribution()
 )::PropagatorMatrix
+    return free_propagator(S.S0, distribution)
+end
+
+function free_propagator(S0::QExpr, distribution::AbstractDistribution)::PropagatorMatrix
     slots = FieldSlot[]
     quadratic_terms = Tuple{Int,Int,Coeff,FieldAtom,FieldAtom}[]
-    for (mono, w) in S.S0.terms
+    for (mono, w) in S0.terms
         length(mono.fields) == 2 || continue
         a, b = mono.fields
         (a.branch.kind === BranchKind.Rotated && b.branch.kind === BranchKind.Rotated) ||
@@ -109,7 +120,7 @@ function free_propagator(
                 "free_propagator: the S₀ term $mono is not diagonal in its indices"
             ),
         )
-        c = scalar_weight(w, S.contour)
+        c = scalar_weight(w, S0.contour)
         iszero(c) && continue
         push!(quadratic_terms, (slot_index!(slots, a), slot_index!(slots, b), c, a, b))
     end
@@ -128,7 +139,7 @@ function free_propagator(
         form[j, i] +=
             exchange * c * derivative_factor(b.deriv, -1) * derivative_factor(a.deriv, 1)
     end
-    return PropagatorMatrix(slots, form, S.contour, distribution, FieldFamily{Mixed}[])
+    return PropagatorMatrix(slots, form, S0.contour, distribution, FieldFamily{Mixed}[])
 end
 
 function slot_index!(slots::Vector{FieldSlot}, a::FieldAtom)::Int
@@ -289,6 +300,28 @@ function line_slots(
 end
 
 function propagator_formula(P::PropagatorMatrix, l::Line, ::Retarded)::Coeff
+    return shift_frequency(sharp_formula(P, l, Retarded()), im * formula_width(P, l))
+end
+function propagator_formula(P::PropagatorMatrix, l::Line, ::Advanced)::Coeff
+    return shift_frequency(sharp_formula(P, l, Advanced()), -im * formula_width(P, l))
+end
+
+function shift_frequency(c::Coeff, shift::Coeff)::Coeff
+    iszero(shift) && return c
+    ω = param_var(FREQUENCY_NAME)
+    return SymbolicUtils.substitute(c, Dict(ω => ω + shift))
+end
+
+formula_width(P::PropagatorMatrix{NoDistribution}, ::Line)::Coeff = zero(Coeff)
+formula_width(P::PropagatorMatrix{ThermalDistribution{Coeff}}, ::Line)::Coeff =
+    P.distribution.width
+function formula_width(::PropagatorMatrix, l::Line)::Coeff
+    return throw(
+        ArgumentError("the width of $(l.a.name) is a function; its line has no formula")
+    )
+end
+
+function sharp_formula(P::PropagatorMatrix, l::Line, ::Retarded)::Coeff
     i, j = line_slots(P, l, Retarded())
     block = causal_block(P, i)
     j in block.quantum || return zero(Coeff)
@@ -296,7 +329,7 @@ function propagator_formula(P::PropagatorMatrix, l::Line, ::Retarded)::Coeff
     return G[findfirst(==(i), block.classical), findfirst(==(j), block.quantum)]
 end
 
-function propagator_formula(P::PropagatorMatrix, l::Line, ::Advanced)::Coeff
+function sharp_formula(P::PropagatorMatrix, l::Line, ::Advanced)::Coeff
     i, j = line_slots(P, l, Advanced())
     block = causal_block(P, j)
     i in block.quantum || return zero(Coeff)
@@ -309,11 +342,7 @@ function propagator_formula(P::PropagatorMatrix, l::Line, ::Keldysh)::Coeff
     left, right = causal_block(P, i), causal_block(P, j)
     has_noise = any(b -> has_noise_term(P, b), (left, right))
     if has_noise
-        P.distribution isa NoDistribution || throw(
-            ArgumentError(
-                "S₀ holds the noise of $(l.a.name), which fixes Gᴷ; drop the distribution",
-            ),
-        )
+        P.distribution isa NoDistribution || refuse_distribution(l)
         all(b -> is_damped(P, b), (left, right)) || throw(
             ArgumentError(
                 "S₀ has noise for $(l.a.name) but no damping, so Gᴷ has no steady state"
@@ -325,14 +354,32 @@ function propagator_formula(P::PropagatorMatrix, l::Line, ::Keldysh)::Coeff
     end
     any(c -> depends_on_frequency(P, c), left.classical) || return zero(Coeff)
     F = distribution_function(P.distribution, P, l.a)
-    G_R = propagator_formula(P, l, Retarded())
-    G_A = propagator_formula(P, l, Advanced())
+    G_R, G_A = sharp_formula(P, l, Retarded()), sharp_formula(P, l, Advanced())
     is_damped(P, left) && return F * (G_R - G_A)
-    # Gᴿ - Gᴬ of an undamped line is a δ function. It needs the i0⁺ of the two lines.
-    ω, η = param_var(FREQUENCY_NAME), param_var(INFINITESIMAL_NAME)
-    return F * (
-        SymbolicUtils.substitute(G_R, Dict(ω => ω + im * η)) -
-        SymbolicUtils.substitute(G_A, Dict(ω => ω - im * η))
+    P.distribution.on_shell && throw(
+        ArgumentError(
+            "the line of $(l.a.name) takes F at the pole and has no formula in ω"
+        ),
+    )
+    # Gᴿ - Gᴬ of an undamped line is a δ function. It needs a width, or the i0⁺ of the two lines.
+    width = formula_width(P, l)
+    iszero(width) && (width = param_var(INFINITESIMAL_NAME))
+    return F * (shift_frequency(G_R, im * width) - shift_frequency(G_A, -im * width))
+end
+
+function refuse_distribution(l::Line)
+    return throw(
+        ArgumentError(
+            "S₀ holds the noise of $(l.a.name), which fixes Gᴷ; drop the distribution"
+        ),
+    )
+end
+
+function missing_distribution(family::FieldFamily)
+    return throw(
+        ArgumentError(
+            "S₀ has no noise for $(family.name), so Gᴷ needs a distribution: free_propagator(S; distribution=thermal(β; μ)), or lines=($(family.name) => thermal(β; μ),)",
+        ),
     )
 end
 
@@ -361,11 +408,7 @@ depends_on_frequency(P::PropagatorMatrix, i::Int)::Bool = any(
 function distribution_function(
     ::NoDistribution, P::PropagatorMatrix, family::FieldFamily{Mixed}
 )
-    return throw(
-        ArgumentError(
-            "S₀ has no noise for $(family.name), so Gᴷ needs free_propagator(S; distribution=thermal(β; μ))",
-        ),
-    )
+    return missing_distribution(family)
 end
 function distribution_function(
     d::ThermalDistribution, P::PropagatorMatrix, family::FieldFamily{Mixed}

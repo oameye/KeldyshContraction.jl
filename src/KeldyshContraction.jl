@@ -1,6 +1,6 @@
 module KeldyshContraction
 
-using LinearAlgebra: LinearAlgebra, SingularException
+using LinearAlgebra: LinearAlgebra, SingularException, eigvals
 using EnumX: @enumx
 
 using ExactScalars: ExactScalars, ExactScalar, to_num
@@ -96,6 +96,8 @@ include("public_api.jl")
 include("open_protocols.jl")
 include("kinetics/cas_kinetics.jl")
 include("kinetics/compile.jl")
+include("numerics/line_models.jl")
+include("numerics/integrate.jl")
 include("invariants.jl")
 
 # Layer 5: Unified Display Projection Trait, Math/Graph Emitters & Kinetic Compaction
@@ -152,6 +154,11 @@ export @qfields,
     moyal_star,
     free_propagator,
     thermal,
+    Domain,
+    Residues,
+    Quadrature,
+    integrate,
+    poles,
     collision_kernel,
     compile,
     check_invariants,
