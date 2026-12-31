@@ -94,6 +94,70 @@ function _is_graph_twopi(
     return is_skeleton(FeynmanGraph(n_sites, n_sites, legs, edges))
 end
 
+# Whether an equal-time G^R (`Forward`) or G^A (`Backward`) is nonzero. A Lindblad/Trotter
+# shift decides: G^R needs ε_src > ε_dst, G^A needs ε_src < ε_dst. Without a shift θ(0) = 1/2,
+# so both survive if the equal-time commutator does: a complex field with its own conjugate.
+# Itô MSRJ fields have θ(0) = 0. An unshifted time derivative is not defined and is dropped.
+function equal_time_arc_survives(
+    src::FieldSpec, dst::FieldSpec, causal::CausalDirection.T
+)::Bool
+    shift = subtraction((src.reg, dst.reg))
+    shift == 0 || return (shift > 0) == (causal === CausalDirection.Forward)
+    return isequal(src.family, dst.family) &&
+           !src.family.self_conjugate &&
+           src.orientation !== dst.orientation &&
+           src.family.kind !== FieldKindTag.MSR &&
+           !(:t in derivative_axes(src.deriv)) &&
+           !(:t in derivative_axes(dst.deriv))
+end
+
+# At equal, unshifted times G^A = -G^R. Writing every such G^A as -G^R in place makes the pair
+# cancel or merge exactly. Returns the accumulated sign.
+function canonicalize_equal_time_arcs!(
+    edges::Vector{PropagatorEdge}, eq_class::Vector{Int}
+)::Int
+    sign = 1
+    for (i, e) in pairs(edges)
+        is_unshifted_equal_time_advanced(e, eq_class) || continue
+        spec = PropagatorLineSpec(
+            e.spec.name,
+            e.spec.role,
+            PropagatorComponent.Retarded,
+            CausalDirection.Forward,
+            e.spec.is_symmetric,
+            e.spec.is_index_diagonal,
+            e.spec.is_static,
+            e.spec.fold_pair,
+            e.spec.pairing,
+        )
+        edges[i] = PropagatorEdge(
+            e.src_site,
+            e.dst_site,
+            other_rotated_slot(e.src_field),
+            other_rotated_slot(e.dst_field),
+            spec,
+            e.edge_id,
+            e.index_spaces,
+        )
+        sign = -sign
+    end
+    return sign
+end
+
+function is_unshifted_equal_time_advanced(e::PropagatorEdge, eq_class::Vector{Int})::Bool
+    return e.spec.component === PropagatorComponent.Advanced &&
+           e.src_field.branch.kind === BranchKind.Rotated &&
+           e.dst_field.branch.kind === BranchKind.Rotated &&
+           e.src_field.reg === e.dst_field.reg &&
+           eq_class[Int(e.src_site)] == eq_class[Int(e.dst_site)] &&
+           equal_time_arc_survives(e.src_field, e.dst_field, e.spec.causal)
+end
+
+function other_rotated_slot(f::FieldSpec)::FieldSpec
+    branch = BranchId(f.branch.kind, f.branch.fold, 3 - Int(f.branch.slot))
+    return FieldSpec(f.family, f.orientation, branch, f.reg, f.deriv, f.indexed_derivs)
+end
+
 # Bitmask causal-cycle check on directed causal edges (Forward: src -> dst, Backward: dst -> src),
 # merging sites linked by instantaneous static kernels (t_x == t_y) into equal-time classes!
 function _has_causal_cycle(n_sites::Int, edges::Vector{PropagatorEdge})::Bool
@@ -124,17 +188,13 @@ function _has_causal_cycle(n_sites::Int, edges::Vector{PropagatorEdge})::Bool
         v = _tfind(Int(e.dst_site))
         if c === CausalDirection.Forward
             if u == v
-                # Equal-time G^R(t + ε_src, t + ε_dst) vanishes iff ε_src <= ε_dst;
-                # strictly positive Lindblad/Trotter shift (ε_src > ε_dst) is non-zero!
-                subtraction((e.src_field.reg, e.dst_field.reg)) <= 0 && return true
+                equal_time_arc_survives(e.src_field, e.dst_field, c) || return true
                 continue
             end
             adj[u] |= (UInt128(1) << (v - 1))
         else # Backward: v -> u
             if u == v
-                # Equal-time G^A(t + ε_src, t + ε_dst) vanishes iff ε_src >= ε_dst;
-                # strictly negative Lindblad/Trotter shift (ε_src < ε_dst) is non-zero!
-                subtraction((e.src_field.reg, e.dst_field.reg)) >= 0 && return true
+                equal_time_arc_survives(e.src_field, e.dst_field, c) || return true
                 continue
             end
             adj[v] |= (UInt128(1) << (u - 1))
@@ -1214,12 +1274,12 @@ function _pair_causal_arc(
     v = eq_class[Int(swap ? la.site : lb.site)]
     if c === CausalDirection.Forward
         if u == v
-            return (0, 0, subtraction((sf.reg, df.reg)) > 0)
+            return (0, 0, equal_time_arc_survives(sf, df, c))
         end
         return (u, v, true)
     else
         if u == v
-            return (0, 0, subtraction((sf.reg, df.reg)) < 0)
+            return (0, 0, equal_time_arc_survives(sf, df, c))
         end
         return (v, u, true)
     end
@@ -2156,13 +2216,8 @@ function accumulate_gc_wick!(
                 allowed[c2, p2, c1, p1] = true
             end
 
-            loop_ok = if !physical || dir == Int8(0)
-                true
-            elseif dir == Int8(1)
-                subtraction((f1.reg, f2.reg)) > 0
-            else
-                subtraction((f1.reg, f2.reg)) < 0
-            end
+            loop_ok =
+                !physical || dir == Int8(0) || equal_time_arc_survives(f1, f2, spec.causal)
             if loop_ok
                 for c in c_start:num_vcolors
                     if !is_amputated && connected && O > 0 && c <= n_ext
@@ -2275,6 +2330,7 @@ function accumulate_gc_wick!(
     n_sites_out = is_amputated ? O : n_verts_gc
     n_verts_out = O
     need_leaf_skeleton = skeleton && !onepi && !twopi
+    site_classes = collect(1:n_sites_out)
 
     fixed_ext_legs = if is_amputated
         ExternalLeg[]
@@ -2323,10 +2379,15 @@ function accumulate_gc_wick!(
             return nothing
         end
 
+        arc_sign = if physical
+            canonicalize_equal_time_arcs!(edges_vec, site_classes)
+        else
+            1
+        end
         g, canon_sgn = canonicalize_graph_signed(
             n_verts_out, n_sites_out, ext_legs, edges_vec, EMPTY_INDEX_SKELETON
         )
-        total_sgn = ext_dummy_sign * Int(canon_sgn)
+        total_sgn = ext_dummy_sign * Int(canon_sgn) * arc_sign
         signed_mult = total_sgn < 0 ? -w_gc : w_gc
         # Static quenched disorder contractions ⟨V_imp V_imp⟩ = D_imp carry no dynamical i.
         eff_pref =
@@ -2391,7 +2452,10 @@ function _accumulate_order_correlator!(
         s2 = vt.n_sites == UInt8(2) ? (site_cursor + 2) : s1
         site_cursor += Int(vt.n_sites)
         if vt.has_kernel_edge
-            dummy_f = vt.slots[1].field
+            # Only the family matters: slot and derivatives belong to the vertex legs.
+            dummy_f = FieldSpec(
+                vt.slots[1].field.family, Orientation.Unbarred, UNBRANCHED_BRANCH
+            )
             push!(
                 fixed_edges,
                 PropagatorEdge(
@@ -2678,6 +2742,9 @@ function _accumulate_order_correlator!(
                 end
 
                 gsign = _matching_grassmann_sign(all_legs, matched) * orient_sign
+                if physical
+                    gsign *= canonicalize_equal_time_arcs!(edges_vec, eq_class)
+                end
                 t_weight, skel = if keep_diag_skeleton && !isempty(diag_edge_atoms)
                     (
                         one(WeightExpr),
@@ -3007,6 +3074,9 @@ function _accumulate_amputated_rec!(
 
             gsign =
                 ext_pull_sign * _matching_grassmann_sign(rem_legs, matched) * orient_sign
+            if physical
+                gsign *= canonicalize_equal_time_arcs!(edges_vec, eq_class)
+            end
             t_weight, skel = _contract_site_tensors(all_tensors, edge_tensors)
             iszero(t_weight) && return nothing
 

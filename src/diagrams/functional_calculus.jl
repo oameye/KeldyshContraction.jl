@@ -28,9 +28,35 @@ function physical_project(
             _two_point_component(g, SelfEnergyRole) === PropagatorComponent.Formal
             continue
         end
-        out[k] = w
+        nk, nw = canonicalize_equal_time_arcs(k, w)
+        merged = haskey(out, nk) ? out[nk] + nw : nw
+        iszero(merged) ? delete!(out, nk) : (out[nk] = merged)
     end
     return DiagramExpr{Rep,Role}(out, true, copy(d.families), d.contour, copy(d.resummed))
+end
+
+# Equal-time G^A = -G^R on a finished diagram, see `canonicalize_equal_time_arcs!`. A weight that
+# depends on the loop momenta is tied to the present routing, so that diagram stays as it is.
+function canonicalize_equal_time_arcs(
+    k::DiagramKey{Rep}, w::WeightExpr
+)::Tuple{DiagramKey{Rep},WeightExpr} where {Rep<:AbstractDiagramRep}
+    g = k.graph
+    n_sites = Int(g.n_sites)
+    eq_class = _equal_time_classes(n_sites, g.edges)
+    any(e -> is_unshifted_equal_time_advanced(e, eq_class), g.edges) || return (k, w)
+    is_routed = any(
+        p ->
+            !isempty(p.first.mom_monomial) ||
+            any(t -> t.species === TensorSpecies.MomVec, p.first.tensors),
+        w.terms,
+    )
+    is_routed && return (k, w)
+    edges = copy(g.edges)
+    sign = canonicalize_equal_time_arcs!(edges, eq_class)
+    ng, canon_sign = canonicalize_graph_signed(
+        Int(g.n_vertices), n_sites, copy(g.legs), edges, g.skeleton
+    )
+    return (_rebuild_key_for_rep(Rep, ng), sign * Int(canon_sign) == 1 ? w : -w)
 end
 
 #########################
