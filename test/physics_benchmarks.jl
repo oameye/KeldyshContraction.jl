@@ -183,8 +183,8 @@ using KeldyshContraction:
         P = ψ(x) * partial(ψ(x), x)
         S_pw_loss = lindblad_action(P => γp)
         C_pw_loss = collision_kernel(S_pw_loss, 1)
-        # First-order p-wave loss expands -(k_x - q_x)^2 * n_k n_q (odd 2 k_x q_x vanishes under loop reflection)
-        @test length(C_pw_loss.terms) == 2
+        # First-order p-wave loss: -(k_x - q_x)^2 * n_k n_q, three momentum monomials
+        @test length(C_pw_loss.terms) == 3
 
         # BEC O=1 anomalous pairing Δ = 2 δΓ_2 / δFbar gives exact R=1, A=1 with (1//2)*g*im
         @qfields b::Boson
