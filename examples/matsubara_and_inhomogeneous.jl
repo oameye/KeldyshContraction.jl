@@ -52,13 +52,13 @@ kp = KonstantinovPerelContour(β)
 grid_kp = ContourGrid(kp; nt=nt, dt=dt, nτ=nτ)
 G_blk = thermal_propagator(grid_kp, Fermion; energy=ω0)
 
-# Because the mode starts in fermionic thermal equilibrium, the vertical endpoints satisfy
-# the Kubo–Martin–Schwinger (KMS) antiperiodicity condition
-# ``G^\rceil(t, \beta) = -G^\rceil(t, 0)``:
+# Because the mode starts in fermionic thermal equilibrium, the Kubo–Martin–Schwinger (KMS)
+# condition ties the two ends of the vertical track to the two real-time orderings:
+# ``G^\rceil(t, 0) = G^<(t, 0)`` and ``G^\rceil(t, \beta) = -G^>(t, 0)``:
 
 Grm = component(G_blk, RightMixing)
-kms_ratio = Grm[1, end] / Grm[1, 1]
-(kms_ratio=kms_ratio, fermionic_sign=-1.0)
+Gless, Ggtr = component(G_blk, Lesser), component(G_blk, Greater)
+(start_ratio=Grm[1, 1] / Gless[1, 1], end_ratio=Grm[1, end] / Ggtr[1, 1])
 
 # ## Generalized Langreth convolution and initial-correlation memory
 #
