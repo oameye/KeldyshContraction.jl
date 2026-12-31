@@ -658,7 +658,10 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
         @test du_nl_buf == du_nl_ref
 
         f_fw_p7 = compile(
-            fw_p7; grid=grid_p7, model=Lorentzian(1.0, 0.25), params=(γ_p7=0.4,)
+            collision_kernel(lindblad_action(b_p7 => γ_p7), 1; spectral=Lorentzian);
+            grid=grid_p7,
+            model=Lorentzian(1.0, 0.25),
+            params=(γ_p7=0.4,),
         )
         @test f_fw_p7 isa KC.CompiledFiniteWidthCollision
         du_fw_ref = f_fw_p7(u_p7)
@@ -728,4 +731,73 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
         f_kw = compile(C_pos; grid=grid_p7, dispersion=p -> p^2, params=(g_p7=0.5,))
         @test f_pos(u_p7) == f_kw(u_p7)
     end
+end
+
+@testset "Variation, equal-time lines and derivative signs" begin
+    @params g::Real γ::Real m::Real v::Real D::Real
+    @qfields ψ::Boson c::Fermion h::KC.MSRField y::RealBoson z::RealBoson
+
+    # Derivative and time-shifted atoms take part in the variation.
+    S_kin = keldysh_action(
+        im * bar(ψ) * partial(ψ, :t) - (1 / 2m) * bar(partial(ψ, :x)) * partial(ψ, :x)
+    )
+    @test iszero(
+        vary(S_kin, bar(ψ[Quantum])) -
+        (im * partial(ψ[Classical], :t) + (1 / 2m) * partial(ψ[Classical], :x, 2)),
+    )
+    @test iszero(
+        vary(S_kin, ψ[Classical]) -
+        (-im * partial(bar(ψ[Quantum]), :t) + (1 / 2m) * partial(bar(ψ[Quantum]), :x, 2)),
+    )
+    S_loss = lindblad_action(ψ => γ)
+    @test iszero(vary(S_loss, ψ[Classical]) - (im * γ / 2) * bar(ψ[Quantum]))
+    @test iszero(
+        vary(S_loss, bar(ψ[Quantum])) - (im * γ / 2 * ψ[Classical] + im * γ * ψ[Quantum])
+    )
+
+    # The Stratonovich Jacobian is local: (∂h)² has none.
+    F = (g / 2) * partial(h, :x)^2
+    @test KC.msr_action(
+        F, 2D; field=h, regularization=KC.StochasticCalculus.Stratonovich
+    ) == KC.msr_action(F, 2D; field=h)
+
+    # Dephasing L = n: Σᴿ = -iγ/2, whatever the occupation. An equal-time Gᴿ is -i.
+    line(::KC.Retarded, _, _) = -1.0im
+    line(::KC.Advanced, _, _) = 1.0im
+    line(::KC.Keldysh, _, _) = -0.7im
+    value(Σ) = KC.evaluate(Σ, [0.0, 0.0]; G=line, params=(γ=1.0,))
+    for f in (ψ, c)
+        Σ = self_energy(lindblad_action(bar(f) * f => γ), 1)
+        @test value(Σ[Retarded]).R ≈ -0.5im
+        @test value(Σ[Advanced]).A ≈ 0.5im
+        @test value(Σ[Keldysh]).K ≈ -0.7im
+    end
+    # Two-body loss: Σᴿ = -2iγn with iGᴷ = 1 + 2n, which is zero in vacuum.
+    @test value(self_energy(lindblad_action(ψ^2 => γ), 1)[Retarded]).R ≈ 1.0im - 0.7im
+    # The equal-time Gᴿ and Gᴬ of a Hermitian interaction cancel.
+    @test length(self_energy(keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2), 1)[Retarded]) == 1
+
+    # Σ of a total derivative vanishes.
+    S_total =
+        v * partial(bar(ψ[Quantum]), :x) * ψ[Classical] +
+        v * bar(ψ[Quantum]) * partial(ψ[Classical], :x)
+    @test isempty(self_energy(S_total, 1)[Retarded])
+
+    # A mixed line ⟨y z⟩ reaches the callback with both families.
+    Σ_mixed = self_energy(
+        keldysh_action(-g * y^2 * z), 2; target=y, propagators=PropagatorRule(; mixing=true)
+    )
+    seen = Set{Any}()
+    record(comp, field, p) = (push!(seen, field); 1.0 + 0.0im)
+    KC.evaluate(Σ_mixed[Retarded], [0.0, 0.0]; G=record, params=(g=1.0,))
+    @test any(f -> f isa Tuple && f[1] != f[2], seen)
+
+    # A finite-width kernel with unevaluated terms does not compile silently.
+    fw = collision_kernel(keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2), 2; spectral=Lorentzian)
+    @test_throws ArgumentError compile(
+        fw;
+        grid=MomentumGrid([0.5, 1.0]; weights=[0.5, 0.5]),
+        model=Lorentzian(1.0, 0.25),
+        params=(g=0.5,),
+    )
 end

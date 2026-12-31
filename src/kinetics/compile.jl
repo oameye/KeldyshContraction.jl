@@ -1027,6 +1027,13 @@ end
 @inline function eval_compiled_edge(
     prop_eval, eop::CompiledEdgeOp, families::Vector{FieldFamily{Mixed}}, p_edge
 )
+    # A mixed line <a b̄> hands the callback both families.
+    if eop.family_idx != eop.dst_family_idx
+        fpair = (
+            @inbounds(families[eop.family_idx]), @inbounds(families[eop.dst_family_idx])
+        )
+        return _invoke_edge_eval(prop_eval, eop, fpair, p_edge)
+    end
     return _invoke_edge_eval(prop_eval, eop, @inbounds(families[eop.family_idx]), p_edge)
 end
 
@@ -1053,7 +1060,7 @@ end
         )
         return _invoke_edge_eval(evals.anomalous_bar, eop, fpair, p_edge)
     end
-    return _invoke_edge_eval(evals.normal, eop, @inbounds(families[eop.family_idx]), p_edge)
+    return eval_compiled_edge(evals.normal, eop, families, p_edge)
 end
 
 function _eval_linear_combo_split(
@@ -4776,6 +4783,19 @@ function Base.show(io::IO, c::CompiledFiniteWidthCollision)
     return nothing
 end
 
+function require_all_resolved(ev::FiniteWidthEvaluatedCollision)::Nothing
+    n_unsupported =
+        length(finite_width_unsupported_terms(ev.offset)) +
+        length(finite_width_unsupported_terms(ev.distribution_coefficient))
+    n_unsupported == 0 || throw(
+        ArgumentError(
+            "$n_unsupported term(s) of this collision kernel have no analytic finite-width " *
+            "value. Compiling only the others would give a wrong rate.",
+        ),
+    )
+    return nothing
+end
+
 function compile(
     fw::FiniteWidthFrequencyCollision;
     grid::MomentumGrid{D,T},
@@ -4785,6 +4805,7 @@ function compile(
     measure_factor::Union{Nothing,Real}=nothing,
 ) where {D,T<:Real,P}
     ev = evaluate(fw, model; ω=ω)
+    require_all_resolved(ev)
     mf = measure_factor === nothing ? grid.measure_factor : convert(T, measure_factor)
     return CompiledFiniteWidthCollision{D,T,typeof(model),P,typeof(ev)}(
         grid, _build_grid_lookup(grid), model, params, ev, mf
@@ -4800,6 +4821,7 @@ function compile(
     measure_factor::Union{Nothing,Real}=nothing,
 ) where {D,T<:Real,P}
     evs = evaluate(mfw, model; ω=ω)
+    foreach(require_all_resolved, values(evs))
     mf = measure_factor === nothing ? grid.measure_factor : convert(T, measure_factor)
     return CompiledFiniteWidthCollision{D,T,typeof(model),P,typeof(evs)}(
         grid, _build_grid_lookup(grid), model, params, evs, mf

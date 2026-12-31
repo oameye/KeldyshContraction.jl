@@ -184,7 +184,7 @@ using KeldyshContraction:
         @qfields ψ::Boson
 
         # 4a. Multi-coupling finite-width Lorentzian collision_kernel + evaluate + compile
-        S_mix = keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2; jump_ops=[ψ^2 => γ])
+        S_mix = keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2; jump_ops=[ψ => γ])
         mfw = collision_kernel(S_mix, 1; spectral=Lorentzian)
         @test mfw isa KC.MultiSectorFiniteWidthCollision
         @test length(mfw) == 2
@@ -195,9 +195,8 @@ using KeldyshContraction:
 
         grid_fw = MomentumGrid(collect(range(-1.0, 1.0; length=5)))
         cfw = compile(mfw; grid=grid_fw, model=lor_clean, params=(g=0.5, γ=0.2))
-        du_fw = cfw([0.3, 0.4, 0.5, 0.4, 0.3])
-        @test length(du_fw) == 5
-        @test all(isfinite, du_fw)
+        n_fw = [0.3, 0.4, 0.5, 0.4, 0.3]
+        @test cfw(n_fw) ≈ -0.2 .* n_fw
 
         # Single-sector compile(::FiniteWidthFrequencyCollision): exact one-body loss rates
         grid_unit = MomentumGrid([0.0]; weights=[1.0], measure_factor=1.0)
@@ -214,10 +213,11 @@ using KeldyshContraction:
         cfw_f = compile(fw_f; grid=grid_unit, model=Lorentzian(1.0, 0.25), params=(γ=0.5,))
         @test isapprox(cfw_f([1.0])[1], -0.5; rtol=1e-12)
 
-        # Two-body bosonic loss compiles cleanly on multi-point grid
+        # Two-body loss has equal-time terms without a finite-width value
         fw1 = collision_kernel(lindblad_action(ψ^2 => γ), 1; spectral=Lorentzian)
-        cfw1 = compile(fw1; grid=grid_fw, model=Lorentzian(1.0, 0.25), params=(γ=0.4,))
-        @test all(isfinite, cfw1(fill(0.5, 5)))
+        @test_throws ArgumentError compile(
+            fw1; grid=grid_fw, model=Lorentzian(1.0, 0.25), params=(γ=0.4,)
+        )
 
         # 4b. Physical Chapman-Enskog Galerkin projection with exact conserved zero mode
         C_el = collision_kernel(keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2), 2)
