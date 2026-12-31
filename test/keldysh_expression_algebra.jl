@@ -170,30 +170,30 @@ KC.tensor_name(::CustomSymTensor) = :M_sym
 
         H = (g // 2) * bar(b) * bar(b) * b * b
         S_comb = keldysh_action(-H; jump_ops=[b * b => γ])
-        @test S_comb == keldysh_action(-H) + lindblad_action(b * b, γ)
+        @test S_comb == keldysh_action(-H) + lindblad_action(b * b => γ)
         @test_throws ArgumentError keldysh_action(-H; jump_ops=[(γ, b * b)])
         @test_throws ArgumentError keldysh_action(-H; jump_ops=[γ => b * b])
 
-        S_f1 = lindblad_action(ψ, γ)
+        S_f1 = lindblad_action(ψ => γ)
         @test !iszero(S_f1)
-        @test lindblad_action(ψ, γ; regularize=false) ==
+        @test substitute(
+            KC.qexpr(S_f1),
+            KC.Regularization.Plus => KC.Regularization.Zero,
+            KC.Regularization.Minus => KC.Regularization.Zero,
+        ) ==
             KC.ComplexRationals(0, 1 // 2) * γ * bar(ψ[One]) * ψ[One] -
               KC.ComplexRationals(0, 1 // 2) * γ * bar(ψ[Two]) * ψ[Two] +
               KC.ComplexRationals(0, 1) * γ * bar(ψ[One]) * ψ[Two]
-        Σ_f1 = self_energy(S_f1, 1)
+        Σ_f1 = self_energy(KC.one_body_vertices(S_f1), 1)
         @test !isempty(Σ_f1[Retarded])
         @test !isempty(Σ_f1[Advanced])
         @test !isempty(Σ_f1[Keldysh])
 
         # Fermionic p-wave two-body loss preserves derivative momentum factors
-        S_pw = lindblad_action(ψ(x) * partial(ψ(x), x), γ)
+        S_pw = lindblad_action(ψ(x) * partial(ψ(x), x) => γ)
         Σ_pw = self_energy(S_pw, 1)
         @test !isempty(Σ_pw[Retarded])
         @test !isempty(Σ_pw[Keldysh])
-
-        # Charge-violating action rejected cleanly when check_charge=true
-        S_bad = keldysh_action(-g * (b * b * b + bar(b) * bar(b) * bar(b)))
-        @test_throws ArgumentError self_energy(S_bad, 1)
     end
 
     @testset "Showcases on Unified DiagramExpr IR" begin
@@ -235,7 +235,7 @@ KC.tensor_name(::CustomSymTensor) = :M_sym
         # 4. Bosonic 2-body loss exact 1-loop collision coefficient: -4 * n_k * n_q
         @params g_b γ_b
         @qfields bb::Boson
-        K1 = collision_kernel(lindblad_action(bb * bb, γ_b), 1)
+        K1 = collision_kernel(lindblad_action(bb * bb => γ_b), 1)
         @test length(K1.terms) == 1
         poly1 = only(values(K1.terms))
         @test length(poly1.terms) == 1

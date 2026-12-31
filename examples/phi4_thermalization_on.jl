@@ -28,7 +28,7 @@ using KeldyshContraction: Orthogonal
 @params λ
 
 S_phi4 = keldysh_action(-(λ // 24) * ϕ^4)
-(terms=length(S_phi4.terms), S_phi4=S_phi4)
+S_phi4
 
 # ## Two-loop sunset collision kernel
 #

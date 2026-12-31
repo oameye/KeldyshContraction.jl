@@ -326,10 +326,14 @@ using KeldyshContraction:
         @params γ_down::Real γ_up::Real γ2::Real γ_deph::Real
 
         # 4a. Multi-channel thermal bath Lindblad action: exact continuum causality & exact R/A/K weights
-        S_bath_cont = lindblad_action(ψ => γ_down, bar(ψ) => γ_up; regularize=false)
+        S_bath_cont = substitute(
+            lindblad_action(ψ => γ_down, bar(ψ) => γ_up),
+            KC.Regularization.Plus => KC.Regularization.Zero,
+            KC.Regularization.Minus => KC.Regularization.Zero,
+        )
         @test iszero(substitute(S_bath_cont, ψ[Quantum] => 0, bar(ψ[Quantum]) => 0))
         S_bath_b = lindblad_action(ψ => γ_down, bar(ψ) => γ_up)
-        Σ_bath_b = self_energy(S_bath_b, 1)
+        Σ_bath_b = self_energy(KC.one_body_vertices(S_bath_b), 1)
         @test !isempty(Σ_bath_b[Retarded]) && !isempty(Σ_bath_b[Keldysh])
         # Exact single-particle bath self-energy in SymmetricRAK:
         # Σ^R = (-i/2)(γ_down - γ_up), Σ^K = -i (γ_down + γ_up) (so n_ss = γ_up / (γ_down - γ_up))
@@ -383,7 +387,11 @@ using KeldyshContraction:
         @test any(c -> iszero(c + (g / 2)), gpe_coeffs)
 
         # 5b. Beliaev / Popov 2PI anomalous Hessian commutativity: δ²Γ₂ / (δG δF) == δ²Γ₂ / (δF δG)
-        Γ2_bec = twopi_action(keldysh_action(-(g / 2) * bar(b)^2 * b^2), 2; anomalous=true)
+        Γ2_bec = twopi_action(
+            keldysh_action(-(g / 2) * bar(b)^2 * b^2),
+            2;
+            rule=KC.PropagatorRule(; anomalous=true),
+        )
         H_GF = δ(δ(Γ2_bec, G(b)), F(b))
         H_FG = δ(δ(Γ2_bec, F(b)), G(b))
         @test !isempty(H_GF)
@@ -433,9 +441,7 @@ using KeldyshContraction:
         γ_nu = KC.TensorAtom(:gamma, :γ, KC.SymIndex[up(ν), α, β])
         J_mu = bar(ψ[α]) * γ_mu * ψ[β]
         J_nu = bar(ψ[α]) * γ_nu * ψ[β]
-        Π_qed = bubble(
-            J_mu, J_nu; propagators=KC.MatrixPropagatorRule(ψ), basis=ContourPM()
-        )
+        Π_qed = bubble(J_mu, J_nu; rule=KC.MatrixPropagatorRule(ψ), basis=ContourPM())
         @test !iszero(Π_qed)
         q_mom = KC.basis_momentum(KC.MomentumBasis(1), 1)
         @test iszero(ward_reduce(q_mom[down(μ)] * Π_qed, :q))

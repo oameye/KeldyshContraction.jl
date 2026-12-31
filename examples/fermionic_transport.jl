@@ -32,7 +32,7 @@ using KeldyshContraction: RegularPinch, evaluate
 P = ψ(x) * partial(ψ(x), x)
 Sg = keldysh_action(-(gp // 2) * adjoint(P) * P)
 Sγ = lindblad_action(P => γp)
-(coherent_terms=length(Sg.terms), dissipative_terms=length(Sγ.terms))
+(coherent=Sg, dissipative=Sγ)
 
 # ## First-order p-wave loss kernel
 #

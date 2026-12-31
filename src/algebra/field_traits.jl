@@ -57,7 +57,7 @@ struct RealBoson <: AbstractFieldKind end
 struct Majorana <: AbstractFieldKind end
 struct Ghost <: AbstractFieldKind end
 struct QuenchedDisorder <: AbstractFieldKind end
-struct MSRField <: AbstractFieldKind end
+struct MSRJField <: AbstractFieldKind end
 struct PopovFedotov <: AbstractFieldKind end
 
 # 1. ExchangeStatistics trait
@@ -101,7 +101,7 @@ end
 """
     ClassicalFDT()
 
-Thermal trait indicating classical fluctuation-dissipation statistics (used by [`MSRField`](@ref)).
+Thermal trait indicating classical fluctuation-dissipation statistics (used by [`MSRJField`](@ref)).
 """
 struct ClassicalFDT <: KMSStatistics end
 """
@@ -201,7 +201,7 @@ exchange_statistics(::Type{Fermion}) = GrassmannExchange()
 exchange_statistics(::Type{Majorana}) = GrassmannExchange()
 exchange_statistics(::Type{Ghost}) = GrassmannExchange()
 exchange_statistics(::Type{QuenchedDisorder}) = CommutingExchange()
-exchange_statistics(::Type{MSRField}) = CommutingExchange()
+exchange_statistics(::Type{MSRJField}) = CommutingExchange()
 exchange_statistics(::Type{PopovFedotov}) = GrassmannExchange()
 
 kms_statistics(::Type{Boson}) = PeriodicKMS()
@@ -210,7 +210,7 @@ kms_statistics(::Type{Fermion}) = AntiperiodicKMS()
 kms_statistics(::Type{Majorana}) = AntiperiodicKMS()
 kms_statistics(::Type{Ghost}) = PeriodicKMS()
 kms_statistics(::Type{QuenchedDisorder}) = NoKMS()
-kms_statistics(::Type{MSRField}) = ClassicalFDT()
+kms_statistics(::Type{MSRJField}) = ClassicalFDT()
 kms_statistics(::Type{PopovFedotov}) = TwistedKMS(1 // 2)
 
 causal_structure(::Type{QuenchedDisorder}) = StaticDisorderCausal()
@@ -219,5 +219,5 @@ causal_structure(::Type{<:Union{Statistics,AbstractFieldKind}}) = DynamicalCausa
 conjugation_structure(::Type{RealBoson}) = RealConjugation()
 conjugation_structure(::Type{Majorana}) = RealConjugation()
 conjugation_structure(::Type{QuenchedDisorder}) = RealConjugation()
-conjugation_structure(::Type{MSRField}) = RealConjugation()
+conjugation_structure(::Type{MSRJField}) = RealConjugation()
 conjugation_structure(::Type{<:Union{Statistics,AbstractFieldKind}}) = ComplexConjugation()

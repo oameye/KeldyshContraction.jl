@@ -28,16 +28,36 @@ function _is_graph_connected(n_sites::Int, edges::Vector{PropagatorEdge})::Bool
     return true
 end
 
+"""
+Lines that a one-particle irreducible diagram may not be cut at. A self-energy of a target is
+irreducible in the lines of the target's S₀ block only: other fields are integrated out.
+"""
+struct IrreducibleLines
+    active::Bool
+    every_field::Bool
+    fields::Vector{FieldFamily{Mixed}}
+end
+IrreducibleLines(active::Bool) = IrreducibleLines(active, true, FieldFamily{Mixed}[])
+IrreducibleLines(fields::Vector{FieldFamily{Mixed}}) = IrreducibleLines(true, false, fields)
+
+function is_cuttable(lines::IrreducibleLines, e::PropagatorEdge)::Bool
+    e.spec.role === LineRole.Kernel && return false
+    return lines.every_field || e.src_field.family in lines.fields
+end
+
 function _is_graph_onepi(
-    n_sites::Int, _legs::Vector{ExternalLeg}, edges::Vector{PropagatorEdge}
+    n_sites::Int,
+    _legs::Vector{ExternalLeg},
+    edges::Vector{PropagatorEdge},
+    lines::IrreducibleLines=IrreducibleLines(true),
 )::Bool
     _is_graph_connected(n_sites, edges) || return false
     n_sites <= 1 && return true
-    # 1PI (2-edge-connected on propagator edges): removing any single non-kernel
-    # propagator edge must leave ALL sites connected (this also rejects 1PR tadpole trees).
+    # Removing any single cuttable line must leave ALL sites connected (this also rejects
+    # 1PR tadpole trees).
     n_edges = length(edges)
     for cut in 1:n_edges
-        edges[cut].spec.role === LineRole.Kernel && continue
+        is_cuttable(lines, edges[cut]) || continue
         parent = collect(1:n_sites)
         function _find(x::Int)
             while parent[x] != x
@@ -918,7 +938,7 @@ end
 end
 
 function _extract_vertex_templates(
-    S::QExpr; check_charge::Bool=true
+    S::QExpr
 )::Tuple{Vector{_VertexTemplate},Vector{FieldFamily{Mixed}}}
     isempty(S.terms) && return (_VertexTemplate[], FieldFamily{Mixed}[])
     templates = _VertexTemplate[]
@@ -927,20 +947,6 @@ function _extract_vertex_templates(
         isempty(mono.fields) && continue
         for (fk, c) in w.terms
             iszero(c) && continue
-            if check_charge
-                net_q = 0
-                for cf in fk.cfields
-                    net_q += _signed_cfield_charge(cf)
-                end
-                for fa in mono.fields
-                    net_q += signed_charge(fa)
-                end
-                net_q == 0 || throw(
-                    ArgumentError(
-                        "interaction term violates U(1) charge conservation (net charge $net_q); pass check_charge=false or anomalous PropagatorRule",
-                    ),
-                )
-            end
             # Detect two-site bilocal kernel V(x - y) or V(x, y)
             bilocal_k = nothing
             site1_coord = :_
@@ -1640,7 +1646,7 @@ function _correlator_impl(
     order::Union{Int,AbstractUnitRange{Int}},
     connected::Bool,
     amputated::Bool,
-    onepi::Bool,
+    onepi::IrreducibleLines,
     twopi::Bool,
     skeleton::Bool,
     physical::Bool,
@@ -1648,7 +1654,6 @@ function _correlator_impl(
     contour,
     basis,
     representation::_DiagramRepArg,
-    check_charge::Bool,
 ) where {RoleT<:AbstractDiagramRole}
     _validate_rep_arg(representation)
     orders = order isa Int ? (order:order) : UnitRange{Int}(first(order), last(order))
@@ -1670,32 +1675,16 @@ function _correlator_impl(
             c_obj,
             b_obj,
             cmeta,
-            check_charge,
         )
     end
     return _finalize_diagram_rep(coord_expr, representation)
 end
 
-function _resolve_anomalous_propagators(
-    propagators::AbstractPropagatorRule, anomalous::Bool
-)::AbstractPropagatorRule
-    anomalous || return propagators
-    if propagators isa PropagatorRule
-        return propagators | AnomalousPropagatorRule()
-    end
-    return throw(
-        ArgumentError(
-            "Cannot combine a custom AbstractPropagatorRule with anomalous=true; handle anomalous contractions inside the custom rule.",
-        ),
-    )
-end
-
 """
-    correlator(S::QExpr, ops, order;
+    correlator(S::Action, ops, order;
                connected=true, amputated=false, onepi=false, twopi=false,
-               skeleton=false, physical=true, propagators=DefaultPropagatorRule(),
-               contour=nothing, basis=nothing, representation=MomentumRep,
-               check_charge=true, role=nothing)
+               skeleton=false, physical=true, rule=contraction_rule(S),
+               representation=MomentumRep, role=CorrelatorRole())
 
 Unified general `N`-point Wick contraction engine producing a [`DiagramExpr`](@ref).
 
@@ -1710,7 +1699,7 @@ Supports:
 - Any external [`AbstractContour`](@ref) (e.g. [`KonstantinovPerelContour`](@ref) or custom contours).
 """
 function correlator(
-    S::QExpr,
+    S::Action,
     ops,
     order::Union{Int,AbstractUnitRange{Int}};
     connected::Bool=true,
@@ -1719,31 +1708,40 @@ function correlator(
     twopi::Bool=false,
     skeleton::Bool=false,
     physical::Bool=true,
-    propagators::AbstractPropagatorRule=DefaultPropagatorRule(),
-    anomalous::Bool=false,
-    contour=nothing,
-    basis=nothing,
+    rule::AbstractPropagatorRule=PropagatorRule(),
     representation::_DiagramRepArg=MomentumRep,
-    check_charge::Bool=true,
     role::Union{Type{<:AbstractDiagramRole},AbstractDiagramRole}=CorrelatorRole(),
 )
-    eff_props = _resolve_anomalous_propagators(propagators, anomalous)
+    refuse_drive(S)
     return _correlator_impl(
         _role_type(role),
-        S,
+        S.S_int,
         ops,
         order,
         connected,
         amputated,
-        onepi,
+        IrreducibleLines(onepi),
         twopi,
         skeleton,
         physical,
-        eff_props,
-        contour,
-        basis,
+        combine_rules(rule, S),
+        nothing,
+        nothing,
         representation,
-        check_charge,
+    )
+end
+
+# A PropagatorRule adds to the lines of S₀; any other rule replaces them.
+combine_rules(rule::PropagatorRule, S::Action) = rule | contraction_rule(S)
+combine_rules(rule::AbstractPropagatorRule, ::Action) = rule
+
+"""Diagram verbs do not drop linear terms: shift the field to its background first."""
+function refuse_drive(S::Action)::Nothing
+    (S.is_shifted || iszero(S.S_lin)) && return nothing
+    return throw(
+        ArgumentError(
+            "the action has linear (drive) terms $(S.S_lin); shift the field to its background first: shift(S, ψ => φ)",
+        ),
     )
 end
 
@@ -1765,7 +1763,7 @@ function _correlator_with_cb(
     order::Union{Int,AbstractUnitRange{Int}},
     connected::Bool,
     amputated::Bool,
-    onepi::Bool,
+    onepi::IrreducibleLines,
     twopi::Bool,
     skeleton::Bool,
     physical::Bool,
@@ -1773,16 +1771,10 @@ function _correlator_with_cb(
     c_obj::AbstractContour,
     b_obj::AbstractContourBasis,
     cmeta::ContourMeta,
-    check_charge::Bool,
 )::DiagramExpr{CoordinateRep,RoleT} where {RoleT<:AbstractDiagramRole}
 
     # Parse vertex templates from S
-    use_charge_check =
-        check_charge && !(
-            propagators isa PropagatorRule &&
-            (propagators.anomalous || !isempty(propagators.anomalous_pairs))
-        )
-    templates, fams = _extract_vertex_templates(S; check_charge=use_charge_check)
+    templates, fams = _extract_vertex_templates(S)
 
     # Parse external operators (each op can expand into a sum of terms if composite QExpr)
     op_list = collect(ops)
@@ -2062,7 +2054,7 @@ function accumulate_gc_wick!(
     all_mom::MomentumMonomial,
     connected::Bool,
     is_amputated::Bool,
-    onepi::Bool,
+    onepi::IrreducibleLines,
     twopi::Bool,
     skeleton::Bool,
     physical::Bool,
@@ -2286,9 +2278,9 @@ function accumulate_gc_wick!(
     ext_dummy_sign = is_amputated && isodd(div(n_ferm_ext * (n_ferm_ext - 1), 2)) ? -1 : 1
 
     # Structural connectivity constraints enforced in-flight inside GC edge_ccp.
-    min_ec = if twopi || (onepi && skeleton)
+    min_ec = if twopi || (onepi.active && onepi.every_field && skeleton)
         3
-    elseif onepi
+    elseif onepi.active && onepi.every_field
         2
     else
         0
@@ -2329,7 +2321,7 @@ function accumulate_gc_wick!(
     base_fk = FactorKey(all_cfields, all_kernels, TensorAtom[], all_mom)
     n_sites_out = is_amputated ? O : n_verts_gc
     n_verts_out = O
-    need_leaf_skeleton = skeleton && !onepi && !twopi
+    need_leaf_skeleton = skeleton && min_ec < 3
     site_classes = collect(1:n_sites_out)
 
     fixed_ext_legs = if is_amputated
@@ -2374,6 +2366,11 @@ function accumulate_gc_wick!(
             end
         end
 
+        if onepi.active &&
+            !onepi.every_field &&
+            !_is_graph_onepi(n_sites_out, ext_legs, edges_vec, onepi)
+            return nothing
+        end
         if need_leaf_skeleton &&
             !is_skeleton(FeynmanGraph(n_verts_out, n_sites_out, ext_legs, edges_vec))
             return nothing
@@ -2419,7 +2416,7 @@ function _accumulate_order_correlator!(
     order_pref::Coeff,
     connected::Bool,
     amputated::Bool,
-    onepi::Bool,
+    onepi::IrreducibleLines,
     twopi::Bool,
     skeleton::Bool,
     physical::Bool,
@@ -2730,7 +2727,8 @@ function _accumulate_order_correlator!(
                 if connected && !_is_graph_connected(n_sites, edges_vec)
                     return nothing
                 end
-                if onepi && !_is_graph_onepi(n_sites, ext_graph_legs, edges_vec)
+                if onepi.active &&
+                    !_is_graph_onepi(n_sites, ext_graph_legs, edges_vec, onepi)
                     return nothing
                 end
                 if twopi && !_is_graph_twopi(n_sites, ext_graph_legs, edges_vec)
@@ -2804,7 +2802,7 @@ function _accumulate_amputated!(
     all_mom::MomentumMonomial,
     all_tensors::Vector{TensorAtom},
     connected::Bool,
-    onepi::Bool,
+    onepi::IrreducibleLines,
     twopi::Bool,
     skeleton::Bool,
     physical::Bool,
@@ -2897,7 +2895,7 @@ function _accumulate_amputated_rec!(
     all_mom::MomentumMonomial,
     all_tensors::Vector{TensorAtom},
     connected::Bool,
-    onepi::Bool,
+    onepi::IrreducibleLines,
     twopi::Bool,
     skeleton::Bool,
     physical::Bool,
@@ -3062,7 +3060,7 @@ function _accumulate_amputated_rec!(
             if connected && !_is_graph_connected(n_sites, edges_vec)
                 return nothing
             end
-            if onepi && !_is_graph_onepi(n_sites, ext_graph_legs, edges_vec)
+            if onepi.active && !_is_graph_onepi(n_sites, ext_graph_legs, edges_vec, onepi)
                 return nothing
             end
             if twopi && !_is_graph_twopi(n_sites, ext_graph_legs, edges_vec)
@@ -3248,7 +3246,7 @@ function _retag_bubble_legs(
 end
 
 """
-    bubble(op1, op2; channel=ChannelKind.ParticleHole, propagators=DefaultPropagatorRule(),
+    bubble(op1, op2; channel=ChannelKind.ParticleHole, rule=PropagatorRule(),
            contour=KeldyshContour(), basis=SymmetricRAK()) -> DiagramExpr{MomentumRep, SelfEnergyRole}
 
 Construct the 1-loop polarization (`channel=ChannelKind.ParticleHole`) or Cooper-pair
@@ -3270,14 +3268,12 @@ function bubble(
     op1,
     op2;
     channel::ChannelKind.T=ChannelKind.ParticleHole,
-    propagators::AbstractPropagatorRule=DefaultPropagatorRule(),
-    anomalous::Bool=false,
+    rule::AbstractPropagatorRule=PropagatorRule(),
     contour::ContourArg=KeldyshContour(),
     basis::ContourBasisArg=default_basis(as_contour(contour)),
 )::DiagramExpr{MomentumRep,SelfEnergyRole}
     contour = as_contour(contour)
     basis = as_contour_basis(basis)
-    propagators = _resolve_anomalous_propagators(propagators, anomalous)
     (channel === ChannelKind.ParticleHole || channel === ChannelKind.ParticleParticle) ||
         throw(
             ArgumentError(
@@ -3287,12 +3283,7 @@ function bubble(
     is_ph = channel === ChannelKind.ParticleHole
     if op1 isa Line && op2 isa Line
         return bubble(
-            op1.a,
-            op2.a;
-            channel=channel,
-            propagators=propagators,
-            contour=contour,
-            basis=basis,
+            op1.a, op2.a; channel=channel, rule=rule, contour=contour, basis=basis
         )
     end
     chi_fam = FieldFamily{Mixed}(
@@ -3339,15 +3330,14 @@ function bubble(
                 0,
                 true,
                 false,
-                false,
+                IrreducibleLines(false),
                 false,
                 false,
                 true,
-                propagators,
+                rule,
                 contour,
                 basis,
                 CoordinateRep,
-                true,
             )
             leg1_spec = FieldSpec(chi_fam, leg1_orient, Forward)
             leg2_spec = FieldSpec(chi_fam, Orientation.Unbarred, Forward)
@@ -3394,15 +3384,14 @@ function bubble(
                     0,
                     true,
                     false,
-                    false,
+                    IrreducibleLines(false),
                     false,
                     false,
                     true,
-                    propagators,
+                    rule,
                     contour,
                     basis,
                     CoordinateRep,
-                    true,
                 )
                 leg1_spec = FieldSpec(chi_fam, leg1_orient, lb1)
                 leg2_spec = FieldSpec(chi_fam, Orientation.Unbarred, lb2)
@@ -3430,15 +3419,14 @@ function bubble(
                 0,
                 true,
                 false,
-                false,
+                IrreducibleLines(false),
                 false,
                 false,
                 true,
-                propagators,
+                rule,
                 contour,
                 basis,
                 CoordinateRep,
-                true,
             )
             leg1_spec = FieldSpec(chi_fam, leg1_orient, Forward)
             leg2_spec = FieldSpec(chi_fam, Orientation.Unbarred, Forward)
@@ -3481,15 +3469,14 @@ function bubble(
                     0,
                     true,
                     false,
-                    false,
+                    IrreducibleLines(false),
                     false,
                     false,
                     true,
-                    propagators,
+                    rule,
                     contour,
                     basis,
                     CoordinateRep,
-                    true,
                 )
                 leg1_spec = FieldSpec(chi_fam, leg1_orient, lb1)
                 leg2_spec = FieldSpec(chi_fam, Orientation.Unbarred, lb2)
@@ -3508,15 +3495,14 @@ function bubble(
         0,
         true,
         false,
-        false,
+        IrreducibleLines(false),
         false,
         false,
         true,
-        propagators,
+        rule,
         contour,
         basis,
         CoordinateRep,
-        true,
     )
     if !_is_pm_basis(basis) && (op1 isa QExpr || op2 isa QExpr)
         is_q1 = is_keldysh_causal(qexpr(op1); contour)

@@ -257,7 +257,7 @@ end
     @testset "Open BackgroundStyle trait (Number, Dict, Function, custom struct)" begin
         @params γ
         @qfields b::Boson
-        S_loss = lindblad_action(b^2, γ)
+        S_loss = lindblad_action(b^2 => γ)
         C = collision_kernel(S_loss, 1)
 
         @test background_style(1.0) === PointwiseBackground()
@@ -540,14 +540,10 @@ end
         fresh = KC.fresh_index!(ctx, sp_c)
         @test fresh isa KC.SymIndex && fresh.variance === KC.IndexVariance.Lower
 
-        # 6. Custom AbstractPropagatorRule with twopi_action (+ anomalous=true guard)
-        Γ_custom = twopi_action(Sg, 1, _CustomNormalRule())
+        # 6. Custom AbstractPropagatorRule with twopi_action
+        Γ_custom = twopi_action(Sg, 1; rule=_CustomNormalRule())
         @test !isempty(Γ_custom)
         @test Γ_custom == twopi_action(Sg, 1)
-        @test_throws ArgumentError twopi_action(Sg, 1, _CustomNormalRule(); anomalous=true)
-        @test_throws ArgumentError twopi_action(
-            Sg, 1; propagators=_CustomNormalRule(), anomalous=true
-        )
 
         # 7. Custom AbstractRenderFormat & IO guard
         @test startswith(String(render(Sg, _BracketFormat)), "[BRK:")
@@ -618,7 +614,7 @@ end
         )
 
         # 13. LineRole.Custom rejected cleanly in collision_kernel & compile
-        Σ_custom_role = self_energy(Sg, 1; propagators=_CustomRoleRule())
+        Σ_custom_role = self_energy(Sg, 1; rule=_CustomRoleRule())
         @test_throws ArgumentError collision_kernel(Σ_custom_role)
         @test_throws ArgumentError compile(
             Σ_custom_role; G=(c, f, p) -> 1.0, component=Retarded

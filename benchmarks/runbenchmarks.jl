@@ -19,7 +19,7 @@ let
     @qfields ψ::Boson
     @params g::Real γ::Real
     S_scat = keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2)
-    S_loss = lindblad_action(ψ * ψ, γ)
+    S_loss = lindblad_action(ψ * ψ => γ)
     Σ2_coord = self_energy(S_scat, 2; representation=CoordinateRep)
     Σ2_mom = fourier_transform(Σ2_coord)
     C2 = collision_kernel(Σ2_mom)

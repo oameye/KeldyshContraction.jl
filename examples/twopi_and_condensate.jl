@@ -39,12 +39,13 @@ S = keldysh_action(-(g // 2) * bar(ψ)^2 * ψ^2)
 #
 # Below the condensation temperature, ``U(1)`` symmetry breaks spontaneously and anomalous
 # pairings ``F = -i\langle\psi\psi\rangle`` and ``\bar F = -i\langle\bar\psi\bar\psi\rangle``
-# become nonzero alongside the normal propagator ``G``. Setting `anomalous = true` in
-# `twopi_action` includes those anomalous contractions, and passing `(ψ, ψ)` to
+# become nonzero alongside the normal propagator ``G``. Passing `pairing=[(ψ, ψ)]` to
+# `keldysh_action` allows those anomalous lines, and passing `(ψ, ψ)` to
 # `self_energy` organizes the resulting functional derivatives into the ``2 \times 2``
 # Hartree–Fock–Bogoliubov Nambu block:
 
-Γ2_anom = twopi_action(S, 1; anomalous=true)
+S_paired = keldysh_action(-(g // 2) * bar(ψ)^2 * ψ^2; pairing=[(ψ, ψ)])
+Γ2_anom = twopi_action(S_paired, 1)
 Σ_nambu = self_energy(Γ2_anom, (ψ, ψ))
 Σ_nambu
 
@@ -65,7 +66,7 @@ S = keldysh_action(-(g // 2) * bar(ψ)^2 * ψ^2)
 # ``-\frac{g}{2}|\varphi_c|^2 \varphi_c``:
 
 @cfields φ
-S_shifted = shift(S, ψ => φ)
+S_shifted = shift(S_paired, ψ => φ)
 eom = one_point_eom(S_shifted, φ)
 eom
 
@@ -78,7 +79,7 @@ eom
 S_beliaev = substitute(
     sector(S_shifted, 3), φ[Quantum] => 0, φ[Classical] => 1, bar(φ[Classical]) => 1
 )
-Γ2_beliaev = twopi_action(S_beliaev, 2; anomalous=true)
+Γ2_beliaev = twopi_action(S_beliaev, 2)
 self_energy(Γ2_beliaev, Propagator(ψ))
 
 # ## Auxiliary charge-2 pair fields

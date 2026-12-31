@@ -82,7 +82,7 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
         j_nu = e_q * bar(ψ_p[γ]) * _QEDDiracGamma(up(ν), γ, δ_s) * ψ_p[δ_s]
 
         # MatrixPropagatorRule keeps Dirac spinor propagators S_0 as non-diagonal EdgeTensors!
-        Π = bubble(j_mu, j_nu; propagators=KC.MatrixPropagatorRule(ψ), basis=ContourPM())
+        Π = bubble(j_mu, j_nu; rule=KC.MatrixPropagatorRule(ψ), basis=ContourPM())
         @test Π isa KC.DiagramExpr{KC.MomentumRep,KC.SelfEnergyRole}
         @test length(Π) == 1
         d1 = Π[1]
@@ -113,7 +113,7 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
         # 1. Spin-singlet BCS attractive interaction with anomalous_pairs=[(ψ_up, ψ_dn)]
         S_bcs = keldysh_action(-g_bcs * bar(ψ_up) * bar(ψ_dn) * ψ_dn * ψ_up)
         rule_bcs = PropagatorRule(; anomalous_pairs=[(ψ_up, ψ_dn)])
-        Γ2_bcs = twopi_action(S_bcs, 1, rule_bcs; physical=false)
+        Γ2_bcs = twopi_action(S_bcs, 1; rule=rule_bcs, physical=false)
         @test Γ2_bcs isa KC.DiagramExpr{KC.MomentumRep,KC.EffectiveActionRole}
         @test !isempty(Γ2_bcs)
 
@@ -127,7 +127,7 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
         #    δ(δ(Γ₂, G(b)), F(b)) == δ(δ(Γ₂, F(b)), G(b))
         S_bec = keldysh_action(-(g_bec // 2) * bar(b)^2 * b^2)
         rule_bec = PropagatorRule(; anomalous=true)
-        Γ2_bec = twopi_action(S_bec, 1:1, rule_bec; physical=false)
+        Γ2_bec = twopi_action(S_bec, 1:1; rule=rule_bec, physical=false)
         @test !isempty(Γ2_bec)
 
         # Raw δ defaults to physical=false so formal G^{qq} diagrams survive to 2nd derivative!
@@ -148,7 +148,7 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
         @params g γ
         @qfields b::Boson
 
-        S_both = keldysh_action(-(g // 2) * bar(b)^2 * b^2) + lindblad_action(b^2, γ)
+        S_both = keldysh_action(-(g // 2) * bar(b)^2 * b^2) + lindblad_action(b^2 => γ)
         Σ_multi = self_energy(S_both, 1:2)
         @test Σ_multi isa KC.DiagramExpr{KC.MomentumRep,KC.SelfEnergyRole}
 
@@ -188,15 +188,13 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
 
         # 3-point amputated vertex with background condensate A_ext
         S_3pt = keldysh_action(-g_k * (A_ext * bar(b)^2 * b + conj(A_ext) * bar(b) * b^2))
-        V3 = effective_vertex(
-            S_3pt, (bar(b[Quantum]), b[Classical], b[Classical]), 1; check_charge=false
-        )
+        V3 = effective_vertex(S_3pt, (bar(b[Quantum]), b[Classical], b[Classical]), 1)
         @test V3 isa KC.DiagramExpr{KC.MomentumRep,KC.VertexRole}
         @test !isempty(V3)
 
         # Dyson chain rule δ(Σ, A; mode=VariationMode.Total) vs explicit δ(Σ, A; mode=VariationMode.Partial)
         S_bg = keldysh_action(-g_k * A_ext * bar(b) * b - (g_k // 2) * bar(b)^2 * b^2)
-        Σ_bg = self_energy(S_bg, 1; check_charge=false)
+        Σ_bg = self_energy(S_bg, 1)
         d_partial = δ(Σ_bg, A_ext; mode=VariationMode.Partial)
         d_total = δ(Σ_bg, A_ext; mode=VariationMode.Total)
         @test d_partial isa KC.DiagramExpr{KC.MomentumRep,KC.VertexRole}
@@ -290,14 +288,12 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
         b1p, b1m, b2p, b2m = KC.branches(C_otoc)
 
         # Build 4-branch OTOC interaction action S_otoc = λ ∑_b s_b φ_b^4
-        S_otoc = sum(
-            KC.branch_sign(C_otoc, b) * λ_o * at_branch(φ, b)^4 for b in KC.branches(C_otoc)
-        )
+        S_otoc = keldysh_action(λ_o * φ^4; contour=C_otoc, basis=ContourPM())
         # 4-point OTOC ⟨φ_{1+} φ_{2+} φ_{1-} φ_{2-}⟩ at 1st and 2nd order
         ops_otoc = (
             at_branch(φ, b1p), at_branch(φ, b2p), at_branch(φ, b1m), at_branch(φ, b2m)
         )
-        G4_1 = correlator(S_otoc, ops_otoc, 1; contour=C_otoc, basis=ContourPM())
+        G4_1 = correlator(S_otoc, ops_otoc, 1)
         @test G4_1 isa KC.DiagramExpr{KC.MomentumRep,KC.CorrelatorRole}
         @test !isempty(G4_1)
         @test all(p -> length(p.first.graph.legs) == 4, terms(G4_1))
@@ -479,10 +475,7 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
             e_w * bar(ψ_w[γ_w]) * γ_nu_w * ψ_w[δ_w], Quantum; basis=KC.LarkinOvchinnikov()
         )
         Π_kel_qed = bubble(
-            j_mu_cl,
-            j_nu_q;
-            propagators=KC.MatrixPropagatorRule(ψ_w),
-            basis=KC.LarkinOvchinnikov(),
+            j_mu_cl, j_nu_q; rule=KC.MatrixPropagatorRule(ψ_w), basis=KC.LarkinOvchinnikov()
         )
         @test !iszero(Π_kel_qed)
         q_w = KC.basis_momentum(KC.MomentumBasis(1), 1)
@@ -504,7 +497,7 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
         )
             c_obj = KC.stored_contour(S.contour)
             b_obj = KC._meta_canonical_basis(S.contour)
-            templates, _ = KC._extract_vertex_templates(S; check_charge=true)
+            templates, _ = KC._extract_vertex_templates(S.S_int)
             op_list = collect(ops)
             parsed_ops = Vector{Vector{KC._ExternalOpSite}}(undef, length(op_list))
             for (idx, op) in enumerate(op_list)
@@ -543,11 +536,11 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
                     pref,
                     connected,
                     amputated,
-                    onepi,
+                    KC.IrreducibleLines(onepi),
                     twopi,
                     skeleton,
                     physical,
-                    KC.DefaultPropagatorRule(),
+                    KC.PropagatorRule(),
                     c_obj,
                     b_obj,
                     edge_role,
@@ -563,11 +556,11 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
                     pref,
                     connected,
                     amputated,
-                    onepi,
+                    KC.IrreducibleLines(onepi),
                     twopi,
                     skeleton,
                     physical,
-                    KC.DefaultPropagatorRule(),
+                    KC.PropagatorRule(),
                     c_obj,
                     b_obj,
                     edge_role,
@@ -583,7 +576,7 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
 
         S_p4 = keldysh_action(-(λ_g / 24) * ϕ_g^4)
         S_bo = keldysh_action(-(g_g / 2) * bar(a_g)^2 * a_g^2)
-        S_ls = lindblad_action(sqrt(γ_g) * a_g^2)
+        S_ls = lindblad_action(sqrt(γ_g) * a_g^2 => 1)
         S_hb = keldysh_action(-U_g * bar(cu_g) * cu_g * bar(cd_g) * cd_g)
         S_yk = keldysh_action(-y_g * ϕ_g * bar(cu_g) * cu_g)
         S_mj = keldysh_action(-y_g * ϕ_g * χ1_g * χ2_g; basis=KC.MajoranaRAK())
@@ -592,10 +585,12 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
             ((S_p4, ϕ_g, 1:3), (S_bo, a_g, 1:2), (S_ls, a_g, 1:2), (S_hb, cu_g, 1:2))
             mfam = KC.promote_family(KC.Mixed, fam)
             for O in ord
-                for (f1, f2) in KC._two_point_ext_pairs_for_action(mfam, false, S, nothing)
+                for (f1, f2) in
+                    KC._two_point_ext_pairs_for_action(mfam, false, S.S_int, nothing)
                     @test gc_vs_direct(S, (f1, f2), O; role=KC.PropagatorRole)
                 end
-                for (f1, f2) in KC._two_point_ext_pairs_for_action(mfam, true, S, nothing)
+                for (f1, f2) in
+                    KC._two_point_ext_pairs_for_action(mfam, true, S.S_int, nothing)
                     @test gc_vs_direct(
                         S, (f1, f2), O; amputated=true, onepi=true, role=KC.SelfEnergyRole
                     )
@@ -616,7 +611,7 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
         # Mixed Boson-Fermion Yukawa and Majorana Pfaffian signs
         for (S, fam) in ((S_yk, ϕ_g), (S_yk, cu_g), (S_mj, ϕ_g), (S_mj, χ1_g))
             mfam = KC.promote_family(KC.Mixed, fam)
-            for (f1, f2) in KC._two_point_ext_pairs_for_action(mfam, true, S, nothing)
+            for (f1, f2) in KC._two_point_ext_pairs_for_action(mfam, true, S.S_int, nothing)
                 @test gc_vs_direct(
                     S, (f1, f2), 2; amputated=true, onepi=true, role=KC.SelfEnergyRole
                 )

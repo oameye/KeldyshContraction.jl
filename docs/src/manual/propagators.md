@@ -4,7 +4,7 @@ CurrentModule = KeldyshContraction
 
 # [Propagators and self-energy](@id propagators-manual)
 
-From any rotated [`QExpr`](@ref) or [`Action`](@ref), every diagrammatic contraction returns
+From any [`Action`](@ref), every diagrammatic contraction returns
 a unified [`DiagramExpr`](@ref). For the diagrammatic conventions and Dyson equation, see
 [Perturbation theory and 2PI](@ref perturbation-theory).
 
@@ -13,9 +13,10 @@ a unified [`DiagramExpr`](@ref). For the diagrammatic conventions and Dyson equa
 Call [`correlator`](@ref) for general ``N``-point functions, [`propagator`](@ref) for dressed
 two-point Keldysh propagators, [`self_energy`](@ref) for 1PI or skeleton self-energies,
 [`effective_vertex`](@ref) for amputated ``N``-point 1PI vertices, and [`bubble`](@ref) for
-composite-operator response bubbles. Customize contractions (anomalous pairing, matrix-valued
-internal propagators, species mixing, or quadratic bare actions) with [`PropagatorRule`](@ref)
-and [`AbstractPropagatorRule`](@ref).
+composite-operator response bubbles. The quadratic terms of the action decide which fields
+share a line, and `pairing=` in [`keldysh_action`](@ref) adds anomalous lines. Pass
+`rule=` with a [`PropagatorRule`](@ref) or your own [`AbstractPropagatorRule`](@ref) to
+override this, for example for matrix-valued internal propagators.
 
 ```@example propagators
 using KeldyshContraction

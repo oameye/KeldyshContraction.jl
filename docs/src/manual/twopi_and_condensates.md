@@ -10,8 +10,8 @@ formal derivation, see [Perturbation theory and 2PI](@ref perturbation-theory).
 
 ## 2PI effective action and functional derivatives
 
-Build closed two-particle-irreducible vacuum skeletons with [`twopi_action`](@ref) (pass
-`anomalous=true` or a custom [`PropagatorRule`](@ref) to include anomalous pairings).
+Build closed two-particle-irreducible vacuum skeletons with [`twopi_action`](@ref) (declare
+anomalous lines with `pairing=[(ψ, ψ)]` in [`keldysh_action`](@ref)).
 Differentiate directly with [`δ`](@ref) (or [`vary`](@ref)) against propagator handles
 [`Propagator`](@ref) and [`Anomalous`](@ref) (or bare field families), project onto the
 physical Keldysh manifold with [`physical_project`](@ref), or call [`self_energy`](@ref)

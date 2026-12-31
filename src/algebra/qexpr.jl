@@ -1069,19 +1069,23 @@ function fluctuation_sector(expr, degree::Int)::QExpr
 end
 
 #########################
-#  Action & split_action
+#  Action
 #########################
 
 """
-    Action(contour, S_bg, S_lin, S0, S_int)
+    Action
 
-Structured Keldysh action split by quantum-field degree.
+The theory: what [`keldysh_action`](@ref), [`lindblad_action`](@ref) and
+[`msrj_action`](@ref) return and every diagram verb takes. The terms are sorted by the number
+of fluctuating fields.
 
 Fields:
-- `S_bg`: degree 0 (classical background action)
-- `S_lin`: degree 1 (tadpoles / 1-point EOM sources)
-- `S0`: degree 2 (quadratic bare inverse propagator `G_0^{-1}`)
-- `S_int`: degree >= 3 (interaction vertices)
+- `S_bg`: no field, the action of the background
+- `S_lin`: linear terms, a drive
+- `S0`: quadratic terms, the inverse free propagator
+- `S_int`: vertices
+- `pairing`: pairs of fields that have an anomalous line although `S0` has no pairing term
+- `is_shifted`: whether the linear terms are the background equation left by [`shift`](@ref)
 """
 struct Action
     contour::ContourMeta
@@ -1089,45 +1093,59 @@ struct Action
     S_lin::QExpr
     S0::QExpr
     S_int::QExpr
+    pairing::Vector{Tuple{FieldFamily{Mixed},FieldFamily{Mixed}}}
+    is_shifted::Bool
+end
+
+function Action(contour::ContourMeta, S_bg::QExpr, S_lin::QExpr, S0::QExpr, S_int::QExpr)
+    pairing = Tuple{FieldFamily{Mixed},FieldFamily{Mixed}}[]
+    return Action(contour, S_bg, S_lin, S0, S_int, pairing, false)
 end
 
 """
     split_action(S::QExpr) -> Action
 
-Decompose a [`QExpr`](@ref) action by quantum-field degree into a structured
-[`Action`](@ref).
-
-Separates background (`S_bg`, degree 0), linear (`S_lin`, degree 1), quadratic (`S0`,
-degree 2), and interaction (`S_int`, degree >= 3) sectors.
+Sort the terms of `S` by the number of fluctuating fields.
 """
 function split_action(S::QExpr)::Action
-    bg = Pair{FieldMonomial,WeightExpr}[]
-    lin = Pair{FieldMonomial,WeightExpr}[]
-    quad = Pair{FieldMonomial,WeightExpr}[]
-    inter = Pair{FieldMonomial,WeightExpr}[]
-    for (m, w) in S.terms
-        deg = length(m)
-        if deg == 0
-            push!(bg, m => w)
-        elseif deg == 1
-            push!(lin, m => w)
-        elseif deg == 2
-            push!(quad, m => w)
-        else
-            push!(inter, m => w)
-        end
-    end
+    vertices = QExpr(
+        Pair{FieldMonomial,WeightExpr}[(m => w) for (m, w) in S.terms if length(m) >= 3],
+        S.contour,
+    )
     return Action(
         S.contour,
-        QExpr(bg, S.contour),
-        QExpr(lin, S.contour),
-        QExpr(quad, S.contour),
-        QExpr(inter, S.contour),
+        fluctuation_sector(S, 0),
+        fluctuation_sector(S, 1),
+        fluctuation_sector(S, 2),
+        vertices,
+    )
+end
+
+"""The action as one expression."""
+qexpr(a::Action)::QExpr = a.S_bg + a.S_lin + a.S0 + a.S_int
+
+"""Apply `f` to every part and sort the terms again. Quadratic vertices stay vertices."""
+function map_sectors(f, a::Action; is_shifted::Bool=a.is_shifted)::Action
+    bilinear = fluctuation_sector(a.S_int, 2)
+    if iszero(bilinear)
+        S = split_action(f(qexpr(a)))
+        return Action(S.contour, S.S_bg, S.S_lin, S.S0, S.S_int, a.pairing, is_shifted)
+    end
+    rest = split_action(f(qexpr(a) - bilinear))
+    vertices = split_action(f(bilinear))
+    return Action(
+        rest.contour,
+        rest.S_bg + vertices.S_bg,
+        rest.S_lin + vertices.S_lin,
+        rest.S0,
+        rest.S_int + vertices.S0 + vertices.S_int,
+        a.pairing,
+        is_shifted,
     )
 end
 
 function substitute(a::Action, rules::Pair...)::Action
-    return split_action(substitute(a.S_bg + a.S_lin + a.S0 + a.S_int, rules...))
+    return map_sectors(e -> substitute(e, rules...), a)
 end
 function substitute(a::Action, rules::AbstractDict)::Action
     return substitute(a, (Pair(k, v) for (k, v) in rules)...)
@@ -1151,79 +1169,71 @@ end
 function shift(
     a::Action, rules::Pair{<:FieldFamily,<:Union{CFieldFamily,CFieldAtom,QExpr}}...
 )::Action
-    return split_action(shift(a.S_bg + a.S_lin + a.S0 + a.S_int, rules...))
+    return map_sectors(e -> shift(e, rules...), a; is_shifted=true)
 end
 
-function map_coefficients(f, a::Action)::Action
-    return Action(
-        a.contour,
-        map_coefficients(f, a.S_bg),
-        map_coefficients(f, a.S_lin),
-        map_coefficients(f, a.S0),
-        map_coefficients(f, a.S_int),
-    )
-end
-
-function simplify(a::Action)::Action
-    return Action(
-        a.contour, simplify(a.S_bg), simplify(a.S_lin), simplify(a.S0), simplify(a.S_int)
-    )
-end
-
-function contract_tensors(a::Action; kwargs...)::Action
-    return Action(
-        a.contour,
-        contract_tensors(a.S_bg; kwargs...),
-        contract_tensors(a.S_lin; kwargs...),
-        contract_tensors(a.S0; kwargs...),
-        contract_tensors(a.S_int; kwargs...),
-    )
-end
-
-coeff(a::Action, key; vars=nothing) = coeff(a.S_bg + a.S_lin + a.S0 + a.S_int, key; vars)
-Base.diff(a::Action, target) = diff(a.S_bg + a.S_lin + a.S0 + a.S_int, target)
+map_coefficients(f, a::Action)::Action = map_sectors(e -> map_coefficients(f, e), a)
+simplify(a::Action)::Action = map_sectors(simplify, a)
+contract_tensors(a::Action; kwargs...)::Action =
+    map_sectors(e -> contract_tensors(e; kwargs...), a)
+coeff(a::Action, key; vars=nothing)::Action = map_sectors(e -> coeff(e, key; vars), a)
+rewrite(a::Action, rule)::Action = map_sectors(e -> rewrite(e, rule), a)
+Base.diff(a::Action, target) = diff(qexpr(a), target)
 vary(a::Action, target) = diff(a, target)
-function rewrite(a::Action, rule)::Action
-    return split_action(rewrite(a.S_bg + a.S_lin + a.S0 + a.S_int, rule))
-end
 
 sector(expr::QExpr, degree::Int)::QExpr = fluctuation_sector(expr, degree)
-function sector(a::Action, degree::Int)::QExpr
-    return fluctuation_sector(a.S_bg + a.S_lin + a.S0 + a.S_int, degree)
-end
-function sector(a::Action, m; vars=nothing)::QExpr
-    return sector(a.S_bg + a.S_lin + a.S0 + a.S_int, m; vars)
-end
+sector(a::Action, degree::Int)::Action = map_sectors(e -> fluctuation_sector(e, degree), a)
+sector(a::Action, m; vars=nothing)::Action = map_sectors(e -> sector(e, m; vars), a)
 
 Base.getindex(a::Action, m) = sector(a, m)
 function Base.iszero(a::Action)::Bool
     return iszero(a.S_bg) && iszero(a.S_lin) && iszero(a.S0) && iszero(a.S_int)
 end
 function Base.:+(a::Action, b::Action)::Action
-    return split_action(
-        (a.S_bg + a.S_lin + a.S0 + a.S_int) + (b.S_bg + b.S_lin + b.S0 + b.S_int)
+    return Action(
+        a.contour,
+        a.S_bg + b.S_bg,
+        a.S_lin + b.S_lin,
+        a.S0 + b.S0,
+        a.S_int + b.S_int,
+        union(a.pairing, b.pairing),
+        a.is_shifted || b.is_shifted,
     )
 end
-function Base.:-(a::Action)::Action
-    return Action(a.contour, -a.S_bg, -a.S_lin, -a.S0, -a.S_int)
-end
-function Base.:-(a::Action, b::Action)::Action
-    return split_action(
-        (a.S_bg + a.S_lin + a.S0 + a.S_int) - (b.S_bg + b.S_lin + b.S0 + b.S_int)
+"""
+    S + expr
+
+Add terms written in rotated components, such as `im * T * φ[Quantum]^2`, to an action.
+"""
+function Base.:+(a::Action, expr::QExpr)::Action
+    has_only_rotated_fields(expr) || throw(
+        ArgumentError(
+            "S + expr adds terms written in rotated components (ψ[Quantum], ψ[Classical]); for a Lagrangian use keldysh_action",
+        ),
     )
+    return a + split_action(QExpr(expr.terms, a.contour))
+end
+Base.:-(a::Action)::Action = map_sectors(-, a)
+Base.:*(c::Union{Number,Coeff,WeightExpr}, a::Action)::Action = map_sectors(e -> c * e, a)
+Base.:*(a::Action, c::Union{Number,Coeff,WeightExpr})::Action = c * a
+Base.:-(a::Action, b::Action)::Action = a + (-b)
+
+function has_only_rotated_fields(expr::QExpr)::Bool
+    return all(expr.terms) do (mono, _)
+        return all(a -> a.branch.kind === BranchKind.Rotated, mono.fields)
+    end
 end
 
 function Base.isequal(a::Action, b::Action)
-    return isequal(a.contour, b.contour) &&
-           isequal(a.S_bg, b.S_bg) &&
+    return isequal(a.S_bg, b.S_bg) &&
            isequal(a.S_lin, b.S_lin) &&
            isequal(a.S0, b.S0) &&
-           isequal(a.S_int, b.S_int)
+           isequal(a.S_int, b.S_int) &&
+           a.pairing == b.pairing
 end
 Base.:(==)(a::Action, b::Action) = isequal(a, b)
 function Base.hash(a::Action, h::UInt)
     h = hash(Action, h)
-    h = hash(a.contour, h)
     h = hash(a.S_bg, h)
     h = hash(a.S_lin, h)
     h = hash(a.S0, h)
@@ -1462,7 +1472,7 @@ function _ensure_rotated_tree_for_eom(tree::QExpr)::QExpr
 end
 
 """
-    one_point_eom(S_shifted::Union{QExpr,Action}, φ::Union{CFieldFamily,CFieldAtom})
+    one_point_eom(S_shifted::Action, φ::Union{CFieldFamily,CFieldAtom})
 
 Extract the tree-level Gross-Pitaevskii / one-point equation of motion by varying
 `S_shifted` with respect to `bar(φ[Quantum])` and setting `φ[Quantum] => 0` and all

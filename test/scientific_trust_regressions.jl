@@ -94,8 +94,8 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
         @params g::Real γ::Real
         @qfields a::Boson
 
-        # 2a. lindblad_action(sqrt(γ) * a^2) eagerly matches lindblad_action(a^2 => γ)
-        S_sqrt = lindblad_action(sqrt(γ) * a^2)
+        # 2a. lindblad_action(sqrt(γ) * a^2 => 1) eagerly matches lindblad_action(a^2 => γ)
+        S_sqrt = lindblad_action(sqrt(γ) * a^2 => 1)
         S_pair = lindblad_action(a^2 => γ)
         @test S_sqrt == S_pair
         @test collision_kernel(S_sqrt, 1) == collision_kernel(S_pair, 1)
@@ -104,8 +104,6 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
         S = keldysh_action(-(g / 2) * bar(a)^2 * a^2)
         @test substitute(S, Dict(g => 2)) == substitute(S, g => 2)
         @test substitute(S, [g => 2]) == substitute(S, g => 2)
-        A = KC.split_action(S)
-        @test substitute(A, Dict(g => 2)) == substitute(A, g => 2)
         Σ = self_energy(S, 1)
         @test substitute(Σ, Dict(g => 2)) == substitute(Σ, g => 2)
         @test substitute(Σ, [g => 2]) == substitute(Σ, g => 2)
@@ -160,7 +158,9 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
         @qfields c_up::Fermion c_dn::Fermion
         @params U::Real
         S_hub = keldysh_action(-U * bar(c_up) * bar(c_dn) * c_dn * c_up)
-        Γ_bcs = twopi_action(S_hub, 1, PropagatorRule(; anomalous_pairs=[(c_up, c_dn)]))
+        Γ_bcs = twopi_action(
+            S_hub, 1; rule=PropagatorRule(; anomalous_pairs=[(c_up, c_dn)])
+        )
         Σ_nambu = self_energy(Γ_bcs, (c_up, c_dn))
         ΔR = Σ_nambu.anomalous[Retarded]
         ΔA = Σ_nambu.anomalous[Advanced]
@@ -180,7 +180,7 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
 
         # 5a. Diagonal Minkowski propagator emits Metric, not :edge_prop
         et = KC.edge_index_tensor(
-            KC.DefaultPropagatorRule(),
+            KC.PropagatorRule(),
             KC.field_spec(A[KC.down(μ)]),
             KC.field_spec(A[KC.down(ν)]),
             KC.SymIndex[KC.down(μ)],
@@ -192,7 +192,7 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
         # 5b. QED 2PI cut on photon line yields γ^e1 S_0 γ^e2 S_0 without scalar (1/d) δ
         γ_mu = KC.TensorAtom(:gamma, :γ, KC.SymIndex[KC.up(μ), α, β])
         S_qed = keldysh_action(e_q * bar(ψ[α]) * γ_mu * ψ[β] * A[KC.down(μ)])
-        Γ_qed = twopi_action(S_qed, 2; propagators=KC.MatrixPropagatorRule(ψ))
+        Γ_qed = twopi_action(S_qed, 2; rule=KC.MatrixPropagatorRule(ψ))
         Π_2pi = self_energy(Γ_qed, Propagator(A))
         @test !isempty(Π_2pi[Retarded])
         for w in values(Π_2pi[Retarded].terms)
@@ -248,7 +248,7 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
 
         # 6b. Cubic Beliaev-Landau has zero imaginary PV sectors
         S3 = keldysh_action(-g3 * (bar(b)^2 * b + bar(b) * b^2))
-        C3 = collision_kernel(S3, 2; check_charge=false)
+        C3 = collision_kernel(S3, 2)
         @test !isempty(C3)
         @test all(poly -> all(p -> iszero(imag(p.second)), poly), values(C3.terms))
 
@@ -258,12 +258,16 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
         @test length(C_maj.terms) == 1
         @test all(poly -> all(p -> iszero(imag(p.second)), poly), values(C_maj.terms))
 
-        # 6d. Anomalous F/Fbar and MSRField throw ArgumentError in normal quantum collision_kernel
-        Δ_anom = self_energy(twopi_action(Sg, 1; anomalous=true), Anomalous(b))
+        # 6d. Anomalous F/Fbar and MSRJField throw ArgumentError in normal quantum collision_kernel
+        Δ_anom = self_energy(
+            twopi_action(Sg, 1; rule=PropagatorRule(; anomalous=true)), Anomalous(b)
+        )
         @test_throws ArgumentError collision_kernel(Δ_anom)
-        Σ_anom2 = self_energy(twopi_action(Sg, 2; anomalous=true), Propagator(b))
+        Σ_anom2 = self_energy(
+            twopi_action(Sg, 2; rule=PropagatorRule(; anomalous=true)), Propagator(b)
+        )
         @test_throws ArgumentError collision_kernel(Σ_anom2)
-        @qfields φ_msr::KC.MSRField
+        @qfields φ_msr::KC.MSRJField
         S_msr = keldysh_action(-(g / 2) * φ_msr^4)
         @test_throws ArgumentError collision_kernel(S_msr, 2)
 
@@ -315,7 +319,7 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
         S_kp = keldysh_action(
             -(g / 2) * bar(b_kp)^2 * b_kp^2; contour=C_kp, basis=KC.ContourPM()
         )
-        Σ_kp = self_energy(S_kp, 1:2; contour=C_kp, basis=KC.ContourPM())
+        Σ_kp = self_energy(S_kp, 1:2)
         @test !isempty(Σ_kp[Matsubara])
         @test !isempty(Σ_kp[KC.RightMixing])
         @test !isempty(Σ_kp[KC.LeftMixing])
@@ -387,7 +391,7 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
         @qfields b_n::Boson
         @params g_n::Real λ_n::Real
         S_nambu = keldysh_action(-(g_n / 4) * bar(b_n)^2 * b_n^2)
-        Γ_nambu = twopi_action(S_nambu, 1; propagators=PropagatorRule(; anomalous=true))
+        Γ_nambu = twopi_action(S_nambu, 1; rule=PropagatorRule(; anomalous=true))
         Σ_nambu = nambu_self_energy(Γ_nambu, b_n)
         Σ_nambu_sub = substitute(Σ_nambu, Dict(g_n => λ_n))
         @test Σ_nambu_sub isa KC.NambuSelfEnergy
@@ -577,16 +581,16 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
 
         # 10b. Action indexing and linear algebra: A[2], iszero(A - A), A + A, -A
         S_sh = shift(S_p7, b_p7 => φ_p7)
-        A_p7 = KC.split_action(S_sh)
+        A_p7 = S_sh
         @test A_p7[2] == KC.sector(A_p7, 2)
         @test !iszero(A_p7[2])
         @test iszero(A_p7 - A_p7)
-        @test A_p7 + A_p7 == KC.split_action(2 * S_sh)
-        @test -A_p7 == KC.split_action(-S_sh)
+        @test A_p7 + A_p7 == 2 * S_sh
+        @test -A_p7 == KC.map_coefficients(-, S_sh)
         @test iszero(A_p7 + (-A_p7))
 
         # 10c. NambuSelfEnergy algebra, change_basis, fourier_transform, wigner_transform
-        Γ_n = twopi_action(S_p7, 1; propagators=PropagatorRule(; anomalous=true))
+        Γ_n = twopi_action(S_p7, 1; rule=PropagatorRule(; anomalous=true))
         Σ_n = nambu_self_energy(Γ_n, b_p7)
         @test iszero(Σ_n - Σ_n)
         @test Σ_n + Σ_n isa KC.NambuSelfEnergy
@@ -596,10 +600,7 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
         @test Σ_n_asym isa KC.NambuSelfEnergy
         @test change_basis(Σ_n_asym, SymmetricRAK) == Σ_n
         Γ_n_coord = twopi_action(
-            S_p7,
-            1;
-            propagators=PropagatorRule(; anomalous=true),
-            representation=KC.CoordinateRep,
+            S_p7, 1; rule=PropagatorRule(; anomalous=true), representation=KC.CoordinateRep
         )
         Σ_n_coord = nambu_self_energy(Γ_n_coord, b_p7)
         Σ_n_ft = fourier_transform(Σ_n_coord)
@@ -609,7 +610,7 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
         @test Σ_n_wig isa KC.NambuSelfEnergy{KC.WignerRep{0}}
 
         # 10d. render(..., KC.LaTeX) and render(..., KC.Typst) on all 10 PR 7 display targets
-        Γ2_sh = twopi_action(S_sh, 1; anomalous=true)
+        Γ2_sh = twopi_action(S_sh, 1; rule=PropagatorRule(; anomalous=true))
         eom_2pi = one_point_eom(S_sh, Γ2_sh, φ_p7)
         @test eom_2pi isa KC.OnePointEOM
         Π_bs = bubble(b_p7, b_p7; channel=KC.ChannelKind.ParticleHole)
@@ -686,12 +687,12 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
         @test !isempty(Π_j[Advanced])
         @test !isempty(Π_j[Keldysh])
 
-        # 10i. KC.msr_action with default response=field and unbranched field in drift
+        # 10i. KC.msrj_action binds unbranched fields to the classical component
         @params r_m::Real u_m::Real D_n::Real
-        @qfields φ_m::KC.MSRField
-        S_msr_default = KC.msr_action(-(r_m * φ_m + u_m * φ_m^3), D_n; field=φ_m)
-        S_msr_explicit = KC.msr_action(
-            -(r_m * φ_m[Classical] + u_m * φ_m[Classical]^3), D_n; field=φ_m, response=φ_m
+        @qfields φ_m::KC.MSRJField
+        S_msr_default = KC.msrj_action(-(r_m * φ_m + u_m * φ_m^3), D_n; field=φ_m)
+        S_msr_explicit = KC.msrj_action(
+            -(r_m * φ_m[Classical] + u_m * φ_m[Classical]^3), D_n; field=φ_m
         )
         @test S_msr_default == S_msr_explicit
 
@@ -726,7 +727,7 @@ end
 
 @testset "Variation, equal-time lines and derivative signs" begin
     @params g::Real γ::Real m::Real v::Real D::Real
-    @qfields ψ::Boson c::Fermion h::KC.MSRField y::RealBoson z::RealBoson
+    @qfields ψ::Boson c::Fermion h::KC.MSRJField y::RealBoson z::RealBoson
 
     # Derivative and time-shifted atoms take part in the variation.
     S_kin = keldysh_action(
@@ -746,11 +747,11 @@ end
         vary(S_loss, bar(ψ[Quantum])) - (im * γ / 2 * ψ[Classical] + im * γ * ψ[Quantum])
     )
 
-    # The Stratonovich Jacobian is local: (∂h)² has none.
+    # Multiplicative noise needs a calculus. Stratonovich adds the drift D'(h)/4.
     F = (g / 2) * partial(h, :x)^2
-    @test KC.msr_action(
-        F, 2D; field=h, regularization=KC.StochasticCalculus.Stratonovich
-    ) == KC.msr_action(F, 2D; field=h)
+    @test_throws ArgumentError KC.msrj_action(F, 2D * h^2; field=h)
+    @test KC.msrj_action(F, 2D * h^2; field=h, calculus=KC.Stratonovich) ==
+        KC.msrj_action(F + D * h, 2D * h^2; field=h, calculus=KC.Ito)
 
     # Dephasing L = n: Σᴿ = -iγ/2, whatever the occupation. An equal-time Gᴿ is -i.
     line(::KC.Retarded, _, _) = -1.0im
@@ -772,11 +773,12 @@ end
     S_total =
         v * partial(bar(ψ[Quantum]), :x) * ψ[Classical] +
         v * bar(ψ[Quantum]) * partial(ψ[Classical], :x)
-    @test isempty(self_energy(S_total, 1)[Retarded])
+    S_vertex = KC.one_body_vertices(KC.split_action(S_total))
+    @test isempty(self_energy(S_vertex, 1)[Retarded])
 
     # A mixed line ⟨y z⟩ reaches the callback as an ordered pair.
     Σ_mixed = self_energy(
-        keldysh_action(-g * y^2 * z), 2; target=y, propagators=PropagatorRule(; mixing=true)
+        keldysh_action(-g * y^2 * z), 2; target=y, rule=PropagatorRule(; mixing=true)
     )
     seen = Set{Any}()
     record(comp, line, p) = (push!(seen, line); 1.0 + 0.0im)
@@ -796,4 +798,39 @@ end
         model=Lorentzian(1.0, 0.25),
         params=(g=0.5,),
     )
+end
+
+@testset "Quadratic terms belong to the free action" begin
+    @qfields a::Boson b::Boson
+    @params ε::Real U::Real κ::Real J::Real f::Real
+    kinetic = im * bar(a) * partial(a, :t) + im * bar(b) * partial(b, :t)
+    hopping = -J * (bar(a) * b + bar(b) * a)
+    line(::KC.Retarded, _, _) = 2.0 - 1.0im
+    line(::KC.Advanced, _, _) = 2.0 + 1.0im
+    line(::KC.Keldysh, _, _) = -3.0im
+    params = (ε=1.0, U=1.0, κ=0.4, J=0.5)
+    value(Σ) = KC.evaluate(Σ, zeros(1 + maximum(KC.loop_order, Σ)); G=line, params)
+
+    # Integrating out the bath gives Σ = J² G₀[b]; the loss of b is inside G₀[b].
+    bath = keldysh_action(kinetic; interaction=hopping, jump_ops=[b => κ])
+    Σ = self_energy(bath, 2; target=a)
+    @test value(Σ[Retarded]).R ≈ 0.25 * (2.0 - 1.0im)
+    @test value(Σ[Keldysh]).K ≈ 0.25 * -3.0im
+
+    # One-body terms of S₀ give no vertex, and one-body loss enters a kernel once.
+    quadratic = keldysh_action(kinetic - ε * bar(a) * a; jump_ops=[a => κ])
+    @test isempty(self_energy(quadratic, 1; target=a))
+    @test collision_kernel(quadratic, 1; target=a).terms ==
+        collision_kernel(lindblad_action(a => κ), 1).terms
+
+    # Normal ordering removes the vacuum part of the Hartree shift: U(2n + 1) → 2Un.
+    H = -(U / 2) * bar(a)^2 * a^2
+    weyl = value(self_energy(keldysh_action(H), 1)[Retarded]).R
+    normal = value(self_energy(keldysh_action(H; ordering=KC.NormalOrdered), 1)[Retarded]).R
+    @test weyl ≈ 3.0
+    @test normal ≈ 2.0
+
+    # A drive shifts the field first.
+    driven = keldysh_action(kinetic + H + f * (a + bar(a)))
+    @test_throws ArgumentError self_energy(driven, 1; target=a)
 end

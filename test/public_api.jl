@@ -71,7 +71,7 @@ const EXPECTED_QUALIFIED_PUBLIC = Set{Symbol}([
     :SymmetricRAK,
     :AsymmetricRAK,
     :at_branch,
-    :msr_action,
+    :msrj_action,
     :shift,
     :contract_tensors,
     :nambu_self_energy,
@@ -92,7 +92,7 @@ const EXPECTED_QUALIFIED_PUBLIC = Set{Symbol}([
     :thermal_propagator,
     :langreth_convolution,
     :render,
-    :MSRField,
+    :MSRJField,
     :QuenchedDisorder,
     :Ghost,
     :PopovFedotov,
@@ -133,6 +133,11 @@ const EXPECTED_QUALIFIED_PUBLIC = Set{Symbol}([
     :ChannelKind,
     :VariationMode,
     :StochasticCalculus,
+    :Ito,
+    :Stratonovich,
+    :OperatorOrdering,
+    :Weyl,
+    :NormalOrdered,
     :MetricSignature,
     :SelfEnergyMode,
     :BubbleMode,
@@ -151,7 +156,6 @@ const EXPECTED_QUALIFIED_PUBLIC = Set{Symbol}([
     :SUNGenerator,
     :up,
     :down,
-    :split_action,
     :map_coefficients,
     :coeff,
     :sector,
@@ -413,9 +417,7 @@ end
     # 5. Basis rotation & action splitting
     S_asym = change_basis(keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2), AsymmetricRAK())
     @test change_basis(S_asym, SymmetricRAK()) == keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2)
-    A = KeldyshContraction.split_action(
-        keldysh_action(bar(ψ) * ψ - (g / 2) * bar(ψ)^2 * ψ^2)
-    )
+    A = keldysh_action(bar(ψ) * ψ - (g / 2) * bar(ψ)^2 * ψ^2)
     @test self_energy(A, 1) == self_energy(keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2), 1)
 
     # 6. Zero-orphan indexing, contours, bubbles, and invariants with ONLY `using KeldyshContraction`

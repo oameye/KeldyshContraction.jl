@@ -297,9 +297,7 @@ function change_basis(
     from_basis::Union{Nothing,ContourBasisArg}=nothing,
     contour::ContourArg=KeldyshContour(),
 )::Action
-    return split_action(
-        change_basis(a.S_bg + a.S_lin + a.S0 + a.S_int, to_basis; from_basis, contour)
-    )
+    return map_sectors(e -> change_basis(e, to_basis; from_basis, contour), a)
 end
 
 """
@@ -405,7 +403,7 @@ function _normalize_quenched_disorder_branch(e::QExpr)::QExpr
 end
 
 """
-    is_keldysh_real(S::QExpr)::Bool
+    is_keldysh_real(S)::Bool
 
 Check the Keldysh reality / unitarity condition `(i S[Φ_+, Φ_-])^* == i S[Φ_-, Φ_+]`,
 equivalently `bar(S_pm) == -swap_pm(S_pm)` in the `(+, -)` contour basis (for coherent
@@ -427,12 +425,15 @@ function is_keldysh_real(S::QExpr; contour::ContourArg=KeldyshContour())::Bool
     return isequal(lhs, rhs)
 end
 
+is_keldysh_real(S::Action; kwargs...)::Bool = is_keldysh_real(qexpr(S); kwargs...)
+
 """
-    is_keldysh_causal(S::QExpr)::Bool
+    is_keldysh_causal(S)::Bool
 
 Check the Keldysh causality / probability-conservation identity `S[Φ_+, Φ_-]|_{Φ_+ = Φ_-} == 0`
 (equivalently `S|_{Φ_q = 0} == 0` for bosonic actions).
 """
+is_keldysh_causal(S::Action; kwargs...)::Bool = is_keldysh_causal(qexpr(S); kwargs...)
 function is_keldysh_causal(S::QExpr; contour::ContourArg=KeldyshContour())::Bool
     S_pm = to_contour_basis(S; contour)
     raw = Pair{FieldMonomial,WeightExpr}[]
@@ -520,38 +521,46 @@ function _contains_retarded_kernel(e::QExpr)::Bool
 end
 
 """
-    keldysh_action(L; contour=KeldyshContour(), basis=default_basis(contour), jump_ops=(), regularize=true)
+How `keldysh_action` reads the Lagrangian: `Weyl`, as a Weyl symbol (equal-time lines take
+θ(0) = 1/2), or `NormalOrdered`, as an operator with every `ψ̄` to the left of every `ψ`.
+"""
+@enumx OperatorOrdering::UInt8 begin
+    Weyl = 0
+    NormalOrdered = 1
+end
+const Ito = StochasticCalculus.Ito
+const Stratonovich = StochasticCalculus.Stratonovich
+const Weyl = OperatorOrdering.Weyl
+const NormalOrdered = OperatorOrdering.NormalOrdered
 
-Build the rotated contour action `S = ∑_b s_b L|_b` from a microscopic Lagrangian `L` in `basis`.
+"""
+    keldysh_action(L; contour=KeldyshContour(), basis=default_basis(contour), jump_ops=(),
+                   pairing=(), interaction=0, ordering=Weyl) -> Action
 
-Works for any open [`AbstractContour`](@ref) subtype ([`KeldyshContour`](@ref),
-[`KonstantinovPerelContour`](@ref), or custom contours) and accepts optional Lindblad
-`jump_ops` pairs `L_i => γ_i`.
+Contour action `S = ∑_b s_b L|_b` of the Lagrangian `L`, rotated to `basis`. Quadratic terms
+become `S₀`, the inverse free propagator; higher terms become vertices.
+
+- `jump_ops`: Lindblad operators with their rates, `[ψ => κ, bar(ψ) => P, ψ^2 => γ]`.
+- `pairing`: pairs of fields `(ψ, χ)` that get an anomalous line `⟨ψχ⟩` although `L` has no
+  pairing term.
+- `interaction`: terms that are vertices whatever their degree, such as counterterms.
+- `ordering`: `Weyl` reads `L` as a Weyl symbol, `NormalOrdered` as a normal-ordered operator.
 """
 function keldysh_action(
     L;
     contour::ContourArg=KeldyshContour(),
     basis::ContourBasisArg=default_basis(as_contour(contour)),
     jump_ops=(),
-    regularize::Bool=true,
-)::QExpr
+    pairing=(),
+    interaction=0,
+    ordering::OperatorOrdering.T=Weyl,
+)::Action
     c = as_contour(contour)
     b = as_contour_basis(basis)
-    e = qexpr(L)
-    if _contains_retarded_kernel(e)
-        throw(
-            ArgumentError(
-                "single-time `keldysh_action` received a retarded double-contour kernel (`retarded=true`); use `influence_action` instead",
-            ),
-        )
-    end
-    acc = zero(QExpr)
-    if !iszero(e)
-        for br in branches(c)
-            s = branch_sign(c, br)
-            acc = acc + s * at_branch(e, br)
-        end
-        acc = keldysh_rotate(acc; contour=c, basis=b)
+    rotated = zero(QExpr)
+    lagrangian = qexpr(L)
+    if !iszero(lagrangian)
+        rotated = rotated + rotated_lagrangian(lagrangian, c, b, ordering)
     end
     for item in jump_ops
         item isa Pair || throw(
@@ -559,9 +568,66 @@ function keldysh_action(
                 "keldysh_action `jump_ops` entries must be `L => γ` Pairs (operator first), got $(typeof(item)): $(item)",
             ),
         )
-        acc = acc + lindblad_action(item; contour=c, basis=b, regularize)
+        rotated = rotated + dissipator(item.first, item.second, c, b)
     end
-    return acc
+    if iszero(rotated)
+        rotated = QExpr(contour_meta(c, b))
+    end
+    S = split_action(rotated)
+    vertices = qexpr(interaction)
+    S_int = S.S_int
+    if !iszero(vertices)
+        S_int = S_int + rotated_lagrangian(vertices, c, b, ordering)
+    end
+    pairs = Tuple{FieldFamily{Mixed},FieldFamily{Mixed}}[
+        (promote_family(Mixed, x), promote_family(Mixed, y)) for (x, y) in pairing
+    ]
+    return Action(S.contour, S.S_bg, S.S_lin, S.S0, S_int, pairs, false)
+end
+
+function rotated_lagrangian(
+    L::QExpr, c::AbstractContour, b::AbstractContourBasis, ordering::OperatorOrdering.T
+)::QExpr
+    _contains_retarded_kernel(L) && throw(
+        ArgumentError(
+            "single-time `keldysh_action` received a retarded double-contour kernel (`retarded=true`); use `influence_action` instead",
+        ),
+    )
+    for (mono, _) in L.terms, a in mono.fields
+        a.branch.kind === BranchKind.Rotated && throw(
+            ArgumentError(
+                "keldysh_action: L contains the rotated component $a; add such terms to an action with S + expr",
+            ),
+        )
+    end
+    acc = zero(QExpr)
+    for br in branches(c)
+        L_branch = at_branch(L, br)
+        ordering === NormalOrdered && (L_branch = normal_ordered(L_branch, br))
+        acc = acc + branch_sign(c, br) * L_branch
+    end
+    return keldysh_rotate(acc; contour=c, basis=b)
+end
+
+# In a normal-ordered product ψ̄ acts after ψ, so it sits later on the contour: at t + 0 on the
+# forward and at t - 0 on the backward branch.
+function normal_ordered(L::QExpr, branch::BranchId)::QExpr
+    later = branch == Backward ? Regularization.Minus : Regularization.Plus
+    raw = Pair{FieldMonomial,WeightExpr}[]
+    for (mono, w) in L.terms
+        any(a -> a.real, mono.fields) && throw(
+            ArgumentError(
+                "ordering=NormalOrdered needs complex fields; a real field has no normal order in the Lagrangian",
+            ),
+        )
+        fields = map(mono.fields) do a
+            is_later = length(mono) > 2 && a.orientation === Orientation.Barred
+            return is_later ? reconstruct_atom(a; reg=later) : a
+        end
+        sign, sorted = _make_field_monomial(fields)
+        push!(raw, sorted => (sign == 1 ? w : -w))
+    end
+    return QExpr(raw, L.contour)
 end
 
 """
@@ -579,7 +645,7 @@ function influence_action(
     expr;
     contour::ContourArg=KeldyshContour(),
     basis::ContourBasisArg=default_basis(as_contour(contour)),
-)::QExpr
+)::Action
     c = as_contour(contour)
     b = as_contour_basis(basis)
     e = qexpr(expr)
@@ -712,7 +778,7 @@ function influence_action(
             result = _add_qexpr(result, rotated)
         end
     end
-    return result
+    return split_action(result)
 end
 
 function _jump_fermion_parity(J::QExpr)::Int
@@ -751,57 +817,22 @@ function _validate_jump_pair(L_op, rate)
 end
 
 """
-    lindblad_action(L => rate; basis=DefaultBasis(), regularize=true)
-    lindblad_action(L, rate=1; basis=DefaultBasis(), regularize=true)
+    lindblad_action(L => rate, ...; contour=KeldyshContour(), basis=default_basis(contour)) -> Action
 
-Build the rotated dissipative Keldysh action for a Markovian Lindblad jump operator `L`
-with rate `rate` (always operator first, `L => γ`).
-
-Automatically tracks Grassmann parity and applies Trotter time-step regularization
-(`Plus`/`Minus` shifts) when `regularize=true`.
+Action of Markovian dissipation with jump operators `L` and their rates (operator first).
+Same as `keldysh_action(0; jump_ops=[L => rate, ...])`. The time order of `L` and `L†` is built
+in, so loss leaves the vacuum alone.
 """
 function lindblad_action(
-    pair::Pair;
+    jumps::Pair...;
     contour::ContourArg=KeldyshContour(),
     basis::ContourBasisArg=default_basis(as_contour(contour)),
-    regularize::Bool=true,
-)::QExpr
-    return lindblad_action(pair.first, pair.second; contour, basis, regularize)
+)::Action
+    return keldysh_action(0; contour, basis, jump_ops=jumps)
 end
 
-function lindblad_action(
-    p1::Pair,
-    p2::Pair,
-    rest::Pair...;
-    contour::ContourArg=KeldyshContour(),
-    basis::ContourBasisArg=default_basis(as_contour(contour)),
-    regularize::Bool=true,
-)::QExpr
-    acc =
-        lindblad_action(p1; contour, basis, regularize) +
-        lindblad_action(p2; contour, basis, regularize)
-    for p in rest
-        acc = acc + lindblad_action(p; contour, basis, regularize)
-    end
-    return acc
-end
-
-function lindblad_action(
-    L_op,
-    rate;
-    contour::ContourArg=KeldyshContour(),
-    basis::ContourBasisArg=default_basis(as_contour(contour)),
-    regularize::Bool=true,
-)::QExpr
-    return lindblad_action(L_op; rate, contour, basis, regularize)
-end
-
-function lindblad_action(
-    L_op;
-    rate=1,
-    contour::ContourArg=KeldyshContour(),
-    basis::ContourBasisArg=default_basis(as_contour(contour)),
-    regularize::Bool=true,
+function dissipator(
+    L_op, rate, contour::AbstractContour, basis::AbstractContourBasis
 )::QExpr
     J, R = _validate_jump_pair(L_op, rate)
     iszero(J) && return zero(QExpr)
@@ -813,8 +844,8 @@ function lindblad_action(
     J_plus_dag = adjoint(J_plus)
     J_minus_dag = adjoint(J_minus)
 
-    r_minus = regularize ? Regularization.Minus : Regularization.Zero
-    r_plus = regularize ? Regularization.Plus : Regularization.Zero
+    r_minus = Regularization.Minus
+    r_plus = Regularization.Plus
 
     J_plus_m = _apply_reg(J_plus, r_minus)
     J_plus_p = _apply_reg(J_plus, r_plus)
@@ -863,89 +894,60 @@ function _normalize_nonpoly_qexpr(e::QExpr)::QExpr
     return QExpr(out, e.contour)
 end
 
-function _bind_unbranched_family(e::QExpr, fam::FieldFamily, branch::BranchId)::QExpr
-    target_name = name(fam)
-    target_stats = field_statistics(fam)
-    changed = false
-    raw = Pair{FieldMonomial,WeightExpr}[]
-    sizehint!(raw, length(e.terms))
-    for (mono, w) in e.terms
-        new_fs = FieldAtom[]
-        sizehint!(new_fs, length(mono.fields))
-        for fa in mono.fields
-            if is_unbranched(fa.branch) &&
-                fa.name === target_name &&
-                fa.stats === target_stats
-                changed = true
-                push!(new_fs, reconstruct_atom(fa; branch=branch))
-            else
-                push!(new_fs, fa)
-            end
-        end
-        sgn, new_mono = _make_field_monomial(new_fs)
-        iszero(sgn) && continue
-        push!(raw, new_mono => (sgn == Int8(1) ? w : -w))
-    end
-    return changed ? QExpr(raw, e.contour) : e
-end
+"""No `calculus` was passed."""
+struct UnspecifiedCalculus end
 
 """
-    msr_action(drift, noise; field, response=field, regularization=StochasticCalculus.Ito, time_axis=:t) -> QExpr
+    msrj_action(drift, noise; field, calculus) -> Action
 
-Construct the Martin-Siggia-Rose-Janssen-De Dominicis (MSRJD) stochastic path-integral
-action for a Langevin equation ``\\partial_t \\phi = F[\\phi] + \\xi`` with noise
-correlator ``\\langle \\xi(x) \\xi(x') \\rangle = D \\delta(x - x')``:
+Martin-Siggia-Rose-Janssen action of the Langevin equation ``∂_t φ = drift + η`` with
+``⟨η(x)η(x')⟩ = noise\\, δ(x - x')``:
 
 ```math
-S_{\\mathrm{MSR}}[\\phi, \\tilde\\phi]
-  = \\int \\Bigl[ \\tilde\\phi \\bigl( \\partial_t \\phi - F[\\phi] \\bigr)
-                 + \\frac{i}{2} \\tilde\\phi \\, D \\, \\tilde\\phi \\Bigr]
-    + S_{\\mathrm{Jac}}.
+S = \\int \\Bigl[ \\tilde\\phi (\\partial_t \\phi - \\mathrm{drift})
+    + \\frac{i}{2} \\tilde\\phi \\, \\mathrm{noise} \\, \\tilde\\phi \\Bigr].
 ```
 
-- `field`: classical stochastic field (e.g. `ϕ` or `ϕ[Classical]`); unbranched occurrences
-  of `field` inside `drift` and `noise` are automatically bound to `field[Classical]`.
-- `response`: response field (defaults to `field`, bound to `field[Quantum]`, or a separate
-  response `FieldFamily` / `FieldAtom`).
-- `regularization`: `StochasticCalculus.Ito` (default, zero Jacobian) or
-  `StochasticCalculus.Stratonovich` (adds the exact Stratonovich Jacobian term
-  `+(i/2) * diff(drift, field)` under the `e^{i S}` convention).
+Fields are written without a branch and mean the classical component. `calculus` is `Ito` or
+`Stratonovich`; it is needed if and only if `noise` depends on a field. A Stratonovich equation
+is converted to its Itô form, `drift + ∂(noise)/∂φ / 4`.
 """
-function msr_action(
+function msrj_action(
     drift,
     noise;
-    field,
-    response=field,
-    regularization::StochasticCalculus.T=StochasticCalculus.Ito,
-    time_axis::Symbol=:t,
-)::QExpr
-    phi_expr = field isa FieldFamily ? qexpr(field[Classical]) : qexpr(field)
-    resp_expr = response isa FieldFamily ? qexpr(response[Quantum]) : qexpr(response)
-    drift_expr = qexpr(drift)
-    noise_expr = qexpr(noise)
-    if field isa FieldFamily
-        drift_expr = _bind_unbranched_family(drift_expr, field, ROTATED_SECOND)
-        noise_expr = _bind_unbranched_family(noise_expr, field, ROTATED_SECOND)
+    field::FieldFamily,
+    calculus::Union{UnspecifiedCalculus,StochasticCalculus.T}=UnspecifiedCalculus(),
+)::Action
+    drift_expr = bind_classical(qexpr(drift))
+    noise_expr = bind_classical(qexpr(noise))
+    is_multiplicative = any(((mono, _),) -> !isempty(mono.fields), noise_expr.terms)
+    is_multiplicative &&
+        calculus isa UnspecifiedCalculus &&
+        throw(
+            ArgumentError(
+                "msrj_action: the noise depends on a field, so pass calculus=Ito or calculus=Stratonovich",
+            ),
+        )
+    if is_multiplicative && calculus === StochasticCalculus.Stratonovich
+        drift_expr = drift_expr + (1 // 4) * diff(noise_expr, field[Classical])
     end
+    response = qexpr(field[Quantum])
     S =
-        resp_expr * (partial(phi_expr, time_axis) - drift_expr) +
-        ComplexRationals(0, 1 // 2) * resp_expr * noise_expr * resp_expr
-    if regularization === StochasticCalculus.Stratonovich
-        phi_target = if field isa FieldFamily
-            field[Classical]
-        elseif field isa FieldAtom
-            field
-        else
-            throw(
-                ArgumentError(
-                    "Stratonovich regularization requires `field` to be a FieldFamily or FieldAtom",
-                ),
-            )
-        end
-        # Local derivative: a drift term in ∂φ contributes δ'(0) = 0 to the Jacobian.
-        jac = atom_derivative(drift_expr, phi_target)
-        S = S + ComplexRationals(0, 1 // 2) * jac
-    end
+        response * (partial(field[Classical], :t) - drift_expr) +
+        ComplexRationals(0, 1 // 2) * response * noise_expr * response
     cm = contour_meta(KeldyshContour(), AsymmetricRAK(); is_fermion=false, is_real=true)
-    return QExpr(S.terms, cm)
+    return split_action(QExpr(S.terms, cm))
+end
+
+"""Every field without a branch becomes its classical component."""
+function bind_classical(e::QExpr)::QExpr
+    raw = Pair{FieldMonomial,WeightExpr}[]
+    for (mono, w) in e.terms
+        fields = map(mono.fields) do a
+            return is_unbranched(a.branch) ? reconstruct_atom(a; branch=ROTATED_SECOND) : a
+        end
+        sign, sorted = _make_field_monomial(fields)
+        push!(raw, sorted => (sign == 1 ? w : -w))
+    end
+    return QExpr(raw, e.contour)
 end
