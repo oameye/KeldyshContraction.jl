@@ -904,18 +904,48 @@ propagator matching `target` (`Propagator(f)`, `Anomalous(f)`, `Fbar(f)`, or a f
 Passing a `(f1, f2)` tuple returns the full 2x2 [`NambuSelfEnergy`](@ref).
 """
 function self_energy(
-    Γ::DiagramExpr{Rep,EffectiveActionRole}, target=nothing; physical::Bool=true
-)::DiagramExpr{Rep,SelfEnergyRole} where {Rep<:AbstractDiagramRep}
-    h = if target === nothing
-        length(Γ.families) == 1 || throw(
-            ArgumentError(
-                "multi-family 2PI DiagramExpr requires an explicit target family or propagator handle",
-            ),
-        )
-        G(only(Γ.families))
-    else
-        to_line(target)
+    Γ::DiagramExpr{Rep,EffectiveActionRole}; physical::Bool=true
+) where {Rep<:AbstractDiagramRep}
+    length(Γ.families) == 1 && return self_energy(Γ, only(Γ.families); physical)
+    pairs = paired_families(Γ)
+    length(pairs) == 1 &&
+        issetequal(only(pairs), Γ.families) &&
+        return self_energy(Γ, only(pairs); physical)
+    return throw(
+        ArgumentError(
+            "the 2PI action has the fields $(join((f.name for f in Γ.families), ", ")); name the target: self_energy(Γ, ψ)",
+        ),
+    )
+end
+
+"""
+Pairs of fields that an anomalous line of `Γ` connects, in the order of `pairing=` or else of
+`Γ.families`.
+"""
+function paired_families(Γ::DiagramExpr)::Vector{NTuple{2,FieldFamily{Mixed}}}
+    out = NTuple{2,FieldFamily{Mixed}}[]
+    for key in keys(Γ.terms), e in key.graph.edges
+        is_field_line(e.spec.role) || continue
+        e.spec.pairing === PropagatorPairing.Normal && continue
+        a, b = e.src_field.family, e.dst_field.family
+        position(f) = findfirst(g -> isequal(f, g), Γ.families)
+        is_ordered = if any(p -> isequal(p, (a, b)), Γ.free_action.pairing)
+            true
+        elseif any(p -> isequal(p, (b, a)), Γ.free_action.pairing)
+            false
+        else
+            position(a) <= position(b)
+        end
+        pair = is_ordered ? (a, b) : (b, a)
+        pair in out || push!(out, pair)
     end
+    return out
+end
+
+function self_energy(
+    Γ::DiagramExpr{Rep,EffectiveActionRole}, target; physical::Bool=true
+)::DiagramExpr{Rep,SelfEnergyRole} where {Rep<:AbstractDiagramRep}
+    h = to_line(target)
     raw = _contract_diag_skeleton(vary(Γ, h; physical=false))
     scaled = _twopi_self_energy_factor(h) * raw
     return physical ? physical_project(scaled) : scaled
@@ -965,6 +995,13 @@ function component(Σ::NambuSelfEnergy, which::AbstractComponent)
     )
 end
 Base.getindex(Σ::NambuSelfEnergy, which::ComponentArg) = component(Σ, which)
+
+"""Block `(i, j)` in the Nambu basis (ψ, ψ̄): 1, 1 is normal and 1, 2 anomalous."""
+function Base.getindex(Σ::NambuSelfEnergy, i::Int, j::Int)
+    (i in 1:2 && j in 1:2) || throw(BoundsError(Σ, (i, j)))
+    i == 1 && return j == 1 ? Σ.normal : Σ.anomalous
+    return j == 1 ? Σ.anomalous_bar : Σ.normal_transpose
+end
 
 function Base.iszero(Σ::NambuSelfEnergy)::Bool
     return iszero(Σ.normal) &&
@@ -1434,7 +1471,7 @@ function twopi_action(
         nothing,
         representation,
     )
-    return with_free_action(diagrams, S.S0)
+    return with_free_action(diagrams, S)
 end
 
 """
@@ -2069,15 +2106,21 @@ end
 #  ResummedPropagator (`dyson_resum`, `dyson_expand`)
 #########################
 
+abstract type AbstractLoopDomain end
+
+"""No domain: the loops of the insertion have no numerical rule."""
+struct NoDomain <: AbstractLoopDomain end
+
 """
     ResummedPropagator
 
 Symbolic Dyson, RPA, or T-matrix resummed propagator representing `G = G₀ + G₀ Σ G` (or
 `G - G₀` when `subtract_bare == true`).
 
-Carries its bare [`PropagatorLineSpec`](@ref) and irreducible self-energy insertion.
+Carries its bare [`PropagatorLineSpec`](@ref) and irreducible self-energy insertion. `domain` is
+the [`Domain`](@ref) of the loops in the insertion, or [`NoDomain`](@ref) for symbolic use.
 """
-struct ResummedPropagator
+struct ResummedPropagator{D<:AbstractLoopDomain}
     name::Symbol
     channel::ChannelKind.T
     bare::PropagatorLineSpec
@@ -2085,6 +2128,7 @@ struct ResummedPropagator
     insertion::DiagramExpr{MomentumRep,SelfEnergyRole}
     subtract_bare::Bool
     contour::ContourMeta
+    domain::D
 end
 
 function Base.isequal(a::ResummedPropagator, b::ResummedPropagator)::Bool
@@ -2094,7 +2138,8 @@ function Base.isequal(a::ResummedPropagator, b::ResummedPropagator)::Bool
            isequal(a.bare_family, b.bare_family) &&
            isequal(a.insertion, b.insertion) &&
            a.subtract_bare == b.subtract_bare &&
-           isequal(a.contour, b.contour)
+           isequal(a.contour, b.contour) &&
+           isequal(a.domain, b.domain)
 end
 Base.:(==)(a::ResummedPropagator, b::ResummedPropagator) = isequal(a, b)
 function Base.hash(x::ResummedPropagator, h::UInt)
@@ -2191,25 +2236,31 @@ end
 Base.getindex(W::ResummedPropagator, which::ComponentArg) = component(W, which)
 
 """
-    dyson_resum(bare, Σ::DiagramExpr{MomentumRep, SelfEnergyRole};
+    dyson_resum(bare, Σ::DiagramExpr{MomentumRep, SelfEnergyRole}[, D::Domain];
                 name=:G_resum, subtract_bare=false, channel=ChannelKind.Dyson) -> ResummedPropagator
 
 Construct a Dyson-resummed propagator `G = G₀ + G₀ Σ G` from a bare propagator handle or
 kernel and an irreducible self-energy `Σ`.
+
+`substitute(x, χ => W)` puts `W` in place of the line of `χ`. [`integrate`](@ref) can evaluate the
+result if `W` has a [`Domain`](@ref) for the loops of its own insertion.
 
 Pass `subtract_bare=true` to form `G - G₀`, e.g. for Hubbard-Stratonovich regularized
 response `dyson_resum(G(χ), Ω; subtract_bare=true)`.
 """
 function dyson_resum(
     bare,
-    Σ::DiagramExpr{MomentumRep,SelfEnergyRole};
+    Σ::DiagramExpr{MomentumRep,SelfEnergyRole},
+    domain::AbstractLoopDomain=NoDomain();
     name::Symbol=:G_resum,
     subtract_bare::Bool=false,
     channel::ChannelKind.T=ChannelKind.Dyson,
 )::ResummedPropagator
     bare_spec = _bare_line_from_arg(bare)
     bfam = bare_family_from_arg(bare, bare_spec)
-    return ResummedPropagator(name, channel, bare_spec, bfam, Σ, subtract_bare, Σ.contour)
+    return ResummedPropagator(
+        name, channel, bare_spec, bfam, Σ, subtract_bare, Σ.contour, domain
+    )
 end
 
 function bare_spec_with_component(
@@ -2553,7 +2604,8 @@ function substitute(
     handle_repl = Pair{Line,ResummedPropagator}[]
     new_resummed = copy(d.resummed)
 
-    for (lhs, rhs) in rules
+    for (key, rhs) in rules
+        lhs = rhs isa ResummedPropagator && key isa Union{FieldFamily,Field} ? G(key) : key
         if lhs isa Line
             rhs isa ResummedPropagator || throw(
                 ArgumentError(
@@ -2561,13 +2613,7 @@ function substitute(
                 ),
             )
             push!(handle_repl, lhs => rhs)
-            rdef = ResummedLineDef(
-                rhs.name,
-                rhs.channel,
-                rhs.bare,
-                rhs.subtract_bare,
-                weighted_pairs(rhs.insertion),
-            )
+            rdef = ResummedLineDef(rhs)
             rdef in new_resummed || push!(new_resummed, rdef)
         elseif lhs isa Kernel
             if rhs isa ResummedPropagator
@@ -2579,13 +2625,7 @@ function substitute(
                     )
                 end
                 kernel_repl[lhs.name] = rhs
-                rdef = ResummedLineDef(
-                    rhs.name,
-                    rhs.channel,
-                    rhs.bare,
-                    rhs.subtract_bare,
-                    weighted_pairs(rhs.insertion),
-                )
+                rdef = ResummedLineDef(rhs)
                 rdef in new_resummed || push!(new_resummed, rdef)
             elseif rhs isa Kernel
                 if !lhs.retarded && rhs.retarded
@@ -3165,7 +3205,7 @@ Symbolic 4-point Bethe-Salpeter ladder/RPA vertex resummation
 struct BetheSalpeterResummation
     name::Symbol
     channel::ChannelKind.T
-    resummed::ResummedPropagator
+    resummed::ResummedPropagator{NoDomain}
 end
 
 function Base.isequal(a::BetheSalpeterResummation, b::BetheSalpeterResummation)::Bool

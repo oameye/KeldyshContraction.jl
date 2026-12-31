@@ -411,7 +411,7 @@ using KeldyshContraction:
         S_hs = keldysh_action(-im * h * (b^2 * bar(χ) + adjoint(b^2 * bar(χ))))
         Ω_χ = self_energy(twopi_action(S_hs, 2), G(χ))
         W_pp = dyson_resum(G(χ), Ω_χ; channel=KC.ChannelKind.ParticleParticle)
-        lgrid = MomentumGrid([0.0]; weights=[1.0], measure_factor=1.0)
+        lgrid = MomentumGrid([0.0]; weights=[1.0], measure=1.0)
         G_simple = (comp, fam, p) -> begin
             ω = p isa AbstractVector || p isa Tuple ? p[1] : p
             if comp isa Retarded

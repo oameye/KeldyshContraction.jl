@@ -1729,7 +1729,7 @@ function correlator(
         nothing,
         representation,
     )
-    return with_free_action(diagrams, S.S0)
+    return with_free_action(diagrams, S)
 end
 
 # A PropagatorRule adds to the lines of S₀; any other rule replaces them.

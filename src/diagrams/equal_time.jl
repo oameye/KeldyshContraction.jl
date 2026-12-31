@@ -25,7 +25,7 @@ Replace every equal-time Gᴿ and Gᴬ in `d` by its exact value.
 function evaluate_equal_time_lines(
     d::DiagramExpr{CoordinateRep,Role}, S::Action
 )::DiagramExpr{CoordinateRep,Role} where {Role<:AbstractDiagramRole}
-    d.is_physical || return with_free_action(d, S.S0)
+    d.is_physical || return with_free_action(d, S)
     names = Dict{FieldFamily{Mixed},Symbol}()
     for family in d.families
         has_canonical_commutator(S, family) || continue
@@ -41,7 +41,7 @@ function evaluate_equal_time_lines(
         iszero(merged) ? delete!(out, new_key) : (out[new_key] = merged)
     end
     return DiagramExpr{CoordinateRep,Role}(
-        out, d.is_physical, copy(d.families), d.contour, copy(d.resummed), S.S0
+        out, d.is_physical, copy(d.families), d.contour, copy(d.resummed), free_part(S)
     )
 end
 
