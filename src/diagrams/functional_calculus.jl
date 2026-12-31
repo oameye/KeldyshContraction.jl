@@ -63,14 +63,14 @@ end
 #  Pure Commuting Functional Derivative `δ` (`differentiate`) on DiagramExpr
 #########################
 
-function _to_propagator_handle(target)::PropagatorHandle
-    target isa PropagatorHandle && return target
+function to_line(target)::Line
+    target isa Line && return target
     target isa FieldFamily && return G(target)
     target isa Field && return G(target)
     target isa FieldAtom && return G(target)
     return throw(
         ArgumentError(
-            "expected PropagatorHandle (G/F/Fbar) or FieldFamily in δ, got $(typeof(target))",
+            "expected Propagator(a, b) or FieldFamily in δ, got $(typeof(target))"
         ),
     )
 end
@@ -401,7 +401,7 @@ end
 
 function _cut_edge_leg_orientations(
     e::PropagatorEdge,
-    handle::PropagatorHandle,
+    handle::Line,
     id1::UInt16,
     id2::UInt16,
     idx1::Vector{SymIndex},
@@ -453,11 +453,11 @@ function _cut_edge_leg_orientations(
         ]
     else
         # Directed complex normal G(ψ, bar(ψ)) or cross-species anomalous F(f1, f2):
-        # align leg1/leg2 with (handle.family2, handle.family1) when cross-species.
+        # align leg1/leg2 with (handle.b, handle.a) when cross-species.
         swap_cross =
             !same_species &&
-            isequal(e.src_field.family, handle.family2) &&
-            isequal(e.dst_field.family, handle.family1)
+            isequal(e.src_field.family, handle.b) &&
+            isequal(e.dst_field.family, handle.a)
         if swap_cross
             # Fermionic cross-species anomalous propagator obeys F_{ab}(1,2) = -F_{ba}(2,1)
             swap_sgn =
@@ -485,10 +485,10 @@ end
 
 function vary(
     Γ::DiagramExpr{Rep,EffectiveActionRole},
-    target::Union{PropagatorHandle,FieldFamily,Field,FieldAtom};
+    target::Union{Line,FieldFamily,Field,FieldAtom};
     physical::Bool=false,
 )::DiagramExpr{Rep,SelfEnergyRole} where {Rep<:AbstractDiagramRep}
-    handle = _to_propagator_handle(target)
+    handle = to_line(target)
     graph_acc = Dict{FeynmanGraph,WeightExpr}()
 
     for (k, w) in Γ.terms
@@ -497,7 +497,7 @@ function vary(
         has_diag_sk = _has_diag_edge_skeleton(g.skeleton)
         for cut_idx in 1:n_edges
             e = g.edges[cut_idx]
-            _edge_matches_handle(e, handle) || continue
+            edge_matches_line(e, handle) || continue
 
             rem_edges = PropagatorEdge[g.edges[j] for j in 1:n_edges if j != cut_idx]
             if has_diag_sk
@@ -552,10 +552,10 @@ end
 
 function vary(
     Σ::DiagramExpr{Rep,SelfEnergyRole},
-    target::Union{PropagatorHandle,FieldFamily,Field,FieldAtom};
+    target::Union{Line,FieldFamily,Field,FieldAtom};
     physical::Bool=false,
 )::DiagramExpr{Rep,BetheSalpeterRole} where {Rep<:AbstractDiagramRep}
-    handle = _to_propagator_handle(target)
+    handle = to_line(target)
     graph_acc = Dict{FeynmanGraph,WeightExpr}()
 
     for (k, w) in Σ.terms
@@ -566,7 +566,7 @@ function vary(
         has_diag_sk = _has_diag_edge_skeleton(g.skeleton)
         for cut_idx in 1:n_edges
             e = g.edges[cut_idx]
-            _edge_matches_handle(e, handle) || continue
+            edge_matches_line(e, handle) || continue
 
             rem_edges = PropagatorEdge[g.edges[j] for j in 1:n_edges if j != cut_idx]
             if has_diag_sk
@@ -882,8 +882,8 @@ end
 #  Observable 2PI Extractors on DiagramExpr
 #########################
 
-function _twopi_self_energy_factor(handle::PropagatorHandle)::Coeff
-    if handle.family1.stats === FieldStatistics.Fermionic
+function _twopi_self_energy_factor(handle::Line)::Coeff
+    if handle.a.stats === FieldStatistics.Fermionic
         return Coeff(-1)
     else
         # Both real-boson normal G and same-species bosonic anomalous F/Fbar already emit
@@ -911,7 +911,7 @@ function self_energy(
         )
         G(only(Γ.families))
     else
-        _to_propagator_handle(target)
+        to_line(target)
     end
     raw = _contract_diag_skeleton(vary(Γ, h; physical=false))
     scaled = _twopi_self_energy_factor(h) * raw
@@ -1096,9 +1096,9 @@ function bethe_salpeter(
         )
         G(only(Γ.families))
     else
-        _to_propagator_handle(t1)
+        to_line(t1)
     end
-    h2 = t2 === nothing ? h1 : _to_propagator_handle(t2)
+    h2 = t2 === nothing ? h1 : to_line(t2)
     d1 = vary(Γ, h1; physical=false)
     d2 = vary(d1, h2; physical=false)
     return physical ? physical_project(d2) : d2
@@ -1115,7 +1115,7 @@ function bethe_salpeter(
         )
         G(only(Σ.families))
     else
-        _to_propagator_handle(target)
+        to_line(target)
     end
     d = vary(Σ, h; physical=false)
     return physical ? physical_project(d) : d
@@ -1937,330 +1937,14 @@ function Base.getindex(W::NambuResummedPropagator{MomentumRep}, which::Component
     return component(W, which)
 end
 
-function _split_rak_terms(d::DiagramExpr{MomentumRep,SelfEnergyRole})
-    ins_R = Tuple{DiagramKey{MomentumRep},WeightExpr}[]
-    ins_A = Tuple{DiagramKey{MomentumRep},WeightExpr}[]
-    ins_K = Tuple{DiagramKey{MomentumRep},WeightExpr}[]
-    ins_other = Tuple{DiagramKey{MomentumRep},WeightExpr}[]
-    for (k, w) in weighted_pairs(d)
-        comp = _two_point_component(k.graph, SelfEnergyRole)
-        if comp === PropagatorComponent.Retarded
-            push!(ins_R, (k, w))
-        elseif comp === PropagatorComponent.Advanced
-            push!(ins_A, (k, w))
-        elseif comp === PropagatorComponent.Keldysh
-            push!(ins_K, (k, w))
-        else
-            push!(ins_other, (k, w))
-        end
-    end
-    return (ins_R, ins_A, ins_K, ins_other)
-end
-
-function _accumulate_nambu_dyson_chain!(
-    out::Dict{DiagramKey{MomentumRep},WeightExpr},
-    bare_fams::Vector{FieldFamily{Mixed}},
-    bare_specs::Vector{PropagatorLineSpec},
-    out_comp::PropagatorComponent.T,
-    bare_comps::Vector{PropagatorComponent.T},
-    chosen_terms::Vector{Tuple{DiagramKey{MomentumRep},WeightExpr}},
-)
-    total_w = one(WeightExpr)
-    total_verts = 0
-    all_edges = PropagatorEdge[]
-    site_cursor = 1
-    prev_exit_site = 1
-    m = length(chosen_terms)
-    for ci in 1:m
-        k_i, w_i = chosen_terms[ci]
-        total_w = total_w * w_i
-        gi = k_i.graph
-        total_verts += Int(gi.n_vertices)
-        offset = site_cursor
-        site_cursor += Int(gi.n_sites)
-        in_site = isempty(gi.legs) ? (offset + 1) : (offset + Int(gi.legs[1].site))
-        out_site = length(gi.legs) >= 2 ? (offset + Int(gi.legs[2].site)) : in_site
-        _, _, fl_e, fr_e = dyson_external_legs(
-            bare_fams[ci], bare_comps[ci], UInt16(prev_exit_site), UInt16(in_site)
-        )
-        push!(
-            all_edges,
-            PropagatorEdge(
-                UInt16(prev_exit_site),
-                UInt16(in_site),
-                fl_e,
-                fr_e,
-                bare_spec_with_component(bare_specs[ci], bare_comps[ci]),
-                UInt16(0),
-            ),
-        )
-        for e in gi.edges
-            push!(
-                all_edges,
-                PropagatorEdge(
-                    UInt16(Int(e.src_site) + offset),
-                    UInt16(Int(e.dst_site) + offset),
-                    e.src_field,
-                    e.dst_field,
-                    e.spec,
-                    UInt16(0),
-                ),
-            )
-        end
-        prev_exit_site = out_site
-    end
-    site_cursor += 1
-    right_site = site_cursor
-    _, _, fl_end, fr_end = dyson_external_legs(
-        bare_fams[m + 1], bare_comps[m + 1], UInt16(prev_exit_site), UInt16(right_site)
-    )
-    push!(
-        all_edges,
-        PropagatorEdge(
-            UInt16(prev_exit_site),
-            UInt16(right_site),
-            fl_end,
-            fr_end,
-            bare_spec_with_component(bare_specs[m + 1], bare_comps[m + 1]),
-            UInt16(0),
-        ),
-    )
-    l1, _, _, _ = dyson_external_legs(bare_fams[1], out_comp, UInt16(1), UInt16(right_site))
-    _, l2, _, _ = dyson_external_legs(
-        bare_fams[m + 1], out_comp, UInt16(1), UInt16(right_site)
-    )
-    gm, csgn = canonicalize_graph_signed(
-        total_verts, site_cursor, ExternalLeg[l1, l2], all_edges
-    )
-    km = DiagramKey{MomentumRep}(gm, route_graph_momenta(gm))
-    sw = csgn == Int8(1) ? total_w : -total_w
-    if haskey(out, km)
-        merged = out[km] + sw
-        if iszero(merged)
-            delete!(out, km)
-        else
-            out[km] = merged
-        end
-    else
-        out[km] = sw
-    end
-    return nothing
-end
-
-function _expand_nambu_path_terms!(
-    out::Dict{DiagramKey{MomentumRep},WeightExpr},
-    bare_fams::Vector{FieldFamily{Mixed}},
-    bare_specs::Vector{PropagatorLineSpec},
-    out_comp::PropagatorComponent.T,
-    bare_comps::Vector{PropagatorComponent.T},
-    slot_lists::Vector{Vector{Tuple{DiagramKey{MomentumRep},WeightExpr}}},
-)
-    m = length(slot_lists)
-    any(isempty, slot_lists) && return nothing
-    choice = ones(Int, m)
-    chosen = Vector{Tuple{DiagramKey{MomentumRep},WeightExpr}}(undef, m)
-    while true
-        for ci in 1:m
-            chosen[ci] = slot_lists[ci][choice[ci]]
-        end
-        _accumulate_nambu_dyson_chain!(
-            out, bare_fams, bare_specs, out_comp, bare_comps, chosen
-        )
-        pos = m
-        while pos >= 1
-            choice[pos] += 1
-            choice[pos] <= length(slot_lists[pos]) && break
-            choice[pos] = 1
-            pos -= 1
-        end
-        pos == 0 && break
-    end
-    return nothing
-end
-
-function _nambu_dyson_block(
-    W::NambuResummedPropagator{MomentumRep},
-    a::Int,
-    b::Int,
-    max_order::Int,
-    rak_blocks::Matrix{
-        Tuple{
-            Vector{Tuple{DiagramKey{MomentumRep},WeightExpr}},
-            Vector{Tuple{DiagramKey{MomentumRep},WeightExpr}},
-            Vector{Tuple{DiagramKey{MomentumRep},WeightExpr}},
-            Vector{Tuple{DiagramKey{MomentumRep},WeightExpr}},
-        },
-    },
-    is_rak::Bool,
-    fams::Tuple{FieldFamily{Mixed},FieldFamily{Mixed}},
-    specs::Tuple{PropagatorLineSpec,PropagatorLineSpec},
-    out_fams::Vector{FieldFamily{Mixed}},
-)::DiagramExpr{MomentumRep,PropagatorRole}
-    out = Dict{DiagramKey{MomentumRep},WeightExpr}()
-    # Order 0: bare diagonal propagator G_{0,aa} only on diagonal blocks (a == b)
-    if a == b
-        fam0 = fams[a]
-        spec0 = specs[a]
-        bare_comps0 = if is_rak
-            PropagatorComponent.T[
-                PropagatorComponent.Retarded,
-                PropagatorComponent.Advanced,
-                PropagatorComponent.Keldysh,
-            ]
-        else
-            PropagatorComponent.T[spec0.component]
-        end
-        for comp in bare_comps0
-            l1, l2, fl, fr = dyson_external_legs(fam0, comp, UInt16(1), UInt16(2))
-            edges0 = PropagatorEdge[PropagatorEdge(
-                UInt16(1),
-                UInt16(2),
-                fl,
-                fr,
-                bare_spec_with_component(spec0, comp),
-                UInt16(1),
-            )]
-            g0 = canonicalize_graph(0, 2, ExternalLeg[l1, l2], edges0)
-            out[DiagramKey{MomentumRep}(g0, route_graph_momenta(g0))] = one(WeightExpr)
-        end
-    end
-
-    # Orders 1..max_order: exact 2x2 Nambu matrix product summing over all intermediate
-    # Nambu indices s_1, ..., s_{m-1} ∈ {1, 2} with s_0 = a and s_m = b.
-    for m in 1:max_order
-        n_mid = m - 1
-        n_paths = 1 << n_mid
-        path = Vector{Int}(undef, m + 1)
-        path[1] = a
-        path[m + 1] = b
-        for mask in 0:(n_paths - 1)
-            for k in 1:n_mid
-                path[k + 1] = ((mask >> (k - 1)) & 1) + 1
-            end
-            bare_fams = FieldFamily{Mixed}[fams[path[j]] for j in 1:(m + 1)]
-            bare_specs = PropagatorLineSpec[specs[path[j]] for j in 1:(m + 1)]
-            if is_rak
-                s_R = Vector{Tuple{DiagramKey{MomentumRep},WeightExpr}}[
-                    rak_blocks[path[j], path[j + 1]][1] for j in 1:m
-                ]
-                s_A = Vector{Tuple{DiagramKey{MomentumRep},WeightExpr}}[
-                    rak_blocks[path[j], path[j + 1]][2] for j in 1:m
-                ]
-                s_K = Vector{Tuple{DiagramKey{MomentumRep},WeightExpr}}[
-                    rak_blocks[path[j], path[j + 1]][3] for j in 1:m
-                ]
-                # Retarded chain
-                _expand_nambu_path_terms!(
-                    out,
-                    bare_fams,
-                    bare_specs,
-                    PropagatorComponent.Retarded,
-                    fill(PropagatorComponent.Retarded, m + 1),
-                    s_R,
-                )
-                # Advanced chain
-                _expand_nambu_path_terms!(
-                    out,
-                    bare_fams,
-                    bare_specs,
-                    PropagatorComponent.Advanced,
-                    fill(PropagatorComponent.Advanced, m + 1),
-                    s_A,
-                )
-                # Keldysh chain (exact Langreth product rule)
-                for k_bare in 1:(m + 1)
-                    bcomps = PropagatorComponent.T[
-                        if j < k_bare
-                            PropagatorComponent.Retarded
-                        elseif j == k_bare
-                            PropagatorComponent.Keldysh
-                        else
-                            PropagatorComponent.Advanced
-                        end for j in 1:(m + 1)
-                    ]
-                    slists = Vector{Tuple{DiagramKey{MomentumRep},WeightExpr}}[
-                        j < k_bare ? s_R[j] : s_A[j] for j in 1:m
-                    ]
-                    _expand_nambu_path_terms!(
-                        out,
-                        bare_fams,
-                        bare_specs,
-                        PropagatorComponent.Keldysh,
-                        bcomps,
-                        slists,
-                    )
-                end
-                for k_ins in 1:m
-                    bcomps = PropagatorComponent.T[
-                        if j <= k_ins
-                            PropagatorComponent.Retarded
-                        else
-                            PropagatorComponent.Advanced
-                        end for j in 1:(m + 1)
-                    ]
-                    slists = Vector{Tuple{DiagramKey{MomentumRep},WeightExpr}}[
-                        j < k_ins ? s_R[j] : (j == k_ins ? s_K[j] : s_A[j]) for j in 1:m
-                    ]
-                    _expand_nambu_path_terms!(
-                        out,
-                        bare_fams,
-                        bare_specs,
-                        PropagatorComponent.Keldysh,
-                        bcomps,
-                        slists,
-                    )
-                end
-            else
-                s_all = Vector{Tuple{DiagramKey{MomentumRep},WeightExpr}}[
-                    vcat(
-                        rak_blocks[path[j], path[j + 1]][1],
-                        rak_blocks[path[j], path[j + 1]][2],
-                        rak_blocks[path[j], path[j + 1]][3],
-                        rak_blocks[path[j], path[j + 1]][4],
-                    ) for j in 1:m
-                ]
-                _expand_nambu_path_terms!(
-                    out,
-                    bare_fams,
-                    bare_specs,
-                    specs[a].component,
-                    PropagatorComponent.T[specs[path[j]].component for j in 1:(m + 1)],
-                    s_all,
-                )
-            end
-        end
-    end
-    return DiagramExpr{MomentumRep,PropagatorRole}(
-        out, true, copy(out_fams), W.contour, EMPTY_RESUMMED
-    )
-end
-
 function dyson_expand(
     W::NambuResummedPropagator{MomentumRep}; max_order::Int=1
 )::NambuPropagator{MomentumRep}
-    max_order >= 0 || throw(ArgumentError("max_order must be non-negative, got $max_order"))
-    Σ = W.self_energy
-    rak_blocks = [
-        _split_rak_terms(Σ.normal) _split_rak_terms(Σ.anomalous)
-        _split_rak_terms(Σ.anomalous_bar) _split_rak_terms(Σ.normal_transpose)
-    ]
-    is_rak =
-        all(b -> isempty(b[4]), rak_blocks) &&
-        any(b -> !isempty(b[1]) || !isempty(b[2]) || !isempty(b[3]), rak_blocks)
-    fams = (W.family1, W.family2)
-    specs = (_bare_line_from_arg(G(W.family1)), _bare_line_from_arg(G(W.family2)))
-    out_fams = FieldFamily{Mixed}[W.family1]
-    W.family2 in out_fams || push!(out_fams, W.family2)
-    for blk in (Σ.normal, Σ.anomalous, Σ.anomalous_bar, Σ.normal_transpose)
-        for f in blk.families
-            f in out_fams || push!(out_fams, f)
-        end
-    end
-    g11 = _nambu_dyson_block(W, 1, 1, max_order, rak_blocks, is_rak, fams, specs, out_fams)
-    g12 = _nambu_dyson_block(W, 1, 2, max_order, rak_blocks, is_rak, fams, specs, out_fams)
-    g21 = _nambu_dyson_block(W, 2, 1, max_order, rak_blocks, is_rak, fams, specs, out_fams)
-    g22 = _nambu_dyson_block(W, 2, 2, max_order, rak_blocks, is_rak, fams, specs, out_fams)
-    return NambuPropagator{MomentumRep}(g11, g12, g21, g22)
+    return throw(
+        ArgumentError(
+            "dyson_expand of the Nambu propagator $(W.name) is not available: the hole line -G0^A(-q) of the second Nambu component is not implemented",
+        ),
+    )
 end
 
 #########################
@@ -2382,7 +2066,11 @@ function substitute(
     _check_single_component_for_symbolic_sub(d)
     ansatzes = (ansatz1, rest...)
     return _substitute_edge_fn(d) do e, ω_e, p_e
-        efam = e.src_field.family
+        line = Line(e)
+        (line.pairing === PropagatorPairing.Normal && !is_mixed(line)) || throw(
+            ArgumentError("fdt_ansatz has no value for the anomalous or mixed line $line"),
+        )
+        efam = line.a
         matched = nothing
         for a in ansatzes
             if isequal(a.family, efam)
@@ -2595,17 +2283,11 @@ function _bare_line_from_arg(bare)::PropagatorLineSpec
         return bare
     elseif bare isa FieldFamily || bare isa Field || bare isa FieldAtom
         return _bare_line_from_arg(G(bare))
-    elseif bare isa PropagatorHandle
-        pairing = if bare.kind === HandleKind.Anomalous
-            PropagatorPairing.Anomalous
-        elseif bare.kind === HandleKind.AnomalousBar
-            PropagatorPairing.AnomalousBar
-        else
-            PropagatorPairing.Normal
-        end
-        bname = if bare.kind === HandleKind.Anomalous
+    elseif bare isa Line
+        pairing = bare.pairing
+        bname = if pairing === PropagatorPairing.Anomalous
             :F0
-        elseif bare.kind === HandleKind.AnomalousBar
+        elseif pairing === PropagatorPairing.AnomalousBar
             :F0bar
         else
             :G0
@@ -2646,15 +2328,15 @@ function _bare_line_from_arg(bare)::PropagatorLineSpec
     else
         throw(
             ArgumentError(
-                "expected FieldFamily, PropagatorHandle, Kernel, Coeff, or PropagatorLineSpec as bare propagator, got $(typeof(bare))",
+                "expected FieldFamily, Line, Kernel, Coeff, or PropagatorLineSpec as bare propagator, got $(typeof(bare))",
             ),
         )
     end
 end
 
 function bare_family_from_arg(bare, bare_spec::PropagatorLineSpec)::FieldFamily{Mixed}
-    if bare isa PropagatorHandle
-        return bare.family1
+    if bare isa Line
+        return bare.a
     elseif bare isa FieldFamily || bare isa Field || bare isa FieldAtom
         return _to_mixed_fam(bare)
     end
@@ -3033,14 +2715,14 @@ function substitute(
     isempty(rules) && return d
     scalar_rules = Pair[]
     kernel_repl = Dict{Symbol,Any}()
-    handle_repl = Pair{PropagatorHandle,ResummedPropagator}[]
+    handle_repl = Pair{Line,ResummedPropagator}[]
     new_resummed = copy(d.resummed)
 
     for (lhs, rhs) in rules
-        if lhs isa PropagatorHandle
+        if lhs isa Line
             rhs isa ResummedPropagator || throw(
                 ArgumentError(
-                    "PropagatorHandle substitution on DiagramExpr requires a ResummedPropagator on RHS, got $(typeof(rhs))",
+                    "Line substitution on DiagramExpr requires a ResummedPropagator on RHS, got $(typeof(rhs))",
                 ),
             )
             push!(handle_repl, lhs => rhs)
@@ -3130,7 +2812,7 @@ function substitute(
                 elseif !isempty(handle_repl)
                     matched_rhs = nothing
                     for (h, r) in handle_repl
-                        if _edge_matches_handle(e, h)
+                        if edge_matches_line(e, h)
                             matched_rhs = r
                             break
                         end

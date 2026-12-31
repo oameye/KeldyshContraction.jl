@@ -3269,7 +3269,7 @@ function Base.show(io::IO, ::MIME"text/latex", Σ::NambuSelfEnergy)
     return nothing
 end
 
-for T in (QExpr, Action, ResummedPropagator, WignerJet, ContourBlock, PropagatorHandle)
+for T in (QExpr, Action, ResummedPropagator, WignerJet, ContourBlock, Line)
     @eval function Base.show(io::IO, ::MIME"text/latex", x::$T)
         show(io, MIME"text/latex"(), Rendered{LaTeX}(latex_string(x)))
         return nothing
@@ -3285,7 +3285,7 @@ for T in (
     CollisionKernel,
     WignerJet,
     ContourBlock,
-    PropagatorHandle,
+    Line,
 )
     @eval function Base.show(io::IO, ::MIME"text/typst", x::$T)
         show(io, MIME"text/typst"(), Rendered{Typst}(typst_string(x)))
@@ -3738,31 +3738,30 @@ function typst_string(G::ContourBlock)::String
     return string("G_(", _contour_math_label(TypstMath(), G.contour), ")")
 end
 
-function _emit_propagator_handle_math(
-    fmt::Union{LatexMath,TypstMath}, h::PropagatorHandle
-)::String
-    head = if h.kind === HandleKind.Normal
+function emit_line_math(fmt::Union{LatexMath,TypstMath}, h::Line)::String
+    is_field_line(h.role) || return _emit_symbol(fmt, h.name)
+    head = if h.pairing === PropagatorPairing.Normal && h.role === LineRole.Full
         "G"
-    elseif h.kind === HandleKind.BareNormal
+    elseif h.pairing === PropagatorPairing.Normal
         "G_0"
-    elseif h.kind === HandleKind.Anomalous
+    elseif h.pairing === PropagatorPairing.Anomalous
         "F"
     else
         fmt isa LatexMath ? "\\bar{F}" : "macron(F)"
     end
-    f1 = _emit_symbol(fmt, name(h.family1))
-    sub = if isequal(h.family1, h.family2)
+    f1 = _emit_symbol(fmt, name(h.a))
+    sub = if isequal(h.a, h.b)
         f1
     else
-        string(f1, ",", _emit_symbol(fmt, name(h.family2)))
+        string(f1, ",", _emit_symbol(fmt, name(h.b)))
     end
     if head == "G_0"
         return fmt isa LatexMath ? string("G_{0,", sub, "}") : string("G_(0,", sub, ")")
     end
     return _append_math_subscript(fmt, head, sub)
 end
-latex_string(h::PropagatorHandle)::String = _emit_propagator_handle_math(LatexMath(), h)
-typst_string(h::PropagatorHandle)::String = _emit_propagator_handle_math(TypstMath(), h)
+latex_string(h::Line)::String = emit_line_math(LatexMath(), h)
+typst_string(h::Line)::String = emit_line_math(TypstMath(), h)
 
 function latex_string(e::OnePointEOM)::String
     t_str = iszero(e.tree) ? "0" : latex_string(e.tree)
@@ -4105,21 +4104,25 @@ function to_dot(
     return export_dot(project_display(d); graph_name, component, caption)
 end
 
-function Base.show(io::IO, h::PropagatorHandle)
-    head = if h.kind === HandleKind.Normal
+function Base.show(io::IO, h::Line)
+    if !is_field_line(h.role)
+        write(io, string(h.name))
+        return nothing
+    end
+    head = if h.pairing === PropagatorPairing.Normal && h.role === LineRole.Full
         "G"
-    elseif h.kind === HandleKind.BareNormal
+    elseif h.pairing === PropagatorPairing.Normal
         "G0"
-    elseif h.kind === HandleKind.Anomalous
+    elseif h.pairing === PropagatorPairing.Anomalous
         "F"
     else
         "Fbar"
     end
-    n1 = string(name(h.family1))
-    if isequal(h.family1, h.family2)
+    n1 = string(name(h.a))
+    if isequal(h.a, h.b)
         write(io, head, "(", n1, ")")
     else
-        write(io, head, "(", n1, ", ", string(name(h.family2)), ")")
+        write(io, head, "(", n1, ", ", string(name(h.b)), ")")
     end
     return nothing
 end

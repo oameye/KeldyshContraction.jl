@@ -21,7 +21,7 @@ end
 Evaluate a momentum-space or Wigner-space [`DiagramExpr`](@ref) at numeric `momenta` using
 explicit propagator evaluators `G`.
 
-Pass `G` as a callable `(comp::AbstractComponent, family, p) -> val` or a `NamedTuple`
+Pass `G` as a callable `(comp::AbstractComponent, line::Line, p) -> val` or a `NamedTuple`
 `(R=..., A=..., K=...)`. For `WignerRep{1}` and `WignerRep{2}`, passing a
 [`WignerJet`](@ref)-returning evaluator performs genuine [`moyal_star`](@ref) gradient
 expansion across site-separated edges. Calling `evaluate(d, momenta)` without `G=...` throws
@@ -73,11 +73,7 @@ end
 
 """Compiled single propagator edge evaluation instruction."""
 struct CompiledEdgeOp
-    role::LineRole.T
-    name::Symbol
-    pairing::PropagatorPairing.T
-    family_idx::Int
-    dst_family_idx::Int
+    line::Line
     component::PropagatorComponent.T
     fold_pair::Tuple{Int16,Int16}
     mom_coeffs::Vector{Rational{Int}}
@@ -246,12 +242,9 @@ end
 end
 
 @inline function (a::_NamedKeyEdgeAdapter)(
-    comp::PropagatorComponent.T,
-    name::Symbol,
-    p,
-    fold_pair::Tuple{Int16,Int16}=ZERO_FOLD_PAIR,
+    comp::PropagatorComponent.T, line::Line, p, fold_pair::Tuple{Int16,Int16}=ZERO_FOLD_PAIR
 )
-    return _lookup_named_edge(a.funcs, name, comp, fold_pair, p)
+    return _lookup_named_edge(a.funcs, line.name, comp, fold_pair, p)
 end
 
 const _COMPONENT_NT_KEYS = (
@@ -377,7 +370,7 @@ Compile any symbolic Keldysh diagram or kinetic collision expression into a conc
 AD-safe numerical evaluator across all 5 compilation tiers:
 
 1. **Diagram integrand (`CompiledPlan`)**: Pass `G` as a `NamedTuple` `(R=..., A=..., K=...)`
-   or callable `(comp::AbstractComponent, family, p) -> val` (plus optional `F`/`Fbar`/`K`/`D`/`W`
+   or callable `(comp::AbstractComponent, line::Line, p) -> val` (plus optional `F`/`Fbar`/`K`/`D`/`W`
    evaluators). For `WignerRep{1}` and `WignerRep{2}`, edges connecting distinct site pairs
    combine via [`moyal_star`](@ref) when `G` returns [`WignerJet`](@ref) values.
 2. **Real-time / KP contour self-energy (`CompiledContourSelfEnergy`)**: Pass a positional
@@ -554,19 +547,10 @@ end
             distinct_freq = (coeffs != fcoeffs)
             spair = minmax(e.src_site, e.dst_site)
             ecoeff = (n_ext_flow > 0 && !isempty(coeffs)) ? float(coeffs[1]) : 0.0
-            epairing = if e.spec.role === LineRole.Bare || e.spec.role === LineRole.Full
-                e.spec.pairing
-            else
-                PropagatorPairing.Normal
-            end
             push!(
                 edge_ops,
                 CompiledEdgeOp(
-                    e.spec.role,
-                    e.spec.name,
-                    epairing,
-                    fam_index[e.src_field.family],
-                    fam_index[e.dst_field.family],
+                    Line(e),
                     ecomp,
                     e.spec.fold_pair,
                     coeffs,
@@ -673,40 +657,40 @@ function validate_plan_evaluators(
 )::Nothing
     for term in compiled_terms
         for eop in term.edges
-            if eop.role === LineRole.Kernel
+            if eop.line.role === LineRole.Kernel
                 K isa NoEdgeEvaluator && throw(
                     ArgumentError(
-                        "CompiledPlan contains kernel edge `$(eop.name)` ($(propagator_component_tag(eop.component, eop.fold_pair))); pass keyword `K=...`",
+                        "CompiledPlan contains kernel edge `$(eop.line.name)` ($(propagator_component_tag(eop.component, eop.fold_pair))); pass keyword `K=...`",
                     ),
                 )
-            elseif eop.role === LineRole.Disorder
+            elseif eop.line.role === LineRole.Disorder
                 D isa NoEdgeEvaluator && throw(
                     ArgumentError(
-                        "CompiledPlan contains quenched disorder edge `$(eop.name)`; pass keyword `D=...`",
+                        "CompiledPlan contains quenched disorder edge `$(eop.line.name)`; pass keyword `D=...`",
                     ),
                 )
-            elseif eop.role === LineRole.Resummed
+            elseif eop.line.role === LineRole.Resummed
                 W isa NoEdgeEvaluator && throw(
                     ArgumentError(
-                        "CompiledPlan contains resummed line `$(eop.name)` ($(propagator_component_tag(eop.component, eop.fold_pair))); pass keyword `W=...`",
+                        "CompiledPlan contains resummed line `$(eop.line.name)` ($(propagator_component_tag(eop.component, eop.fold_pair))); pass keyword `W=...`",
                     ),
                 )
-            elseif eop.role === LineRole.Custom
+            elseif eop.line.role === LineRole.Custom
                 throw(
                     ArgumentError(
-                        "CompiledPlan does not support LineRole.Custom edge `$(eop.name)`; use LineRole.Bare, LineRole.Full, LineRole.Kernel, LineRole.Disorder, or LineRole.Resummed",
+                        "CompiledPlan does not support LineRole.Custom edge `$(eop.line.name)`; use LineRole.Bare, LineRole.Full, LineRole.Kernel, LineRole.Disorder, or LineRole.Resummed",
                     ),
                 )
-            elseif eop.pairing === PropagatorPairing.Anomalous
+            elseif eop.line.pairing === PropagatorPairing.Anomalous
                 F isa NoEdgeEvaluator && throw(
                     ArgumentError(
-                        "CompiledPlan contains anomalous propagator `$(eop.name)` ($(propagator_component_tag(eop.component, eop.fold_pair))); pass keyword `F=...`",
+                        "CompiledPlan contains anomalous propagator `$(eop.line.name)` ($(propagator_component_tag(eop.component, eop.fold_pair))); pass keyword `F=...`",
                     ),
                 )
-            elseif eop.pairing === PropagatorPairing.AnomalousBar
+            elseif eop.line.pairing === PropagatorPairing.AnomalousBar
                 Fbar isa NoEdgeEvaluator && throw(
                     ArgumentError(
-                        "CompiledPlan contains anomalous propagator `$(eop.name)` ($(propagator_component_tag(eop.component, eop.fold_pair))); pass keyword `Fbar=...`",
+                        "CompiledPlan contains anomalous propagator `$(eop.line.name)` ($(propagator_component_tag(eop.component, eop.fold_pair))); pass keyword `Fbar=...`",
                     ),
                 )
             end
@@ -984,83 +968,66 @@ end
 end
 
 @inline function _invoke_edge_eval(
-    ev::_NamedTuplePropagatorAdapter, eop::CompiledEdgeOp, arg, p_edge
+    ev::_NamedTuplePropagatorAdapter, eop::CompiledEdgeOp, line::Line, p_edge
 )
-    return ev(eop.component, arg, p_edge, eop.fold_pair)
+    return ev(eop.component, line, p_edge, eop.fold_pair)
 end
 
 @inline function _invoke_edge_eval(
-    ev::_NamedKeyEdgeAdapter, eop::CompiledEdgeOp, arg, p_edge
+    ev::_NamedKeyEdgeAdapter, eop::CompiledEdgeOp, line::Line, p_edge
 )
-    return ev(eop.component, arg, p_edge, eop.fold_pair)
+    return ev(eop.component, line, p_edge, eop.fold_pair)
 end
 
-@inline function _invoke_edge_eval(ev, eop::CompiledEdgeOp, arg, p_edge)
+@inline function _invoke_edge_eval(ev, eop::CompiledEdgeOp, line::Line, p_edge)
     comp = eop.component
     if comp === PropagatorComponent.Retarded
-        return ev(Retarded(), arg, p_edge)
+        return ev(Retarded(), line, p_edge)
     elseif comp === PropagatorComponent.Advanced
-        return ev(Advanced(), arg, p_edge)
+        return ev(Advanced(), line, p_edge)
     elseif comp === PropagatorComponent.Keldysh
-        return ev(Keldysh(), arg, p_edge)
+        return ev(Keldysh(), line, p_edge)
     elseif comp === PropagatorComponent.Lesser
-        return ev(Lesser(), arg, p_edge)
+        return ev(Lesser(), line, p_edge)
     elseif comp === PropagatorComponent.Greater
-        return ev(Greater(), arg, p_edge)
+        return ev(Greater(), line, p_edge)
     elseif comp === PropagatorComponent.TimeOrdered
-        return ev(TimeOrdered(), arg, p_edge)
+        return ev(TimeOrdered(), line, p_edge)
     elseif comp === PropagatorComponent.AntiTimeOrdered
-        return ev(AntiTimeOrdered(), arg, p_edge)
+        return ev(AntiTimeOrdered(), line, p_edge)
     elseif comp === PropagatorComponent.Matsubara
-        return ev(Matsubara, arg, p_edge)
+        return ev(Matsubara, line, p_edge)
     elseif comp === PropagatorComponent.RightMixing
-        return ev(RightMixing(), arg, p_edge)
+        return ev(RightMixing(), line, p_edge)
     elseif comp === PropagatorComponent.LeftMixing
-        return ev(LeftMixing(), arg, p_edge)
+        return ev(LeftMixing(), line, p_edge)
     elseif comp === PropagatorComponent.Wightman
-        return ev(Wightman(eop.fold_pair[1], eop.fold_pair[2]), arg, p_edge)
+        return ev(Wightman(eop.fold_pair[1], eop.fold_pair[2]), line, p_edge)
     else
-        return ev(AllComponents(), arg, p_edge)
+        return ev(AllComponents(), line, p_edge)
     end
 end
 
-@inline function eval_compiled_edge(
-    prop_eval, eop::CompiledEdgeOp, families::Vector{FieldFamily{Mixed}}, p_edge
-)
-    # A mixed line <a b̄> hands the callback both families.
-    if eop.family_idx != eop.dst_family_idx
-        fpair = (
-            @inbounds(families[eop.family_idx]), @inbounds(families[eop.dst_family_idx])
-        )
-        return _invoke_edge_eval(prop_eval, eop, fpair, p_edge)
-    end
-    return _invoke_edge_eval(prop_eval, eop, @inbounds(families[eop.family_idx]), p_edge)
+@inline function eval_compiled_edge(prop_eval, eop::CompiledEdgeOp, p_edge)
+    return _invoke_edge_eval(prop_eval, eop, eop.line, p_edge)
 end
 
 @inline function eval_compiled_edge(
-    evals::CompiledEdgeEvaluators,
-    eop::CompiledEdgeOp,
-    families::Vector{FieldFamily{Mixed}},
-    p_edge,
+    evals::CompiledEdgeEvaluators, eop::CompiledEdgeOp, p_edge
 )
-    if eop.role === LineRole.Kernel
-        return _invoke_edge_eval(evals.kernel, eop, eop.name, p_edge)
-    elseif eop.role === LineRole.Disorder
-        return _invoke_edge_eval(evals.disorder, eop, eop.name, p_edge)
-    elseif eop.role === LineRole.Resummed
-        return _invoke_edge_eval(evals.resummed, eop, eop.name, p_edge)
-    elseif eop.pairing === PropagatorPairing.Anomalous
-        fpair = (
-            @inbounds(families[eop.family_idx]), @inbounds(families[eop.dst_family_idx])
-        )
-        return _invoke_edge_eval(evals.anomalous, eop, fpair, p_edge)
-    elseif eop.pairing === PropagatorPairing.AnomalousBar
-        fpair = (
-            @inbounds(families[eop.family_idx]), @inbounds(families[eop.dst_family_idx])
-        )
-        return _invoke_edge_eval(evals.anomalous_bar, eop, fpair, p_edge)
+    line = eop.line
+    if line.role === LineRole.Kernel
+        return _invoke_edge_eval(evals.kernel, eop, line, p_edge)
+    elseif line.role === LineRole.Disorder
+        return _invoke_edge_eval(evals.disorder, eop, line, p_edge)
+    elseif line.role === LineRole.Resummed
+        return _invoke_edge_eval(evals.resummed, eop, line, p_edge)
+    elseif line.pairing === PropagatorPairing.Anomalous
+        return _invoke_edge_eval(evals.anomalous, eop, line, p_edge)
+    elseif line.pairing === PropagatorPairing.AnomalousBar
+        return _invoke_edge_eval(evals.anomalous_bar, eop, line, p_edge)
     end
-    return eval_compiled_edge(evals.normal, eop, families, p_edge)
+    return _invoke_edge_eval(evals.normal, eop, line, p_edge)
 end
 
 function _eval_linear_combo_split(
@@ -1123,7 +1090,6 @@ end
     b_idxs::Vector{Int},
     edges::Vector{CompiledEdgeOp},
     prop_eval::GF,
-    families::Vector{FieldFamily{Mixed}},
     ext_vals,
     loop_vals,
     n_ext::Int,
@@ -1132,15 +1098,11 @@ end
 ) where {GF,RT<:Real,SD}
     e1 = @inbounds edges[b_idxs[1]]
     p1 = eval_edge_momentum(e1, ext_vals, loop_vals, n_ext, RT, Val(SD))
-    bundle = _pullback_edge_jet(
-        eval_compiled_edge(prop_eval, e1, families, p1), e1.ext_coeff
-    )
+    bundle = _pullback_edge_jet(eval_compiled_edge(prop_eval, e1, p1), e1.ext_coeff)
     @inbounds for k in 2:length(b_idxs)
         ek = edges[b_idxs[k]]
         pk = eval_edge_momentum(ek, ext_vals, loop_vals, n_ext, RT, Val(SD))
-        gk = _pullback_edge_jet(
-            eval_compiled_edge(prop_eval, ek, families, pk), ek.ext_coeff
-        )
+        gk = _pullback_edge_jet(eval_compiled_edge(prop_eval, ek, pk), ek.ext_coeff)
         bundle = bundle * gk
     end
     return bundle
@@ -1152,7 +1114,6 @@ end
     bundles::Vector{Vector{Int}},
     edges::Vector{CompiledEdgeOp},
     prop_eval::GF,
-    families::Vector{FieldFamily{Mixed}},
     ext_vals,
     loop_vals,
     n_ext::Int,
@@ -1164,7 +1125,7 @@ end
     length(bundles) == 1 && return prefactor * j1
     b2 = _truncate_jet(
         _eval_wigner_bundle(
-            bundles[2], edges, prop_eval, families, ext_vals, loop_vals, n_ext, RT, Val(SD)
+            bundles[2], edges, prop_eval, ext_vals, loop_vals, n_ext, RT, Val(SD)
         ),
         Val(1),
     )
@@ -1173,15 +1134,7 @@ end
     @inbounds for k in 3:length(bundles)
         bk = _truncate_jet(
             _eval_wigner_bundle(
-                bundles[k],
-                edges,
-                prop_eval,
-                families,
-                ext_vals,
-                loop_vals,
-                n_ext,
-                RT,
-                Val(SD),
+                bundles[k], edges, prop_eval, ext_vals, loop_vals, n_ext, RT, Val(SD)
             ),
             Val(1),
         )
@@ -1200,7 +1153,6 @@ end
     bundles::Vector{Vector{Int}},
     edges::Vector{CompiledEdgeOp},
     prop_eval::GF,
-    families::Vector{FieldFamily{Mixed}},
     ext_vals,
     loop_vals,
     n_ext::Int,
@@ -1210,7 +1162,7 @@ end
 ) where {GF,RT<:Real,SD}
     length(bundles) == 1 && return prefactor * b1
     b2 = _eval_wigner_bundle(
-        bundles[2], edges, prop_eval, families, ext_vals, loop_vals, n_ext, RT, Val(SD)
+        bundles[2], edges, prop_eval, ext_vals, loop_vals, n_ext, RT, Val(SD)
     )
     sig12 = _merge_signatures(b1.signature, b2.signature)
     v0 = b1 * b2
@@ -1218,7 +1170,7 @@ end
     v2 = _moyal_second_order(b1, b2, sig12)
     @inbounds for k in 3:length(bundles)
         bk = _eval_wigner_bundle(
-            bundles[k], edges, prop_eval, families, ext_vals, loop_vals, n_ext, RT, Val(SD)
+            bundles[k], edges, prop_eval, ext_vals, loop_vals, n_ext, RT, Val(SD)
         )
         sig = _merge_signatures(v0.signature, bk.signature)
         v2 =
@@ -1247,7 +1199,6 @@ end
     bundles::Vector{Vector{Int}},
     edges::Vector{CompiledEdgeOp},
     prop_eval::GF,
-    families::Vector{FieldFamily{Mixed}},
     ext_vals,
     loop_vals,
     n_ext::Int,
@@ -1258,7 +1209,7 @@ end
     acc = b1
     @inbounds for k in 2:length(bundles)
         bk = _eval_wigner_bundle(
-            bundles[k], edges, prop_eval, families, ext_vals, loop_vals, n_ext, RT, Val(SD)
+            bundles[k], edges, prop_eval, ext_vals, loop_vals, n_ext, RT, Val(SD)
         )
         acc = acc * bk
     end
@@ -1269,7 +1220,6 @@ end
     edges::Vector{CompiledEdgeOp},
     bundles::Vector{Vector{Int}},
     prop_eval::GF,
-    families::Vector{FieldFamily{Mixed}},
     ::Val{O},
     ext_vals,
     loop_vals,
@@ -1282,7 +1232,7 @@ end
         prod_val = prefactor
         @inbounds for eop in edges
             p_edge = eval_edge_momentum(eop, ext_vals, loop_vals, n_ext, RT, Val(SD))
-            gval = eval_compiled_edge(prop_eval, eop, families, p_edge)
+            gval = eval_compiled_edge(prop_eval, eop, p_edge)
             prod_val = prod_val * gval
         end
         return prod_val
@@ -1300,7 +1250,7 @@ end
     # 2. Sequential site-pair / vertex-tadpole bundles fold along the causal chain from
     #    external leg 1 to external leg 2 via exact graded Moyal star (associative at O=1,2).
     b1 = _eval_wigner_bundle(
-        bundles[1], edges, prop_eval, families, ext_vals, loop_vals, n_ext, RT, Val(SD)
+        bundles[1], edges, prop_eval, ext_vals, loop_vals, n_ext, RT, Val(SD)
     )
     return _fold_wigner_bundles(
         Val(O),
@@ -1308,7 +1258,6 @@ end
         bundles,
         edges,
         prop_eval,
-        families,
         ext_vals,
         loop_vals,
         n_ext,
@@ -1405,7 +1354,6 @@ end
 function _eval_single_term(
     term::CompiledTermOp,
     prop_eval::GF,
-    families::Vector{FieldFamily{Mixed}},
     include_measure::Bool,
     ::Val{SD},
     ::Val{O},
@@ -1424,7 +1372,6 @@ function _eval_single_term(
         term.edges,
         term.wigner_bundles,
         prop_eval,
-        families,
         Val(O),
         ext_vals,
         loop_vals,
@@ -1438,7 +1385,6 @@ end
 function _eval_nonempty_terms(
     terms::Vector{CompiledTermOp},
     prop_eval::GF,
-    families::Vector{FieldFamily{Mixed}},
     include_measure::Bool,
     ::Val{SD},
     ::Val{O},
@@ -1452,7 +1398,6 @@ function _eval_nonempty_terms(
     acc = _eval_single_term(
         @inbounds(terms[1]),
         prop_eval,
-        families,
         include_measure,
         Val(SD),
         Val(O),
@@ -1468,7 +1413,6 @@ function _eval_nonempty_terms(
             acc + _eval_single_term(
                 terms[i],
                 prop_eval,
-                families,
                 include_measure,
                 Val(SD),
                 Val(O),
@@ -1502,14 +1446,12 @@ function _eval_compiled_plan_core(
     param_hom = _promote_param_collection(PT, param_vals)
     n_ext = length(ext_hom)
     prop_eval = plan.propagator_eval
-    families = plan.families
     include_measure = plan.include_measure
 
     if SMode
         return _eval_nonempty_terms(
             plan.terms,
             prop_eval,
-            families,
             include_measure,
             Val(SD),
             Val(O),
@@ -1528,7 +1470,6 @@ function _eval_compiled_plan_core(
             val_R = _eval_nonempty_terms(
                 plan.terms_R,
                 prop_eval,
-                families,
                 include_measure,
                 Val(SD),
                 Val(O),
@@ -1543,7 +1484,6 @@ function _eval_compiled_plan_core(
                 _eval_nonempty_terms(
                     plan.terms_A,
                     prop_eval,
-                    families,
                     include_measure,
                     Val(SD),
                     Val(O),
@@ -1561,7 +1501,6 @@ function _eval_compiled_plan_core(
                 _eval_nonempty_terms(
                     plan.terms_K,
                     prop_eval,
-                    families,
                     include_measure,
                     Val(SD),
                     Val(O),
@@ -1580,7 +1519,6 @@ function _eval_compiled_plan_core(
             val_A = _eval_nonempty_terms(
                 plan.terms_A,
                 prop_eval,
-                families,
                 include_measure,
                 Val(SD),
                 Val(O),
@@ -1596,7 +1534,6 @@ function _eval_compiled_plan_core(
                 _eval_nonempty_terms(
                     plan.terms_K,
                     prop_eval,
-                    families,
                     include_measure,
                     Val(SD),
                     Val(O),
@@ -1615,7 +1552,6 @@ function _eval_compiled_plan_core(
             val_K = _eval_nonempty_terms(
                 plan.terms_K,
                 prop_eval,
-                families,
                 include_measure,
                 Val(SD),
                 Val(O),
@@ -3592,12 +3528,13 @@ function emit_code(
     )
     for term in plan.terms
         for eop in term.edges
-            if (eop.role !== LineRole.Bare && eop.role !== LineRole.Full) ||
-                eop.pairing !== PropagatorPairing.Normal ||
+            if !is_field_line(eop.line.role) ||
+                eop.line.pairing !== PropagatorPairing.Normal ||
+                is_mixed(eop.line) ||
                 eop.has_distinct_freq
                 throw(
                     ArgumentError(
-                        "emit_code currently supports only normal frequency-locked propagator edges; found edge role $(eop.role) (pairing=$(eop.pairing), distinct_freq=$(eop.has_distinct_freq)). Evaluate the CompiledPlan directly instead.",
+                        "emit_code currently supports only normal frequency-locked propagator edges; found edge role $(eop.line.role) (pairing=$(eop.line.pairing), distinct_freq=$(eop.has_distinct_freq)). Evaluate the CompiledPlan directly instead.",
                     ),
                 )
             end
@@ -3653,7 +3590,7 @@ function emit_code(
             m_expr = isempty(mparts) ? "0.0" : join(mparts, " + ")
             comp_str = propagator_component_tag(eop.component, eop.fold_pair)
             if multi_fam
-                fname = string(plan.families[eop.family_idx].name)
+                fname = string(eop.line.a.name)
                 ctok = if eop.component === PropagatorComponent.Retarded
                     "Retarded()"
                 elseif eop.component === PropagatorComponent.Advanced
@@ -3797,6 +3734,17 @@ Automatically splits singular 1-time Hartree-Fock tadpole diagrams (`Σ^HF(t) δ
 from smooth 2-time correlation diagrams (e.g. 2nd-Born sunset `Σ^corr(z, z')`), returning a
 callable `Σ_fn(G; params=...) -> (; hf, corr)` ready for Kadanoff-Baym time-stepping.
 """
+# A ContourBlock stores the normal line of one field.
+function require_storable_line(e::PropagatorEdge)::Nothing
+    line = Line(e)
+    line.pairing === PropagatorPairing.Normal && !is_mixed(line) && return nothing
+    return throw(
+        ArgumentError(
+            "compile(::DiagramExpr, ::ContourGrid) has no two-time block for the line $line"
+        ),
+    )
+end
+
 # Grid- and params-independent IR builder for CompiledContourSelfEnergy so
 # `compile(Σ, grid; params=...)` never recompiles lowering for new user NamedTuple types.
 @noinline function _build_contour_self_energy_ir(
@@ -3845,6 +3793,7 @@ callable `Σ_fn(G; params=...) -> (; hf, corr)` ready for Kadanoff-Baym time-ste
         iszero(w) && continue
         g = key.graph
         length(g.legs) == 2 || continue
+        foreach(require_storable_line, g.edges)
         comp = _two_point_component(g, SelfEnergyRole)
         s_out = g.legs[1].site
         s_in = g.legs[2].site
