@@ -325,7 +325,7 @@ end
         @params g
         @qfields b::Boson
         Sg = keldysh_action(-(g // 2) * bar(b)^2 * b^2)
-        Σ_12 = self_energy(Sg, 1:2)
+        Σ_12 = self_energy(Sg, 1:2; skeleton=true)
         Σ_fn_kp = compile(Σ_12, grid_kp; params=(g=0.5,))
         res_kp = Σ_fn_kp(G_bos)
         @test length(res_kp.hf) == length(grid_kp.times)
@@ -342,8 +342,8 @@ end
         @params λ_r::Real
         S_r_sym = keldysh_action(-(λ_r / 24) * ϕ_r^4; basis=SymmetricRAK())
         S_r_pm = keldysh_action(-(λ_r / 24) * ϕ_r^4; basis=ContourPM())
-        fn_r_sym = compile(self_energy(S_r_sym, 1:2), grid_kp)
-        fn_r_pm = compile(self_energy(S_r_pm, 1:2), grid_kp)
+        fn_r_sym = compile(self_energy(S_r_sym, 1:2; skeleton=true), grid_kp)
+        fn_r_pm = compile(self_energy(S_r_pm, 1:2; skeleton=true), grid_kp)
         G_real_kp = thermal_propagator(grid_kp, RealBoson; energy=1.1)
         out_r_sym = fn_r_sym(G_real_kp; params=(λ_r=0.6,))
         out_r_pm = fn_r_pm(G_real_kp; params=(λ_r=0.6,))

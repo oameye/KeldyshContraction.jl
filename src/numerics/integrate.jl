@@ -7,7 +7,8 @@ abstract type AbstractFrequencyRule end
     Residues()
 
 Exact frequency integral over the poles of the lines, for one loop frequency. A line that is not
-a rational function of ω needs [`Quadrature`](@ref).
+a rational function of ω needs [`Quadrature`](@ref). At an external frequency with the other sign
+of the imaginary part the result is the analytic continuation: Σᴿ below the real axis.
 """
 struct Residues <: AbstractFrequencyRule end
 
@@ -44,7 +45,7 @@ Where [`integrate`](@ref) sums: the momentum grid of every loop and the rule for
 frequency, [`Residues`](@ref) or [`Quadrature`](@ref). `Domain(rule)` is for modes without a
 momentum.
 """
-struct Domain{G<:MomentumGrid,R<:AbstractFrequencyRule}
+struct Domain{G<:MomentumGrid,R<:AbstractFrequencyRule} <: AbstractLoopDomain
     grid::G
     rule::R
     has_momentum::Bool
@@ -52,8 +53,18 @@ end
 Domain(grid::MomentumGrid, rule::AbstractFrequencyRule) = Domain(grid, rule, true)
 Domain(grid::MomentumGrid) = Domain(grid, NoFrequencyRule(), true)
 function Domain(rule::AbstractFrequencyRule)
-    return Domain(MomentumGrid([0.0]; weights=[1.0], measure_factor=1.0), rule, false)
+    return Domain(MomentumGrid([0.0]; weights=[1.0], measure=1.0), rule, false)
 end
+
+function Base.isequal(a::Domain, b::Domain)::Bool
+    return isequal(a.grid.points, b.grid.points) &&
+           isequal(a.grid.weights, b.grid.weights) &&
+           isequal(a.grid.measure_factor, b.grid.measure_factor) &&
+           isequal(a.rule, b.rule) &&
+           a.has_momentum == b.has_momentum
+end
+Base.isequal(a::Quadrature, b::Quadrature)::Bool =
+    isequal(a.nodes, b.nodes) && isequal(a.weights, b.weights)
 
 momentum_dimension(D::Domain) = D.has_momentum ? length(first(D.grid.points)) : 0
 
@@ -115,9 +126,32 @@ end
 function compile(
     x::DiagramExpr{MomentumRep}, D::Domain; lines=(), params::NamedTuple=NamedTuple()
 )
+    entries = line_entries(lines)
+    for (key, _) in entries
+        matches_expression(key, x) || throw(
+            ArgumentError(
+                "lines: $(describe_key(key)) matches no line; the expression has the fields $(join((f.name for f in x.families), ", "))",
+            ),
+        )
+    end
+    return compile(x, D, entries, params)
+end
+
+function compile(
+    x::DiagramExpr{MomentumRep}, D::Domain, entries::Vector{Pair{Any,Any}}, params
+)
     _check_single_component_for_symbolic_sub(x)
     values = ParameterValues(params)
-    models = LineModels(x, lines, values, params, D)
+    models = LineModels(
+        entries,
+        x.free_action,
+        x.resummed,
+        IdDict{Any,Any}(),
+        IdDict{Any,Vector{QuadraticFormTerm}}(),
+        values,
+        params,
+        D,
+    )
     line_index = Dict{Tuple{Line,PropagatorComponent.T},Int}()
     bound = Any[]
     diagrams = IntegrandDiagram[]
@@ -162,7 +196,7 @@ function integrand_weights(
     w::WeightExpr, contour::ContourMeta, params::ParameterValues
 )::Vector{IntegrandWeight}
     return map(w.terms) do (factor, c)
-        isempty(factor.kernels) && isempty(factor.tensors) || throw(
+        is_scalar_factor(factor) || throw(
             ArgumentError(
                 "the weight $w has a kernel or tensor factor and is not a scalar"
             ),
@@ -204,37 +238,30 @@ end
 #  Which model a line has
 #########################
 
-"""The entries of `lines=`, and G₀ from S₀ for every field that no entry covers."""
+"""The entries of `lines=`, the resummed lines, and G₀ from S₀ for every other field."""
 struct LineModels{D<:Domain,P<:NamedTuple}
     entries::Vector{Pair{Any,Any}}
-    free_action::QExpr
+    free_action::Action
+    resummed::Vector{ResummedLineDef}
+    dressed_cache::IdDict{Any,Any}
     form_cache::IdDict{Any,Vector{QuadraticFormTerm}}
     values::ParameterValues
     params::P
     domain::D
 end
 
-function LineModels(x::DiagramExpr, lines, values, params, D::Domain)
+function line_entries(lines)::Vector{Pair{Any,Any}}
     listed = lines isa Union{Pair,PropagatorMatrix} ? (lines,) : lines
-    entries = Pair{Any,Any}[]
-    for entry in listed
-        key, model = entry isa PropagatorMatrix ? (entry => entry) : entry
-        matches_expression(key, x) || throw(
-            ArgumentError(
-                "lines: $(describe_key(key)) matches no line; the expression has the fields $(join((f.name for f in x.families), ", "))",
-            ),
-        )
-        push!(entries, key => model)
-    end
-    return LineModels(
-        entries, x.free_action, IdDict{Any,Vector{QuadraticFormTerm}}(), values, params, D
-    )
+    return Pair{Any,Any}[
+        entry isa PropagatorMatrix ? (entry => entry) : entry for entry in listed
+    ]
 end
 
 describe_key(key) = string(key)
 describe_key(key::Union{FieldFamily,Field}) = string(name(key))
 
 function matches_expression(key, x::DiagramExpr)::Bool
+    any(d -> matches_expression(key, d.propagator.insertion), x.resummed) && return true
     key isa Kernel && return any(
         e -> matches(key, Line(e)),
         Iterators.flatten(k.graph.edges for k in keys(x.terms)),
@@ -262,7 +289,7 @@ end
 function bind_line(models::LineModels, l::Line, component::PropagatorComponent.T)
     specific = findfirst(e -> e.first isa Line && matches(e.first, l), models.entries)
     index = something(specific, findfirst(e -> matches(e.first, l), models.entries), 0)
-    if index != 0
+    if index != 0 && l.role !== LineRole.Resummed
         return bind_model(models.entries[index].second, models, l, component)
     end
     l.role === LineRole.Disorder && throw(
@@ -270,9 +297,10 @@ function bind_line(models::LineModels, l::Line, component::PropagatorComponent.T
             "the disorder line $(l.a.name) needs its correlator: lines=($(l.a.name) => n * u^2,) or ($(l.a.name) => k -> D(k),)",
         ),
     )
+    l.role === LineRole.Resummed && return bind_dressed_line(models, l, component)
     is_field_line(l.role) ||
         throw(ArgumentError("the line $(l.name) needs a value; pass it in lines"))
-    isempty(models.free_action.terms) && throw(
+    isempty(models.free_action.S0.terms) && throw(
         ArgumentError(
             "the line $(l.a.name) has no value: the action has no quadratic part S₀; pass it in lines",
         ),
@@ -283,7 +311,7 @@ end
 function bind_model(
     d::AbstractDistribution, models::LineModels, l::Line, component::PropagatorComponent.T
 )
-    P = free_propagator(models.free_action, d)
+    P = free_propagator(models.free_action.S0, d)
     return bind_model(P, models, l, component)
 end
 function bind_model(
@@ -346,9 +374,10 @@ function vertex_factor(d::IntegrandDiagram, p::BasisPoint)::ComplexF64
     return total
 end
 
-function line_slices(f::CompiledIntegrand, d::IntegrandDiagram, p::BasisPoint)
+"""The slices of all lines of a diagram; `slice_at(line, k)` gives one of them."""
+function line_slices(slice_at, d::IntegrandDiagram, p::BasisPoint)
     return AbstractLineSlice[
-        slice(f.lines[e.line], combine(e.momentum, p.momenta)) for e in d.edges
+        slice_at(e.line, combine(e.momentum, p.momenta)) for e in d.edges
     ]
 end
 
@@ -376,7 +405,7 @@ function (f::CompiledIntegrand)(loops, at::NamedTuple)::ComplexF64
             vcat(external.frequencies, ComplexF64[first(l) for l in loops]),
             vcat(external.momenta, [Float64.(Base.tail(l)) for l in loops]),
         )
-        total += diagram_value(d, line_slices(f, d, p), p)
+        total += diagram_value(d, line_slices((i, k) -> slice(f.lines[i], k), d, p), p)
     end
     return total
 end
@@ -412,6 +441,10 @@ A line takes its value from S₀, or from `lines`: pairs of a field or [`Propaga
 - a number or a function of `k` for a disorder field,
 - your own [`AbstractLineModel`](@ref).
 
+With vectors in `at`, `at=(q=(ωs, ks),)`, the result is the matrix over all external points. A
+one-loop diagram with [`Quadrature`](@ref) is then a convolution if the external points and the
+nodes of `D` have the same spacing; load FFTW to do it by FFT.
+
 `integrate(P[Propagator(a, bar(a))][Keldysh()], D; params)` is an equal-time value of the free
 propagator, and `integrate(values, D)` sums values on the momentum grid.
 
@@ -435,16 +468,43 @@ function integrate(
     at::NamedTuple=NamedTuple(),
     lines=(),
     params::NamedTuple=NamedTuple(),
-)::ComplexF64
-    isempty(x) && return zero(ComplexF64)
+)
+    isempty(x) && !is_grid(at) && return zero(ComplexF64)
     return integrate(compile(x, D; lines, params), D; at)
 end
 
-function integrate(f::CompiledIntegrand, D::Domain; at::NamedTuple=NamedTuple())::ComplexF64
-    external = external_point(f, domain_momenta(at, D))
+is_grid(at::NamedTuple)::Bool =
+    any(p -> p isa AbstractVector || first(p) isa AbstractVector, at)
+
+function integrate_at_grid(f::CompiledIntegrand, D::Domain, at::NamedTuple)
+    length(at) == 1 ||
+        throw(ArgumentError("a grid of external points needs exactly one momentum in at"))
+    name, p = only(keys(at)), only(at)
+    if !D.has_momentum
+        p isa AbstractVector ||
+            throw(ArgumentError("the domain has no momentum; pass at=(q=ωs,)"))
+        return vec(integrate_grid(f, D, name, p, [0.0]))
+    end
+    (p isa Tuple && length(p) == 2 && all(x -> x isa AbstractVector, p)) || throw(
+        ArgumentError("a grid of external points is a pair of vectors, at=(q=(ωs, ks),)"),
+    )
+    return integrate_grid(f, D, name, p...)
+end
+
+function integrate(f::CompiledIntegrand, D::Domain; at::NamedTuple=NamedTuple())
+    is_grid(at) && return integrate_at_grid(f, D, at)
+    return integrate_loops(f, D, external_point(f, domain_momenta(at, D)))
+end
+
+function integrate_loops(
+    f::CompiledIntegrand,
+    D::Domain,
+    external::BasisPoint,
+    slice_at=(i, k) -> slice(f.lines[i], k),
+)::ComplexF64
     total = zero(ComplexF64)
     for d in f.diagrams
-        total += integrate_momenta(f, d, D, external)
+        total += integrate_momenta(slice_at, d, D, external)
     end
     return total
 end
@@ -468,7 +528,7 @@ function domain_momenta(at::NamedTuple, D::Domain)
 end
 
 function integrate_momenta(
-    f::CompiledIntegrand, d::IntegrandDiagram, D::Domain, external::BasisPoint{N}
+    slice_at, d::IntegrandDiagram, D::Domain, external::BasisPoint{N}
 )::ComplexF64 where {N}
     grid = D.grid
     n_external = length(external.momenta)
@@ -484,7 +544,7 @@ function integrate_momenta(
             weight *= grid.weights[index[l]] * grid.measure_factor
         end
         iszero(weight) && continue
-        total += weight * integrate_frequencies(D.rule, d, line_slices(f, d, p), p)
+        total += weight * integrate_frequencies(D.rule, d, line_slices(slice_at, d, p), p)
     end
     return total
 end
@@ -516,6 +576,15 @@ function decay_degree(d::IntegrandDiagram, slices, loop::Int)::Int
 end
 decay_degree(::Union{ThermalSlice,BroadenedSlice})::Int = -1
 
+function require_width(s)::Nothing
+    any(z -> iszero(imag(z)), Iterators.flatten((poles_below(s), poles_above(s)))) && throw(
+        ArgumentError(
+            "Quadrature: an undamped line has a real pole; use Residues(), or give the line a width",
+        ),
+    )
+    return nothing
+end
+
 function frequency_integral(
     rule::Quadrature, d::IntegrandDiagram, slices, p::BasisPoint
 )::ComplexF64
@@ -526,15 +595,7 @@ function frequency_integral(
             p.frequencies[l] = 0
         end
         offset = combine(e.frequency, p.frequencies)
-        iszero(imag(offset)) &&
-            any(
-                z -> iszero(imag(z)), Iterators.flatten((poles_below(s), poles_above(s)))
-            ) &&
-            throw(
-                ArgumentError(
-                    "Quadrature: an undamped line has a real pole; use Residues(), or give the line a width",
-                ),
-            )
+        iszero(imag(offset)) && require_width(s)
     end
     d.time_shift != 0 &&
         decay_degree(d, slices, only(loops)) >= -1 &&
@@ -593,7 +654,6 @@ function frequency_integral(
             push!(poles, IntegrandPole(position, is_below == (slopes[i] > 0), i, z))
         end
     end
-    foreach(q -> check_side(q, p), poles)
     if !isempty(sharp_edges)
         length(sharp_edges) == 1 || throw(
             ArgumentError(
@@ -605,25 +665,21 @@ function frequency_integral(
     degree = decay_degree(d, slices, loop)
     degree <= -1 || throw(ArgumentError("Residues(): the integrand does not decay in ω"))
     below, above = zero(ComplexF64), zero(ComplexF64)
-    for cluster in pole_clusters(poles)
-        r = cluster_residue(cluster, poles, d, slices, p, loop, slopes)
-        first(cluster).is_below ? (below += r) : (above += r)
+    if all(q -> slices[q.edge] isa RationalSlice, poles) && are_separated(poles)
+        for q in poles
+            r = simple_residue(q, d, slices, p, loop, slopes)
+            q.is_below ? (below += r) : (above += r)
+        end
+    else
+        for cluster in pole_clusters(poles)
+            r = cluster_residue(cluster, poles, d, slices, p, loop, slopes)
+            first(cluster).is_below ? (below += r) : (above += r)
+        end
     end
     # ∫dω/2π f = i ∑_above = -i ∑_below. For a 1/ω tail the two differ, and θ(0) = 1/2 is their mean.
     d.time_shift > 0 && return -im * below
     d.time_shift < 0 && return im * above
     return im * (above - below) / 2
-end
-
-# An external frequency on the wrong side of the real axis moves a pole across the contour.
-function check_side(q::IntegrandPole, p::BasisPoint)::Nothing
-    y = imag(q.position)
-    (iszero(y) || (y < 0) == q.is_below) && return nothing
-    return throw(
-        ArgumentError(
-            "Residues(): the external frequency moves a pole across the real axis. Σᴿ is defined for Im ω ≥ 0, Σᴬ for Im ω ≤ 0",
-        ),
-    )
 end
 
 function delta_integral(
@@ -673,7 +729,7 @@ function pole_clusters(poles::Vector{IntegrandPole})::Vector{Vector{IntegrandPol
                 "Residues(): two undamped lines pinch the contour at ω = $(q.position); give the lines a width",
             ),
         )
-        tolerance = min(1e-4 * (1 + abs(q.position)), opposite / 16)
+        tolerance = min(CLUSTER_TOLERANCE * (1 + abs(q.position)), opposite / 16)
         near = findall(clusters) do c
             return first(c).is_below == q.is_below &&
                    any(r -> abs(r.position - q.position) <= tolerance, c)
@@ -688,6 +744,35 @@ function pole_clusters(poles::Vector{IntegrandPole})::Vector{Vector{IntegrandPol
     return clusters
 end
 
+const CLUSTER_TOLERANCE = 1e-4
+
+"""Whether no two poles are close, so that all residues are simple."""
+function are_separated(poles::Vector{IntegrandPole})::Bool
+    for i in eachindex(poles), j in 1:(i - 1)
+        distance = abs(poles[i].position - poles[j].position)
+        distance > CLUSTER_TOLERANCE * (1 + abs(poles[i].position)) || return false
+    end
+    return true
+end
+
+"""Residue of the integrand at an isolated pole of one rational line."""
+function simple_residue(
+    q::IntegrandPole,
+    d::IntegrandDiagram,
+    slices,
+    p::BasisPoint,
+    loop::Int,
+    slopes::Vector{Float64},
+)::ComplexF64
+    p.frequencies[loop] = q.position
+    x = residue(slices[q.edge]::RationalSlice, q.line_position) / slopes[q.edge]
+    x *= vertex_factor(d, p)
+    for (i, e) in enumerate(d.edges)
+        i == q.edge || (x *= slice_value(slices[i], combine(e.frequency, p.frequencies)))
+    end
+    return x
+end
+
 const RESIDUE_NODES = 32
 
 function cluster_residue(
@@ -699,15 +784,8 @@ function cluster_residue(
     loop::Int,
     slopes::Vector{Float64},
 )::ComplexF64
-    q = first(cluster)
-    if length(cluster) == 1 && slices[q.edge] isa RationalSlice
-        p.frequencies[loop] = q.position
-        x = residue(slices[q.edge], q.line_position) / slopes[q.edge] * vertex_factor(d, p)
-        for (i, e) in enumerate(d.edges)
-            i == q.edge ||
-                (x *= slice_value(slices[i], combine(e.frequency, p.frequencies)))
-        end
-        return x
+    if length(cluster) == 1 && slices[only(cluster).edge] isa RationalSlice
+        return simple_residue(only(cluster), d, slices, p, loop, slopes)
     end
     center = sum(r.position for r in cluster) / length(cluster)
     outside = minimum(
@@ -746,7 +824,7 @@ function integrate(
     )
     N = length(first(D.grid.points))
     external = BasisPoint(ComplexF64[], NTuple{N,Float64}[])
-    return integrate_momenta(f, only(f.diagrams), D, external)
+    return integrate_loops(f, D, external)
 end
 
 function integrate(values::AbstractVector{<:Number}, D::Domain)

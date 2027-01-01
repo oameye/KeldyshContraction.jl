@@ -46,7 +46,7 @@ function check_contour_self_energy_allocations()
     @qfields b::Boson
     @params g::Real
     S_b = keldysh_action(-(g / 2) * bar(b)^2 * b^2)
-    Σ_b = self_energy(S_b, 1:2)
+    Σ_b = self_energy(S_b, 1:2; skeleton=true)
 
     grid_kel = ContourGrid(KeldyshContour(); nt=6, dt=0.1)
     grid_kp = ContourGrid(KC.KonstantinovPerelContour(1.0); nt=6, dt=0.1, nτ=7)
@@ -71,7 +71,7 @@ function check_contour_self_energy_allocations()
     @qfields cu::Fermion cd::Fermion
     @params U::Real
     S_hub = keldysh_action(-U * bar(cu) * cu * bar(cd) * cd)
-    Σ_hub = self_energy(S_hub, 1:2; target=cu)
+    Σ_hub = self_energy(S_hub, 1:2; target=cu, skeleton=true)
     fn_hub = compile(Σ_hub, grid_kp)
     G_up = KC.thermal_propagator(grid_kp, Fermion; energy=0.5)
     G_dn = KC.thermal_propagator(grid_kp, Fermion; energy=1.2)

@@ -1,7 +1,8 @@
 using Test
 using LinearAlgebra
+using FFTW: FFTW
 using KeldyshContraction
-using KeldyshContraction: MomentumGrid, sector, shift
+using KeldyshContraction: ContourGrid, KeldyshContour, MomentumGrid, sector, shift
 
 const KC = KeldyshContraction
 
@@ -118,6 +119,112 @@ const KC = KeldyshContraction
         at = (q1=zero_momentum, q2=zero_momentum, q3=zero_momentum)
         vertex = integrate(effective_vertex(S, legs, 2), D; at, params)
         @test vertex ≈ -1.5 * 0.3^2 * 0.7 / 4 rtol = 1e-7
+    end
+
+    @testset "Gap equation" begin
+        @qfields c_up::Fermion c_dn::Fermion
+        @params Δ μ
+        S = keldysh_action(g * bar(c_up) * bar(c_dn) * c_dn * c_up; pairing=[(c_up, c_dn)])
+        Σ = self_energy(twopi_action(S, 1))
+        normal(f) = im * bar(f) * partial(f, :t) - bar(partial(f, :x)) * partial(f, :x) / 2
+        mean_field = keldysh_action(
+            normal(c_up) + normal(c_dn) + μ * (bar(c_up) * c_up + bar(c_dn) * c_dn) -
+            Δ * (bar(c_up) * bar(c_dn) + c_dn * c_up),
+        )
+        ξ = range(-1, 1; length=201)
+        shell = MomentumGrid(sqrt.(2 .* (50 .+ ξ)); weights=fill(step(ξ), 201), measure=1)
+        lines = free_propagator(mean_field; distribution=thermal(1 / 0.03; μ=0))
+        gap = integrate(
+            Σ[1, 2][Retarded],
+            Domain(shell, Residues());
+            at=(q=(0.0, 0.0),),
+            lines,
+            params=(g=0.3, μ=50.0, Δ=0.06),
+        )
+        energies = sqrt.(ξ .^ 2 .+ 0.06^2)
+        @test gap ≈ 0.06 * 0.3 / 2 * step(ξ) * sum(tanh.(energies ./ 0.06) ./ energies)
+    end
+
+    @testset "A dressed line equals the same coupling in S₀" for basis in (
+        KC.SymmetricRAK(), KC.AsymmetricRAK()
+    )
+        free = kinetic(a) + im * bar(b) * partial(b, :t)
+        coupling = -g * (bar(a) * b + bar(b) * a)
+        jump_ops = [a => κ, b => γ, bar(b) => P]
+        exact = free_propagator(keldysh_action(free + coupling; basis, jump_ops))
+        S = keldysh_action(free; interaction=coupling, basis, jump_ops)
+        W = dyson_resum(a, self_energy(S, 2; target=a), single_mode)
+        params = (ε=1.0, κ=0.6, γ=0.5, P=0.2, g=0.3)
+        line = Propagator(a, bar(a))
+        for component in (Retarded(), Advanced(), Keldysh())
+            @test KC.line_value(W, line, component, 0.4, 0.0, params) ≈
+                KC.line_value(exact, line, component, 0.4, 0.0, params)
+        end
+        slow, fast = poles(exact; params)
+        @test poles(W; near=1.0, params) ≈ fast
+        @test poles(W; near=-0.1, params) ≈ slow
+    end
+
+    @testset "O(N) self-energy with a dressed auxiliary line" begin
+        @dims N
+        @indices i::SU(N)
+        @qfields ψ::Boson χ::RealBoson
+        ψψ = bar(ψ[i]) * ψ[i]
+        S = keldysh_action(
+            im * bar(ψ[i]) * partial(ψ[i], :t) - ε * ψψ - (g / sqrt(N)) * χ * ψψ + χ^2 / 2;
+            jump_ops=[ψ[i] => κ, bar(ψ[i]) => P],
+        )
+        Γ = twopi_action(S, 2)
+        W = dyson_resum(χ, self_energy(Γ, χ), single_mode)
+        Σ = substitute(self_energy(Γ, ψ), χ => W)[Retarded]
+        params = (ε=1.0, κ=1.0, P=0.3, g=0.8, N=10)
+        ωs = range(-20, 20; length=801)
+        value = integrate(Σ, Domain(Quadrature(ωs)); at=(q=0.4,), params)
+        # Π by hand: Πᴿ = 0 for one level, and Πᴷ is a Lorentzian of half width κ - P
+        F = 1.3 / 0.7
+        G_R(ω) = 1 / (ω - 1 + 0.35im)
+        Π_K(ω) = 0.8^2 * im / 2 * (1 - F^2) * 2 * 0.7 / (ω^2 + 0.7^2)
+        @test value ≈
+            im / 2 * 0.8^2 / 10 * step(ωs) / 2π *
+              sum(G_R(0.4 - ω) * Π_K(ω) + F * 2im * imag(G_R(0.4 - ω)) for ω in ωs) rtol =
+            1e-4
+        unresolved = substitute(self_energy(Γ, ψ), χ => dyson_resum(χ, self_energy(Γ, χ)))
+        @test_throws ArgumentError integrate(
+            unresolved[Retarded], Domain(Quadrature(ωs)); at=(q=0.4,), params
+        )
+    end
+
+    @testset "A grid of external points" begin
+        @qfields χ::RealBoson
+        S = keldysh_action(
+            kinetic(a) + χ^2 / 2 - bar(partial(a, :x)) * partial(a, :x) / 2 -
+            g * χ * bar(a) * a;
+            jump_ops=[a => κ, bar(a) => P],
+        )
+        params = (ε=1.0, κ=0.9, P=0.2, g=0.8)
+        ks, ωs = range(-2, 2; length=21), range(-6, 6; length=61)
+        D = Domain(MomentumGrid(ks), Quadrature(ωs))
+        external = (range(-1, 1; length=11), range(-0.4, 0.4; length=5))
+        for target in (χ, a), component in (Retarded, Keldysh)
+            Σ = self_energy(S, 2; target)[component]
+            pointwise = [
+                integrate(Σ, D; at=(q=(ω, k),), params) for
+                ω in external[1], k in external[2]
+            ]
+            @test integrate(Σ, D; at=(q=external,), params) ≈ pointwise
+        end
+        # Above the size where the FFTW extension takes over from the direct sum
+        x, y = rand(ComplexF64, 40, 7), rand(ComplexF64, 90, 19)
+        direct = invoke(KC.valid_convolution, NTuple{2,AbstractMatrix{ComplexF64}}, x, y)
+        @test KC.valid_convolution(x, y) ≈ direct
+    end
+
+    @testset "A self-energy insertion has no two-time block" begin
+        S = keldysh_action(-(g / 24) * φ^4)
+        grid = ContourGrid(KeldyshContour(); nt=4, dt=0.3)
+        @test_throws ArgumentError compile(self_energy(S, 2), grid)
+        @test compile(self_energy(S, 2; skeleton=true), grid) isa
+            KC.CompiledContourSelfEnergy
     end
 
     @testset "A user model as a line" begin

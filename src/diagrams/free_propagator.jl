@@ -606,10 +606,23 @@ function routing_rules(flow::MomentumFlowData, edge::MomentumEdgeFlow)
     return rules
 end
 
+"""
+Whether a weight factor is a number. A two-point function of a field with an internal index is
+diagonal, `δ(e1, e2)`; its value is that of one diagonal element.
+"""
+function is_scalar_factor(factor::FactorKey)::Bool
+    isempty(factor.kernels) || return false
+    isempty(factor.tensors) && return true
+    t = first(factor.tensors)
+    return length(factor.tensors) == 1 &&
+           t.species === TensorSpecies.Delta &&
+           all(index -> index.copy_id == EXTERNAL_COPY_ID, t.indices)
+end
+
 function routed_weight(w::WeightExpr, contour::ContourMeta, flow::MomentumFlowData)::Coeff
     total = zero(Coeff)
     for (factor, c) in w.terms
-        isempty(factor.kernels) && isempty(factor.tensors) || throw(
+        is_scalar_factor(factor) || throw(
             ArgumentError(
                 "the weight $w has a kernel or tensor factor and is not a scalar"
             ),

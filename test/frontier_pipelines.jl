@@ -189,7 +189,7 @@ using KeldyshContraction:
         @test cfw(n_fw) ≈ -0.2 .* n_fw
 
         # Single-sector compile(::FiniteWidthFrequencyCollision): exact one-body loss rates
-        grid_unit = MomentumGrid([0.0]; weights=[1.0], measure_factor=1.0)
+        grid_unit = MomentumGrid([0.0]; weights=[1.0], measure=1.0)
         # Boson L = ψ => γ: exact C_n = -γ n (σ_S = +1 -> -1.0 at γ=1, n=1)
         fw_b1 = collision_kernel(lindblad_action(ψ => γ), 1; spectral=Lorentzian)
         cfw_b1 = compile(

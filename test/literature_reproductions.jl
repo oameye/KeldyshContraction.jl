@@ -495,7 +495,7 @@ using KeldyshContraction:
         @qfields cu::Fermion cd::Fermion
         @params U::Real
         S_hub = keldysh_action(-U * bar(cu) * cu * bar(cd) * cd)
-        Σ_up = self_energy(S_hub, 1:2; target=cu)
+        Σ_up = self_energy(S_hub, 1:2; target=cu, skeleton=true)
         fn_up = compile(Σ_up, grid)
 
         G_up = thermal_propagator(grid, Fermion; energy=0.3)

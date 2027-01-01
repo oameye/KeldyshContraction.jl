@@ -99,6 +99,23 @@ integrate(Σ_kerr, Domain(Residues()); at=(q=0.2,), params=(ε=1.0, U=0.3, κ=0.
 
 This is ``U(2n+1)`` with ``n = P/(κ-P) = 1/2``.
 
+With vectors in `at`, `integrate` returns the matrix over all external points. For a one-loop
+diagram this is a convolution if the external points have the spacing of the loop nodes. Load FFTW
+to do it by FFT: `integrate(Σ, Domain(MomentumGrid(ks), Quadrature(ωs)); at=(q=(ωs, ks),), params)`.
+
+A resummed line takes the domain of its own loops. `substitute` puts it into another diagram, and
+[`poles`](@ref) finds its spectrum:
+
+```@example propagators
+S_mode = keldysh_action(
+    im * bar(a) * partial(a, :t) - ε * bar(a) * a + im * bar(b) * partial(b, :t);
+    interaction=-J * (bar(a) * b + bar(b) * a),
+    jump_ops=[b => κ],
+)
+G_a = dyson_resum(a, self_energy(S_mode, 2; target=a), Domain(Residues()))
+poles(G_a; near=1.0, params=(ε=1.0, J=0.3, κ=0.5))
+```
+
 ```@docs
 Domain
 Residues

@@ -1525,8 +1525,8 @@ end
 #########################
 
 """
-    MomentumGrid(points, weights; measure_factor=(2π)^(-D), periodic=false)
-    MomentumGrid(xs::AbstractVector; weights=nothing, measure_factor=(2π)^(-1), periodic=false)
+    MomentumGrid(points, weights; measure=(2π)^(-D), periodic=false)
+    MomentumGrid(xs::AbstractVector; weights=nothing, measure=(2π)^(-1), periodic=false)
 
 Concrete discrete `D`-dimensional momentum grid with quadrature weights, phase-space
 measure factor `(2π)^(-D)`, and optional Brillouin-zone periodicity (`periodic=true`) for
@@ -1556,7 +1556,7 @@ end
 function MomentumGrid(
     xs::AbstractVector{T};
     weights=nothing,
-    measure_factor::Union{Nothing,Real}=nothing,
+    measure::Union{Nothing,Real}=nothing,
     periodic::Bool=false,
 ) where {T<:Real}
     FT = float(T)
@@ -1581,14 +1581,14 @@ function MomentumGrid(
     else
         FT[convert(FT, v) for v in weights]
     end
-    mf = measure_factor === nothing ? inv(2 * convert(FT, pi)) : convert(FT, measure_factor)
+    mf = measure === nothing ? inv(2 * convert(FT, pi)) : convert(FT, measure)
     return MomentumGrid{1,FT}(pts, wts, mf, periodic)
 end
 
 function MomentumGrid(
     points::AbstractVector{P},
     weights::AbstractVector{W};
-    measure_factor::Union{Nothing,Real}=nothing,
+    measure::Union{Nothing,Real}=nothing,
     periodic::Bool=false,
 ) where {P<:Tuple{Real,Vararg{Real}},W<:Real}
     D = fieldcount(P)
@@ -1596,10 +1596,10 @@ function MomentumGrid(
     FT = float(promote_type(T, W))
     pts = NTuple{D,FT}[ntuple(i -> convert(FT, p[i]), D) for p in points]
     wts = FT[convert(FT, v) for v in weights]
-    mf = if measure_factor === nothing
+    mf = if measure === nothing
         inv((2 * convert(FT, pi))^D)
     else
-        convert(FT, measure_factor)
+        convert(FT, measure)
     end
     return MomentumGrid{D,FT}(pts, wts, mf, periodic)
 end
@@ -1607,14 +1607,14 @@ end
 function MomentumGrid(
     points::AbstractVector{P};
     weights::Union{Nothing,AbstractVector}=nothing,
-    measure_factor::Union{Nothing,Real}=nothing,
+    measure::Union{Nothing,Real}=nothing,
     periodic::Bool=false,
 ) where {P<:Tuple{Real,Vararg{Real}}}
     D = fieldcount(P)
     FT = float(promote_type(fieldtypes(P)...))
     wts =
         weights === nothing ? ones(FT, length(points)) : FT[convert(FT, v) for v in weights]
-    return MomentumGrid(points, wts; measure_factor=measure_factor, periodic=periodic)
+    return MomentumGrid(points, wts; measure=measure, periodic=periodic)
 end
 
 """

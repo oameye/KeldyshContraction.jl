@@ -632,35 +632,18 @@ end
 #  ResummedLineDef & DiagramExpr{Rep, Role}
 #########################
 
-"""Metadata recording a resummed propagator line (`W`, `T`, `D_reg`, ...) referenced inside a `DiagramExpr`."""
-struct ResummedLineDef
-    name::Symbol
-    channel::ChannelKind.T
-    bare::PropagatorLineSpec
-    subtract_bare::Bool
-    insertion_terms::Vector{Pair{DiagramKey{MomentumRep},WeightExpr}}
+"""Definition of a resummed line that a `DiagramExpr` refers to by name; see [`dyson_resum`](@ref)."""
+struct ResummedLineDef{W}
+    propagator::W
 end
 
 const EMPTY_RESUMMED = ResummedLineDef[]
 
 function Base.isequal(a::ResummedLineDef, b::ResummedLineDef)::Bool
-    return a.name === b.name &&
-           a.channel === b.channel &&
-           isequal(a.bare, b.bare) &&
-           a.subtract_bare == b.subtract_bare &&
-           isequal(a.insertion_terms, b.insertion_terms)
+    return isequal(a.propagator, b.propagator)
 end
 Base.:(==)(a::ResummedLineDef, b::ResummedLineDef) = isequal(a, b)
-
-function Base.hash(x::ResummedLineDef, h::UInt)
-    return hash(
-        ResummedLineDef,
-        hash(
-            x.insertion_terms,
-            hash(x.subtract_bare, hash(x.bare, hash(x.channel, hash(x.name, h)))),
-        ),
-    )
-end
+Base.hash(x::ResummedLineDef, h::UInt) = hash(ResummedLineDef, hash(x.propagator, h))
 
 """
     DiagramExpr{Rep<:AbstractDiagramRep, Role<:AbstractDiagramRole} <: AbstractWeightedSum{DiagramKey{Rep}}
@@ -671,7 +654,7 @@ representations.
 Covers correlators, propagators, self-energies, 2PI effective actions, effective vertices,
 and Bethe-Salpeter kernels.
 
-`free_action` is the quadratic part of the action the diagrams were built from. It gives the
+`free_action` is the action the diagrams were built from, without its vertices. It gives the
 lines their values and is no part of the identity of the expression.
 """
 struct DiagramExpr{Rep<:AbstractDiagramRep,Role<:AbstractDiagramRole} <:
@@ -681,10 +664,10 @@ struct DiagramExpr{Rep<:AbstractDiagramRep,Role<:AbstractDiagramRole} <:
     families::Vector{FieldFamily{Mixed}}
     contour::ContourMeta
     resummed::Vector{ResummedLineDef}
-    free_action::QExpr
+    free_action::Action
 end
 
-const NO_FREE_ACTION = QExpr()
+const NO_FREE_ACTION = Action(DEFAULT_CONTOUR_META, QExpr(), QExpr(), QExpr(), QExpr())
 
 function DiagramExpr{Rep,Role}(
     terms::Dict{DiagramKey{Rep},WeightExpr};
@@ -692,7 +675,7 @@ function DiagramExpr{Rep,Role}(
     families::Vector{FieldFamily{Mixed}}=FieldFamily{Mixed}[],
     contour::ContourMeta=DEFAULT_CONTOUR_META,
     resummed::Vector{ResummedLineDef}=EMPTY_RESUMMED,
-    free_action::QExpr=NO_FREE_ACTION,
+    free_action::Action=NO_FREE_ACTION,
 ) where {Rep<:AbstractDiagramRep,Role<:AbstractDiagramRole}
     cleaned = Dict{DiagramKey{Rep},WeightExpr}()
     for (k, w) in terms
@@ -815,17 +798,17 @@ function Base.:-(d::DiagramExpr{Rep,Role}) where {Rep,Role}
 end
 
 function with_free_action(
-    d::DiagramExpr{Rep,Role}, free_action::QExpr
+    d::DiagramExpr{Rep,Role}, S::Action
 )::DiagramExpr{Rep,Role} where {Rep,Role}
     return DiagramExpr{Rep,Role}(
-        d.terms, d.is_physical, d.families, d.contour, d.resummed, free_action
+        d.terms, d.is_physical, d.families, d.contour, d.resummed, free_part(S)
     )
 end
 
 # Diagrams of two different free actions have no common G₀; their lines then need explicit values.
-function merge_free_actions(a::QExpr, b::QExpr)::QExpr
-    isempty(a.terms) && return b
-    (isempty(b.terms) || isequal(a, b)) && return a
+function merge_free_actions(a::Action, b::Action)::Action
+    isempty(a.S0.terms) && return b
+    (isempty(b.S0.terms) || isequal(a.S0, b.S0)) && return a
     return NO_FREE_ACTION
 end
 

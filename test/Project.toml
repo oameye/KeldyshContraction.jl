@@ -1,6 +1,7 @@
 [deps]
 Combinatorics = "861a8166-3701-5b0c-9a16-15d98fcdc6aa"
 Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
+FFTW = "7a1cc6ca-52ef-59f5-83cd-3a7055c09341"
 ForwardDiff = "f6369f11-7733-5829-9624-2563aa707210"
 KeldyshContraction = "da6be1f2-7f61-475e-9253-2fea1ca4beca"
 LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
@@ -15,6 +16,7 @@ KeldyshContraction = {path = ".."}
 [compat]
 Combinatorics = "1"
 Documenter = "1"
+FFTW = "1"
 ForwardDiff = "1"
 LinearAlgebra = "1.10"
 ParallelTestRunner = "2"

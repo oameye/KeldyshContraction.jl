@@ -1121,6 +1121,12 @@ function split_action(S::QExpr)::Action
     )
 end
 
+"""The action without its vertices: S₀ and the declared pairing."""
+function free_part(S::Action)::Action
+    empty = QExpr(S.contour)
+    return Action(S.contour, empty, empty, S.S0, empty, S.pairing, S.is_shifted)
+end
+
 """The action as one expression."""
 qexpr(a::Action)::QExpr = a.S_bg + a.S_lin + a.S0 + a.S_int
 
