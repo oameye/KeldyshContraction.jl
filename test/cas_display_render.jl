@@ -207,7 +207,7 @@ using KeldyshContraction:
             @test_throws ArgumentError render(obj, Typst)
         end
 
-        # 6. Compact Base.show byte sizes for FiniteWidthFrequencyCollision and PropagatorHandle
+        # 6. Compact Base.show byte sizes for FiniteWidthFrequencyCollision and Line
         fw_d = collision_kernel(Sg_d, 2; spectral=Lorentzian)
         @test ncodeunits(repr(fw_d)) < 300
         @test !occursin("Dict{", repr(fw_d))

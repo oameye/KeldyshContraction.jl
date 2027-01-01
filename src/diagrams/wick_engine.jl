@@ -3285,10 +3285,10 @@ function bubble(
             ),
         )
     is_ph = channel === ChannelKind.ParticleHole
-    if op1 isa PropagatorHandle && op2 isa PropagatorHandle
+    if op1 isa Line && op2 isa Line
         return bubble(
-            op1.family1,
-            op2.family1;
+            op1.a,
+            op2.a;
             channel=channel,
             propagators=propagators,
             contour=contour,

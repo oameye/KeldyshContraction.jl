@@ -43,7 +43,9 @@ NormalTransposeBlock
 δ
 vary
 VariationMode
-PropagatorHandle
+Line
+line_value
+AbstractLineModel
 Propagator
 G
 G0

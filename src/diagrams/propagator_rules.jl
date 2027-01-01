@@ -1,5 +1,5 @@
 # Composable `PropagatorRule` open protocol, non-diagonal `EdgeTensor` emission,
-# and explicit propagator handles `G`, `G0`, `F`, `Fbar` for functional calculus (`δ`).
+# and explicit lines `G`, `G0`, `F`, `Fbar` for functional calculus (`δ`).
 
 #########################
 #  Open AbstractPropagatorRule Protocol
@@ -563,28 +563,62 @@ function edge_index_tensor(
 end
 
 #########################
-#  Propagator Handles for Functional Calculus (`G`, `G0`, `F`, `Fbar`)
+#  Lines: identity and value
 #########################
 
-# Kind of propagator handle passed to δ(Γ₂, handle) or dyson_resum(handle, Σ).
-@enumx HandleKind::UInt8 begin
-    Normal = 0
-    BareNormal = 1
-    Anomalous = 2
-    AnomalousBar = 3
+"""
+    Line(a, b; pairing=PropagatorPairing.Normal, role=LineRole.Full, name=:G)
+
+Identity of a line ``-i\\langle a(p)\\, b(-p)\\rangle``: the ordered pair of fields it connects,
+whether it is normal, anomalous or conjugate anomalous, and its role in the diagram. `p` is the
+momentum that flows through the line from `a` to `b`. `name` tells kernels and disorder lines
+apart.
+
+Every numerical verb asks for the value of a line with its `Line`, see [`line_value`](@ref). As
+the target of [`vary`](@ref), [`self_energy`](@ref) or [`dyson_resum`](@ref), build it with
+[`Propagator`](@ref).
+"""
+struct Line
+    a::FieldFamily{Mixed}
+    b::FieldFamily{Mixed}
+    pairing::PropagatorPairing.T
+    role::LineRole.T
+    name::Symbol
 end
 
-"""
-    PropagatorHandle(kind, family1, family2)
-
-Explicit propagator target for functional differentiation `δ(Γ₂, G(ψ))`, `δ(Γ₂, F(ψ))`,
-`δ(Γ₂, F(ψ_up, ψ_dn))`, `δ(Γ₂, Fbar(ψ))`, and resummation `dyson_resum(G0(χ), Ω)`.
-"""
-struct PropagatorHandle
-    kind::HandleKind.T
-    family1::FieldFamily{Mixed}
-    family2::FieldFamily{Mixed}
+function Line(
+    a,
+    b;
+    pairing::PropagatorPairing.T=PropagatorPairing.Normal,
+    role::LineRole.T=LineRole.Full,
+    name::Symbol=:G,
+)
+    return Line(_to_mixed_fam(a), _to_mixed_fam(b), pairing, role, name)
 end
+
+is_field_line(role::LineRole.T) = role === LineRole.Bare || role === LineRole.Full
+
+function Line(e::PropagatorEdge)
+    pairing = is_field_line(e.spec.role) ? e.spec.pairing : PropagatorPairing.Normal
+    return Line(e.src_field.family, e.dst_field.family, pairing, e.spec.role, e.spec.name)
+end
+
+is_mixed(l::Line)::Bool = !isequal(l.a, l.b)
+
+"""
+    line_value(model, line::Line, component, ω, k, params)
+
+Value of `line` at frequency `ω` and momentum `k`. This is the only function a line model has to
+define, and the only one the numerical verbs call.
+"""
+function line_value end
+
+"""
+    AbstractLineModel
+
+Supertype of line models. A subtype defines [`line_value`](@ref).
+"""
+abstract type AbstractLineModel end
 
 function _to_mixed_fam(x)::FieldFamily{Mixed}
     x isa FieldFamily && return promote_family(Mixed, x)
@@ -592,76 +626,109 @@ function _to_mixed_fam(x)::FieldFamily{Mixed}
     x isa FieldAtom && return FieldFamily{Mixed}(
         x.name, x.family_indices, x.stats, x.real, Int(x.charge), x.kind, x.traits
     )
-    return throw(
-        ArgumentError(
-            "expected FieldFamily or field in propagator handle, got $(typeof(x))"
-        ),
-    )
+    return throw(ArgumentError("expected FieldFamily or field in line, got $(typeof(x))"))
 end
 
 """
     G(f)
     G(f1, f2)
 
-Construct a normal propagator handle ``G = -i\\langle f\\,\\bar{f}\\rangle`` (or off-diagonal
+Construct a normal line ``G = -i\\langle f\\,\\bar{f}\\rangle`` (or off-diagonal
 ``-i\\langle f_1\\,\\bar{f}_2\\rangle``).
 
 Used as a target for [`δ`](@ref), [`self_energy`](@ref), [`bethe_salpeter`](@ref), and
 [`dyson_resum`](@ref).
 """
-G(f) = (m=_to_mixed_fam(f); PropagatorHandle(HandleKind.Normal, m, m))
-G(f1, f2) = PropagatorHandle(HandleKind.Normal, _to_mixed_fam(f1), _to_mixed_fam(f2))
+G(f) = (m=_to_mixed_fam(f); Line(m, m, PropagatorPairing.Normal, LineRole.Full, :G))
+function G(f1, f2)
+    return Line(
+        _to_mixed_fam(f1), _to_mixed_fam(f2), PropagatorPairing.Normal, LineRole.Full, :G
+    )
+end
 """
     G0(f)
     G0(f1, f2)
 
-Construct a bare normal propagator handle ``G_0`` for Dyson resummation
+Construct a bare normal line ``G_0`` for Dyson resummation
 [`dyson_resum`](@ref) and functional differentiation [`vary`](@ref).
 """
-G0(f) = (m=_to_mixed_fam(f); PropagatorHandle(HandleKind.BareNormal, m, m))
-G0(f1, f2) = PropagatorHandle(HandleKind.BareNormal, _to_mixed_fam(f1), _to_mixed_fam(f2))
+G0(f) = (m=_to_mixed_fam(f); Line(m, m, PropagatorPairing.Normal, LineRole.Bare, :G0))
+function G0(f1, f2)
+    return Line(
+        _to_mixed_fam(f1), _to_mixed_fam(f2), PropagatorPairing.Normal, LineRole.Bare, :G0
+    )
+end
 """
     F(f)
     F(f1, f2)
 
-Construct an anomalous propagator handle ``F = -i\\langle f\\,f\\rangle`` (or cross-species
+Construct an anomalous line ``F = -i\\langle f\\,f\\rangle`` (or cross-species
 pairing ``-i\\langle f_1\\,f_2\\rangle``).
 
 Used for Nambu-Gor'kov 2PI functional differentiation with [`δ`](@ref) and
 [`self_energy`](@ref); use `bar(F(f))` for the conjugate ``\\bar{F}``.
 """
-F(f) = (m=_to_mixed_fam(f); PropagatorHandle(HandleKind.Anomalous, m, m))
-F(f1, f2) = PropagatorHandle(HandleKind.Anomalous, _to_mixed_fam(f1), _to_mixed_fam(f2))
+F(f) = (m=_to_mixed_fam(f); Line(m, m, PropagatorPairing.Anomalous, LineRole.Full, :F))
+function F(f1, f2)
+    return Line(
+        _to_mixed_fam(f1), _to_mixed_fam(f2), PropagatorPairing.Anomalous, LineRole.Full, :F
+    )
+end
 """
     Fbar(f)
     Fbar(f1, f2)
 
-Construct a conjugate anomalous propagator handle ``\\bar{F} = -i\\langle \\bar{f}\\,\\bar{f}\\rangle``
+Construct a conjugate anomalous line ``\\bar{F} = -i\\langle \\bar{f}\\,\\bar{f}\\rangle``
 (or cross-species ``-i\\langle \\bar{f}_1\\,\\bar{f}_2\\rangle``), equivalent to `bar(F(f))`
 and [`AnomalousBar`](@ref).
 """
-Fbar(f) = (m=_to_mixed_fam(f); PropagatorHandle(HandleKind.AnomalousBar, m, m))
+function Fbar(f)
+    return (
+        m=_to_mixed_fam(f); Line(m, m, PropagatorPairing.AnomalousBar, LineRole.Full, :Fbar)
+    )
+end
 function Fbar(f1, f2)
-    return PropagatorHandle(HandleKind.AnomalousBar, _to_mixed_fam(f1), _to_mixed_fam(f2))
+    return Line(
+        _to_mixed_fam(f1),
+        _to_mixed_fam(f2),
+        PropagatorPairing.AnomalousBar,
+        LineRole.Full,
+        :Fbar,
+    )
 end
 """
     Propagator(f)
     Propagator(f1, f2)
 
-Collision-safe constructor for a normal propagator handle ``G = -i\\langle f\\,\\bar{f}\\rangle``
-(or off-diagonal ``-i\\langle f_1\\,\\bar{f}_2\\rangle``), equivalent to `KeldyshContraction.G(f)`.
-
-Used as a target for [`δ`](@ref), [`self_energy`](@ref), [`bethe_salpeter`](@ref), and
-[`dyson_resum`](@ref).
+Name a line, see [`Line`](@ref). `Propagator(ψ)` and `Propagator(ψ, bar(ψ))` are the normal line
+``-i\\langle ψ\\barψ\\rangle`` and `Propagator(a, bar(b))` is a line between two fields.
+`Propagator(ψ, ψ)` is the anomalous line ``-i\\langle ψψ\\rangle`` and
+`Propagator(bar(ψ), bar(ψ))` its conjugate. A real field has no bar: its line is
+`Propagator(ϕ, ϕ)`.
 """
 Propagator(f) = G(f)
-Propagator(f1, f2) = G(f1, f2)
+function Propagator(f1, f2)
+    a, b = _to_mixed_fam(f1), _to_mixed_fam(f2)
+    bar1, bar2 = is_barred(f1), is_barred(f2)
+    if a.self_conjugate || b.self_conjugate
+        (bar1 || bar2) && throw(
+            ArgumentError(
+                "a line of the real field $(a.self_conjugate ? a.name : b.name) is written without bar",
+            ),
+        )
+        return G(a, b)
+    end
+    bar1 == bar2 || return G(a, b)
+    return bar1 ? Fbar(a, b) : F(a, b)
+end
+is_barred(::Union{FieldFamily,Field}) = false
+is_barred(f::FieldAtom) = f.orientation === Orientation.Barred
 
 """
     Anomalous(f)
     Anomalous(f1, f2)
 
-Collision-safe constructor for an anomalous propagator handle ``F = -i\\langle f\\,f\\rangle``
+Collision-safe constructor for an anomalous line ``F = -i\\langle f\\,f\\rangle``
 (or cross-species pairing ``-i\\langle f_1\\,f_2\\rangle``), equivalent to
 `KeldyshContraction.F(f)`. Use `bar(Anomalous(f))` or `AnomalousBar(f)` for ``\\bar{F}``.
 """
@@ -672,58 +739,59 @@ Anomalous(f1, f2) = F(f1, f2)
     AnomalousBar(f)
     AnomalousBar(f1, f2)
 
-Collision-safe constructor for the conjugate anomalous propagator handle
+Collision-safe constructor for the conjugate anomalous line
 ``\\bar{F} = -i\\langle \\bar{f}\\,\\bar{f}\\rangle``, equivalent to `bar(Anomalous(f))`.
 """
 AnomalousBar(f) = Fbar(f)
 AnomalousBar(f1, f2) = Fbar(f1, f2)
 
-function bar(h::PropagatorHandle)::PropagatorHandle
-    if h.kind === HandleKind.Anomalous
-        return PropagatorHandle(HandleKind.AnomalousBar, h.family1, h.family2)
-    elseif h.kind === HandleKind.AnomalousBar
-        return PropagatorHandle(HandleKind.Anomalous, h.family1, h.family2)
+function bar(l::Line)::Line
+    if l.pairing === PropagatorPairing.Anomalous
+        return Line(l.a, l.b, PropagatorPairing.AnomalousBar, l.role, :Fbar)
+    elseif l.pairing === PropagatorPairing.AnomalousBar
+        return Line(l.a, l.b, PropagatorPairing.Anomalous, l.role, :F)
     end
-    return h
+    return l
 end
 
-function Base.isequal(a::PropagatorHandle, b::PropagatorHandle)::Bool
-    return a.kind === b.kind &&
-           isequal(a.family1, b.family1) &&
-           isequal(a.family2, b.family2)
+function Base.isequal(x::Line, y::Line)::Bool
+    return isequal(x.a, y.a) &&
+           isequal(x.b, y.b) &&
+           x.pairing === y.pairing &&
+           x.role === y.role &&
+           x.name === y.name
 end
-Base.:(==)(a::PropagatorHandle, b::PropagatorHandle) = isequal(a, b)
-function Base.hash(x::PropagatorHandle, h::UInt)
-    return hash(PropagatorHandle, hash(x.family2, hash(x.family1, hash(x.kind, h))))
+Base.:(==)(x::Line, y::Line) = isequal(x, y)
+function Base.hash(l::Line, h::UInt)
+    return hash(Line, hash(l.a, hash(l.b, hash(l.pairing, hash(l.role, hash(l.name, h))))))
 end
 
-function _edge_matches_handle(e::PropagatorEdge, h::PropagatorHandle)::Bool
+function edge_matches_line(e::PropagatorEdge, l::Line)::Bool
     e.spec.role === LineRole.Kernel && return false
     e.spec.role === LineRole.Disorder && return false
     e.spec.role === LineRole.Custom && return false
     f1, f2 = e.src_field.family, e.dst_field.family
     o1, o2 = e.src_field.orientation, e.dst_field.orientation
-    if h.kind === HandleKind.Normal || h.kind === HandleKind.BareNormal
-        if h.family1.self_conjugate && h.family2.self_conjugate
-            return isequal(f1, h.family1) && isequal(f2, h.family2)
+    if l.pairing === PropagatorPairing.Normal
+        if l.a.self_conjugate && l.b.self_conjugate
+            return isequal(f1, l.a) && isequal(f2, l.b)
         end
         return (o1 !== o2) && (
-            (isequal(f1, h.family1) && isequal(f2, h.family2)) ||
-            (isequal(f1, h.family2) && isequal(f2, h.family1))
+            (isequal(f1, l.a) && isequal(f2, l.b)) || (isequal(f1, l.b) && isequal(f2, l.a))
         )
-    elseif h.kind === HandleKind.Anomalous
+    elseif l.pairing === PropagatorPairing.Anomalous
         return o1 === Orientation.Unbarred &&
                o2 === Orientation.Unbarred &&
                (
-                   (isequal(f1, h.family1) && isequal(f2, h.family2)) ||
-                   (isequal(f1, h.family2) && isequal(f2, h.family1))
+                   (isequal(f1, l.a) && isequal(f2, l.b)) ||
+                   (isequal(f1, l.b) && isequal(f2, l.a))
                )
     else # AnomalousBar
         return o1 === Orientation.Barred &&
                o2 === Orientation.Barred &&
                (
-                   (isequal(f1, h.family1) && isequal(f2, h.family2)) ||
-                   (isequal(f1, h.family2) && isequal(f2, h.family1))
+                   (isequal(f1, l.a) && isequal(f2, l.b)) ||
+                   (isequal(f1, l.b) && isequal(f2, l.a))
                )
     end
 end

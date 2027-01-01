@@ -393,15 +393,9 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
         @test Σ_nambu_sub isa KC.NambuSelfEnergy
         @test simplify(Σ_nambu_sub) isa KC.NambuSelfEnergy
 
-        # 9b. Nambu 2x2 Dyson expansion (max_order=2) & matrix(::NambuResummedPropagator)
+        # 9b. The Nambu Dyson expansion refuses until it has hole lines
         W_nambu = dyson_resum(b_n, Σ_nambu)
-        W_nambu_2 = dyson_expand(W_nambu; max_order=2)
-        @test W_nambu_2 isa KC.NambuPropagator
-        @test size(matrix(W_nambu)) == (2, 2)
-        @test size(matrix(W_nambu_2)) == (2, 2)
-        @test !isempty(W_nambu_2[KC.NormalBlock][Retarded])
-        @test !isempty(W_nambu_2[KC.AnomalousBlock][Retarded])
-        @test !isempty(W_nambu[KC.NormalBlock][Retarded])
+        @test_throws ArgumentError dyson_expand(W_nambu; max_order=2)
 
         # 9c. MetricSignature.Canonical matches default signature=nothing sign
         A_def = WignerJet(1.0, (2.0,), (0.0,))
@@ -625,14 +619,12 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
         @test bs_res isa KC.BetheSalpeterResummation
         W_n = dyson_resum(b_p7, Σ_n)
         @test W_n isa KC.NambuResummedPropagator
-        Gp_n = dyson_expand(W_n)
-        @test Gp_n isa KC.NambuPropagator
         fw_p7 = collision_kernel(lindblad_action(b_p7^2 => γ_p7), 1; spectral=Lorentzian)
         @test fw_p7 isa KC.FiniteWidthFrequencyCollision
         rfc_p7 = collision_kernel(self_energy(S_p7, 2); pinch=AllPinch())
         @test rfc_p7 isa KC.ReducedFrequencyCollision
 
-        for obj in (eom_2pi, bs_res, W_n, Gp_n, C_nl_1, fw_p7, mfw_1, rfc_p7, rep1, rep1[1])
+        for obj in (eom_2pi, bs_res, W_n, C_nl_1, fw_p7, mfw_1, rfc_p7, rep1, rep1[1])
             r_tex = render(obj, KC.LaTeX)
             r_typ = render(obj, KC.Typst)
             @test r_tex isa KC.Rendered{KC.LaTeX}
@@ -721,7 +713,6 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
         @test a_adj.space == KC.AdjointSpace(N_adj)
 
         # 10l. dyson_expand(W) default max_order=1 and positional compile(C, grid; dispersion=...)
-        @test dyson_expand(W_n) == dyson_expand(W_n; max_order=1)
         @test dyson_expand(bs_res) == dyson_expand(bs_res; max_order=1)
         W_scalar = dyson_resum(b_p7, self_energy(S_p7, 1))
         @test dyson_expand(W_scalar) == dyson_expand(W_scalar; max_order=1)
@@ -783,14 +774,19 @@ end
         v * bar(ψ[Quantum]) * partial(ψ[Classical], :x)
     @test isempty(self_energy(S_total, 1)[Retarded])
 
-    # A mixed line ⟨y z⟩ reaches the callback with both families.
+    # A mixed line ⟨y z⟩ reaches the callback as an ordered pair.
     Σ_mixed = self_energy(
         keldysh_action(-g * y^2 * z), 2; target=y, propagators=PropagatorRule(; mixing=true)
     )
     seen = Set{Any}()
-    record(comp, field, p) = (push!(seen, field); 1.0 + 0.0im)
+    record(comp, line, p) = (push!(seen, line); 1.0 + 0.0im)
     KC.evaluate(Σ_mixed[Retarded], [0.0, 0.0]; G=record, params=(g=1.0,))
-    @test any(f -> f isa Tuple && f[1] != f[2], seen)
+    @test KC.Line(y, z; role=KC.LineRole.Bare, name=first(seen).name) in seen ||
+        KC.Line(z, y; role=KC.LineRole.Bare, name=first(seen).name) in seen
+
+    # Consumers without a value for anomalous or mixed lines refuse them.
+    ansatz = KC.fdt_ansatz(y; dispersion=k -> k^2, β=1.0, Γ=0.1)
+    @test_throws ArgumentError substitute(Σ_mixed, ansatz)
 
     # A finite-width kernel with unevaluated terms does not compile silently.
     fw = collision_kernel(keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2), 2; spectral=Lorentzian)

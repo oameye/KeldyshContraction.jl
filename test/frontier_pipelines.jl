@@ -133,24 +133,14 @@ using KeldyshContraction:
         @test !isempty(Γ2_tr)
         @test KC.large_n_order(Γ2_tr; dim=N) == 2 // 1
 
-        # 3c. Spin-singlet PropagatorRule + 2x2 Nambu dyson_resum & dyson_expand
+        # 3c. Spin-singlet PropagatorRule + 2x2 Nambu dyson_resum
         S_hub = keldysh_action(-U * bar(c_up) * bar(c_dn) * c_dn * c_up)
         rule_ss = PropagatorRule(; spin_singlet=(c_up, c_dn))
         Γ_bcs = twopi_action(S_hub, 1, rule_ss)
         Σ_nambu = nambu_self_energy(Γ_bcs, (c_up, c_dn))
         W_nambu = dyson_resum((c_up, c_dn), Σ_nambu; name=:G_bcs)
         @test W_nambu isa KC.NambuResummedPropagator
-        @test size(matrix(W_nambu)) == (2, 2)
-        W_nambu_exp = dyson_expand(W_nambu; max_order=1)
-        @test W_nambu_exp isa KC.NambuPropagator
-        @test !isempty(W_nambu_exp[KC.NormalBlock])
-        @test !isempty(W_nambu_exp[KC.AnomalousBlock])
-        # Off-diagonal anomalous Nambu expansion must contain no bare 0-vertex propagator
-        @test all(((k, _),) -> k.graph.n_sites >= 1, W_nambu_exp[KC.AnomalousBlock].terms)
-        @test KC.check_causality(W_nambu_exp[KC.NormalBlock]).passed
-        # Order-2 Nambu Dyson expansion includes anomalous feedback G_0 Δ G_{0,22} Δ̄ G_0
-        W_nambu_exp2 = dyson_expand(W_nambu; max_order=2)
-        @test length(W_nambu_exp2[KC.NormalBlock]) > length(W_nambu_exp[KC.NormalBlock])
+        @test_throws ArgumentError dyson_expand(W_nambu; max_order=1)
 
         # 3d. Full (Retarded, Advanced, Keldysh) bubble + causality invariant
         Π_ph = bubble(c_up, c_up; channel=KC.ChannelKind.ParticleHole)

@@ -23,7 +23,6 @@ using KeldyshContraction
         KeldyshContraction.FieldKindTag,
         KeldyshContraction.LineRole,
         KeldyshContraction.CausalDirection,
-        KeldyshContraction.HandleKind,
         KeldyshContraction.TensorSpecies,
         KeldyshContraction.ContourKind,
         KeldyshContraction.BasisKind,
