@@ -3873,9 +3873,9 @@ function Base.show(io::IO, ::MIME"text/plain", C::Collision)
     else
         show(io, MIME"text/plain"(), C.kernel)
     end
-    C.is_pinched && print(
+    is_pinched(C) && print(
         io,
-        "\nA pinched sector was left out of this kernel; regular_branch(C) accepts that.",
+        "\nplus a pinched sector of $(length(C.pinched)) frequency integrals without a finite value; regular_branch(C) drops it.",
     )
     return nothing
 end

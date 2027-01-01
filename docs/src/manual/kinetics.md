@@ -41,8 +41,8 @@ Ce = collision_kernel(keldysh_action(-λ * φ * bar(c) * c), 2; target=c)
 ```
 
 At second order in a loss rate, some diagrams have pinched frequency integrals. The kernel then
-says that it left out a sector, and `compile` refuses it until you accept the finite part with
-[`regular_branch`](@ref):
+says that it has a pinched sector, and `compile` refuses it until you accept the finite part with
+[`regular_branch`](@ref). `KeldyshContraction.pinch_branch` selects the pinched sector:
 
 ```@example kinetics
 C2 = collision_kernel(lindblad_action(ϕ^2 => γ), 2)
@@ -52,6 +52,7 @@ C2 = collision_kernel(lindblad_action(ϕ^2 => γ), 2)
 collision_kernel(::Action, ::Union{Int,AbstractUnitRange{Int}})
 Collision
 regular_branch
+KeldyshContraction.pinch_branch
 dilute_limit
 classical_limit
 ```

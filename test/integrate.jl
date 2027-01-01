@@ -1,6 +1,8 @@
 using Test
 using LinearAlgebra
 using FFTW: FFTW
+using FastInterpolations: cubic_interp
+using QuadGK: quadgk
 using KeldyshContraction
 using KeldyshContraction: change_basis
 using KeldyshContraction: ContourGrid, KeldyshContour, MomentumGrid, sector, shift
@@ -240,5 +242,107 @@ const KC = KeldyshContraction
         @test_throws ArgumentError integrate(
             Σ, single_mode; at=(q=0.0,), lines=(a => table), params=(U=0.3,)
         )
+    end
+
+    @testset "Loop momenta of derivative vertices" begin
+        @qfields ψ::Boson χ::RealBoson
+        @params g κ P
+        current = (im // 2) * (bar(partial(ψ, :x)) * ψ - bar(ψ) * partial(ψ, :x))
+        S = keldysh_action(
+            im * bar(ψ) * partial(ψ, :t) - (1//2) * bar(partial(ψ, :x)) * partial(ψ, :x) +
+            (1//2) * χ^2 +
+            g * χ * current;
+            jump_ops=[ψ => κ, bar(ψ) => P, partial(ψ, :x) => κ],
+        )
+        params = (g=1e-4, κ=1.0, P=0.4)
+        at = (q=(0.5, 0.7),)
+        D = Domain(
+            MomentumGrid(range(-6, 6; length=25)), Quadrature(range(-20, 20; length=101))
+        )
+        Σ = self_energy(S, 2; target=ψ)
+        value = integrate(Σ[Retarded], D; at, params)
+        @test !iszero(value)
+
+        # Each way to the same diagrams keeps the momentum factors on the right lines.
+        Γ = twopi_action(S, 2)
+        @test integrate(self_energy(Γ, ψ)[Retarded], D; at, params) ≈ value
+        inner = Domain(MomentumGrid(range(-6, 6; length=7)), Residues())
+        W = dyson_resum(χ, self_energy(S, 2; target=χ), inner)
+        resummed = substitute(Σ, χ => W)
+        @test integrate(resummed[Retarded], D; at, params) ≈ value rtol = 1e-6
+        @test KC.change_basis(KC.change_basis(Σ, KC.ContourPM()), KC.SymmetricRAK()) == Σ
+
+        # G = G₀ + G₀ Σ G₀
+        G = KC.dyson_expand(dyson_resum(ψ, Σ); max_order=1)[Retarded]
+        line = Propagator(ψ, bar(ψ))
+        G₀ = KC.line_value(free_propagator(S), line, Retarded(), at.q..., params)
+        lines = (ψ => free_propagator(S), χ => free_propagator(S))
+        @test integrate(G, D; at, lines, params) - G₀ ≈ G₀^2 * value rtol = 1e-4
+
+        @test_throws "derivatives" KC.expand_skeleton(
+            self_energy(S, 2; target=ψ, skeleton=true), Σ; max_order=4
+        )
+        @test_throws "derivatives" KC.vary(Σ, ψ)
+    end
+
+    @testset "A resummed line keeps the printed loop momenta" begin
+        @dims N
+        @params g m μ κ P Γd
+        @indices i::SU(N)
+        @qfields ψ::Boson χ::RealBoson
+        L =
+            im * bar(ψ[i]) * partial(ψ[i], :t) -
+            (1 / (2m)) * bar(partial(ψ[i], :x)) * partial(ψ[i], :x) + μ * bar(ψ[i]) * ψ[i]
+        S = keldysh_action(
+            L - (g / sqrt(N)) * χ * bar(ψ[i]) * ψ[i] + (1//2) * χ^2;
+            jump_ops=[ψ[i] => κ, bar(ψ[i]) => P, partial(ψ[i], :x) => Γd],
+        )
+        Γ = twopi_action(S, 2)
+        grid = MomentumGrid(range(-4, 4; length=5))
+        W = dyson_resum(χ, self_energy(Γ, χ), Domain(grid, Residues()))
+        Σ = substitute(self_energy(Γ, ψ), χ => W)
+        value = integrate(
+            Σ[Retarded],
+            Domain(grid, Quadrature(range(-10, 10; length=21)));
+            at=(q=(0.5, 1.0),),
+            params=(g=1.0, m=1.0, N=10, μ=-1.0, κ=1.0, P=0.7, Γd=1.0),
+        )
+        # Printed formula summed by hand on this grid, which is too coarse to be converged
+        @test value ≈ 0.12372719674 - 0.08969388556im rtol = 1e-9
+    end
+
+    @testset "Adaptive momentum integral and interpolated line" begin
+        @qfields ψ::Boson χ::RealBoson
+        @params g κ P
+        S = keldysh_action(
+            im * bar(ψ) * partial(ψ, :t) - (1//2) * bar(partial(ψ, :x)) * partial(ψ, :x) -
+            g * χ * bar(ψ) * ψ + (1//2) * χ^2;
+            jump_ops=[ψ => κ, bar(ψ) => P, partial(ψ, :x) => κ],
+        )
+        Π = self_energy(S, 2; target=χ)[Retarded]
+        at, params = (q=(0.5, 1.0),), (g=1.0, κ=1.0, P=0.4)
+        at_momentum(k) = Domain(MomentumGrid([(k,)], [1.0]), Residues())
+        f = compile(Π, at_momentum(0.0); params)
+        adaptive, _ = quadgk(k -> integrate(f, at_momentum(k); at), -Inf, Inf; rtol=1e-8)
+        fine = Domain(MomentumGrid(range(-40, 40; length=1601)), Residues())
+        @test adaptive ≈ integrate(Π, fine; at, params) rtol = 1e-5
+
+        Σ = self_energy(keldysh_action(kinetic(a) - (U // 2) * bar(a)^2 * a^2), 1)[Retarded]
+        ωs = range(-6, 6; length=61)
+        G_K = cubic_interp(ωs, -2im .* exp.(-ωs .^ 2))
+        zero_line(ω, k) = 0.0im
+        table = (R=zero_line, A=zero_line, K=G_K)
+        nodes = Quadrature(range(-6, 6; length=201))
+        value = integrate(
+            Σ, Domain(nodes); at=(q=0.0,), lines=(a => table), params=(U=0.3,)
+        )
+        @test value ≈ 0.3 / sqrt(π) rtol = 1e-5
+        ks = range(-1, 1; length=5)
+        G_K = cubic_interp((ωs, ks), [-2im * exp(-ω^2) for ω in ωs, _ in ks])
+        table = (R=zero_line, A=zero_line, K=G_K)
+        plane = Domain(MomentumGrid(ks), nodes)
+        value = integrate(Σ, plane; at=(q=(0.0, 0.0),), lines=(a => table), params=(U=0.3,))
+        @test value ≈ 0.3 / sqrt(π) * 2 / 2π rtol = 1e-5
+        @test_throws "complex frequency" KC.table_value(G_K, 0.1im, 0.0)
     end
 end

@@ -262,7 +262,7 @@ public change_basis,
     check_invariants
 
 # Kinetics and output
-public EnergyMoment, emit_code, CeTZ, DOT, LaTeX, SVG, TikZ, Typst, render
+public EnergyMoment, pinch_branch, emit_code, CeTZ, DOT, LaTeX, SVG, TikZ, Typst, render
 
 # Types of results
 public Action,

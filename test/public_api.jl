@@ -88,6 +88,7 @@ const EXPECTED_EXPORTS = Set{Symbol}([
 ])
 
 const EXPECTED_QUALIFIED_PUBLIC = Set{Symbol}([
+    :pinch_branch,
     :Ghost,
     :PopovFedotov,
     :AntiTimeOrdered,

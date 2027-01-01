@@ -6,26 +6,28 @@
 #  Graph Connectivity, 1PI, 2PI & Causal Cycle Filters
 #########################
 
-function _is_graph_connected(n_sites::Int, edges::Vector{PropagatorEdge})::Bool
-    n_sites <= 1 && return true
-    parent = collect(1:n_sites)
-    function _find(x::Int)
-        while parent[x] != x
-            parent[x] = parent[parent[x]]
-            x = parent[x]
+# Are all sites connected once the edges numbered `cut` and `cut2` are removed? The reached sites
+# are the bits of one integer, so the test does not allocate.
+function is_connected_without(
+    n_sites::Int, edges::Vector{PropagatorEdge}, cut::Int, cut2::Int=0
+)::Bool
+    n_sites <= 128 || throw(ArgumentError("diagrams have at most 128 sites, got $n_sites"))
+    all_sites = n_sites == 128 ? typemax(UInt128) : (UInt128(1) << n_sites) - UInt128(1)
+    reached = UInt128(1)
+    while reached != all_sites
+        before = reached
+        for (k, e) in pairs(edges)
+            (k == cut || k == cut2) && continue
+            ends = (UInt128(1) << (e.src_site - 1)) | (UInt128(1) << (e.dst_site - 1))
+            iszero(reached & ends) || (reached |= ends)
         end
-        return x
-    end
-    for e in edges
-        ra = _find(Int(e.src_site))
-        rb = _find(Int(e.dst_site))
-        ra != rb && (parent[ra] = rb)
-    end
-    r0 = _find(1)
-    for s in 2:n_sites
-        _find(s) == r0 || return false
+        reached == before && return false
     end
     return true
+end
+
+function _is_graph_connected(n_sites::Int, edges::Vector{PropagatorEdge})::Bool
+    return n_sites <= 1 || is_connected_without(n_sites, edges, 0)
 end
 
 """
@@ -55,27 +57,9 @@ function _is_graph_onepi(
     n_sites <= 1 && return true
     # Removing any single cuttable line must leave ALL sites connected (this also rejects
     # 1PR tadpole trees).
-    n_edges = length(edges)
-    for cut in 1:n_edges
-        is_cuttable(lines, edges[cut]) || continue
-        parent = collect(1:n_sites)
-        function _find(x::Int)
-            while parent[x] != x
-                parent[x] = parent[parent[x]]
-                x = parent[x]
-            end
-            return x
-        end
-        for k in 1:n_edges
-            k == cut && continue
-            ra = _find(Int(edges[k].src_site))
-            rb = _find(Int(edges[k].dst_site))
-            ra != rb && (parent[ra] = rb)
-        end
-        r0 = _find(1)
-        all(s -> _find(s) == r0, 2:n_sites) || return false
+    return all(eachindex(edges)) do cut
+        return !is_cuttable(lines, edges[cut]) || is_connected_without(n_sites, edges, cut)
     end
-    return true
 end
 
 function _is_graph_twopi(
@@ -90,22 +74,7 @@ function _is_graph_twopi(
             edges[i].spec.role === LineRole.Kernel && continue
             for j in (i + 1):n_edges
                 edges[j].spec.role === LineRole.Kernel && continue
-                parent = collect(1:n_sites)
-                function _find(x::Int)
-                    while parent[x] != x
-                        parent[x] = parent[parent[x]]
-                        x = parent[x]
-                    end
-                    return x
-                end
-                for k in 1:n_edges
-                    (k == i || k == j) && continue
-                    ra = _find(Int(edges[k].src_site))
-                    rb = _find(Int(edges[k].dst_site))
-                    ra != rb && (parent[ra] = rb)
-                end
-                r0 = _find(1)
-                all(s -> _find(s) == r0, 2:n_sites) || return false
+                is_connected_without(n_sites, edges, i, j) || return false
             end
         end
         return true
@@ -447,10 +416,6 @@ function _canonicalize_edge_direction_signed(
     return (out_edge, sgn, flipped)
 end
 
-function _canonicalize_edge_direction(e::PropagatorEdge)::PropagatorEdge
-    return first(_canonicalize_edge_direction_signed(e))
-end
-
 edge_tensor_sort_key(t::TensorAtom) = (t.edge_id, t.species, t.name, length(t.indices))
 
 function _canon_diag_skeleton_relabel(
@@ -750,18 +715,15 @@ function canonical_order(colors::Vector{Int}, edges::Vector{Pair{Int,Int}})
     return collect(canonical_permutation(result)), group_order(Int, result)
 end
 
-function dedup_sorted!(v::Vector{T})::Vector{T} where {T}
-    n = length(v)
-    n <= 1 && return v
-    write_idx = 1
-    @inbounds for i in 2:n
-        if !isequal(v[i], v[write_idx])
-            write_idx += 1
-            v[write_idx] = v[i]
-        end
+"""The position of every `by(key)` among the distinct sorted ones."""
+function sorted_ranks(keys::Vector, by::F=identity)::Vector{Int} where {F}
+    order = stable_sortperm_by(keys, by)
+    ranks = ones(Int, length(keys))
+    for n in 2:length(order)
+        step = isequal(by(keys[order[n]]), by(keys[order[n - 1]])) ? 0 : 1
+        ranks[order[n]] = ranks[order[n - 1]] + step
     end
-    resize!(v, write_idx)
-    return v
+    return ranks
 end
 
 function _canonicalize_graph_with_perm_signed(
@@ -798,10 +760,7 @@ function _canonicalize_graph_with_perm_signed(
     end
     # Exact McKay-style canonical labeling via GraphCombinations.canonicalize! using
     # native multi-edge-color ColoredDiGraph (zero subdivision vertices).
-    site_sigs = [_site_leg_signature(legs, s) for s in 1:n_sites]
-    uniq_site_sigs = copy(site_sigs)
-    stable_sort!(uniq_site_sigs)
-    dedup_sorted!(uniq_site_sigs)
+    site_colors = sorted_ranks([_site_leg_signature(legs, s) for s in 1:n_sites])
 
     # Pre-canonicalize self-conjugate G^A(u,v) -> ±G^R(v,u), G^>(u,v) -> ±G^<(v,u), etc.
     n_edges = length(edges)
@@ -814,22 +773,19 @@ function _canonicalize_graph_with_perm_signed(
         pre_flipped[i] = did_flip
         s1 = Int8(s1 * sgn)
     end
-    edge_keys = [_edge_subdivision_color_key(e) for e in canon_in_edges]
-    uniq_edge_keys = copy(edge_keys)
-    stable_sort!(uniq_edge_keys)
-    dedup_sorted!(uniq_edge_keys)
+    edge_colors = sorted_ranks(canon_in_edges, _edge_subdivision_color_key)
 
     scratch = _canonical_order_scratch()
     builder = scratch.builder
     empty!(builder)
     @inbounds for s in 1:n_sites
-        push_vertex!(builder, searchsortedfirst(uniq_site_sigs, site_sigs[s]))
+        push_vertex!(builder, site_colors[s])
     end
     @inbounds for i in 1:n_edges
         e = canon_in_edges[i]
         u = Int(e.src_site)
         v = Int(e.dst_site)
-        ec = searchsortedfirst(uniq_edge_keys, edge_keys[i])
+        ec = edge_colors[i]
         push!(builder, (u, v, ec))
         if _is_edge_graph_undirected(e) && u != v
             push!(builder, (v, u, ec))
@@ -2393,16 +2349,7 @@ function accumulate_gc_wick!(
         full_w = WeightExpr(base_fk, eff_pref * bigint_to_coeff(signed_mult))
         iszero(full_w) && return nothing
         dk = DiagramKey{CoordinateRep}(g)
-        if haskey(acc, dk)
-            merged = acc[dk] + full_w
-            if iszero(merged)
-                delete!(acc, dk)
-            else
-                acc[dk] = merged
-            end
-        else
-            acc[dk] = full_w
-        end
+        add_term!(acc, dk, full_w)
         return nothing
     end
     return true
@@ -2772,16 +2719,7 @@ function _accumulate_order_correlator!(
                 )
                 signed_w = canon_sgn == Int8(1) ? full_w : -full_w
                 dk = DiagramKey{CoordinateRep}(g)
-                if haskey(acc, dk)
-                    merged = acc[dk] + signed_w
-                    if iszero(merged)
-                        delete!(acc, dk)
-                    else
-                        acc[dk] = merged
-                    end
-                else
-                    acc[dk] = signed_w
-                end
+                return add_term!(acc, dk, signed_w)
             end
         end
         @label next_combo
@@ -3023,6 +2961,10 @@ function _accumulate_amputated_rec!(
             Coeff(ComplexRationals(0, 1))
         end
         amp_phase = amp_pref * Coeff(ComplexRationals(0, 1)^n_int_pairs)
+        base_fk = FactorKey(all_cfields, all_kernels, TensorAtom[], all_mom)
+        # Work arrays shared by all matchings: canonicalization copies what it keeps.
+        edges_vec = sizehint!(copy(fixed_edges), length(fixed_edges) + n_int_pairs)
+        edge_tensors = copy(ext_delta_tensors)
 
         _foreach_wick_matching_pruned!(
             partners,
@@ -3036,8 +2978,8 @@ function _accumulate_amputated_rec!(
             1,
             ext_mult,
         ) do matched, mult
-            edges_vec = copy(fixed_edges)
-            edge_tensors = copy(ext_delta_tensors)
+            resize!(edges_vec, length(fixed_edges))
+            resize!(edge_tensors, length(ext_delta_tensors))
             orient_sign = 1
             for (ei, (a, b)) in enumerate(matched)
                 la, lb = rem_legs[a], rem_legs[b]
@@ -3050,6 +2992,7 @@ function _accumulate_amputated_rec!(
                 orient_sign *= sgn
                 eid = UInt16(length(fixed_edges) + ei)
                 push!(edges_vec, PropagatorEdge(src, dst, sf, df, spec, eid, si))
+                isempty(si) && isempty(di) && continue
                 _append_edge_tensors!(
                     edge_tensors, edge_index_tensor(propagators, sf, df, si, di, eid)
                 )
@@ -3079,7 +3022,6 @@ function _accumulate_amputated_rec!(
             t_weight, skel = _contract_site_tensors(all_tensors, edge_tensors)
             iszero(t_weight) && return nothing
 
-            base_fk = FactorKey(all_cfields, all_kernels, TensorAtom[], all_mom)
             n_dis = count(e -> e.spec.role === LineRole.Disorder, edges_vec)
             eff_amp_phase = if n_dis == 0
                 amp_phase
@@ -3095,16 +3037,7 @@ function _accumulate_amputated_rec!(
             )
             signed_w = canon_sgn == Int8(1) ? full_w : -full_w
             dk = DiagramKey{CoordinateRep}(g)
-            if haskey(acc, dk)
-                merged = acc[dk] + signed_w
-                if iszero(merged)
-                    delete!(acc, dk)
-                else
-                    acc[dk] = merged
-                end
-            else
-                acc[dk] = signed_w
-            end
+            return add_term!(acc, dk, signed_w)
         end
         return nothing
     end
@@ -3230,16 +3163,7 @@ function _retag_bubble_legs(
         )
         nk = DiagramKey{CoordinateRep}(ng)
         nw = WeightExpr(phase * Coeff(csgn)) * w
-        if haskey(out, nk)
-            merged = out[nk] + nw
-            if iszero(merged)
-                delete!(out, nk)
-            else
-                out[nk] = merged
-            end
-        else
-            out[nk] = nw
-        end
+        add_term!(out, nk, nw)
     end
     return DiagramExpr{CoordinateRep,SelfEnergyRole}(
         out,
@@ -3652,20 +3576,19 @@ function _walk_edge_choices!(
         else
             1
         end
-        ng, csgn = canonicalize_graph_signed(
-            Int(g.n_vertices), Int(g.n_sites), new_legs, edges, g.skeleton
+        # `w` is written in the loop momenta of `g`, see `in_canonical_loops`.
+        flow = depends_on_momenta(w) ? route_graph_momenta(g) : EMPTY_MOMENTUM_FLOW
+        ng, nw = canonicalize_weighted_graph(
+            Int(g.n_vertices),
+            Int(g.n_sites),
+            new_legs,
+            edges,
+            g.skeleton,
+            w,
+            line_momenta(flow),
+            flow.ext_momenta,
         )
-        nw = WeightExpr(arc_sign * Int(csgn) == 1 ? c_acc : -c_acc) * w
-        if haskey(coord_acc, ng)
-            merged = coord_acc[ng] + nw
-            if iszero(merged)
-                delete!(coord_acc, ng)
-            else
-                coord_acc[ng] = merged
-            end
-        else
-            coord_acc[ng] = nw
-        end
+        add_term!(coord_acc, ng, WeightExpr(arc_sign == 1 ? c_acc : -c_acc) * nw)
         return nothing
     end
     opts = edge_choices[ei]
@@ -4272,16 +4195,7 @@ function _solve_site_consistent_pm!(
         sj = b_work[j]
         iszero(sj) && continue
         ng = basis_pm[j]
-        if haskey(coord_acc, ng)
-            merged = coord_acc[ng] + sj
-            if iszero(merged)
-                delete!(coord_acc, ng)
-            else
-                coord_acc[ng] = merged
-            end
-        else
-            coord_acc[ng] = sj
-        end
+        add_term!(coord_acc, ng, sj)
     end
     return true
 end
@@ -4330,10 +4244,12 @@ function _change_basis_diagram_cb(
             vec = get!(groups, tkey) do
                 return Tuple{FeynmanGraph,WeightExpr}[]
             end
-            push!(vec, (k.graph, w))
+            push!(vec, (k.graph, in_canonical_loops(k, w)))
         end
         for grp in values(groups)
-            if !_solve_site_consistent_pm!(
+            # The site-consistent solution needs weights that are the same in every routing.
+            if any(t -> depends_on_momenta(t[2]), grp) ||
+                !_solve_site_consistent_pm!(
                 coord_acc, grp, c_obj, src_basis, contravariant, is_se_role
             )
                 for (g, w) in grp
@@ -4357,7 +4273,7 @@ function _change_basis_diagram_cb(
             _rotate_graph_to_basis!(
                 coord_acc,
                 k.graph,
-                w,
+                in_canonical_loops(k, w),
                 c_obj,
                 src_basis,
                 dst_basis,

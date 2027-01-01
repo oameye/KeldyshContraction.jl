@@ -37,8 +37,7 @@ function physical_project(
     )
 end
 
-# Equal-time G^A = -G^R on a finished diagram, see `canonicalize_equal_time_arcs!`. A weight that
-# depends on the loop momenta is tied to the present routing, so that diagram stays as it is.
+# Equal-time G^A = -G^R on a finished diagram, see `canonicalize_equal_time_arcs!`.
 function canonicalize_equal_time_arcs(
     k::DiagramKey{Rep}, w::WeightExpr
 )::Tuple{DiagramKey{Rep},WeightExpr} where {Rep<:AbstractDiagramRep}
@@ -46,19 +45,10 @@ function canonicalize_equal_time_arcs(
     n_sites = Int(g.n_sites)
     eq_class = _equal_time_classes(n_sites, g.edges)
     any(e -> is_unshifted_equal_time_advanced(e, eq_class), g.edges) || return (k, w)
-    is_routed = any(
-        p ->
-            !isempty(p.first.mom_monomial) ||
-            any(t -> t.species === TensorSpecies.MomVec, p.first.tensors),
-        w.terms,
-    )
-    is_routed && return (k, w)
     edges = copy(g.edges)
     sign = canonicalize_equal_time_arcs!(edges, eq_class)
-    ng, canon_sign = canonicalize_graph_signed(
-        Int(g.n_vertices), n_sites, copy(g.legs), edges, g.skeleton
-    )
-    return (_rebuild_key_for_rep(Rep, ng), sign * Int(canon_sign) == 1 ? w : -w)
+    nk, nw = replace_edges(k, edges, w)
+    return (nk, sign == 1 ? nw : -nw)
 end
 
 #########################
@@ -246,32 +236,19 @@ function _contract_diag_skeleton(
             # folded into `nw` via `_contract_diag_skeleton_weight`; keeping them in
             # `out_sk` would double-count them in downstream `differentiate` and display.
             out_sk = EMPTY_INDEX_SKELETON
-            ng, csgn = canonicalize_graph_signed(
-                Int(g.n_vertices), Int(g.n_sites), g.legs, g.edges, out_sk
+            ng, sw = canonicalize_weighted_graph(
+                Int(g.n_vertices),
+                Int(g.n_sites),
+                g.legs,
+                g.edges,
+                out_sk,
+                nw,
+                line_momenta(k.momentum),
+                k.momentum.ext_momenta,
             )
-            nk = _rebuild_key_for_rep(Rep, ng)
-            sw = csgn == Int8(1) ? nw : -nw
-            if haskey(out, nk)
-                merged = out[nk] + sw
-                if iszero(merged)
-                    delete!(out, nk)
-                else
-                    out[nk] = merged
-                end
-            else
-                out[nk] = sw
-            end
+            add_term!(out, _rebuild_key_for_rep(Rep, ng), sw)
         else
-            if haskey(out, k)
-                merged = out[k] + w
-                if iszero(merged)
-                    delete!(out, k)
-                else
-                    out[k] = merged
-                end
-            else
-                out[k] = w
-            end
+            add_term!(out, k, w)
         end
     end
     return DiagramExpr{Rep,Role}(
@@ -356,6 +333,17 @@ function _canonicalize_bs_pairs_signed(
     ]
     g_b, s_b = canonicalize_graph_signed(n_vertices, n_sites, l_b, edges, skeleton)
     return isless(g_a, g_b) ? (g_a, s_a, false) : (g_b, s_b, true)
+end
+
+# Momenta of the lines that stay when line `cut` is opened, and those that then flow in at the
+# former end and start of the line.
+function cut_line_momenta(
+    flow::MomentumFlowData, cut::Int
+)::Tuple{Vector{LinearMomentum},Vector{LinearMomentum}}
+    kept = line_momenta(flow)
+    isempty(kept) && return (kept, kept)
+    p = popat!(kept, cut)
+    return (kept, LinearMomentum[p, -p])
 end
 
 """
@@ -502,6 +490,7 @@ function vary(
             edge_matches_line(e, handle) || continue
 
             rem_edges = PropagatorEdge[g.edges[j] for j in 1:n_edges if j != cut_idx]
+            kept_momenta, cut_momentum = cut_line_momenta(k.momentum, cut_idx)
             if has_diag_sk
                 idx1, idx2 = _synthesize_cut_leg_indices(e, UInt16(1), UInt16(2))
                 w_adj = w
@@ -512,29 +501,24 @@ function vary(
             leg_orientations = _cut_edge_leg_orientations(
                 e, handle, UInt16(1), UInt16(2), idx1, idx2
             )
-            for (l1, l2, osgn) in leg_orientations
+            for (n, (l1, l2, osgn)) in enumerate(leg_orientations)
                 l1_is_dst = (l1.site == e.dst_site && isequal(l1.field, e.dst_field))
                 cut_sk = if has_diag_sk
                     _cut_diag_skeleton(g.skeleton, e.edge_id, l1_is_dst, idx1, idx2)
                 else
                     g.skeleton
                 end
-                new_legs = ExternalLeg[l1, l2]
-                ng, csgn = canonicalize_graph_signed(
-                    Int(g.n_vertices), Int(g.n_sites), new_legs, rem_edges, cut_sk
+                ng, nw = canonicalize_weighted_graph(
+                    Int(g.n_vertices),
+                    Int(g.n_sites),
+                    ExternalLeg[l1, l2],
+                    rem_edges,
+                    cut_sk,
+                    w_adj,
+                    kept_momenta,
+                    l1_is_dst && n == 1 ? cut_momentum : reverse(cut_momentum),
                 )
-                net_sgn = osgn * Int(csgn)
-                w_signed = net_sgn == 1 ? w_adj : -w_adj
-                if haskey(graph_acc, ng)
-                    merged = graph_acc[ng] + w_signed
-                    if iszero(merged)
-                        delete!(graph_acc, ng)
-                    else
-                        graph_acc[ng] = merged
-                    end
-                else
-                    graph_acc[ng] = w_signed
-                end
+                add_term!(graph_acc, ng, osgn == 1 ? nw : -nw)
             end
         end
     end
@@ -564,6 +548,8 @@ function vary(
     for (k, w) in Σ.terms
         g = k.graph
         length(g.legs) == 2 || continue
+        # Σ(q) does not tell how a momentum transfer divides over its two ends.
+        refuse_momentum_weight(w, "the Bethe-Salpeter kernel")
         pair1 = (g.legs[1], g.legs[2])
         n_edges = length(g.edges)
         has_diag_sk = _has_diag_edge_skeleton(g.skeleton)
@@ -603,16 +589,7 @@ function vary(
                 w_eff = swapped ? _swap_bs_ext_pair_indices(w_term) : w_term
                 net_sgn = osgn * Int(csgn)
                 w_signed = net_sgn == 1 ? w_eff : -w_eff
-                if haskey(graph_acc, ng)
-                    merged = graph_acc[ng] + w_signed
-                    if iszero(merged)
-                        delete!(graph_acc, ng)
-                    else
-                        graph_acc[ng] = merged
-                    end
-                else
-                    graph_acc[ng] = w_signed
-                end
+                add_term!(graph_acc, ng, w_signed)
             end
         end
     end
@@ -683,6 +660,7 @@ function _differentiate_cfield_cb(
 
     for (k, w) in d.terms
         g = k.graph
+        refuse_momentum_weight(w, "the derivative with respect to a background")
 
         # 1. Explicit partial derivative ∂Σ/∂A|_G on CFieldAtom factors in WeightExpr
         # Group by the actual matched CFieldAtom (branch, orientation, indices) so that
@@ -2347,7 +2325,6 @@ function accumulate_dyson_chain!(
     bare_comps::Vector{PropagatorComponent.T},
     chosen_terms::Vector{Tuple{DiagramKey{MomentumRep},WeightExpr}},
 )
-    total_w = one(WeightExpr)
     total_verts = 0
     all_edges = PropagatorEdge[]
     site_cursor = 1
@@ -2355,7 +2332,6 @@ function accumulate_dyson_chain!(
     m = length(chosen_terms)
     for ci in 1:m
         k_i, w_i = chosen_terms[ci]
-        total_w = total_w * w_i
         gi = k_i.graph
         total_verts += Int(gi.n_vertices)
         offset = site_cursor
@@ -2408,21 +2384,24 @@ function accumulate_dyson_chain!(
         ),
     )
     l1, l2, _, _ = dyson_external_legs(fam, out_comp, UInt16(1), UInt16(right_site))
-    gm, csgn = canonicalize_graph_signed(
+    gm, site_perm, csgn = _canonicalize_graph_with_perm_signed(
         total_verts, site_cursor, ExternalLeg[l1, l2], all_edges
     )
-    km = DiagramKey{MomentumRep}(gm, route_graph_momenta(gm))
-    sw = csgn == Int8(1) ? total_w : -total_w
-    if haskey(out, km)
-        merged = out[km] + sw
-        if iszero(merged)
-            delete!(out, km)
-        else
-            out[km] = merged
-        end
-    else
-        out[km] = sw
+    flow = route_graph_momenta(gm)
+    momenta = canonical_line_momenta(gm, flow, site_perm, all_edges)
+    total_w = one(WeightExpr)
+    first_line = 1
+    for (k_i, w_i) in chosen_terms
+        # Each insertion follows the bare line whose momentum flows into its first leg.
+        lines = (first_line + 1):(first_line + length(k_i.graph.edges))
+        total_w *= rewrite_weight_momenta(
+            w_i,
+            vcat(line_momenta(k_i.momentum), k_i.momentum.ext_momenta[1:1]),
+            vcat(momenta[lines], momenta[first_line:first_line]),
+        )
+        first_line = last(lines) + 1
     end
+    add_term!(out, DiagramKey{MomentumRep}(gm, flow), csgn == Int8(1) ? total_w : -total_w)
     return nothing
 end
 
@@ -2725,22 +2704,10 @@ function substitute(
                 end
             end
             if changed
-                ng = canonicalize_graph(
-                    Int(ng.n_vertices), Int(ng.n_sites), ng.legs, new_edges, ng.skeleton
-                )
+                k, nw = replace_edges(k, new_edges, nw)
             end
         end
-        nk = ng === k.graph ? k : _rebuild_key_for_rep(Rep, ng)
-        if haskey(out, nk)
-            merged = out[nk] + nw
-            if iszero(merged)
-                delete!(out, nk)
-            else
-                out[nk] = merged
-            end
-        else
-            out[nk] = nw
-        end
+        add_term!(out, k, nw)
     end
 
     return DiagramExpr{Rep,Role}(
@@ -3030,16 +2997,7 @@ function _expand_skeleton_rec!(
             )
             ck = _rebuild_key_for_rep(Rep, cg)
             sw = csgn == Int8(1) ? w : -w
-            if haskey(out, ck)
-                merged = out[ck] + sw
-                if iszero(merged)
-                    delete!(out, ck)
-                else
-                    out[ck] = merged
-                end
-            else
-                out[ck] = sw
-            end
+            add_term!(out, ck, sw)
         end
         return nothing
     end
@@ -3125,6 +3083,7 @@ function _expand_skeleton_cb(
     b_obj::AbstractContourBasis,
 )::DiagramExpr{Rep,SelfEnergyRole} where {Rep<:AbstractDiagramRep}
     ins_pairs = _collect_skeleton_insertions(Σ_ins)
+    foreach(p -> refuse_momentum_weight(last(p), "expand_skeleton"), ins_pairs)
 
     # Verify that every internal bold species in Σ_skel with room for a 1-loop insertion
     # is covered by Σ_ins, preventing silent omission of cross-species insertions.
@@ -3158,6 +3117,7 @@ function _expand_skeleton_cb(
     out = Dict{DiagramKey{Rep},WeightExpr}()
     for (k, w) in weighted_pairs(Σ_skel)
         Int(k.graph.n_vertices) <= max_order || continue
+        refuse_momentum_weight(w, "expand_skeleton")
         _expand_skeleton_rec!(
             out, ins_pairs, c_obj, b_obj, Σ_skel.is_physical, max_order, k.graph, w, 1
         )

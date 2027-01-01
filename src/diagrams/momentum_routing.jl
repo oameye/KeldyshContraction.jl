@@ -306,37 +306,11 @@ function _strip_and_route_derivatives(
     mom_vecs = TensorAtom[]
     mom_vec_phase = one(ComplexRationals)
     used_stripped = fill(false, length(stripped_g.edges))
-    for e in g.edges
-        u = UInt16(site_perm[Int(e.src_site)])
-        v = UInt16(site_perm[Int(e.dst_site)])
-        sf0 = _strip_fs_deriv(e.src_field)
-        df0 = _strip_fs_deriv(e.dst_field)
-        # Apply the exact same canonicalization rule used on stripped_g.edges to match the
-        # edge and track whether its orientation flipped relative to e!
-        cand_direct = PropagatorEdge(u, v, sf0, df0, e.spec, UInt16(0), e.index_spaces)
-        cand_canon = _canonicalize_edge_direction(cand_direct)
-        flipped =
-            (cand_canon.src_site != u || cand_canon.dst_site != v) ||
-            (u == v && !isequal(cand_canon.src_field, sf0))
-
-        matched_ei = 0
-        for (ei, se) in enumerate(stripped_g.edges)
-            used_stripped[ei] && continue
-            if se.src_site == cand_canon.src_site &&
-                se.dst_site == cand_canon.dst_site &&
-                isequal(se.src_field, cand_canon.src_field) &&
-                isequal(se.dst_field, cand_canon.dst_field) &&
-                isequal(se.spec, cand_canon.spec)
-                matched_ei = ei
-                used_stripped[ei] = true
-                break
-            end
-        end
-        matched_ei == 0 &&
-            error("internal error aligning derivative edge during fourier_transform")
-        p = flow.edge_flows[matched_ei].spatial
-        # In stripped_g, momentum p flows from cand_canon.src -> cand_canon.dst.
-        # If flipped, e.src_field sits at cand_canon.dst (incoming) and e.dst_field sits at cand_canon.src (outgoing).
+    for (e, raw_edge) in zip(g.edges, raw_edges)
+        i, flipped = find_canonical_edge!(used_stripped, stripped_g, site_perm, raw_edge)
+        p = flow.edge_flows[i].spatial
+        # In stripped_g, momentum p flows from src to dst of the canonical edge.
+        # If flipped, e.src_field sits at its dst (incoming) and e.dst_field at its src (outgoing).
         for axis in e.src_field.deriv
             poly *= _derivative_factor(p, axis, !flipped)
         end
@@ -450,16 +424,7 @@ function fourier_transform(
         mw = contract_weight_tensors(w * deriv_w)
         iszero(mw) && continue
         mk = DiagramKey{MomentumRep}(stripped_g, flow)
-        if haskey(out, mk)
-            merged = out[mk] + mw
-            if iszero(merged)
-                delete!(out, mk)
-            else
-                out[mk] = merged
-            end
-        else
-            out[mk] = mw
-        end
+        add_term!(out, mk, mw)
     end
     return DiagramExpr{MomentumRep,Role}(
         out, d.is_physical, copy(d.families), d.contour, copy(d.resummed), d.free_action
@@ -649,65 +614,206 @@ function _apply_linear_shift(
     return LinearMomentum(out)
 end
 
+_is_momentum_tensor(t::TensorAtom)::Bool =
+    t.species === TensorSpecies.MomVec || t.species === TensorSpecies.MomDot
+
+function depends_on_momenta(w::WeightExpr)::Bool
+    return any(w.terms) do (factor, _)
+        return !isempty(factor.mom_monomial) || any(_is_momentum_tensor, factor.tensors)
+    end
+end
+
+"""Replace every momentum `p` in a weight by `f(p)`."""
+function map_weight_momenta(f::F, w::WeightExpr)::WeightExpr where {F}
+    pairs = map(w.terms) do (factor, c)
+        tensors = map(factor.tensors) do t
+            _is_momentum_tensor(t) || return t
+            return TensorAtom(
+                t.species,
+                t.name,
+                t.indices;
+                custom_species=t.custom_species,
+                edge_id=t.edge_id,
+                mom1=f(t.mom1),
+                mom2=t.species === TensorSpecies.MomDot ? f(t.mom2) : t.mom2,
+                symmetry=t.symmetry,
+            )
+        end
+        monomial = MomentumMonomial(
+            MomentumComponent[
+                MomentumComponent(f(m.momentum), m.axis) for m in factor.mom_monomial
+            ],
+        )
+        return FactorKey(factor.cfields, factor.kernels, tensors, monomial) => c
+    end
+    return WeightExpr(pairs)
+end
+
 function _shift_weight_momenta(
     w::WeightExpr, target_idx::Int, repl::Vector{MomentumCoefficient}
 )::WeightExpr
-    pairs = Pair{FactorKey,Coeff}[]
-    for (fk, c) in w.terms
-        new_ts =
-            if any(
-                t ->
-                    t.species === TensorSpecies.MomVec ||
-                    t.species === TensorSpecies.MomDot,
-                fk.tensors,
-            )
-                TensorAtom[
-                    if (
-                        t.species === TensorSpecies.MomVec ||
-                        t.species === TensorSpecies.MomDot
-                    ) && length(t.mom1) == length(repl)
-                        m1 = _apply_linear_shift(t.mom1, target_idx, repl)
-                        m2 =
-                            if t.species === TensorSpecies.MomDot &&
-                                length(t.mom2) == length(repl)
-                                _apply_linear_shift(t.mom2, target_idx, repl)
-                            else
-                                t.mom2
-                            end
-                        TensorAtom(
-                            t.species,
-                            t.name,
-                            t.indices;
-                            custom_species=t.custom_species,
-                            edge_id=t.edge_id,
-                            mom1=m1,
-                            mom2=m2,
-                            symmetry=t.symmetry,
-                        )
-                    else
-                        t
-                    end for t in fk.tensors
-                ]
-            else
-                fk.tensors
-            end
-        new_mm = if !isempty(fk.mom_monomial)
-            comps = MomentumComponent[
-                if length(mc.momentum) == length(repl)
-                    MomentumComponent(
-                        _apply_linear_shift(mc.momentum, target_idx, repl), mc.axis
-                    )
-                else
-                    mc
-                end for mc in fk.mom_monomial
-            ]
-            MomentumMonomial(comps)
-        else
-            fk.mom_monomial
-        end
-        push!(pairs, FactorKey(fk.cfields, fk.kernels, new_ts, new_mm) => c)
+    return map_weight_momenta(w) do p
+        return length(p) == length(repl) ? _apply_linear_shift(p, target_idx, repl) : p
     end
-    return WeightExpr(pairs)
+end
+
+"""Write a weight in a new loop basis, in which the momenta `old` are called `new`."""
+function rewrite_weight_momenta(
+    w::WeightExpr, old::Vector{LinearMomentum}, new::Vector{LinearMomentum}
+)::WeightExpr
+    depends_on_momenta(w) || return w
+    n_old, n_new = length(first(old)), length(first(new))
+    _, source, pivots = _exact_rref_with_source(
+        MomentumCoefficient[p[j] for p in old, j in 1:n_old],
+        MomentumCoefficient[p[j] for p in new, j in 1:n_new],
+    )
+    length(pivots) == n_old || error("internal error: a loop momentum is on no line")
+    return map_weight_momenta(w) do p
+        return LinearMomentum(
+            MomentumCoefficient[
+                sum(p[i] * source[i, j] for i in 1:n_old; init=0 // 1) for j in 1:n_new
+            ],
+        )
+    end
+end
+
+"""
+The edge of the canonical graph `g` that `e` became, and whether it was reversed. `is_used` marks
+the edges that are taken, so that equal parallel edges are handed out one by one.
+"""
+function find_canonical_edge!(
+    is_used::Vector{Bool}, g::FeynmanGraph, site_perm::Vector{Int}, e::PropagatorEdge
+)::Tuple{Int,Bool}
+    src, dst = UInt16(site_perm[Int(e.src_site)]), UInt16(site_perm[Int(e.dst_site)])
+    moved = PropagatorEdge(
+        src, dst, e.src_field, e.dst_field, e.spec, UInt16(0), e.index_spaces
+    )
+    canonical, _, is_flipped = _canonicalize_edge_direction_signed(moved)
+    for (i, candidate) in pairs(g.edges)
+        is_used[i] && continue
+        if candidate.src_site == canonical.src_site &&
+            candidate.dst_site == canonical.dst_site &&
+            isequal(candidate.src_field, canonical.src_field) &&
+            isequal(candidate.dst_field, canonical.dst_field) &&
+            isequal(candidate.spec, canonical.spec)
+            is_used[i] = true
+            return (i, is_flipped)
+        end
+    end
+    return error("internal error: a line is missing in the canonical diagram")
+end
+
+"""The momenta that `edges`, given before canonicalization, carry in the canonical graph `g`."""
+function canonical_line_momenta(
+    g::FeynmanGraph,
+    flow::MomentumFlowData,
+    site_perm::Vector{Int},
+    edges::Vector{PropagatorEdge},
+)::Vector{LinearMomentum}
+    is_used = fill(false, length(g.edges))
+    return map(edges) do e
+        i, is_flipped = find_canonical_edge!(is_used, g, site_perm, e)
+        p = flow.edge_flows[i].spatial
+        return is_flipped ? -p : p
+    end
+end
+
+"""
+Canonical graph of a diagram in which the lines `edges` carry `line_momenta` and `leg_momenta`
+flow in at the `legs`, and the weight with its sign, written in the loop momenta of that graph.
+"""
+function canonicalize_weighted_graph(
+    n_vertices::Int,
+    n_sites::Int,
+    legs::Vector{ExternalLeg},
+    edges::Vector{PropagatorEdge},
+    skeleton::IndexSkeleton,
+    w::WeightExpr,
+    line_momenta::Vector{LinearMomentum},
+    leg_momenta::Vector{LinearMomentum},
+)::Tuple{FeynmanGraph,WeightExpr}
+    g, site_perm, sign = _canonicalize_graph_with_perm_signed(
+        n_vertices, n_sites, legs, edges, skeleton
+    )
+    signed_w = sign == 1 ? w : -w
+    depends_on_momenta(w) || return (g, signed_w)
+    flow = route_graph_momenta(g)
+    new_leg_momenta = map(legs) do l
+        return flow.ext_momenta[findfirst(c -> c.leg_id == l.leg_id, g.legs)]
+    end
+    new_line_momenta = canonical_line_momenta(g, flow, site_perm, edges)
+    return (
+        g,
+        rewrite_weight_momenta(
+            signed_w,
+            vcat(line_momenta, leg_momenta),
+            vcat(new_line_momenta, new_leg_momenta),
+        ),
+    )
+end
+
+line_momenta(flow::MomentumFlowData)::Vector{LinearMomentum} =
+    LinearMomentum[f.spatial for f in flow.edge_flows]
+
+"""
+The diagram `k` with other `edges` in the same places. The loop momenta stay on their lines,
+unless a static line became dynamic or the reverse.
+"""
+function replace_edges(
+    k::DiagramKey{Rep}, edges::Vector{PropagatorEdge}, w::WeightExpr
+)::Tuple{DiagramKey{Rep},WeightExpr} where {Rep<:AbstractDiagramRep}
+    g = k.graph
+    n_vertices, n_sites = Int(g.n_vertices), Int(g.n_sites)
+    if Rep === CoordinateRep ||
+        any(((old, new),) -> old.spec.is_static != new.spec.is_static, zip(g.edges, edges))
+        ng, nw = canonicalize_weighted_graph(
+            n_vertices,
+            n_sites,
+            g.legs,
+            edges,
+            g.skeleton,
+            w,
+            line_momenta(k.momentum),
+            k.momentum.ext_momenta,
+        )
+        return (_rebuild_key_for_rep(Rep, ng), nw)
+    end
+    ng, site_perm, sign = _canonicalize_graph_with_perm_signed(
+        n_vertices, n_sites, g.legs, edges, g.skeleton
+    )
+    is_used = fill(false, length(edges))
+    flows = similar(k.momentum.edge_flows)
+    for (e, f) in zip(edges, k.momentum.edge_flows)
+        i, is_flipped = find_canonical_edge!(is_used, ng, site_perm, e)
+        flows[i] = is_flipped ? MomentumEdgeFlow(-f.spatial, -f.freq, f.is_static) : f
+    end
+    flow = MomentumFlowData(
+        k.momentum.basis,
+        k.momentum.basis_labels,
+        flows,
+        k.momentum.ext_momenta,
+        k.momentum.n_external,
+        k.momentum.n_loops,
+    )
+    return (DiagramKey{Rep}(ng, flow), sign == 1 ? w : -w)
+end
+
+"""The weight of `k`, written in the loop momenta that `route_graph_momenta` gives its graph."""
+function in_canonical_loops(k::DiagramKey, w::WeightExpr)::WeightExpr
+    depends_on_momenta(w) || return w
+    flow = route_graph_momenta(k.graph)
+    return rewrite_weight_momenta(
+        w,
+        vcat(line_momenta(k.momentum), k.momentum.ext_momenta),
+        vcat(line_momenta(flow), flow.ext_momenta),
+    )
+end
+
+function refuse_momentum_weight(w::WeightExpr, what::String)::Nothing
+    depends_on_momenta(w) && throw(
+        ArgumentError("$what is not available for a vertex with derivatives, weight $w")
+    )
+    return nothing
 end
 
 """
@@ -770,16 +876,7 @@ function shift_momentum(
         )
         nw = _shift_weight_momenta(w, target_idx, repl)
         nk = DiagramKey{MomentumRep}(k.graph, new_flow)
-        if haskey(out, nk)
-            merged = out[nk] + nw
-            if iszero(merged)
-                delete!(out, nk)
-            else
-                out[nk] = merged
-            end
-        else
-            out[nk] = nw
-        end
+        add_term!(out, nk, nw)
     end
     return DiagramExpr{MomentumRep,Role}(
         out, d.is_physical, copy(d.families), d.contour, copy(d.resummed), d.free_action
@@ -1056,16 +1153,7 @@ function ward_reduce(
                 canon_g, canon_flow = _canonicalize_single_edge_loop(sub_g, surv_flow)
                 nk = DiagramKey{MomentumRep}(canon_g, canon_flow)
                 nw = WeightExpr(Pair{FactorKey,Coeff}[rem_fk => Coeff(branch_sign) * c])
-                if haskey(out, nk)
-                    merged = out[nk] + nw
-                    if iszero(merged)
-                        delete!(out, nk)
-                    else
-                        out[nk] = merged
-                    end
-                else
-                    out[nk] = nw
-                end
+                add_term!(out, nk, nw)
             end
         end
     end

@@ -579,12 +579,19 @@ slice(l::StaticLine{<:Number}, k) = constant_slice(l.correlator)
 slice(l::StaticLine, k) = constant_slice(l.correlator(user_momentum(k)))
 constant_slice(x::Number) = RationalSlice(ComplexF64[x], 1, NO_POLES, NO_POLES)
 
+"""Value of a table entry, a function of (ω, k). An extension adds interpolants."""
+table_value(f, ω, k) = f(ω, k)
+
 struct TabulatedLine{T<:NamedTuple{(:R, :A, :K)}} <: AbstractLineModel
     components::T
 end
-line_value(m::TabulatedLine, ::Line, ::Retarded, ω, k, _) = m.components.R(ω, k)
-line_value(m::TabulatedLine, ::Line, ::Advanced, ω, k, _) = m.components.A(ω, k)
-line_value(m::TabulatedLine, ::Line, ::Keldysh, ω, k, _) = m.components.K(ω, k)
+function line_value(m::TabulatedLine, ::Line, ::Retarded, ω, k, _)
+    return table_value(m.components.R, ω, k)
+end
+function line_value(m::TabulatedLine, ::Line, ::Advanced, ω, k, _)
+    return table_value(m.components.A, ω, k)
+end
+line_value(m::TabulatedLine, ::Line, ::Keldysh, ω, k, _) = table_value(m.components.K, ω, k)
 
 function line_value(
     P::PropagatorMatrix, l::Line, c::AbstractComponent, ω::Number, k, params::NamedTuple
