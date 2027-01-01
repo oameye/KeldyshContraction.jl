@@ -2203,7 +2203,7 @@ end
 function emit_math(io::IO, fmt::PlainMath, doc::DisplayDocument)::Nothing
     write(io, doc.title, " (", doc.summary, ")")
     if doc.is_formal
-        write(io, " [formal; call physical_project(...)]")
+        write(io, " [formal]")
     end
     isempty(doc.terms) && return nothing
 

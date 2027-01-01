@@ -84,7 +84,7 @@ matrix(project(linearize(Cγ, 1), (NumberMoment(),)))
 
 grid = MomentumGrid(range(-5, 5; length=41))
 D = Domain(grid, OnShell(0.2))
-n = [0.8exp(-k[1]^2) for k in grid.points]
+n = [0.8exp(-k^2) for k in grid]
 loss = compile(Cγ, D; params=(γ=0.1,))(n)
 integrate(loss, D) / (-4 * 0.1 * integrate(n, D)^2)
 

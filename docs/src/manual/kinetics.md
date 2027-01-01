@@ -74,7 +74,7 @@ field when there are several. `rhs(dn, n, p, t)` has the form of an ODE function
 ```@example kinetics
 lines = (c => Quasiparticle(k -> k^2 / 2), φ => Quasiparticle(k -> 0.5))
 rate = compile(Ce, D; lines, params=(λ=1.0,))
-n = (c=[1 / (exp(2(k[1]^2 / 2 - 1)) + 1) for k in D.grid.points], φ=fill(0.6, 41))
+n = (c=[1 / (exp(2(k^2 / 2 - 1)) + 1) for k in D.grid], φ=fill(0.6, 41))
 integrate(rate(n), D)                    # scattering conserves the number
 ```
 
@@ -107,7 +107,7 @@ On a grid `matrix` gives the full Jacobian, or the projected one, with every she
 measure included. It is exact, since the rate is a polynomial in the occupation:
 
 ```@example kinetics
-n0 = [0.3exp(-k[1]^2) for k in D.grid.points]
+n0 = [0.3exp(-k^2) for k in D.grid]
 J = matrix(linearize(C, n0), D; params)
 modes = (NumberMoment(), EnergyMoment())
 size(J), matrix(project(linearize(C, n0), modes), D; params)

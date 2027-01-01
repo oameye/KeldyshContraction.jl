@@ -7,7 +7,7 @@ pages = [
         "Internal symmetries and large-N" => "manual/internal_indices.md",
         "Fourier and Wigner transforms" => "manual/transforms.md",
         "Kinetics" => "manual/kinetics.md",
-        "Matsubara contour" => "manual/matsubara.md",
+        "Two-time functions and time evolution" => "manual/matsubara.md",
         "Adding your own physics" => "manual/hooks.md",
     ],
     "Theory" => [
