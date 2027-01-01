@@ -251,27 +251,9 @@ function _contract_diag_skeleton(
             )
             nk = _rebuild_key_for_rep(Rep, ng)
             sw = csgn == Int8(1) ? nw : -nw
-            if haskey(out, nk)
-                merged = out[nk] + sw
-                if iszero(merged)
-                    delete!(out, nk)
-                else
-                    out[nk] = merged
-                end
-            else
-                out[nk] = sw
-            end
+            add_term!(out, nk, sw)
         else
-            if haskey(out, k)
-                merged = out[k] + w
-                if iszero(merged)
-                    delete!(out, k)
-                else
-                    out[k] = merged
-                end
-            else
-                out[k] = w
-            end
+            add_term!(out, k, w)
         end
     end
     return DiagramExpr{Rep,Role}(
@@ -525,16 +507,7 @@ function vary(
                 )
                 net_sgn = osgn * Int(csgn)
                 w_signed = net_sgn == 1 ? w_adj : -w_adj
-                if haskey(graph_acc, ng)
-                    merged = graph_acc[ng] + w_signed
-                    if iszero(merged)
-                        delete!(graph_acc, ng)
-                    else
-                        graph_acc[ng] = merged
-                    end
-                else
-                    graph_acc[ng] = w_signed
-                end
+                add_term!(graph_acc, ng, w_signed)
             end
         end
     end
@@ -603,16 +576,7 @@ function vary(
                 w_eff = swapped ? _swap_bs_ext_pair_indices(w_term) : w_term
                 net_sgn = osgn * Int(csgn)
                 w_signed = net_sgn == 1 ? w_eff : -w_eff
-                if haskey(graph_acc, ng)
-                    merged = graph_acc[ng] + w_signed
-                    if iszero(merged)
-                        delete!(graph_acc, ng)
-                    else
-                        graph_acc[ng] = merged
-                    end
-                else
-                    graph_acc[ng] = w_signed
-                end
+                add_term!(graph_acc, ng, w_signed)
             end
         end
     end
@@ -2413,16 +2377,7 @@ function accumulate_dyson_chain!(
     )
     km = DiagramKey{MomentumRep}(gm, route_graph_momenta(gm))
     sw = csgn == Int8(1) ? total_w : -total_w
-    if haskey(out, km)
-        merged = out[km] + sw
-        if iszero(merged)
-            delete!(out, km)
-        else
-            out[km] = merged
-        end
-    else
-        out[km] = sw
-    end
+    add_term!(out, km, sw)
     return nothing
 end
 
@@ -2731,16 +2686,7 @@ function substitute(
             end
         end
         nk = ng === k.graph ? k : _rebuild_key_for_rep(Rep, ng)
-        if haskey(out, nk)
-            merged = out[nk] + nw
-            if iszero(merged)
-                delete!(out, nk)
-            else
-                out[nk] = merged
-            end
-        else
-            out[nk] = nw
-        end
+        add_term!(out, nk, nw)
     end
 
     return DiagramExpr{Rep,Role}(
@@ -3030,16 +2976,7 @@ function _expand_skeleton_rec!(
             )
             ck = _rebuild_key_for_rep(Rep, cg)
             sw = csgn == Int8(1) ? w : -w
-            if haskey(out, ck)
-                merged = out[ck] + sw
-                if iszero(merged)
-                    delete!(out, ck)
-                else
-                    out[ck] = merged
-                end
-            else
-                out[ck] = sw
-            end
+            add_term!(out, ck, sw)
         end
         return nothing
     end

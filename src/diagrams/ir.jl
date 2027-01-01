@@ -89,7 +89,7 @@ Base.:(==)(a::FieldSpec, b::FieldSpec) = isequal(a, b)
 
 function Base.hash(x::FieldSpec, h::UInt)
     h = hash(FieldSpec, h)
-    h = hash(x.family, h)
+    h = hash(x.family.name, h)
     h = hash(x.orientation, h)
     h = hash(x.branch, h)
     h = hash(x.reg, h)
@@ -628,6 +628,18 @@ function Base.isless(a::DiagramKey{R}, b::DiagramKey{R}) where {R<:AbstractDiagr
     return isless(a.momentum, b.momentum)
 end
 
+"""Add `weight` to the term `key`; a term whose weights cancel is removed."""
+function add_term!(terms::Dict{K,WeightExpr}, key::K, weight::WeightExpr) where {K}
+    old = get(terms, key, nothing)
+    if old === nothing
+        terms[key] = weight
+    else
+        merged = old + weight
+        iszero(merged) ? delete!(terms, key) : (terms[key] = merged)
+    end
+    return terms
+end
+
 #########################
 #  ResummedLineDef & DiagramExpr{Rep, Role}
 #########################
@@ -749,16 +761,7 @@ function rebuild_sum(
     out = Dict{DiagramKey{Rep},WeightExpr}()
     for (k, w) in pairs
         iszero(w) && continue
-        if haskey(out, k)
-            merged = out[k] + w
-            if iszero(merged)
-                delete!(out, k)
-            else
-                out[k] = merged
-            end
-        else
-            out[k] = w
-        end
+        add_term!(out, k, w)
     end
     return DiagramExpr{Rep,Role}(
         out, d.is_physical, copy(d.families), d.contour, copy(d.resummed), d.free_action
@@ -819,16 +822,7 @@ function Base.:+(a::DiagramExpr{Rep,Role}, b::DiagramExpr{Rep,Role}) where {Rep,
         throw(ArgumentError("cannot add DiagramExpr with incompatible contours/bases"))
     out = copy(a.terms)
     for (k, w) in b.terms
-        if haskey(out, k)
-            merged = out[k] + w
-            if iszero(merged)
-                delete!(out, k)
-            else
-                out[k] = merged
-            end
-        else
-            out[k] = w
-        end
+        add_term!(out, k, w)
     end
     return DiagramExpr{Rep,Role}(
         out,

@@ -450,16 +450,7 @@ function fourier_transform(
         mw = contract_weight_tensors(w * deriv_w)
         iszero(mw) && continue
         mk = DiagramKey{MomentumRep}(stripped_g, flow)
-        if haskey(out, mk)
-            merged = out[mk] + mw
-            if iszero(merged)
-                delete!(out, mk)
-            else
-                out[mk] = merged
-            end
-        else
-            out[mk] = mw
-        end
+        add_term!(out, mk, mw)
     end
     return DiagramExpr{MomentumRep,Role}(
         out, d.is_physical, copy(d.families), d.contour, copy(d.resummed), d.free_action
@@ -770,16 +761,7 @@ function shift_momentum(
         )
         nw = _shift_weight_momenta(w, target_idx, repl)
         nk = DiagramKey{MomentumRep}(k.graph, new_flow)
-        if haskey(out, nk)
-            merged = out[nk] + nw
-            if iszero(merged)
-                delete!(out, nk)
-            else
-                out[nk] = merged
-            end
-        else
-            out[nk] = nw
-        end
+        add_term!(out, nk, nw)
     end
     return DiagramExpr{MomentumRep,Role}(
         out, d.is_physical, copy(d.families), d.contour, copy(d.resummed), d.free_action
@@ -1056,16 +1038,7 @@ function ward_reduce(
                 canon_g, canon_flow = _canonicalize_single_edge_loop(sub_g, surv_flow)
                 nk = DiagramKey{MomentumRep}(canon_g, canon_flow)
                 nw = WeightExpr(Pair{FactorKey,Coeff}[rem_fk => Coeff(branch_sign) * c])
-                if haskey(out, nk)
-                    merged = out[nk] + nw
-                    if iszero(merged)
-                        delete!(out, nk)
-                    else
-                        out[nk] = merged
-                    end
-                else
-                    out[nk] = nw
-                end
+                add_term!(out, nk, nw)
             end
         end
     end

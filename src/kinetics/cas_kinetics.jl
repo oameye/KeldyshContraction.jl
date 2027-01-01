@@ -2072,16 +2072,7 @@ function substitute(
         new_sec = CollisionKernelSector{S}(
             new_pm, sec.basis, sec.external_momentum, sec.kinematic, sec.support
         )
-        if haskey(out, new_sec)
-            merged = out[new_sec] + scaled_poly
-            if iszero(merged)
-                delete!(out, new_sec)
-            else
-                out[new_sec] = merged
-            end
-        else
-            out[new_sec] = scaled_poly
-        end
+        add_term!(out, new_sec, scaled_poly)
     end
     new_root_pm, _ = _substitute_param_monomial(kernel.parameter, num_rules, sym_rules)
     return CollisionKernel{C,S,G,Ctx}(
