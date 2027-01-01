@@ -441,6 +441,10 @@ A line takes its value from S₀, or from `lines`: pairs of a field or [`Propaga
 - a number or a function of `k` for a disorder field,
 - your own [`AbstractLineModel`](@ref).
 
+With vectors in `at`, `at=(q=(ωs, ks),)`, the result is the matrix over all external points. A
+one-loop diagram with [`Quadrature`](@ref) is then a convolution if the external points and the
+nodes of `D` have the same spacing; load FFTW to do it by FFT.
+
 `integrate(P[Propagator(a, bar(a))][Keldysh()], D; params)` is an equal-time value of the free
 propagator, and `integrate(values, D)` sums values on the momentum grid.
 
@@ -464,12 +468,31 @@ function integrate(
     at::NamedTuple=NamedTuple(),
     lines=(),
     params::NamedTuple=NamedTuple(),
-)::ComplexF64
-    isempty(x) && return zero(ComplexF64)
+)
+    isempty(x) && !is_grid(at) && return zero(ComplexF64)
     return integrate(compile(x, D; lines, params), D; at)
 end
 
-function integrate(f::CompiledIntegrand, D::Domain; at::NamedTuple=NamedTuple())::ComplexF64
+is_grid(at::NamedTuple)::Bool =
+    any(p -> p isa AbstractVector || first(p) isa AbstractVector, at)
+
+function integrate_at_grid(f::CompiledIntegrand, D::Domain, at::NamedTuple)
+    length(at) == 1 ||
+        throw(ArgumentError("a grid of external points needs exactly one momentum in at"))
+    name, p = only(keys(at)), only(at)
+    if !D.has_momentum
+        p isa AbstractVector ||
+            throw(ArgumentError("the domain has no momentum; pass at=(q=ωs,)"))
+        return vec(integrate_grid(f, D, name, p, [0.0]))
+    end
+    (p isa Tuple && length(p) == 2 && all(x -> x isa AbstractVector, p)) || throw(
+        ArgumentError("a grid of external points is a pair of vectors, at=(q=(ωs, ks),)"),
+    )
+    return integrate_grid(f, D, name, p...)
+end
+
+function integrate(f::CompiledIntegrand, D::Domain; at::NamedTuple=NamedTuple())
+    is_grid(at) && return integrate_at_grid(f, D, at)
     return integrate_loops(f, D, external_point(f, domain_momenta(at, D)))
 end
 
@@ -553,6 +576,15 @@ function decay_degree(d::IntegrandDiagram, slices, loop::Int)::Int
 end
 decay_degree(::Union{ThermalSlice,BroadenedSlice})::Int = -1
 
+function require_width(s)::Nothing
+    any(z -> iszero(imag(z)), Iterators.flatten((poles_below(s), poles_above(s)))) && throw(
+        ArgumentError(
+            "Quadrature: an undamped line has a real pole; use Residues(), or give the line a width",
+        ),
+    )
+    return nothing
+end
+
 function frequency_integral(
     rule::Quadrature, d::IntegrandDiagram, slices, p::BasisPoint
 )::ComplexF64
@@ -563,15 +595,7 @@ function frequency_integral(
             p.frequencies[l] = 0
         end
         offset = combine(e.frequency, p.frequencies)
-        iszero(imag(offset)) &&
-            any(
-                z -> iszero(imag(z)), Iterators.flatten((poles_below(s), poles_above(s)))
-            ) &&
-            throw(
-                ArgumentError(
-                    "Quadrature: an undamped line has a real pole; use Residues(), or give the line a width",
-                ),
-            )
+        iszero(imag(offset)) && require_width(s)
     end
     d.time_shift != 0 &&
         decay_degree(d, slices, only(loops)) >= -1 &&

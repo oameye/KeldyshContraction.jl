@@ -81,7 +81,7 @@ let
     @qfields ψ::Boson
     @params g::Real
     S_b = keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2)
-    Σ_12 = self_energy(S_b, 1:2)
+    Σ_12 = self_energy(S_b, 1:2; skeleton=true)
     grid_kp = ContourGrid(KonstantinovPerelContour(1.5); nt=16, dt=0.1, nτ=17)
     G_b = thermal_propagator(grid_kp, Boson; energy=1.0)
     fn_kp = compile(Σ_12, grid_kp; params=(g=0.5,))

@@ -98,7 +98,7 @@ end
     @test (@inferred rhs!(du_occ, u_occ, (g=0.5,), 0.0)) === du_occ
 
     # CompiledContourSelfEnergy in-place (Keldysh, KP single, KP multi Hubbard)
-    Σ_b = self_energy(S_b, 1:2)
+    Σ_b = self_energy(S_b, 1:2; skeleton=true)
     grid_kel = ContourGrid(KeldyshContour(); nt=6, dt=0.1)
     grid_kp = ContourGrid(KC.KonstantinovPerelContour(1.0); nt=6, dt=0.1, nτ=7)
     G_b = KC.thermal_propagator(grid_kp, Boson; energy=1.1)
@@ -115,7 +115,7 @@ end
     @test (@inferred fn_kp(hf_kp, corr_kp, G_b; params=(g=0.4,))) isa NamedTuple
 
     S_hub = keldysh_action(-U * bar(cu) * cu * bar(cd) * cd)
-    Σ_hub = self_energy(S_hub, 1:2; target=cu)
+    Σ_hub = self_energy(S_hub, 1:2; target=cu, skeleton=true)
     fn_hub = compile(Σ_hub, grid_kp)
     Gs_hub = (
         cu=KC.thermal_propagator(grid_kp, Fermion; energy=0.5),

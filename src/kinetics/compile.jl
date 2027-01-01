@@ -3841,10 +3841,10 @@ end
             ck = (fwd_fams, bwd_fams)
             corr_weights[ck] =
                 get(corr_weights, ck, zero(WeightExpr)) - (maj_sign == 1 ? w : -w)
-        elseif Int(g.n_sites) > 2
+        else
             throw(
                 ArgumentError(
-                    "compile(::DiagramExpr, ::ContourGrid) currently supports 1-site Hartree-Fock and 2-site local correlation diagrams; got $(g.n_sites) sites",
+                    "compile(::DiagramExpr, ::ContourGrid) supports 1-site Hartree-Fock diagrams and 2-site diagrams with one leg on each site; got $(g.n_sites) sites with the legs on $(s_out) and $(s_in). A self-energy with skeleton=true has no such self-energy insertions",
                 ),
             )
         end

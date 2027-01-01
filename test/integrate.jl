@@ -1,7 +1,8 @@
 using Test
 using LinearAlgebra
+using FFTW: FFTW
 using KeldyshContraction
-using KeldyshContraction: MomentumGrid, sector, shift
+using KeldyshContraction: ContourGrid, KeldyshContour, MomentumGrid, sector, shift
 
 const KC = KeldyshContraction
 
@@ -191,6 +192,39 @@ const KC = KeldyshContraction
         @test_throws ArgumentError integrate(
             unresolved[Retarded], Domain(Quadrature(ωs)); at=(q=0.4,), params
         )
+    end
+
+    @testset "A grid of external points" begin
+        @qfields χ::RealBoson
+        S = keldysh_action(
+            kinetic(a) + χ^2 / 2 - bar(partial(a, :x)) * partial(a, :x) / 2 -
+            g * χ * bar(a) * a;
+            jump_ops=[a => κ, bar(a) => P],
+        )
+        params = (ε=1.0, κ=0.9, P=0.2, g=0.8)
+        ks, ωs = range(-2, 2; length=21), range(-6, 6; length=61)
+        D = Domain(MomentumGrid(ks), Quadrature(ωs))
+        external = (range(-1, 1; length=11), range(-0.4, 0.4; length=5))
+        for target in (χ, a), component in (Retarded, Keldysh)
+            Σ = self_energy(S, 2; target)[component]
+            pointwise = [
+                integrate(Σ, D; at=(q=(ω, k),), params) for
+                ω in external[1], k in external[2]
+            ]
+            @test integrate(Σ, D; at=(q=external,), params) ≈ pointwise
+        end
+        # Above the size where the FFTW extension takes over from the direct sum
+        x, y = rand(ComplexF64, 40, 7), rand(ComplexF64, 90, 19)
+        direct = invoke(KC.valid_convolution, NTuple{2,AbstractMatrix{ComplexF64}}, x, y)
+        @test KC.valid_convolution(x, y) ≈ direct
+    end
+
+    @testset "A self-energy insertion has no two-time block" begin
+        S = keldysh_action(-(g / 24) * φ^4)
+        grid = ContourGrid(KeldyshContour(); nt=4, dt=0.3)
+        @test_throws ArgumentError compile(self_energy(S, 2), grid)
+        @test compile(self_energy(S, 2; skeleton=true), grid) isa
+            KC.CompiledContourSelfEnergy
     end
 
     @testset "A user model as a line" begin

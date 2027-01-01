@@ -244,7 +244,7 @@ using KeldyshContraction:
         grid_kp = ContourGrid(KonstantinovPerelContour(1.0); nt=6, dt=0.1, nτ=11)
 
         # Boson: HF = +2 g n_B(1.3), causal Im(Σ^> - Σ^<) < 0, exact KMS
-        Σ_b = self_energy(keldysh_action(-(g / 2) * bar(b)^2 * b^2), 1:2)
+        Σ_b = self_energy(keldysh_action(-(g / 2) * bar(b)^2 * b^2), 1:2; skeleton=true)
         G_b = thermal_propagator(grid_kp, Boson; energy=1.3)
         fn_b = compile(Σ_b, grid_kp)
         out_b = fn_b(G_b; params=Dict(g => 0.4))
@@ -260,7 +260,10 @@ using KeldyshContraction:
 
         # Hubbard fermion: HF = +U n_F(0.7), causal Im(Σ^> - Σ^<) < 0, exact KMS
         Σ_f = self_energy(
-            keldysh_action(-U * bar(c_up) * c_up * bar(c_dn) * c_dn), 1:2; target=c_up
+            keldysh_action(-U * bar(c_up) * c_up * bar(c_dn) * c_dn),
+            1:2;
+            target=c_up,
+            skeleton=true,
         )
         G_f = thermal_propagator(grid_kp, Fermion; energy=0.7)
         out_f = compile(Σ_f, grid_kp)(G_f; params=Dict(U => 0.4))

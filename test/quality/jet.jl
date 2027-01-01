@@ -51,7 +51,7 @@ const _JET_CSE_KEL, _JET_CSE_KEL_G, _JET_CSE_KEL_HF, _JET_CSE_KEL_CORR = let
     @qfields b::Boson
     @params g::Real
     S = keldysh_action(-(g / 2) * bar(b)^2 * b^2)
-    Σ = self_energy(S, 1:2)
+    Σ = self_energy(S, 1:2; skeleton=true)
     grid = ContourGrid(KeldyshContour(); nt=6, dt=0.1)
     fn = compile(Σ, grid)
     grid_kp = ContourGrid(KC.KonstantinovPerelContour(1.0); nt=6, dt=0.1, nτ=7)
@@ -66,7 +66,7 @@ const _JET_CSE_KP, _JET_CSE_KP_G, _JET_CSE_KP_HF, _JET_CSE_KP_CORR = let
     @qfields b::Boson
     @params g::Real
     S = keldysh_action(-(g / 2) * bar(b)^2 * b^2)
-    Σ = self_energy(S, 1:2)
+    Σ = self_energy(S, 1:2; skeleton=true)
     grid = ContourGrid(KC.KonstantinovPerelContour(1.0); nt=6, dt=0.1, nτ=7)
     fn = compile(Σ, grid)
     G_kp = KC.thermal_propagator(grid, Boson; energy=1.1)
@@ -78,7 +78,7 @@ const _JET_CSE_HUB, _JET_CSE_HUB_G, _JET_CSE_HUB_HF, _JET_CSE_HUB_CORR = let
     @qfields cu::Fermion cd::Fermion
     @params U::Real
     S = keldysh_action(-U * bar(cu) * cu * bar(cd) * cd)
-    Σ = self_energy(S, 1:2; target=cu)
+    Σ = self_energy(S, 1:2; target=cu, skeleton=true)
     grid = ContourGrid(KC.KonstantinovPerelContour(1.0); nt=6, dt=0.1, nτ=7)
     fn = compile(Σ, grid)
     G_up = KC.thermal_propagator(grid, Fermion; energy=0.5)

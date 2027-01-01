@@ -98,6 +98,7 @@ include("kinetics/cas_kinetics.jl")
 include("kinetics/compile.jl")
 include("numerics/line_models.jl")
 include("numerics/integrate.jl")
+include("numerics/grid_convolution.jl")
 include("numerics/dressed_lines.jl")
 include("invariants.jl")
 
