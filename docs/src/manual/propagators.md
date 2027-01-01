@@ -98,7 +98,38 @@ nodes = Quadrature(range(-400, 400; length=40001))
 integrate(Σ_kerr, Domain(nodes); at=(q=0.2,), params=(ε=1.0, U=0.3, κ=0.6, P=0.2))
 ```
 
-`lines` replaces the line of a field. A static disorder potential with variance 0.2 is a number, and
+To integrate over the momentum adaptively, hand a domain with one momentum to QuadGK.jl. The
+frequency integral stays exact. This is the density response of a gas with loss ``κ(1+k^2)``:
+
+```@example propagators
+using QuadGK
+@params g
+@qfields χ::RealBoson
+S_gas = keldysh_action(
+    im * bar(a) * partial(a, :t) - (1//2) * bar(partial(a, :x)) * partial(a, :x) -
+    g * χ * bar(a) * a + (1//2) * χ^2;
+    jump_ops=[a => κ, partial(a, :x) => κ, bar(a) => P],
+)
+at_momentum(k) = Domain(MomentumGrid([(k,)], [1.0]), Residues())
+Π = compile(
+    self_energy(S_gas, 2; target=χ)[Retarded], at_momentum(0.0); params=(g=1.0, κ=1.0, P=0.4)
+)
+quadgk(k -> integrate(Π, at_momentum(k); at=(q=(0.5, 1.0),)), -Inf, Inf)
+```
+
+`lines` replaces the line of a field. A table of values becomes a line through an interpolant, here
+of FastInterpolations.jl. Check the spacing of the table against the sharpest feature of the line:
+
+```@example propagators
+using FastInterpolations: cubic_interp
+ωs = range(-6, 6; length=61)
+G_K = cubic_interp(ωs, -2im .* exp.(-ωs .^ 2))
+table = (R=(ω, k) -> 0.0im, A=(ω, k) -> 0.0im, K=(ω, k) -> G_K(real(ω)))
+Σ_table = self_energy(keldysh_action(-(U // 2) * bar(a)^2 * a^2), 1)[Retarded]
+integrate(Σ_table, Domain(Quadrature(ωs)); at=(q=0.0,), lines=(a => table,), params=(U=0.3,))
+```
+
+This is ``U ∫ e^{-ω^2} dω/π = U/\sqrt{π}``. A static disorder potential with variance 0.2 is a number, and
 the Born self-energy is ``0.2/(ω-ε)``:
 
 ```@example propagators

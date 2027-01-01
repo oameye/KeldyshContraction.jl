@@ -183,11 +183,7 @@ function restore_equal_time_lines(
             )
             return with_causal_slots(e, spec, true)
         end
-        graph, sign = canonicalize_graph_signed(
-            Int(g.n_vertices), Int(g.n_sites), copy(g.legs), edges, g.skeleton
-        )
-        new_key = _rebuild_key_for_rep(Rep, graph)
-        new_weight = (Int(sign) * Coeff(2im)^n_lines) * w
+        new_key, new_weight = replace_edges(key, edges, Coeff(2im)^n_lines * w)
         out[new_key] = haskey(out, new_key) ? out[new_key] + new_weight : new_weight
     end
     return DiagramExpr{Rep,Role}(

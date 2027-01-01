@@ -58,7 +58,7 @@ function _is_graph_onepi(
     # Removing any single cuttable line must leave ALL sites connected (this also rejects
     # 1PR tadpole trees).
     return all(eachindex(edges)) do cut
-        !is_cuttable(lines, edges[cut]) || is_connected_without(n_sites, edges, cut)
+        return !is_cuttable(lines, edges[cut]) || is_connected_without(n_sites, edges, cut)
     end
 end
 
@@ -414,10 +414,6 @@ function _canonicalize_edge_direction_signed(
         flipped = true
     end
     return (out_edge, sgn, flipped)
-end
-
-function _canonicalize_edge_direction(e::PropagatorEdge)::PropagatorEdge
-    return first(_canonicalize_edge_direction_signed(e))
 end
 
 edge_tensor_sort_key(t::TensorAtom) = (t.edge_id, t.species, t.name, length(t.indices))
@@ -2723,7 +2719,7 @@ function _accumulate_order_correlator!(
                 )
                 signed_w = canon_sgn == Int8(1) ? full_w : -full_w
                 dk = DiagramKey{CoordinateRep}(g)
-                add_term!(acc, dk, signed_w)
+                return add_term!(acc, dk, signed_w)
             end
         end
         @label next_combo
@@ -3041,7 +3037,7 @@ function _accumulate_amputated_rec!(
             )
             signed_w = canon_sgn == Int8(1) ? full_w : -full_w
             dk = DiagramKey{CoordinateRep}(g)
-            add_term!(acc, dk, signed_w)
+            return add_term!(acc, dk, signed_w)
         end
         return nothing
     end
@@ -3580,11 +3576,19 @@ function _walk_edge_choices!(
         else
             1
         end
-        ng, csgn = canonicalize_graph_signed(
-            Int(g.n_vertices), Int(g.n_sites), new_legs, edges, g.skeleton
+        # `w` is written in the loop momenta of `g`, see `in_canonical_loops`.
+        flow = depends_on_momenta(w) ? route_graph_momenta(g) : EMPTY_MOMENTUM_FLOW
+        ng, nw = canonicalize_weighted_graph(
+            Int(g.n_vertices),
+            Int(g.n_sites),
+            new_legs,
+            edges,
+            g.skeleton,
+            w,
+            line_momenta(flow),
+            flow.ext_momenta,
         )
-        nw = WeightExpr(arc_sign * Int(csgn) == 1 ? c_acc : -c_acc) * w
-        add_term!(coord_acc, ng, nw)
+        add_term!(coord_acc, ng, WeightExpr(arc_sign == 1 ? c_acc : -c_acc) * nw)
         return nothing
     end
     opts = edge_choices[ei]
@@ -4240,10 +4244,12 @@ function _change_basis_diagram_cb(
             vec = get!(groups, tkey) do
                 return Tuple{FeynmanGraph,WeightExpr}[]
             end
-            push!(vec, (k.graph, w))
+            push!(vec, (k.graph, in_canonical_loops(k, w)))
         end
         for grp in values(groups)
-            if !_solve_site_consistent_pm!(
+            # The site-consistent solution needs weights that are the same in every routing.
+            if any(t -> depends_on_momenta(t[2]), grp) ||
+                !_solve_site_consistent_pm!(
                 coord_acc, grp, c_obj, src_basis, contravariant, is_se_role
             )
                 for (g, w) in grp
@@ -4267,7 +4273,7 @@ function _change_basis_diagram_cb(
             _rotate_graph_to_basis!(
                 coord_acc,
                 k.graph,
-                w,
+                in_canonical_loops(k, w),
                 c_obj,
                 src_basis,
                 dst_basis,
