@@ -437,7 +437,7 @@ A line takes its value from S₀, or from `lines`: pairs of a field or [`Propaga
 
 - [`thermal`](@ref)`(β; μ)`: S₀ with a distribution,
 - another [`PropagatorMatrix`](@ref),
-- `(R=f, A=g, K=h)` with functions of `(ω, k)`,
+- `(R=f, A=g, K=h)` with functions of `(ω, k)`, or interpolants of FastInterpolations.jl,
 - a number or a function of `k` for a disorder field,
 - your own [`AbstractLineModel`](@ref).
 
@@ -527,6 +527,13 @@ end
 function integrate_momenta(
     slice_at, d::IntegrandDiagram, D::Domain, external::BasisPoint{N}
 )::ComplexF64 where {N}
+    return sum_over_momenta(slice_at, d, D, external, Val(d.n_loops))
+end
+
+# The number of loops is a type parameter, as in `sum_over_nodes`.
+function sum_over_momenta(
+    slice_at, d::IntegrandDiagram, D::Domain, external::BasisPoint{N}, ::Val{L}
+)::ComplexF64 where {N,L}
     grid = D.grid
     n_external = length(external.momenta)
     p = BasisPoint(
@@ -534,7 +541,7 @@ function integrate_momenta(
         vcat(external.momenta, fill(ntuple(_ -> 0.0, Val(N)), d.n_loops)),
     )
     total = zero(ComplexF64)
-    for index in CartesianIndices(ntuple(_ -> length(grid.points), d.n_loops))
+    for index in CartesianIndices(ntuple(_ -> length(grid.points), Val(L)))
         weight = 1.0
         for l in 1:d.n_loops
             p.momenta[n_external + l] = grid.points[index[l]]
@@ -641,7 +648,8 @@ function frequency_integral(
     p.frequencies[loop] = 0
     offsets = ComplexF64[combine(e.frequency, p.frequencies) for e in d.edges]
     slopes = Float64[e.frequency[loop] for e in d.edges]
-    poles = IntegrandPole[]
+    n_poles = sum(s -> length(poles_below(s)) + length(poles_above(s)), slices; init=0)
+    poles = sizehint!(IntegrandPole[], n_poles)
     sharp_edges = Int[]
     for (i, s) in enumerate(slices)
         iszero(slopes[i]) && continue

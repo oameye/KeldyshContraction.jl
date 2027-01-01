@@ -330,11 +330,19 @@ const KC = KeldyshContraction
         Σ = self_energy(keldysh_action(kinetic(a) - (U // 2) * bar(a)^2 * a^2), 1)[Retarded]
         ωs = range(-6, 6; length=61)
         G_K = cubic_interp(ωs, -2im .* exp.(-ωs .^ 2))
-        table = (R=(ω, k) -> 0.0im, A=(ω, k) -> 0.0im, K=(ω, k) -> G_K(real(ω)))
+        zero_line(ω, k) = 0.0im
+        table = (R=zero_line, A=zero_line, K=G_K)
         nodes = Quadrature(range(-6, 6; length=201))
         value = integrate(
             Σ, Domain(nodes); at=(q=0.0,), lines=(a => table), params=(U=0.3,)
         )
         @test value ≈ 0.3 / sqrt(π) rtol = 1e-5
+        ks = range(-1, 1; length=5)
+        G_K = cubic_interp((ωs, ks), [-2im * exp(-ω^2) for ω in ωs, _ in ks])
+        table = (R=zero_line, A=zero_line, K=G_K)
+        plane = Domain(MomentumGrid(ks), nodes)
+        value = integrate(Σ, plane; at=(q=(0.0, 0.0),), lines=(a => table), params=(U=0.3,))
+        @test value ≈ 0.3 / sqrt(π) * 2 / 2π rtol = 1e-5
+        @test_throws "complex frequency" KC.table_value(G_K, 0.1im, 0.0)
     end
 end

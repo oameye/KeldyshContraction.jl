@@ -117,14 +117,14 @@ at_momentum(k) = Domain(MomentumGrid([(k,)], [1.0]), Residues())
 quadgk(k -> integrate(Π, at_momentum(k); at=(q=(0.5, 1.0),)), -Inf, Inf)
 ```
 
-`lines` replaces the line of a field. A table of values becomes a line through an interpolant, here
-of FastInterpolations.jl. Check the spacing of the table against the sharpest feature of the line:
+`lines` replaces the line of a field. A table of values over `ω`, or over `(ω, k)`,
+becomes a line through an interpolant of FastInterpolations.jl. Check the spacing of the table against the sharpest feature of the line:
 
 ```@example propagators
 using FastInterpolations: cubic_interp
 ωs = range(-6, 6; length=61)
 G_K = cubic_interp(ωs, -2im .* exp.(-ωs .^ 2))
-table = (R=(ω, k) -> 0.0im, A=(ω, k) -> 0.0im, K=(ω, k) -> G_K(real(ω)))
+table = (R=(ω, k) -> 0.0im, A=(ω, k) -> 0.0im, K=G_K)
 Σ_table = self_energy(keldysh_action(-(U // 2) * bar(a)^2 * a^2), 1)[Retarded]
 integrate(Σ_table, Domain(Quadrature(ωs)); at=(q=0.0,), lines=(a => table,), params=(U=0.3,))
 ```
