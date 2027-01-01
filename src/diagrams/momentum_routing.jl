@@ -462,7 +462,7 @@ function fourier_transform(
         end
     end
     return DiagramExpr{MomentumRep,Role}(
-        out, d.is_physical, copy(d.families), d.contour, copy(d.resummed)
+        out, d.is_physical, copy(d.families), d.contour, copy(d.resummed), d.free_action
     )
 end
 
@@ -782,7 +782,7 @@ function shift_momentum(
         end
     end
     return DiagramExpr{MomentumRep,Role}(
-        out, d.is_physical, copy(d.families), d.contour, copy(d.resummed)
+        out, d.is_physical, copy(d.families), d.contour, copy(d.resummed), d.free_action
     )
 end
 
@@ -1071,7 +1071,7 @@ function ward_reduce(
     end
 
     return DiagramExpr{MomentumRep,Role}(
-        out, d.is_physical, copy(d.families), d.contour, copy(d.resummed)
+        out, d.is_physical, copy(d.families), d.contour, copy(d.resummed), d.free_action
     )
 end
 

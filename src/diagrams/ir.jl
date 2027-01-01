@@ -670,6 +670,9 @@ representations.
 
 Covers correlators, propagators, self-energies, 2PI effective actions, effective vertices,
 and Bethe-Salpeter kernels.
+
+`free_action` is the quadratic part of the action the diagrams were built from. It gives the
+lines their values and is no part of the identity of the expression.
 """
 struct DiagramExpr{Rep<:AbstractDiagramRep,Role<:AbstractDiagramRole} <:
        AbstractWeightedSum{DiagramKey{Rep}}
@@ -678,7 +681,10 @@ struct DiagramExpr{Rep<:AbstractDiagramRep,Role<:AbstractDiagramRole} <:
     families::Vector{FieldFamily{Mixed}}
     contour::ContourMeta
     resummed::Vector{ResummedLineDef}
+    free_action::QExpr
 end
+
+const NO_FREE_ACTION = QExpr()
 
 function DiagramExpr{Rep,Role}(
     terms::Dict{DiagramKey{Rep},WeightExpr};
@@ -686,13 +692,16 @@ function DiagramExpr{Rep,Role}(
     families::Vector{FieldFamily{Mixed}}=FieldFamily{Mixed}[],
     contour::ContourMeta=DEFAULT_CONTOUR_META,
     resummed::Vector{ResummedLineDef}=EMPTY_RESUMMED,
+    free_action::QExpr=NO_FREE_ACTION,
 ) where {Rep<:AbstractDiagramRep,Role<:AbstractDiagramRole}
     cleaned = Dict{DiagramKey{Rep},WeightExpr}()
     for (k, w) in terms
         iszero(w) && continue
         cleaned[k] = w
     end
-    return DiagramExpr{Rep,Role}(cleaned, is_physical, families, contour, resummed)
+    return DiagramExpr{Rep,Role}(
+        cleaned, is_physical, families, contour, resummed, free_action
+    )
 end
 
 function Base.zero(::Type{DiagramExpr{Rep,Role}}) where {Rep,Role}
@@ -702,6 +711,7 @@ function Base.zero(::Type{DiagramExpr{Rep,Role}}) where {Rep,Role}
         FieldFamily{Mixed}[],
         DEFAULT_CONTOUR_META,
         EMPTY_RESUMMED,
+        NO_FREE_ACTION,
     )
 end
 
@@ -712,6 +722,7 @@ function Base.zero(d::DiagramExpr{Rep,Role}) where {Rep,Role}
         copy(d.families),
         d.contour,
         copy(d.resummed),
+        d.free_action,
     )
 end
 
@@ -767,7 +778,7 @@ function rebuild_sum(
         end
     end
     return DiagramExpr{Rep,Role}(
-        out, d.is_physical, copy(d.families), d.contour, copy(d.resummed)
+        out, d.is_physical, copy(d.families), d.contour, copy(d.resummed), d.free_action
     )
 end
 
@@ -799,8 +810,23 @@ function Base.:-(d::DiagramExpr{Rep,Role}) where {Rep,Role}
         out[k] = -w
     end
     return DiagramExpr{Rep,Role}(
-        out, d.is_physical, copy(d.families), d.contour, copy(d.resummed)
+        out, d.is_physical, copy(d.families), d.contour, copy(d.resummed), d.free_action
     )
+end
+
+function with_free_action(
+    d::DiagramExpr{Rep,Role}, free_action::QExpr
+)::DiagramExpr{Rep,Role} where {Rep,Role}
+    return DiagramExpr{Rep,Role}(
+        d.terms, d.is_physical, d.families, d.contour, d.resummed, free_action
+    )
+end
+
+# Diagrams of two different free actions have no common G₀; their lines then need explicit values.
+function merge_free_actions(a::QExpr, b::QExpr)::QExpr
+    isempty(a.terms) && return b
+    (isempty(b.terms) || isequal(a, b)) && return a
+    return NO_FREE_ACTION
 end
 
 function Base.:+(a::DiagramExpr{Rep,Role}, b::DiagramExpr{Rep,Role}) where {Rep,Role}
@@ -827,6 +853,7 @@ function Base.:+(a::DiagramExpr{Rep,Role}, b::DiagramExpr{Rep,Role}) where {Rep,
         _merge_families(a.families, b.families),
         a.contour,
         _merge_resummed(a.resummed, b.resummed),
+        merge_free_actions(a.free_action, b.free_action),
     )
 end
 
@@ -844,7 +871,7 @@ function Base.:*(
         iszero(prod) || (out[k] = prod)
     end
     return DiagramExpr{Rep,Role}(
-        out, d.is_physical, copy(d.families), d.contour, copy(d.resummed)
+        out, d.is_physical, copy(d.families), d.contour, copy(d.resummed), d.free_action
     )
 end
 function Base.:*(
@@ -1067,7 +1094,12 @@ function group_by_topology(
     end
     return Pair{Vector{Int},DiagramExpr{Rep,Role}}[
         top => DiagramExpr{Rep,Role}(
-            buckets[top], d.is_physical, copy(d.families), d.contour, copy(d.resummed)
+            buckets[top],
+            d.is_physical,
+            copy(d.families),
+            d.contour,
+            copy(d.resummed),
+            d.free_action,
         ) for top in order
     ]
 end
@@ -1318,7 +1350,7 @@ function component(d::DiagramExpr{Rep,Role}, comp::AbstractComponent) where {Rep
         end
     end
     return DiagramExpr{Rep,Role}(
-        out, d.is_physical, copy(d.families), d.contour, copy(d.resummed)
+        out, d.is_physical, copy(d.families), d.contour, copy(d.resummed), d.free_action
     )
 end
 
@@ -1335,6 +1367,7 @@ function Base.getindex(d::DiagramExpr{Rep,Role}, i::Int) where {Rep,Role}
         copy(d.families),
         d.contour,
         copy(d.resummed),
+        d.free_action,
     )
 end
 
@@ -1349,7 +1382,7 @@ function Base.getindex(
         out[k] = w
     end
     return DiagramExpr{Rep,Role}(
-        out, d.is_physical, copy(d.families), d.contour, copy(d.resummed)
+        out, d.is_physical, copy(d.families), d.contour, copy(d.resummed), d.free_action
     )
 end
 
@@ -1365,7 +1398,7 @@ function Base.getindex(
         out[k] = w
     end
     return DiagramExpr{Rep,Role}(
-        out, d.is_physical, copy(d.families), d.contour, copy(d.resummed)
+        out, d.is_physical, copy(d.families), d.contour, copy(d.resummed), d.free_action
     )
 end
 
@@ -1380,7 +1413,7 @@ function Base.getindex(
         out[k] = haskey(out, k) ? (out[k] + w) : w
     end
     return DiagramExpr{Rep,Role}(
-        out, d.is_physical, copy(d.families), d.contour, copy(d.resummed)
+        out, d.is_physical, copy(d.families), d.contour, copy(d.resummed), d.free_action
     )
 end
 

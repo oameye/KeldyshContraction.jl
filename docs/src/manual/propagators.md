@@ -79,6 +79,31 @@ point, ``\int_{l_1} 1``, and for a single mode it is the number 1.
 free_propagator
 thermal
 PropagatorMatrix
+poles
+```
+
+## Numbers
+
+[`integrate`](@ref) evaluates a diagram expression over a [`Domain`](@ref). The lines take their
+values from S₀:
+
+```@example propagators
+@params ε U P
+S_kerr = keldysh_action(
+    im * bar(a) * partial(a, :t) - ε * bar(a) * a - (U // 2) * bar(a)^2 * a^2;
+    jump_ops=[a => κ, bar(a) => P],
+)
+Σ_kerr = self_energy(S_kerr, 1)[Retarded]
+integrate(Σ_kerr, Domain(Residues()); at=(q=0.2,), params=(ε=1.0, U=0.3, κ=0.6, P=0.2))
+```
+
+This is ``U(2n+1)`` with ``n = P/(κ-P) = 1/2``.
+
+```@docs
+Domain
+Residues
+Quadrature
+integrate
 ```
 
 ## Dyson resummation, skeleton expansion, and rendering

@@ -1713,7 +1713,7 @@ function correlator(
     role::Union{Type{<:AbstractDiagramRole},AbstractDiagramRole}=CorrelatorRole(),
 )
     refuse_drive(S)
-    return _correlator_impl(
+    diagrams = _correlator_impl(
         _role_type(role),
         S.S_int,
         ops,
@@ -1729,6 +1729,7 @@ function correlator(
         nothing,
         representation,
     )
+    return with_free_action(diagrams, S.S0)
 end
 
 # A PropagatorRule adds to the lines of S₀; any other rule replaces them.
@@ -1871,7 +1872,7 @@ function _correlator_with_cb(
     end
 
     return DiagramExpr{CoordinateRep,RoleT}(
-        coord_acc, physical, fams, cmeta, EMPTY_RESUMMED
+        coord_acc, physical, fams, cmeta, EMPTY_RESUMMED, NO_FREE_ACTION
     )
 end
 
@@ -3241,7 +3242,12 @@ function _retag_bubble_legs(
         end
     end
     return DiagramExpr{CoordinateRep,SelfEnergyRole}(
-        out, raw_coord.is_physical, out_fams, raw_coord.contour, EMPTY_RESUMMED
+        out,
+        raw_coord.is_physical,
+        out_fams,
+        raw_coord.contour,
+        EMPTY_RESUMMED,
+        NO_FREE_ACTION,
     )
 end
 
@@ -4309,6 +4315,7 @@ function _change_basis_diagram_cb(
     new_meta = contour_meta(c_obj, dst_basis; is_fermion=is_f, is_real=is_r)
     isequal(d.contour, new_meta) && return d
     _is_pm_basis(dst_basis) && (d = restore_equal_time_lines(d))
+    free_action = change_basis(d.free_action, dst_basis; contour=c_obj)
 
     contravariant =
         Role <: SelfEnergyRole || Role <: VertexRole || Role <: BetheSalpeterRole
@@ -4374,6 +4381,6 @@ function _change_basis_diagram_cb(
     end
 
     return DiagramExpr{Rep,Role}(
-        out, d.is_physical, copy(d.families), new_meta, copy(d.resummed)
+        out, d.is_physical, copy(d.families), new_meta, copy(d.resummed), free_action
     )
 end

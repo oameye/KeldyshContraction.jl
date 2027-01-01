@@ -50,7 +50,7 @@ function _wigner_transform_momentum(
         out[DiagramKey{WignerRep{O}}(k.graph, k.momentum)] = w
     end
     return DiagramExpr{WignerRep{O},Role}(
-        out, d.is_physical, copy(d.families), d.contour, copy(d.resummed)
+        out, d.is_physical, copy(d.families), d.contour, copy(d.resummed), d.free_action
     )
 end
 
@@ -259,6 +259,7 @@ function _diagram_expr_to_kinetic_sectors(
                     copy(Σ.families),
                     Σ.contour,
                     copy(Σ.resummed),
+                    Σ.free_action,
                 ),
                 dst,
             );
