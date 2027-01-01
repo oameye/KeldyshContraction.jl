@@ -1213,9 +1213,9 @@ end
 function _lower_nonlocal_collision_kernel(
     Σ::DiagramExpr{WignerRep{0},SelfEnergyRole}, pinch::AbstractPinchPolicy
 )::NonlocalCollisionKernel{ComplexRationals,Mixed}
-    kernel, is_pinched = lower_nonlocal_kernel(Σ)
+    kernel, pinched = lower_nonlocal_kernel(Σ)
     pinch isa StrictPinch &&
-        is_pinched &&
+        !isempty(pinched) &&
         throw(
             ArgumentError(
                 "non-local collision kernel encountered unresolved causal-frequency pinches; pass `pinch=RegularPinch` to keep regular sectors",
@@ -1224,10 +1224,131 @@ function _lower_nonlocal_collision_kernel(
     return kernel
 end
 
-"""The regular non-local kernel of `Σ`, and whether a pinched part was left out."""
+"""
+A frequency integral with a pinch, without its coupling: `integral` is the sector with the
+denominators of a causal integral, or the state of an equal-time integral that has no value.
+"""
+struct PinchedIntegral{T}
+    parameter::ParameterMonomial
+    kernels::Vector{NonlocalKernelFactor}
+    integral::T
+end
+function Base.isequal(a::PinchedIntegral, b::PinchedIntegral)::Bool
+    return isequal(a.parameter, b.parameter) &&
+           isequal(a.kernels, b.kernels) &&
+           isequal(a.integral, b.integral)
+end
+Base.:(==)(a::PinchedIntegral, b::PinchedIntegral) = isequal(a, b)
+function Base.hash(x::PinchedIntegral, h::UInt)
+    return hash(PinchedIntegral, hash(x.integral, hash(x.kernels, hash(x.parameter, h))))
+end
+
+const CausalIntegral = Tuple{
+    CanonicalFrequencySector{Mixed},Vector{CausalFrequencyDenominator{Mixed}}
+}
+const EqualTimeIntegral = TrotterFrequencyState{ComplexRationals,Mixed}
+
+"""The pinched part of a collision integral, a linear combination of frequency integrals."""
+struct PinchedPart
+    causal::Dict{PinchedIntegral{CausalIntegral},ComplexRationals}
+    equal_time::Dict{PinchedIntegral{EqualTimeIntegral},ComplexRationals}
+end
+function PinchedPart()
+    return PinchedPart(
+        Dict{PinchedIntegral{CausalIntegral},ComplexRationals}(),
+        Dict{PinchedIntegral{EqualTimeIntegral},ComplexRationals}(),
+    )
+end
+
+Base.length(P::PinchedPart)::Int = length(P.causal) + length(P.equal_time)
+Base.isempty(P::PinchedPart)::Bool = length(P) == 0
+function Base.isequal(a::PinchedPart, b::PinchedPart)::Bool
+    return isequal(a.causal, b.causal) && isequal(a.equal_time, b.equal_time)
+end
+Base.:(==)(a::PinchedPart, b::PinchedPart) = isequal(a, b)
+function Base.hash(P::PinchedPart, h::UInt)
+    return hash(PinchedPart, hash(P.causal, hash(P.equal_time, h)))
+end
+
+function add_pinched!(terms::Dict{K,V}, key::K, c::V) where {K<:PinchedIntegral,V}
+    total = get(terms, key, zero(V)) + c
+    iszero(total) ? delete!(terms, key) : (terms[key] = total)
+    return terms
+end
+
+"""Apply `f(parameter) -> (parameter, factor)` to the coupling of every integral."""
+function map_couplings(f::F, P::PinchedPart)::PinchedPart where {F}
+    return PinchedPart(map_couplings(f, P.causal), map_couplings(f, P.equal_time))
+end
+function map_couplings(f::F, terms::Dict{PinchedIntegral{T},V}) where {F,T,V}
+    out = empty(terms)
+    for (x, c) in terms
+        parameter, factor = f(x.parameter)
+        y = PinchedIntegral{T}(parameter, x.kernels, x.integral)
+        add_pinched!(out, y, convert(V, factor * c))
+    end
+    return out
+end
+Base.:-(P::PinchedPart) = map_couplings(p -> (p, -1), P)
+function Base.:+(a::PinchedPart, b::PinchedPart)::PinchedPart
+    return PinchedPart(
+        foldl((t, (x, c)) -> add_pinched!(t, x, c), b.causal; init=copy(a.causal)),
+        foldl((t, (x, c)) -> add_pinched!(t, x, c), b.equal_time; init=copy(a.equal_time)),
+    )
+end
+Base.:-(a::PinchedPart, b::PinchedPart) = a + (-b)
+
+function sector(P::PinchedPart, m)::PinchedPart
+    parameter = _target_param_monomial(m)
+    return map_couplings(p -> (p, p == parameter ? 1 : 0), P)
+end
+function coeff(P::PinchedPart, m)::PinchedPart
+    return map_couplings(_ -> (one(ParameterMonomial), 1), sector(P, m))
+end
+function substitute(P::PinchedPart, rules::Pair...)::PinchedPart
+    num_rules, sym_rules = parameter_rules(rules)
+    return map_couplings(p -> _substitute_param_monomial(p, num_rules, sym_rules), P)
+end
+
+"""Add the integrals of `R` that have a pinch."""
+function add_pinched!(
+    P::PinchedPart,
+    R::ReducedFrequencyCollision,
+    kernels::Vector{NonlocalKernelFactor}=NonlocalKernelFactor[],
+)::PinchedPart
+    for blocked in values(reduced_blocked_terms(R))
+        s = canonical_frequency_sector(blocked)
+        bare = CanonicalFrequencySector{Mixed}(
+            one(ParameterMonomial), s.basis, s.external_momentum, s.kinematic, s.statistical
+        )
+        for term in causal_frequency_terms(blocked.expression)
+            x = PinchedIntegral{CausalIntegral}(
+                s.parameter, kernels, (bare, causal_frequency_denominators(term))
+            )
+            add_pinched!(
+                P.causal, x, convert(ComplexRationals, causal_frequency_coefficient(term))
+            )
+        end
+    end
+    for state in reduced_trotter_terms(R)
+        bare = EqualTimeIntegral(
+            state.source,
+            one(ComplexRationals),
+            state.statistical,
+            one(ParameterMonomial),
+            state.active_line_indices,
+            state.active_frequency_indices,
+        )
+        x = PinchedIntegral{EqualTimeIntegral}(state.parameter, kernels, bare)
+        add_pinched!(P.equal_time, x, convert(ComplexRationals, state.coefficient))
+    end
+    return P
+end
+
+"""The regular non-local kernel of `Σ` and its pinched part."""
 function lower_nonlocal_kernel(
     Σ::DiagramExpr{WignerRep{0},SelfEnergyRole}
-)::Tuple{NonlocalCollisionKernel{ComplexRationals,Mixed},Bool}
+)::Tuple{NonlocalCollisionKernel{ComplexRationals,Mixed},PinchedPart}
     ctx = HomogeneousWignerContext()
     dim_vars = Set{Symbol}()
     # Group by (ParameterMonomial, sorted static kernel factors) so every distinct V(q1)*V(q2)
@@ -1346,11 +1467,11 @@ function lower_nonlocal_kernel(
         throw(ArgumentError("cannot build NonlocalCollisionKernel from empty SelfEnergy"))
 
     nl_terms = NonlocalCollisionTerm{ComplexRationals,Mixed}[]
-    is_pinched = false
+    pinched = PinchedPart()
     for ((pm, kfactors), (eR, eA, eK, vord)) in grouped
         kse = KineticSelfEnergy(eK, eR, eA, vord, pm, target_fam, ctx)
         red = reduce_frequencies(spectral_dispersive(off_shell_collision(kse)))
-        is_pinched |= !isempty(red.blocked)
+        add_pinched!(pinched, red, kfactors)
         occ = reduce_occupations(red)
         for (rsec, poly) in occ.terms
             iszero(poly) && continue
@@ -1368,7 +1489,7 @@ function lower_nonlocal_kernel(
         end
     end
     kernel = NonlocalCollisionKernel{ComplexRationals,Mixed}(nl_terms, max_vord, target_fam)
-    return kernel, is_pinched
+    return kernel, pinched
 end
 
 function _has_elastic_disorder_only(Σ::DiagramExpr)::Bool
@@ -2021,6 +2142,34 @@ function substitute(
     kernel::CollisionKernel{C,S,G,Ctx}, rules::Pair...
 ) where {C,S<:Statistics,G,Ctx<:AbstractWignerContext}
     isempty(rules) && return kernel
+    num_rules, sym_rules = parameter_rules(rules)
+    out = Dict{CollisionKernelSector{S},OccupationPolynomial{C,S}}()
+    for (sec, poly) in kernel.terms
+        new_pm, scale = _substitute_param_monomial(sec.parameter, num_rules, sym_rules)
+        iszero(scale) && continue
+        scaled_poly = convert(C, scale) * poly
+        iszero(scaled_poly) && continue
+        new_sec = CollisionKernelSector{S}(
+            new_pm, sec.basis, sec.external_momentum, sec.kinematic, sec.support
+        )
+        if haskey(out, new_sec)
+            merged = out[new_sec] + scaled_poly
+            if iszero(merged)
+                delete!(out, new_sec)
+            else
+                out[new_sec] = merged
+            end
+        else
+            out[new_sec] = scaled_poly
+        end
+    end
+    new_root_pm, _ = _substitute_param_monomial(kernel.parameter, num_rules, sym_rules)
+    return CollisionKernel{C,S,G,Ctx}(
+        out, kernel.order, kernel.target, new_root_pm, kernel.context
+    )
+end
+
+function parameter_rules(rules)
     num_rules = Dict{Symbol,ComplexRationals}()
     sym_rules = Dict{Symbol,Symbol}()
     for (lhs, rhs) in rules
@@ -2063,30 +2212,7 @@ function substitute(
             )
         end
     end
-    out = Dict{CollisionKernelSector{S},OccupationPolynomial{C,S}}()
-    for (sec, poly) in kernel.terms
-        new_pm, scale = _substitute_param_monomial(sec.parameter, num_rules, sym_rules)
-        iszero(scale) && continue
-        scaled_poly = convert(C, scale) * poly
-        iszero(scaled_poly) && continue
-        new_sec = CollisionKernelSector{S}(
-            new_pm, sec.basis, sec.external_momentum, sec.kinematic, sec.support
-        )
-        if haskey(out, new_sec)
-            merged = out[new_sec] + scaled_poly
-            if iszero(merged)
-                delete!(out, new_sec)
-            else
-                out[new_sec] = merged
-            end
-        else
-            out[new_sec] = scaled_poly
-        end
-    end
-    new_root_pm, _ = _substitute_param_monomial(kernel.parameter, num_rules, sym_rules)
-    return CollisionKernel{C,S,G,Ctx}(
-        out, kernel.order, kernel.target, new_root_pm, kernel.context
-    )
+    return num_rules, sym_rules
 end
 
 function substitute(kernel::CollisionKernel, rules::AbstractDict)

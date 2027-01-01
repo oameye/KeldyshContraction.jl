@@ -91,28 +91,31 @@ end
 The collision integral of one field, returned by [`collision_kernel`](@ref). [`compile`](@ref)
 turns it into a rate on a momentum grid. `==`, `+`, `-`, [`coeff`](@ref), [`substitute`](@ref),
 [`classical_limit`](@ref) and [`dilute_limit`](@ref) act on it exactly. A kernel with a pinched
-sector says so when printed; [`regular_branch`](@ref) drops that sector.
+part says so when printed; [`regular_branch`](@ref) drops that part and
+[`KeldyshContraction.pinch_branch`](@ref) selects it. The two limits act on the regular part.
 """
 struct Collision{K<:Union{CollisionKernel,NonlocalCollisionKernel}}
     kernel::K
-    is_pinched::Bool
+    pinched::PinchedPart
     free_action::Action
 end
 
+is_pinched(C::Collision)::Bool = !isempty(C.pinched)
 target_family(C::Collision) = target_family(C.kernel)
 order(C::Collision) = order(C.kernel)
 Base.length(C::Collision) = length(C.kernel)
-Base.iszero(C::Collision)::Bool = isempty(C.kernel) && !C.is_pinched
+Base.iszero(C::Collision)::Bool = isempty(C.kernel) && !is_pinched(C)
 function Base.isequal(a::Collision, b::Collision)::Bool
-    return a.is_pinched == b.is_pinched && isequal(a.kernel, b.kernel)
+    return isequal(a.pinched, b.pinched) && isequal(a.kernel, b.kernel)
 end
 Base.:(==)(a::Collision, b::Collision) = isequal(a, b)
-Base.hash(C::Collision, h::UInt) = hash(Collision, hash(C.kernel, hash(C.is_pinched, h)))
+Base.hash(C::Collision, h::UInt) = hash(Collision, hash(C.kernel, hash(C.pinched, h)))
 
-function map_kernel(f, C::Collision{<:CollisionKernel})
-    return Collision(f(C.kernel), C.is_pinched, C.free_action)
+"""Apply `f` to the regular part and `f_pinched` to the pinched part."""
+function map_kernel(f, C::Collision{<:CollisionKernel}, f_pinched=identity)
+    return Collision(f(C.kernel), f_pinched(C.pinched), C.free_action)
 end
-map_kernel(_, C::Collision{<:NonlocalCollisionKernel}) = refuse_nonlocal(C)
+map_kernel(_, C::Collision{<:NonlocalCollisionKernel}, _=identity) = refuse_nonlocal(C)
 function refuse_nonlocal(C::Collision)
     return throw(
         ArgumentError(
@@ -125,21 +128,47 @@ function combine_kernels(
 )
     return Collision(
         f(a.kernel, b.kernel),
-        a.is_pinched || b.is_pinched,
+        f(a.pinched, b.pinched),
         merge_free_actions(a.free_action, b.free_action),
     )
 end
 combine_kernels(_, a::Collision, _) = refuse_nonlocal(a)
 Base.:+(a::Collision, b::Collision) = combine_kernels(+, a, b)
 Base.:-(a::Collision, b::Collision) = combine_kernels(-, a, b)
-sector(C::Collision, m) = map_kernel(k -> sector(k, m), C)
+sector(C::Collision, m) = map_kernel(k -> sector(k, m), C, P -> sector(P, m))
 Base.getindex(C::Collision, m) = sector(C, m)
-coeff(C::Collision, m) = map_kernel(k -> coeff(k, m), C)
-substitute(C::Collision, rules::Pair...) = map_kernel(k -> substitute(k, rules...), C)
-substitute(C::Collision, rules::AbstractDict) = map_kernel(k -> substitute(k, rules), C)
+coeff(C::Collision, m) = map_kernel(k -> coeff(k, m), C, P -> coeff(P, m))
+function substitute(C::Collision, rules::Pair...)
+    return map_kernel(k -> substitute(k, rules...), C, P -> substitute(P, rules...))
+end
+substitute(C::Collision, rules::AbstractDict) = substitute(C, collect(rules)...)
 classical_limit(C::Collision) = map_kernel(classical_limit, C)
 dilute_limit(C::Collision) = map_kernel(dilute_limit, C)
-regular_branch(C::Collision) = Collision(C.kernel, false, C.free_action)
+regular_branch(C::Collision) = Collision(C.kernel, PinchedPart(), C.free_action)
+
+"""
+    pinch_branch(C::Collision)
+
+The pinched part of a collision integral, without the regular one:
+`regular_branch(C) + pinch_branch(C) == C`. It has no finite rate, so [`compile`](@ref) refuses it.
+
+# Examples
+
+```jldoctest
+julia> @qfields ϕ::Boson; @params γ;
+
+julia> C = collision_kernel(lindblad_action(ϕ^2 => γ), 2);
+
+julia> regular_branch(C) + KeldyshContraction.pinch_branch(C) == C
+true
+```
+"""
+pinch_branch(C::Collision) = Collision(empty_kernel(C.kernel), C.pinched, C.free_action)
+
+function empty_kernel(K::CollisionKernel)
+    return typeof(K)(empty(K.terms), K.order, K.target, K.parameter, K.context)
+end
+empty_kernel(K::NonlocalCollisionKernel) = typeof(K)(empty(K.terms), K.order, K.target)
 """Exact moment of the collision integral; zero for a conserved quantity."""
 function project(C::Collision{<:CollisionKernel}, moment::Union{NumberMoment,EnergyMoment})
     return project(C.kernel, moment)
@@ -182,8 +211,8 @@ function collision_kernel(
     field = target === nothing ? target_family(S, nothing) : _to_mixed_fam(target)
     expanded, field = expand_real_fields(without_anomalous_averages(S), field)
     Σ = kinetic_self_energy(expanded, order; target=field, rule)
-    kernel, is_pinched = regular_kernel(Σ, field, maximum(order))
-    return Collision(drop_closed_processes(kernel, S), is_pinched, free_part(S))
+    kernel, pinched = regular_kernel(Σ, field, maximum(order))
+    return Collision(drop_closed_processes(kernel, S), pinched, free_part(S))
 end
 
 """A shifted action without the terms `φφ ψ̄ψ̄` of S₀, which would give lines `⟨ψψ⟩`."""
@@ -219,8 +248,8 @@ drop_closed_processes(K::NonlocalCollisionKernel, ::Action) = K
 function collision_kernel(Σ::DiagramExpr{<:AbstractDiagramRep,SelfEnergyRole})
     isempty(Σ) && throw(ArgumentError("cannot build a Collision from an empty self-energy"))
     field = first(keys(Σ.terms)).graph.legs[1].field.family
-    kernel, is_pinched = regular_kernel(Σ, _to_mixed_fam(field), 0)
-    return Collision(kernel, is_pinched, Σ.free_action)
+    kernel, pinched = regular_kernel(Σ, _to_mixed_fam(field), 0)
+    return Collision(kernel, pinched, Σ.free_action)
 end
 
 """The quadratic terms of `S₀` as vertices. Hermitian terms cancel in the collision integral."""
@@ -278,26 +307,24 @@ function check_undamped(S::Action, target::FieldFamily{Mixed})::Nothing
     return nothing
 end
 
-"""The regular part of the collision integral of `Σ`, and whether a pinched part was left out."""
+"""The regular and the pinched part of the collision integral of `Σ`."""
 function regular_kernel(
     Σ::DiagramExpr{WignerRep{0},SelfEnergyRole}, target::FieldFamily{Mixed}, order::Int
 )
-    isempty(Σ) && return zero_kernel(target, order), false
+    isempty(Σ) && return zero_kernel(target, order), PinchedPart()
     _has_static_nonlocal_kernel_edges(Σ) && return lower_nonlocal_kernel(Σ)
     _has_elastic_disorder_only(Σ) &&
-        return _lower_elastic_disorder_collision_kernel(Σ), false
-    kernel, is_pinched = zero_kernel(target, order), false
+        return _lower_elastic_disorder_collision_kernel(Σ), PinchedPart()
+    kernel, pinched = zero_kernel(target, order), PinchedPart()
     for self_energy_sector in _diagram_expr_to_kinetic_sectors(Σ)
         reduced = reduce_frequencies(
             spectral_dispersive(off_shell_collision(self_energy_sector))
         )
-        is_pinched |=
-            !isempty(reduced_blocked_terms(reduced)) ||
-            !isempty(reduced_trotter_terms(reduced))
+        add_pinched!(pinched, reduced)
         occupations = reduce_occupations(resolved_only(reduced))
         kernel += kinetic_kernel(quotient_momenta(occupations))
     end
-    return kernel, is_pinched
+    return kernel, pinched
 end
 function regular_kernel(Σ::DiagramExpr, target::FieldFamily{Mixed}, order::Int)
     return regular_kernel(homogeneous_limit(Σ), target, order)

@@ -132,9 +132,15 @@ using Test
 
     @testset "A pinched sector is never dropped silently" begin
         @qfields ϕ::Boson
-        @params γ
+        @params γ g
         C = collision_kernel(lindblad_action(ϕ^2 => γ), 2)
         @test occursin("pinched sector", sprint(show, MIME("text/plain"), C))
+        pinched = KeldyshContraction.pinch_branch(C)
+        @test !iszero(pinched) && iszero(pinched - pinched)
+        @test regular_branch(C) + pinched == C != regular_branch(C)
+        @test iszero(KeldyshContraction.pinch_branch(regular_branch(C)))
+        @test C[γ] + C[γ ^ 2] == C && coeff(pinched, γ^2) != pinched
+        @test substitute(substitute(C, γ => g), g => γ) == C != substitute(C, γ => g)
         D = Domain(MomentumGrid(range(-1, 1; length=5)), OnShell(0.1))
         lines = (ϕ => Quasiparticle(k -> k^2),)
         @test_throws "regular_branch" compile(C, D; lines, params=(γ=1.0,))

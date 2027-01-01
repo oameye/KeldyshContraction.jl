@@ -63,7 +63,7 @@ The collision integral on the grid of `D`. `lines` gives the dispersion of each 
 `lines=(V => q -> ...,)`.
 """
 function compile(C::Collision, D::Domain; lines=(), params::NamedTuple=NamedTuple())
-    C.is_pinched && throw(
+    is_pinched(C) && throw(
         ArgumentError(
             "the collision integral has a pinched sector; take regular_branch(C)"
         ),
@@ -338,7 +338,7 @@ that conserve the number drop out. Other modes need `matrix(P, D; lines, params)
 """
 function matrix(P::ProjectedCollision)::Matrix{Coeff}
     K = P.linearized.collision.kernel
-    P.linearized.collision.is_pinched && throw(
+    is_pinched(P.linearized.collision) && throw(
         ArgumentError(
             "the collision integral has a pinched sector; take regular_branch(C)"
         ),
