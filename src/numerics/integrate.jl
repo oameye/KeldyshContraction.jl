@@ -382,7 +382,7 @@ function line_slices(slice_at, d::IntegrandDiagram, p::BasisPoint)
 end
 
 # The common slice is called without dynamic dispatch.
-function slice_value(s::AbstractLineSlice, ω::ComplexF64)::ComplexF64
+@inline function slice_value(s::AbstractLineSlice, ω::ComplexF64)::ComplexF64
     return s isa RationalSlice ? value(s, ω) : value(s, ω)::ComplexF64
 end
 
@@ -601,8 +601,16 @@ function frequency_integral(
                 "Quadrature: a time-shifted loop that decays as 1/ω depends on the side the contour closes on; use Residues()",
             ),
         )
+    return sum_over_nodes(rule, d, slices, p, Val(length(loops)))
+end
+
+# The number of loops is a type parameter, so that the sum does not allocate.
+function sum_over_nodes(
+    rule::Quadrature, d::IntegrandDiagram, slices, p::BasisPoint, ::Val{L}
+)::ComplexF64 where {L}
+    loops = d.frequency_loops
     total = zero(ComplexF64)
-    for index in CartesianIndices(ntuple(_ -> length(rule.nodes), length(loops)))
+    for index in CartesianIndices(ntuple(_ -> length(rule.nodes), Val(L)))
         weight = 1.0
         for (i, l) in enumerate(loops)
             p.frequencies[l] = rule.nodes[index[i]]
