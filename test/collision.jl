@@ -141,6 +141,11 @@ using Test
         @test length(compile(regular_branch(C), D; lines, params=(γ=1.0,))(ones(5))) == 5
     end
 
+    @testset "A grid iterates over its points" begin
+        @test [k^2 for k in MomentumGrid([0.0, 1.0, 2.0])] == [0.0, 1.0, 4.0]
+        @test collect(MomentumGrid([(0.0, 1.0)], [1.0])) == [(0.0, 1.0)]
+    end
+
     @testset "Scattering of a real field" begin
         @qfields φ::RealBoson
         @params λ M

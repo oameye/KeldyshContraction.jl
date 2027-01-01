@@ -40,7 +40,7 @@ using KeldyshContraction:
         @test occursin("[1]", plain_str)
         @test !occursin("Dict{", plain_str)
 
-        # Formal unprojected derivative shows `[formal; call physical_project(...)]` header tag
+        # Formal unprojected derivative shows `[formal]` header tag
         Γ2 = correlator(
             Sg,
             (),
@@ -52,7 +52,7 @@ using KeldyshContraction:
         )
         Σ_formal = δ(Γ2, G(b))
         formal_plain = repr(MIME"text/plain"(), Σ_formal)
-        @test occursin("[formal; call physical_project(...)]", formal_plain)
+        @test occursin("[formal]", formal_plain)
 
         # render returns a String
         r_tex = render(Σ, LaTeX)

@@ -1544,8 +1544,8 @@ end
 
 Concrete discrete `D`-dimensional momentum grid with quadrature weights, phase-space
 measure factor `(2π)^(-D)`, and optional Brillouin-zone periodicity (`periodic=true`) for
-numerical collision compilation and Chapman-Enskog projection. For spherical 2D/3D grids,
-see `radial_momentum_grid`.
+numerical collision compilation and Chapman-Enskog projection. Iterating a grid gives its points.
+`MomentumGrid(ks; dim=3)` is a radial grid.
 """
 struct MomentumGrid{D,T<:Real}
     points::Vector{NTuple{D,T}}
@@ -1668,6 +1668,15 @@ function radial_momentum_grid(ks::AbstractVector{T}; dim::Int=2) where {T<:Real}
 end
 
 Base.length(g::MomentumGrid) = length(g.points)
+
+# The points as the user wrote them: numbers in 1D and on a radial grid, tuples otherwise.
+grid_point(k::Tuple{Real}) = only(k)
+grid_point(k::Tuple) = k
+function Base.iterate(g::MomentumGrid, i::Int=1)
+    return i > length(g) ? nothing : (grid_point(g.points[i]), i + 1)
+end
+Base.eltype(::Type{MomentumGrid{1,T}}) where {T} = T
+Base.eltype(::Type{MomentumGrid{D,T}}) where {D,T} = NTuple{D,T}
 
 """
     project(C::CollisionKernel, bg, modes::Tuple{Vararg{Pair}};
