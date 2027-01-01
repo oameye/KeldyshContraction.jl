@@ -1,5 +1,6 @@
 using Test
 using KeldyshContraction
+using KeldyshContraction: physical_project, correlator, bubble
 import KeldyshContraction as KC
 using KeldyshContraction:
     G,
@@ -53,20 +54,14 @@ using KeldyshContraction:
         formal_plain = repr(MIME"text/plain"(), Σ_formal)
         @test occursin("[formal; call physical_project(...)]", formal_plain)
 
-        # Rendered{Fmt} wrapper behaves as AbstractString + supports rich MIME display
+        # render returns a String
         r_tex = render(Σ, LaTeX)
         r_typ = render(Σ, Typst)
         r_svg = render(Σ, SVG; component=Retarded, caption="Self-Energy")
         r_tikz = render(Σ, TikZ; standalone=true, component=Retarded)
         r_dot = render(Σ, DOT; component=Retarded)
 
-        @test r_tex isa KC.Rendered{LaTeX}
-        @test r_typ isa KC.Rendered{Typst}
-        @test r_svg isa KC.Rendered{SVG}
-        @test r_tikz isa KC.Rendered{TikZ}
-        @test r_dot isa KC.Rendered{DOT}
-        @test r_svg isa AbstractString
-        @test String(r_svg) == r_svg.content
+        @test r_svg isa String
 
         @test occursin("g", String(r_tex))
         @test occursin("G_0^{", String(r_tex))
@@ -78,12 +73,9 @@ using KeldyshContraction:
         @test occursin("\\documentclass", r_tikz)
         @test occursin("digraph FeynmanDiagram", r_dot)
 
-        # Rich MIME display works directly on Rendered AND DiagramExpr
-        @test occursin("<svg", repr(MIME"text/html"(), r_svg))
-        @test occursin("<svg", repr(MIME"image/svg+xml"(), r_svg))
+        # Rich MIME display of a DiagramExpr
         @test occursin("<svg", repr(MIME"text/html"(), Σ))
         @test occursin("<svg", repr(MIME"image/svg+xml"(), Σ))
-        @test startswith(sprint(show, MIME"text/latex"(), r_tex), "\$")
         @test startswith(sprint(show, MIME"text/latex"(), Σ), "\$")
         @test !occursin("//", String(r_tex))
         sg_tex = String(render(Sg, LaTeX))
@@ -122,11 +114,11 @@ using KeldyshContraction:
         @test occursin("stroke-width=\"3.0\"", svg_skel)
         @test occursin("double", tikz_skel)
 
-        # ResummedPropagator and CompiledPlan clean show
+        # ResummedLine and CompiledPlan clean show
         @qfields ψ::Fermion
         Π = bubble(ψ, ψ)
         W = dyson_resum(V, Π; name=:W, channel=ChannelKind.ParticleHole)
-        @test occursin("ResummedPropagator(W)", repr(W))
+        @test occursin("ResummedLine(W)", repr(W))
         @test occursin("channel=ParticleHole", repr(W))
     end
 
@@ -140,7 +132,7 @@ using KeldyshContraction:
             "tilde(T)"
         @test KC._emit_component(KC.TypstMath(), KC.PropagatorComponent.Formal) == "\"qq\""
 
-        # 2. ResummedPropagator LaTeX escaping and Greek rendering
+        # 2. ResummedLine LaTeX escaping and Greek rendering
         @qfields ψ_r::Fermion
         @kernels V_eff
         Π_r = bubble(ψ_r, ψ_r)
@@ -190,9 +182,11 @@ using KeldyshContraction:
         # 5. render(..., LaTeX | Typst) throws ArgumentError (not MethodError) on compiled objects
         Sg_d = keldysh_action(-(g_d // 2) * bar(b_d)^2 * b_d^2)
         Σ_d = self_energy(Sg_d, 1)
-        plan_d = compile(Σ_d; G=(c, f, p) -> inv(p[1]^2 + 1.0 + 0.1im), component=Retarded)
+        plan_d = KC.compile_callbacks(
+            Σ_d; G=(c, f, p) -> inv(p[1]^2 + 1.0 + 0.1im), component=Retarded
+        )
         C_d = KC.kinetic_kernel(lindblad_action(b_d^2 => γ_d), 1)
-        cc_d = compile(
+        cc_d = KC.compile_kernel(
             C_d;
             grid=KC.MomentumGrid(collect(range(-1.0, 1.0; length=5))),
             dispersion=k -> k^2,

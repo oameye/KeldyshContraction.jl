@@ -33,7 +33,7 @@ using KeldyshContraction
         KeldyshContraction.VariationMode,
         KeldyshContraction.StochasticCalculus,
         KeldyshContraction.OperatorOrdering,
-        KeldyshContraction.MetricSignature,
+        KeldyshContraction.Topology,
         KeldyshContraction.InvariantKind,
     )
 

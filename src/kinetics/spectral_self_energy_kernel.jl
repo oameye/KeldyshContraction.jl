@@ -155,7 +155,7 @@ turn a linewidth integrand into a scalar `Γ`.
     momentum integral. The stored scalar is the coefficient of that integral only for a
     momentum-independent background; otherwise it is the integrand evaluated at one fixed
     phase-space point. For a momentum-dependent distribution integrated over loop momenta,
-    use [`MomentumOccupationBackground`](@ref).
+    use `MomentumOccupationBackground`.
 """
 const BackgroundSpectralSelfEnergyKernel{V,C,S,G,Ctx} = RegularBlockedKernel{
     SpectralSelfEnergySector{S},
@@ -191,7 +191,7 @@ first-order two-body-loss kernel `4 n_q` on a constant background `n_q = m` yiel
 integrand coefficient `4m`; obtaining `Γ = 4γ∫_q n_q` still requires an explicit user-supplied
 momentum integration/closure. For a momentum-dependent background the result is only the
 integrand at one fixed phase-space point, not the coefficient of the integral (see
-[`BackgroundSpectralSelfEnergyKernel`](@ref)).
+`BackgroundSpectralSelfEnergyKernel`).
 """
 function evaluate_spectral_self_energy_background(
     kernel::SpectralSelfEnergyKernel{C,S,G,Ctx},

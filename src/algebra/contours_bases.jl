@@ -364,7 +364,7 @@ end
     BasisNormalization
 
 Exact auto-derived propagator and self-energy normalization factors computed directly from
-`(U_B, Ū_B)` of an [`AbstractContourBasis`](@ref).
+`(U_B, Ū_B)` of an `AbstractContourBasis`.
 
 For `SymmetricRAK`, `LarkinOvchinnikov`, and `MajoranaRAK`: `gk_scale = gr_scale = ga_scale = sigmak_to_phys = 1`.
 For `AsymmetricRAK`: `gr_scale = ga_scale = 1`, `gk_scale = 1//2`, `sigmak_to_phys = 2`,
@@ -725,8 +725,8 @@ end
 """
     StoredContourBasis
 
-Concrete [`AbstractContourBasis`](@ref) reconstructed from the exact 2x2 rotation matrices
-stored inside a [`ContourMeta`](@ref).
+Concrete `AbstractContourBasis` reconstructed from the exact 2x2 rotation matrices
+stored inside a `ContourMeta`.
 """
 struct StoredContourBasis <: AbstractContourBasis
     kind::BasisKind.T
@@ -771,7 +771,7 @@ end
 
 Concrete, 0-parameter provenance tag carried by [`QExpr`](@ref) and `DiagramExpr`, recording
 the contour geometry, active basis, fold count, Matsubara presence, extracted rotation
-matrices, branch sequence, and auto-derived [`BasisNormalization`](@ref).
+matrices, branch sequence, and auto-derived `BasisNormalization`.
 """
 struct ContourMeta
     contour_kind::ContourKind.T

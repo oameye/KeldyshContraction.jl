@@ -50,8 +50,8 @@ closure or another explicit downstream projection. No such rule is hidden in thi
     every occupation atom by one scalar. An analytic phase-space integral inside the functional
     is therefore exact only for a momentum-independent background; otherwise the functional acts
     pointwise at one fixed phase-space point. For momentum-dependent backgrounds integrated
-    over loop momenta, use [`MomentumOccupationBackground`](@ref) and
-    [`MomentumProjectionFunctional`](@ref).
+    over loop momenta, use `MomentumOccupationBackground` and
+    `MomentumProjectionFunctional`.
 """
 struct CollisionProjectionFunctional{V<:Number,F}
     evaluator::F
@@ -142,7 +142,7 @@ end
     projected_collision_matrix(kernel_or_response, basis, closure, functional)
 
 Assemble the finite-dimensional projection `K_ij` of a background-linearized collision operator
-onto an explicit [`CollisionProjectionBasis`](@ref).
+onto an explicit `CollisionProjectionBasis`.
 
 Supports:
 - strict-QP `BackgroundLinearizedCollisionKernel` with `CollisionPerturbationClosure` and

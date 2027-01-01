@@ -33,7 +33,6 @@ fourier_transform
 wigner_transform
 CoordinateRep
 MomentumRep
-WignerRep
 ward_reduce
 ```
 
@@ -42,13 +41,11 @@ ward_reduce
 For spatially or temporally inhomogeneous systems, encode the local value, phase-space
 gradients, and optional second-order Hessians of any scalar or matrix two-point function in a
 [`WignerJet`](@ref). Jets support exact arithmetic (`+`, `-`, `*`, `/`, `inv`, `real`, `imag`,
-`conj`), non-commutative [`moyal_star`](@ref) products (with [`MetricSignature`](@ref)
-`MetricSignature.Canonical` or `MetricSignature.Minkowski`), and [`kadanoff_baym_lhs`](@ref)
+`conj`), non-commutative [`moyal_star`](@ref) products (with
+`signature=MetricKind.Euclidean` or `MetricKind.MinkowskiMostlyMinus`), and [`kadanoff_baym_lhs`](@ref)
 gradient cancellation checks.
 
 ```@example transforms
-using KeldyshContraction: WignerJet, kadanoff_baym_lhs
-
 M = WignerJet(1.3, [0.4, -0.2], [0.7, 0.3])
 Σ_re = WignerJet(0.5, [-0.15, 0.25], [0.1, -0.35])
 Γ = WignerJet(0.6, [0.12, 0.08], [-0.09, 0.14])
@@ -61,12 +58,9 @@ abs(lhs) < 1e-14
 
 ```@docs
 WignerJet
-MetricSignature
 moyal_star
 moyal_star_jet
 kadanoff_baym_lhs
 WignerGradientExpansion
 wigner_gradient_expand
-FDTAnsatz
-fdt_ansatz
 ```

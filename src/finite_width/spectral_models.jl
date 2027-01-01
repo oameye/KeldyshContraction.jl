@@ -236,7 +236,7 @@ spectral_factors(weight::LorentzianSpectralWeight) = weight.factors
     LorentzianSpectralReductionKind
 
 Structural outcome of an analytic Lorentzian finite-width reduction attempt. The values are
-[`LorentzianResolved`](@ref) and [`LorentzianUnsupported`](@ref).
+`LorentzianResolved` and `LorentzianUnsupported`.
 """
 @enum LorentzianSpectralReductionKind::UInt8 begin
     LorentzianResolved = 0
@@ -246,14 +246,14 @@ end
 @doc """
     LorentzianResolved
 
-[`LorentzianSpectralReductionKind`](@ref) of a reduction that defines an exact analytic spectral
+`LorentzianSpectralReductionKind` of a reduction that defines an exact analytic spectral
 weight: a positive Jacobian and canonical repeated-line factors.
 """ LorentzianResolved
 
 @doc """
     LorentzianUnsupported
 
-[`LorentzianSpectralReductionKind`](@ref) of a term outside the analytic backend. The original
+`LorentzianSpectralReductionKind` of a term outside the analytic backend. The original
 kinetic term is untouched, no numerical regulator is introduced, and the accessors of the
 reduction throw an `ArgumentError`.
 """ LorentzianUnsupported
@@ -361,7 +361,7 @@ line-resolved data: the affine Jacobian times the product of the integrated line
 Every line must be present in `model`; missing width data is an error rather than an implicit
 sharp-shell or cutoff prescription. An unsupported reduction is rejected. The repeated-line
 powers are Dyson iterates and must not be added on top of dressed lines (see
-[`lorentzian_integrated_power`](@ref)).
+`lorentzian_integrated_power`).
 """
 function evaluate_spectral_weight(
     weight::Union{LorentzianSpectralWeight{S},LorentzianSpectralReduction{S}},
@@ -447,7 +447,7 @@ end
     LorentzianConvolutionReductionKind
 
 Structural outcome of a one-residual-shell Lorentzian convolution reduction. The values are
-[`LorentzianConvolutionResolved`](@ref) and [`LorentzianConvolutionUnsupported`](@ref).
+`LorentzianConvolutionResolved` and `LorentzianConvolutionUnsupported`.
 """
 @enum LorentzianConvolutionReductionKind::UInt8 begin
     LorentzianConvolutionResolved = 0
@@ -457,14 +457,14 @@ end
 @doc """
     LorentzianConvolutionResolved
 
-[`LorentzianConvolutionReductionKind`](@ref) of a term with exactly one residual spectral line,
+`LorentzianConvolutionReductionKind` of a term with exactly one residual spectral line,
 reduced to one Lorentzian in the residual energy mismatch.
 """ LorentzianConvolutionResolved
 
 @doc """
     LorentzianConvolutionUnsupported
 
-[`LorentzianConvolutionReductionKind`](@ref) of a term outside the one-residual-shell backend
+`LorentzianConvolutionReductionKind` of a term outside the one-residual-shell backend
 (repeated lines, dispersive factors, Trotter shifts, other codimension, or rank deficiency). The
 accessors of the reduction throw an `ArgumentError`.
 """ LorentzianConvolutionUnsupported
@@ -550,7 +550,7 @@ end
 Return the physical external spectral-line identity of a resolved Lorentzian convolution: the
 target family at the external basis momentum of the reduced term. It is the line whose energy
 enters the convolution energy mismatch as the projected external frequency and the line
-integrated by [`evaluate_external_spectral_projection`](@ref).
+integrated by `evaluate_external_spectral_projection`.
 """
 function convolution_external_line(reduction::LorentzianConvolutionReduction)
     _require_convolution_resolved(reduction)
@@ -967,7 +967,7 @@ end
     evaluate_external_spectral_projection(reduction, model)
 
 Analytically integrate a resolved internal Lorentzian convolution against the remaining external
-spectral line [`convolution_external_line`](@ref),
+spectral line `convolution_external_line`,
 
     ∫ dω/(2π) A_ext(ω) W_int(ω).
 

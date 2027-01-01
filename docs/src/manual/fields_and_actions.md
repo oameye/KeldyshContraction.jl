@@ -14,14 +14,22 @@ Use [`@qfields`](@ref) to declare bosonic, real scalar, fermionic, Majorana, gho
 disorder, Martin–Siggia–Rose, or Popov–Fedotov field families. Brackets `[...]` bind contour
 branches ([`Forward`](@ref), [`Backward`](@ref), [`Matsubara`](@ref), [`Classical`](@ref),
 [`Quantum`](@ref)) and internal symmetry indices; parentheses `(...)` bind spacetime
-coordinates and Trotter regulators. Custom field species plug into the algebra through the
-open [`AbstractFieldKind`](@ref) trait interface.
+coordinates and Trotter regulators. For your own species see
+[Adding your own physics](@ref hooks-manual).
 
 ```@example fields
 using KeldyshContraction
 
 @qfields ψ::Boson(charge=1) χ::Boson(charge=2) ϕ::RealBoson c::Fermion
 (ψ[Classical], ϕ[Quantum], bar(c))
+```
+
+The field kind fixes the statistics and the lines. A Majorana field is its own conjugate, and a
+`QuenchedDisorder` field is static:
+
+```@example fields
+@qfields χ₁::Majorana χ₂::Majorana W::QuenchedDisorder
+(χ₁ * χ₂ == -χ₂ * χ₁, bar(χ₁) == χ₁)
 ```
 
 ```@docs
@@ -41,32 +49,16 @@ Classical
 Quantum
 bar
 at_branch
-AbstractFieldKind
-exchange_statistics
-kms_statistics
-causal_structure
-conjugation_structure
-CommutingExchange
-GrassmannExchange
-PeriodicKMS
-AntiperiodicKMS
-TwistedKMS
-ClassicalFDT
-NoKMS
-DynamicalCausal
-StaticDisorderCausal
-RealConjugation
-ComplexConjugation
 ```
 
 ## Derivatives, regularization, and expressions
 
-Attach symbolic coordinate derivatives with [`partial`](@ref) and equal-time Trotter
-regulators with [`Regularization`](@ref); see [Equal-time regularization](@ref regularisation-theory).
+Attach symbolic coordinate derivatives with [`partial`](@ref). The builders add the time order of
+jump operators themselves; see [Equal-time regularization](@ref regularisation-theory).
 Declare symbolic parameters with [`@params`](@ref) (backed by exact `ExactScalars.ExactScalar`),
 c-number backgrounds with [`@cfields`](@ref), spacetime sites with [`@coords`](@ref), and
 non-local interaction kernels with [`@kernels`](@ref). Manipulate any [`QExpr`](@ref) or
-degree-split [`Action`](@ref) with [`substitute`](@ref), `simplify`, [`coeff`](@ref),
+degree-split [`Action`](@ref) with [`substitute`](@ref), [`coeff`](@ref),
 [`sector`](@ref), and [`rewrite`](@ref).
 
 ```@example fields
@@ -80,7 +72,6 @@ L_nl = -(g // 2) * V(x - y) * bar(c(x)) * bar(c(y)) * c(y) * c(x)
 partial
 covariant_partial
 keldysh_op
-Regularization
 @params
 @cfields
 @coords
@@ -98,17 +89,15 @@ DefaultBasis
 
 ## Contour rotation and action builders
 
-Construct rotated actions directly from microscopic Lagrangians, Lindblad jump operators, or
-retarded bilocal influence kernels:
+Construct rotated actions directly from microscopic Lagrangians and Lindblad jump operators:
 
 - [`keldysh_action`](@ref) builds the rotated contour action from a Lagrangian `L` (and
-  optional `jump_ops=[L_i => γ_i]`) in any [`AbstractContourBasis`](@ref)
+  optional `jump_ops=[L_i => γ_i]`) in any contour basis
   ([`SymmetricRAK`](@ref), [`AsymmetricRAK`](@ref), [`LarkinOvchinnikov`](@ref),
   [`MajoranaRAK`](@ref), or [`ContourPM`](@ref)).
 - [`lindblad_action`](@ref) builds a Trotter-regulated Markovian dissipative action with exact
   Grassmann parity.
-- [`influence_action`](@ref) constructs double-contour Feynman–Vernon influence actions for
-  retarded bilocal kernels.
+- [`msrj_action`](@ref) builds the response-field action of a Langevin equation.
 - Every builder returns an [`Action`](@ref) with background, linear, quadratic, and
   interaction sectors. Actions add with `+`; [`change_basis`](@ref) converts between contour bases.
 
@@ -120,23 +109,49 @@ S_full = keldysh_action(-(g // 2) * bar(ψ)^2 * ψ^2; jump_ops=[ψ^2 => γ])
 S_full == S_g + S_γ
 ```
 
+[`coeff`](@ref) takes the terms of one coupling:
+
+```@example fields
+coeff(S_full, γ) * γ == S_γ
+```
+
+`L` is a [`Weyl`](@ref) symbol by default. With [`NormalOrdered`](@ref) it is an operator with every
+`ψ̄` to the left, and the commutators appear as extra quadratic terms:
+
+```@example fields
+S_normal = keldysh_action(-(g // 2) * bar(ψ)^2 * ψ^2; ordering=NormalOrdered)
+S_weyl = keldysh_action(-(g // 2) * bar(ψ)^2 * ψ^2; ordering=Weyl)
+(S_weyl == S_g, S_normal == S_g)
+```
+
+### Langevin equations
+
+[`msrj_action`](@ref) takes the drift and the noise strength of ``∂_t φ = \mathrm{drift} + η``. When
+the noise depends on the field, choose [`Ito`](@ref) or [`Stratonovich`](@ref). The two differ by
+the drift ``∂_φ(\mathrm{noise})/4``:
+
+```@example fields
+@qfields h::MSRJField
+@params r T
+S_ito = msrj_action(-r * h, g^2 * h^2; field=h, calculus=Ito)
+S_str = msrj_action(-r * h, g^2 * h^2; field=h, calculus=Stratonovich)
+S_str == msrj_action(-r * h + g^2 * h / 2, g^2 * h^2; field=h, calculus=Ito)
+```
+
 ```@docs
-AbstractContourBasis
-Mat2
-BasisNormalization
 SymmetricRAK
 AsymmetricRAK
 LarkinOvchinnikov
 MajoranaRAK
 ContourPM
-unbarred_rotation_matrix
-barred_rotation_matrix
-basis_normalization
 keldysh_action
 lindblad_action
-influence_action
 msrj_action
 StochasticCalculus
+Ito
+Stratonovich
 OperatorOrdering
+Weyl
+NormalOrdered
 change_basis
 ```

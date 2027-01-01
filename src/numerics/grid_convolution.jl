@@ -79,7 +79,7 @@ end
 
 """Product of the given lines on a lattice of (ω, k), where a line sits at `sign * (ω, k)`."""
 function lattice_values(
-    f::CompiledIntegrand, edges, slot::Int, ωs::UniformNodes, ks::UniformNodes
+    f::Integrand, edges, slot::Int, ωs::UniformNodes, ks::UniformNodes
 )::Matrix{ComplexF64}
     values = ones(ComplexF64, ωs.count, ks.count)
     for e in edges
@@ -101,7 +101,7 @@ function multiply_slice!(column, s, orientation::Float64, ωs::UniformNodes)::No
 end
 
 function convolve(
-    f::CompiledIntegrand,
+    f::Integrand,
     d::IntegrandDiagram,
     D::Domain{<:MomentumGrid,Quadrature},
     ωs::UniformNodes,
@@ -132,7 +132,7 @@ function can_convolve(
 end
 
 function integrate_grid(
-    f::CompiledIntegrand, D::Domain, name::Symbol, ωs::AbstractVector, ks::AbstractVector
+    f::Integrand, D::Domain, name::Symbol, ωs::AbstractVector, ks::AbstractVector
 )::Matrix{ComplexF64}
     total = zeros(ComplexF64, length(ωs), length(ks))
     use_lattice = can_convolve(D, ωs, ks)

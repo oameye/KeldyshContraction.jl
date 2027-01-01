@@ -1,5 +1,6 @@
 using Test
 using KeldyshContraction
+using KeldyshContraction: physical_project, correlator, bubble, Greater
 using KeldyshContraction:
     BubbleMode,
     CeTZ,
@@ -427,9 +428,5 @@ const KC = KeldyshContraction
                 @test !occursin("mark:", line)
             end
         end
-
-        # MIME"text/typst" display emits CeTZ canvas cleanly
-        typ_mime = sprint(show, MIME"text/typst"(), cetz2)
-        @test occursin("#cetz.canvas", typ_mime)
     end
 end

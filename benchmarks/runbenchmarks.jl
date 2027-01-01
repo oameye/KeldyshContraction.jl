@@ -1,5 +1,6 @@
 using BenchmarkTools
 using KeldyshContraction
+using KeldyshContraction: fourier_transform
 using KeldyshContraction:
     ContourGrid,
     CoordinateRep,
@@ -36,13 +37,15 @@ let
 
     # Compiled numerical hot loops
     G_fn = (R=p -> inv(p + 0.3im), A=p -> inv(p - 0.3im), K=p -> -0.6im / (p^2 + 0.09))
-    plan2 = compile(Σ2_mom; G=G_fn, component=Retarded)
+    plan2 = KeldyshContraction.compile_callbacks(Σ2_mom; G=G_fn, component=Retarded)
     u2 = [0.2, -0.1]
     p2 = (q=0.5, g=1.0)
     SUITE["compile"]["plan_O2_R"] = @benchmarkable $plan2($u2, $p2)
 
     kgrid = MomentumGrid(collect(range(-2.0, 2.0; length=11)))
-    rhs! = compile(C2; grid=kgrid, dispersion=p -> 0.5 * p^2, params=(g=0.5,), width=0.25)
+    rhs! = KeldyshContraction.compile_kernel(
+        C2; grid=kgrid, dispersion=p -> 0.5 * p^2, params=(g=0.5,), width=0.25
+    )
     u_occ = [exp(-0.5 * p[1]^2) for p in kgrid.points]
     du_occ = similar(u_occ)
     SUITE["compile"]["boltzmann_rhs_N11"] = @benchmarkable $rhs!(

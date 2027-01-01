@@ -9,10 +9,7 @@
 """
     Rendered{F<:AbstractRenderFormat}(content::String)
 
-Concrete `AbstractString` wrapper returned by [`render`](@ref) that behaves as a normal
-string (`String(r)`, `occursin(...)`, `isempty(r)`) while providing native rich `MIME`
-display in Jupyter, Pluto, and VS Code (`image/svg+xml`, `text/html`, `text/latex`,
-`text/typst`, `text/plain`).
+String that `show` prints as `image/svg+xml`, `text/html`, `text/latex` or `text/typst`.
 """
 struct Rendered{F<:AbstractRenderFormat} <: AbstractString
     content::String
@@ -2071,10 +2068,10 @@ function project_display(
     return DisplayDocument(title, rname, !d.is_physical, summary, terms_out)
 end
 
-function project_display(W::ResummedPropagator)::DisplayDocument
+function project_display(W::ResummedLine)::DisplayDocument
     return DisplayDocument(
-        "ResummedPropagator($(W.name))",
-        "ResummedPropagator",
+        "ResummedLine($(W.name))",
+        "ResummedLine",
         false,
         "channel=$(W.channel), bare=$(W.bare.name), subtract_bare=$(W.subtract_bare)",
         DisplayTerm[],
@@ -3288,7 +3285,7 @@ function Base.show(io::IO, ::MIME"text/latex", Σ::NambuSelfEnergy)
     return nothing
 end
 
-for T in (QExpr, Action, ResummedPropagator, WignerJet, ContourBlock, Line)
+for T in (QExpr, Action, ResummedLine, WignerJet, ContourBlock, Line)
     @eval function Base.show(io::IO, ::MIME"text/latex", x::$T)
         show(io, MIME"text/latex"(), Rendered{LaTeX}(latex_string(x)))
         return nothing
@@ -3300,7 +3297,7 @@ for T in (
     Action,
     DiagramExpr,
     NambuSelfEnergy,
-    ResummedPropagator,
+    ResummedLine,
     CollisionKernel,
     WignerJet,
     ContourBlock,
@@ -3380,12 +3377,12 @@ function _action_math_string(fmt::AbstractMathFormat, A::Action)::String
 end
 latex_string(A::Action)::String = _action_math_string(LatexMath(), A)
 typst_string(A::Action)::String = _action_math_string(TypstMath(), A)
-function latex_string(W::ResummedPropagator)::String
+function latex_string(W::ResummedLine)::String
     w_sym = _emit_symbol(LatexMath(), W.name)
     b_sym = _emit_symbol(LatexMath(), W.bare.name)
     return string(w_sym, " = ", b_sym, " + ", b_sym, " \\, \\Pi \\, ", w_sym)
 end
-function typst_string(W::ResummedPropagator)::String
+function typst_string(W::ResummedLine)::String
     w_sym = _emit_symbol(TypstMath(), W.name)
     b_sym = _emit_symbol(TypstMath(), W.bare.name)
     return string(w_sym, " = ", b_sym, " + ", b_sym, " Pi ", w_sym)
@@ -3950,22 +3947,19 @@ end
 end
 
 """
-    render(x, format=Plain; kwargs...) -> Rendered{F}
+    render(x, format=Plain; kwargs...) -> String
     render(io::IO, x, format; kwargs...) -> Nothing
     render(format; kwargs...) -> CurriedRenderer
 
-Render any Keldysh CAS object to a concrete [`AbstractRenderFormat`](@ref): [`Plain`](@ref),
+Render any Keldysh CAS object to a concrete `AbstractRenderFormat`: `Plain`,
 [`LaTeX`](@ref), [`Typst`](@ref), [`CeTZ`](@ref), [`SVG`](@ref), [`TikZ`](@ref), or
 [`DOT`](@ref) (accepting both the type and an instance). Calling `render(LaTeX)` returns a
 curried `|>` combinator `x -> render(x, LaTeX; kwargs...)`.
 
-External render formats subtype [`AbstractRenderFormat`](@ref) and implement
-`KeldyshContraction.render(x, ::MyFormat; kwargs...) -> Rendered{MyFormat}`; the type-arg
+External render formats subtype `AbstractRenderFormat` and implement
+`KeldyshContraction.render(x, ::MyFormat; kwargs...) -> String`; the type-arg
 form `render(x, MyFormat; kwargs...)`, curried `render(MyFormat; kwargs...)`, and stream
 form `render(io, x, MyFormat; kwargs...)` then work automatically.
-
-Returns a [`Rendered`](@ref) `AbstractString` wrapper with native rich `MIME` display in
-notebooks.
 """
 function render(format::RenderFormatArg; kwargs...)
     return CurriedRenderer(as_render_format(format), NamedTuple(kwargs))
@@ -3982,17 +3976,17 @@ end
 
 function render(x, ::Plain; kwargs...)
     _reject_io_render(x, Plain)
-    return Rendered{Plain}(sprint(show, MIME"text/plain"(), x))
+    return String(sprint(show, MIME"text/plain"(), x))
 end
 
 function render(x, ::LaTeX; kwargs...)
     _reject_io_render(x, LaTeX)
-    return Rendered{LaTeX}(latex_string(x))
+    return String(latex_string(x))
 end
 
 function render(x, ::Typst; kwargs...)
     _reject_io_render(x, Typst)
-    return Rendered{Typst}(typst_string(x))
+    return String(typst_string(x))
 end
 
 function render(
@@ -4009,7 +4003,7 @@ function render(
             "render format CeTZ is only supported for DiagramExpr (got $(typeof(x))); use Plain, LaTeX, or Typst",
         ),
     )
-    return Rendered{CeTZ}(to_cetz(x; standalone, component, caption, boson_style))
+    return String(to_cetz(x; standalone, component, caption, boson_style))
 end
 
 function render(
@@ -4026,7 +4020,7 @@ function render(
             "render format TikZ is only supported for DiagramExpr (got $(typeof(x))); use Plain, LaTeX, or Typst",
         ),
     )
-    return Rendered{TikZ}(to_tikz(x; standalone, component, caption, boson_style))
+    return String(to_tikz(x; standalone, component, caption, boson_style))
 end
 
 function render(
@@ -4042,7 +4036,7 @@ function render(
             "render format DOT is only supported for DiagramExpr (got $(typeof(x))); use Plain, LaTeX, or Typst",
         ),
     )
-    return Rendered{DOT}(to_dot(x; graph_name, component, caption))
+    return String(to_dot(x; graph_name, component, caption))
 end
 
 function render(
@@ -4060,7 +4054,7 @@ function render(
             "render format SVG is only supported for DiagramExpr (got $(typeof(x))); use Plain, LaTeX, or Typst",
         ),
     )
-    return Rendered{SVG}(to_svg(x; width, height, columns, component, caption))
+    return String(to_svg(x; width, height, columns, component, caption))
 end
 
 function render(x, format::AbstractRenderFormat; kwargs...)
@@ -4176,7 +4170,7 @@ function Base.show(io::IO, h::Line)
     return nothing
 end
 
-function Base.show(io::IO, W::ResummedPropagator)
+function Base.show(io::IO, W::ResummedLine)
     doc = project_display(W)
     write(io, doc.title, "(", doc.summary, ")")
     return nothing

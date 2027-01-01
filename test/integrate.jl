@@ -2,6 +2,7 @@ using Test
 using LinearAlgebra
 using FFTW: FFTW
 using KeldyshContraction
+using KeldyshContraction: change_basis
 using KeldyshContraction: ContourGrid, KeldyshContour, MomentumGrid, sector, shift
 
 const KC = KeldyshContraction

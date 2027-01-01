@@ -30,10 +30,10 @@ expansion across site-separated edges. Calling `evaluate(d, momenta)` without `G
 function evaluate(d::DiagramExpr{MomentumRep}, momenta; G=nothing, params=NamedTuple())
     G === nothing && throw(
         ArgumentError(
-            "evaluate(::DiagramExpr, momenta) requires explicit propagator functions via keyword `G=...` (or use `compile(Σ; G=...)`)",
+            "evaluate(::DiagramExpr, momenta) requires explicit propagator functions via keyword `G=...` (or use `compile(Σ, domain; lines)`)",
         ),
     )
-    plan = compile(d; G=G, component=AllComponents())
+    plan = compile_callbacks(d; G=G, component=AllComponents())
     n_ext = length(plan.ext_vars)
     n_loop = length(plan.loop_vars)
     length(momenta) == n_ext + n_loop || throw(
@@ -51,10 +51,10 @@ function evaluate(
 ) where {O,Role<:AbstractDiagramRole}
     G === nothing && throw(
         ArgumentError(
-            "evaluate(::DiagramExpr, momenta) requires explicit propagator functions via keyword `G=...` (or use `compile(Σ; G=...)`)",
+            "evaluate(::DiagramExpr, momenta) requires explicit propagator functions via keyword `G=...` (or use `compile(Σ, domain; lines)`)",
         ),
     )
-    plan = compile(d; G=G, component=AllComponents())
+    plan = compile_callbacks(d; G=G, component=AllComponents())
     n_ext = length(plan.ext_vars)
     n_loop = length(plan.loop_vars)
     length(momenta) == n_ext + n_loop || throw(
@@ -361,11 +361,11 @@ function _order_wigner_bundles(g::FeynmanGraph)::Vector{Vector{Int}}
 end
 
 """
-    compile(d::DiagramExpr{MomentumRep|WignerRep{O}, Role}; G, F=..., Fbar=..., K=..., D=..., W=..., component=AllComponents, spatial_dim=1, include_measure=false) -> CompiledPlan
+    compile_callbacks(d::DiagramExpr{MomentumRep|WignerRep{O}, Role}; G, F=..., Fbar=..., K=..., D=..., W=..., component=AllComponents, spatial_dim=1, include_measure=false) -> CompiledPlan
     compile(Σ::DiagramExpr{Rep, SelfEnergyRole}, grid::ContourGrid; params=NamedTuple()) -> CompiledContourSelfEnergy
-    compile(C::CollisionKernel[, grid::MomentumGrid]; grid, dispersion, params=NamedTuple(), width=0.05, measure_factor=nothing) -> CompiledCollision
-    compile(C_nl::NonlocalCollisionKernel; grid, dispersion, V=nothing, D=nothing, params=NamedTuple(), width=0.05, measure_factor=nothing) -> CompiledNonlocalCollision
-    compile(fw::FiniteWidthFrequencyCollision|MultiSectorFiniteWidthCollision; grid, model, params=NamedTuple(), ω=nothing, measure_factor=nothing) -> CompiledFiniteWidthCollision
+    compile_kernel(C::CollisionKernel[, grid::MomentumGrid]; grid, dispersion, params=NamedTuple(), width=0.05, measure_factor=nothing) -> CompiledCollision
+    compile_kernel(C_nl::NonlocalCollisionKernel; grid, dispersion, V=nothing, D=nothing, params=NamedTuple(), width=0.05, measure_factor=nothing) -> CompiledNonlocalCollision
+    compile_kernel(fw::FiniteWidthFrequencyCollision|MultiSectorFiniteWidthCollision; grid, model, params=NamedTuple(), ω=nothing, measure_factor=nothing) -> CompiledFiniteWidthCollision
 
 Compile any symbolic Keldysh diagram or kinetic collision expression into a concrete,
 AD-safe numerical evaluator across all 5 compilation tiers:
@@ -381,9 +381,9 @@ AD-safe numerical evaluator across all 5 compilation tiers:
 4. **Non-local / quenched-disorder collision RHS (`CompiledNonlocalCollision`)**: Supports
    momentum-dependent interaction `V(q)` or disorder `D(q)` form factors.
 5. **Finite-width spectral collision RHS (`CompiledFiniteWidthCollision`)**: Evaluates
-   off-shell spectral integrals for any [`AbstractSpectralModel`](@ref) such as [`Lorentzian`](@ref).
+   off-shell spectral integrals for any `AbstractSpectralModel` such as `Lorentzian`.
 """
-function compile(
+function compile_callbacks(
     Σ::DiagramExpr{WignerRep{O},Role};
     G,
     F=NoEdgeEvaluator(),
@@ -400,7 +400,7 @@ function compile(
     )
 end
 
-function compile(
+function compile_callbacks(
     Σ::DiagramExpr{MomentumRep,Role};
     G,
     F=NoEdgeEvaluator(),
@@ -1893,9 +1893,9 @@ end
 end
 
 """
-    compile(K::CollisionKernel; grid::MomentumGrid, dispersion, params=NamedTuple(), width=0.05) -> CompiledCollision
+    compile_kernel(K::CollisionKernel; grid::MomentumGrid, dispersion, params=NamedTuple(), width=0.05) -> CompiledCollision
 
-Compile a symbolic [`CollisionKernel`](@ref) onto a discrete `MomentumGrid` into a SciML
+Compile a symbolic `CollisionKernel` onto a discrete `MomentumGrid` into a SciML
 ODE-compatible callable `(du, u, p, t)` and `(u, p)`.
 
 For multi-species kernels (e.g. Hubbard spin-up/down or Bose-Fermi mixtures), pass
@@ -2053,7 +2053,7 @@ shared function `p -> ε`, and evaluate with per-species occupations `u = (cu=u_
     return (compiled, families, fnames, param_syms, bounds, lookup)
 end
 
-function compile(
+function compile_kernel(
     K::CollisionKernel{C,S},
     grid::MomentumGrid{D,T};
     dispersion,
@@ -2061,10 +2061,10 @@ function compile(
     width::Real=0.05,
     measure_factor::Union{Nothing,Real}=nothing,
 ) where {C<:Number,S<:Statistics,D,T<:Real,P}
-    return compile(K; grid, dispersion, params, width, measure_factor)
+    return compile_kernel(K; grid, dispersion, params, width, measure_factor)
 end
 
-function compile(
+function compile_kernel(
     K::CollisionKernel{C,S};
     grid::MomentumGrid{D,T},
     dispersion,
@@ -3663,15 +3663,30 @@ function emit_code(
     Σ::DiagramExpr{MomentumRep,Role}; fn_name::Symbol=:eval_self_energy
 )::String where {Role<:AbstractDiagramRole}
     dummy = (R=identity, A=identity, K=identity)
-    return emit_code(compile(Σ; G=dummy); fn_name=fn_name)
+    return emit_code(compile_callbacks(Σ; G=dummy); fn_name=fn_name)
 end
 
 #########################
 #  Tier 3: `compile(::DiagramExpr, ::ContourGrid)` (1-Time HF + 2-Time Smooth, Multi-Species)
 #########################
 
+"""An equal-time line of one field, `(lesser G^< + greater G^>)(t, t)`."""
+struct EqualTimeLoop
+    family::Int
+    lesser::Float64
+    greater::Float64
+end
+
+# G^T and G^T̃ at equal times are (G^< + G^>)/2, without the time shift of a normal-ordered vertex.
+function EqualTimeLoop(family::Int, e::PropagatorEdge)
+    e.spec.component === PropagatorComponent.Lesser && return EqualTimeLoop(family, 1, 0)
+    e.spec.component === PropagatorComponent.Greater && return EqualTimeLoop(family, 0, 1)
+    shift = sign(subtraction((e.src_field.reg, e.dst_field.reg)))
+    e.spec.component === PropagatorComponent.AntiTimeOrdered && (shift = -shift)
+    return EqualTimeLoop(family, (1 - shift) / 2, (1 + shift) / 2)
+end
 struct _ContourHFDiagram
-    loop_fam_idxs::Vector{Int}
+    loops::Vector{EqualTimeLoop}
     coeff_terms::Vector{CompiledCoeffTerm}
     is_fermion::Bool
 end
@@ -3743,16 +3758,6 @@ function _extract_compiled_coeff_terms(
     return out
 end
 
-"""
-    compile(Σ::DiagramExpr{Rep, SelfEnergyRole}, grid::ContourGrid; params=NamedTuple()) -> CompiledContourSelfEnergy
-
-Compile a symbolic self-energy `DiagramExpr` into a two-time contour evaluator on `grid`
-(supporting both [`KeldyshContour`](@ref) and [`KonstantinovPerelContour`](@ref)).
-
-Automatically splits singular 1-time Hartree-Fock tadpole diagrams (`Σ^HF(t) δ_C(z, z')`)
-from smooth 2-time correlation diagrams (e.g. 2nd-Born sunset `Σ^corr(z, z')`), returning a
-callable `Σ_fn(G; params=...) -> (; hf, corr)` ready for Kadanoff-Baym time-stepping.
-"""
 # A ContourBlock stores the normal line of one field.
 function require_storable_line(e::PropagatorEdge)::Nothing
     line = Line(e)
@@ -3760,6 +3765,14 @@ function require_storable_line(e::PropagatorEdge)::Nothing
     return throw(
         ArgumentError(
             "compile(::DiagramExpr, ::ContourGrid) has no two-time block for the line $line"
+        ),
+    )
+end
+
+function refuse_dissipative_vertex()
+    return throw(
+        ArgumentError(
+            "compile(::DiagramExpr, ::ContourGrid) takes Hamiltonian vertices: the noise of a loss or pump vertex is a δ function in time",
         ),
     )
 end
@@ -3805,7 +3818,7 @@ end
         param_index[s] = i
     end
 
-    hf_weights = Dict{Tuple{Vector{Int},Bool},WeightExpr}()
+    hf_weights = Dict{Tuple{Vector{Tuple{Int,Float64,Float64}},Bool},WeightExpr}()
     corr_weights = Dict{Tuple{Vector{Int},Vector{Int}},WeightExpr}()
 
     for (key, w) in Σ_pm.terms
@@ -3819,9 +3832,14 @@ end
         is_ferm = is_fermionic(g.legs[1].field.family)
 
         if Int(g.n_sites) == 1 && s_out == s_in
+            comp in (PropagatorComponent.Lesser, PropagatorComponent.Greater) &&
+                refuse_dissipative_vertex()
             comp === PropagatorComponent.TimeOrdered || continue
-            loop_fams = stable_sort!(Int[_reg_cfam!(e.src_field.family) for e in g.edges])
-            hk = (loop_fams, is_ferm)
+            loops = map(g.edges) do e
+                l = EqualTimeLoop(_reg_cfam!(e.src_field.family), e)
+                return (l.family, l.lesser, l.greater)
+            end
+            hk = (stable_sort!(loops), is_ferm)
             hf_weights[hk] = get(hf_weights, hk, zero(WeightExpr)) + w
         elseif Int(g.n_sites) == 2 && s_out != s_in
             comp === PropagatorComponent.Lesser || continue
@@ -3831,6 +3849,15 @@ end
             for e in g.edges
                 fam = e.src_field.family
                 fi = _reg_cfam!(fam)
+                e.src_site == e.dst_site ||
+                    e.spec.component === (
+                        if e.src_site == s_out
+                            PropagatorComponent.Lesser
+                        else
+                            PropagatorComponent.Greater
+                        end
+                    ) ||
+                    refuse_dissipative_vertex()
                 if e.src_site == s_out && e.dst_site == s_in
                     push!(fwd_fams, fi)
                 elseif e.src_site == s_in && e.dst_site == s_out
@@ -3871,7 +3898,9 @@ end
         w = hf_weights[hk]
         iszero(w) && continue
         cterms = _extract_compiled_coeff_terms(w, param_index, one(ExactNum))
-        push!(hf_list, _ContourHFDiagram(hk[1], cterms, hk[2]))
+        push!(
+            hf_list, _ContourHFDiagram([EqualTimeLoop(l...) for l in hk[1]], cterms, hk[2])
+        )
     end
 
     corr_list = _ContourTwoTimeDiagram[]
@@ -3885,6 +3914,16 @@ end
     return (hf_list, corr_list, families, param_syms)
 end
 
+"""
+    compile(Σ::DiagramExpr{Rep, SelfEnergyRole}, grid::ContourGrid; params=NamedTuple()) -> CompiledContourSelfEnergy
+
+Compile a symbolic self-energy `DiagramExpr` into a two-time contour evaluator on `grid`
+(supporting both [`KeldyshContour`](@ref) and [`KonstantinovPerelContour`](@ref)).
+
+Automatically splits singular 1-time Hartree-Fock tadpole diagrams (`Σ^HF(t) δ_C(z, z')`)
+from smooth 2-time correlation diagrams (e.g. 2nd-Born sunset `Σ^corr(z, z')`), returning a
+callable `Σ_fn(G; params=...) -> (; hf, corr)` ready for Kadanoff-Baym time-stepping.
+"""
 function compile(
     Σ::DiagramExpr{Rep,SelfEnergyRole}, grid::ContourGrid{C,T}; params::P=NamedTuple()
 ) where {Rep<:AbstractDiagramRep,C<:AbstractContour,T<:Real,P}
@@ -4117,9 +4156,11 @@ end
         cval = _eval_coeff_terms(d.coeff_terms, pvals, CT)
         @inbounds for i in 1:nt
             prod_v = cval
-            for fi in d.loop_fam_idxs
-                slot = _slot_for_fam(slot_map, fi)
-                prod_v *= _storage_lesser_at(storages, slot, i, i, CT)
+            for l in d.loops
+                slot = _slot_for_fam(slot_map, l.family)
+                prod_v *=
+                    l.lesser * _storage_lesser_at(storages, slot, i, i, CT) +
+                    l.greater * _storage_greater_at(storages, slot, i, i, CT)
             end
             hf[i] += prod_v
         end
@@ -4467,7 +4508,7 @@ end
 """
     CompiledNonlocalCollision
 
-Concrete, AD-safe compiled evaluator for a [`NonlocalCollisionKernel`](@ref) carrying
+Concrete, AD-safe compiled evaluator for a `NonlocalCollisionKernel` carrying
 momentum-dependent static potentials `V(q)` or quenched disorder form factors `D_imp(q)`.
 """
 struct CompiledNonlocalCollision{C<:Number,D,T<:Real,WT<:Real,S<:Statistics,FDisp,FK,P}
@@ -4555,7 +4596,7 @@ function _merge_nonlocal_kernel_evaluators(V, D, has_kernels::Bool, ::Type{T}) w
     end
 end
 
-function compile(
+function compile_kernel(
     C_nl::NonlocalCollisionKernel{C,S};
     grid::MomentumGrid{Dim,T},
     dispersion,
@@ -4736,7 +4777,7 @@ end
 """
     CompiledFiniteWidthCollision
 
-Concrete, AD-safe compiled evaluator for a finite-width [`Lorentzian`](@ref) collision
+Concrete, AD-safe compiled evaluator for a finite-width `Lorentzian` collision
 kernel (`FiniteWidthFrequencyCollision` or `MultiSectorFiniteWidthCollision`).
 """
 struct CompiledFiniteWidthCollision{D,T<:Real,M,P,EV}
@@ -4766,7 +4807,7 @@ function require_all_resolved(ev::FiniteWidthEvaluatedCollision)::Nothing
     return nothing
 end
 
-function compile(
+function compile_kernel(
     fw::FiniteWidthFrequencyCollision;
     grid::MomentumGrid{D,T},
     model::AbstractSpectralModel,
@@ -4782,7 +4823,7 @@ function compile(
     )
 end
 
-function compile(
+function compile_kernel(
     mfw::MultiSectorFiniteWidthCollision;
     grid::MomentumGrid{D,T},
     model::AbstractSpectralModel,

@@ -21,17 +21,16 @@
 # dressing.
 
 using KeldyshContraction
-using KeldyshContraction: FundamentalSpace
 
 # ## Mixed Bose–Fermi Keldysh action with exact 1/√N scaling
 #
-# Declare a symbolic flavor dimension `N`, an internal index `σ` in `FundamentalSpace(N)`,
+# Declare a symbolic flavor dimension `N`, an internal index `σ` in `SU(N)`,
 # a fermion ``\psi``, and a self-conjugate real bosonic phonon ``\varphi``. `keldysh_action`
 # automatically combines the Larkin–Ovchinnikov rotation for ``\psi`` with the symmetric RAK
 # rotation for ``\varphi`` and keeps exact ``\sqrt{2}`` and ``\sqrt{N}`` factors throughout:
 
 @dims N
-@indices σ::FundamentalSpace(N)
+@indices σ::SU(N)
 @params g
 @qfields ψ::Fermion φ::RealBoson
 

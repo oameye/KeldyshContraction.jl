@@ -14,9 +14,8 @@ Call [`correlator`](@ref) for general ``N``-point functions, [`propagator`](@ref
 two-point Keldysh propagators, [`self_energy`](@ref) for 1PI or skeleton self-energies,
 [`effective_vertex`](@ref) for amputated ``N``-point 1PI vertices, and [`bubble`](@ref) for
 composite-operator response bubbles. The quadratic terms of the action decide which fields
-share a line, and `pairing=` in [`keldysh_action`](@ref) adds anomalous lines. Pass
-`rule=` with a [`PropagatorRule`](@ref) or your own [`AbstractPropagatorRule`](@ref) to
-override this, for example for matrix-valued internal propagators.
+share a line, and `pairing=` in [`keldysh_action`](@ref) adds anomalous lines. Your own
+[`AbstractPropagatorRule`](@ref), passed as `rule=`, overrides this.
 
 ```@example propagators
 using KeldyshContraction
@@ -38,18 +37,6 @@ propagator
 self_energy
 effective_vertex
 bubble
-AbstractPropagatorRule
-PropagatorRule
-MatrixPropagatorRule
-can_contract
-propagator_spec
-edge_index_tensor
-Orientation
-FieldFamily
-FieldSpec
-PropagatorLineSpec
-LineRole
-CausalDirection
 ```
 
 ## Free propagator
@@ -103,6 +90,26 @@ With vectors in `at`, `integrate` returns the matrix over all external points. F
 diagram this is a convolution if the external points have the spacing of the loop nodes. Load FFTW
 to do it by FFT: `integrate(Σ, Domain(MomentumGrid(ks), Quadrature(ωs)); at=(q=(ωs, ks),), params)`.
 
+`Residues()` is exact and needs rational lines. [`Quadrature`](@ref) takes frequency nodes and any
+line:
+
+```@example propagators
+nodes = Quadrature(range(-400, 400; length=40001))
+integrate(Σ_kerr, Domain(nodes); at=(q=0.2,), params=(ε=1.0, U=0.3, κ=0.6, P=0.2))
+```
+
+`lines` replaces the line of a field. A static disorder potential with variance 0.2 is a number, and
+the Born self-energy is ``0.2/(ω-ε)``:
+
+```@example propagators
+@qfields c::Fermion W::QuenchedDisorder
+S_dis = keldysh_action(
+    im * bar(c) * partial(c, :t) - ε * bar(c) * c; interaction=-W * bar(c) * c
+)
+Σ_born = self_energy(S_dis, 2; target=c, skeleton=true)[Retarded]
+integrate(Σ_born, Domain(Residues()); at=(q=0.3,), lines=(W => 0.2,), params=(ε=1.0,))
+```
+
 A resummed line takes the domain of its own loops. `substitute` puts it into another diagram, and
 [`poles`](@ref) finds its spectrum:
 
@@ -121,17 +128,18 @@ Domain
 Residues
 Quadrature
 integrate
+Integrand
 ```
 
 ## Dyson resummation, skeleton expansion, and rendering
 
-Resum a self-energy into a symbolic [`ResummedPropagator`](@ref) with [`dyson_resum`](@ref),
+Resum a self-energy into a symbolic [`ResummedLine`](@ref) with [`dyson_resum`](@ref),
 re-expand resummed lines to finite order with [`dyson_expand`](@ref), or expand 2PI skeleton
 self-energies into bare perturbative diagrams with [`expand_skeleton`](@ref). Extract semantic
 Keldysh entries via [`component`](@ref) (or `Σ[Retarded]`, `Σ[Advanced]`, `Σ[Keldysh]`),
 assemble matrix blocks with [`matrix`](@ref), and export any symbolic expression or diagram
 to plain text, LaTeX, Typst, CeTZ, TikZ, Graphviz DOT, or standalone SVG with [`render`](@ref)
-(returning a [`Rendered`](@ref) string wrapper).
+(a `String`). [`topology`](@ref) names the shape of one diagram.
 
 ```@example propagators
 using KeldyshContraction: LaTeX, render
@@ -141,17 +149,13 @@ G_res = dyson_resum(Propagator(ϕ), Σ1)
 ```
 
 ```@docs
-ResummedPropagator
-NambuPropagator
-NambuResummedPropagator
-BetheSalpeterResummation
+ResummedLine
 dyson_resum
 bethe_salpeter_resum
 ChannelKind
 dyson_expand
 expand_skeleton
 component
-AbstractComponent
 Retarded
 Advanced
 Keldysh
@@ -160,12 +164,8 @@ Greater
 TimeOrdered
 AntiTimeOrdered
 Formal
-AllComponents
 matrix
 render
-AbstractRenderFormat
-Rendered
-Plain
 LaTeX
 Typst
 CeTZ
@@ -176,32 +176,20 @@ terms
 weight
 edges
 loop_order
-vertex_order
+topology
+Topology
 symmetry_factor
-is_tadpole
-is_hartree
-is_fock
-is_sunset
-is_skeleton
-group_by_topology
-momenta
-shift_momentum
 ```
 
 ## Automated physics invariant checks
 
 Verify Keldysh causality, thermal KMS boundary conditions, fluctuation-dissipation relations,
 detailed balance, and symbolic moment conservation on diagrams, contour blocks, and collision
-kernels using [`check_invariants`](@ref) or individual check predicates.
+kernels using [`check_invariants`](@ref).
 
 ```@docs
 InvariantKind
 InvariantCheckResult
 InvariantReport
-check_causality
-check_fdt
-check_kms
-check_detailed_balance
-check_conservation
 check_invariants
 ```

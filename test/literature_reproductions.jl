@@ -2,6 +2,7 @@ using Test
 using LinearAlgebra
 using ForwardDiff
 using KeldyshContraction
+using KeldyshContraction: bubble, change_basis, simplify
 import KeldyshContraction as KC
 using KeldyshContraction:
     AdjointSpace,
@@ -82,10 +83,10 @@ using KeldyshContraction:
             -0.8im / (p[1]^2 + 0.16)
         end
         for comp in (Retarded, Advanced, Keldysh)
-            p_sym = compile(propagator(S_b_sym, 1); G=G_p_eval, component=comp)(
+            p_sym = KC.compile_callbacks(propagator(S_b_sym, 1); G=G_p_eval, component=comp)(
                 [0.3], [0.8, 0.5]
             )
-            p_asy = compile(propagator(S_b_asy, 1); G=G_p_eval, component=comp)(
+            p_asy = KC.compile_callbacks(propagator(S_b_asy, 1); G=G_p_eval, component=comp)(
                 [0.3], [0.8, 0.5]
             )
             @test isapprox(p_sym, p_asy; rtol=1e-12)
@@ -110,9 +111,9 @@ using KeldyshContraction:
                 return coth(0.5 * β * ω) * (gr - ga)
             end
         end
-        plan_R = compile(Σ2_phi4; G=G_thermal, component=Retarded)
-        plan_A = compile(Σ2_phi4; G=G_thermal, component=Advanced)
-        plan_K = compile(Σ2_phi4; G=G_thermal, component=Keldysh)
+        plan_R = KC.compile_callbacks(Σ2_phi4; G=G_thermal, component=Retarded)
+        plan_A = KC.compile_callbacks(Σ2_phi4; G=G_thermal, component=Advanced)
+        plan_K = KC.compile_callbacks(Σ2_phi4; G=G_thermal, component=Keldysh)
 
         # Even grid symmetric around 0 avoids ω = 0 singularity of coth(βω/2)
         ws = collect(range(-24.0, 24.0; length=120))
@@ -216,7 +217,9 @@ using KeldyshContraction:
             collect(range(-2.0, 2.0; length=15)); weights=fill(4.0 / 14, 15)
         )
         disp_b = k -> 0.5 * k^2
-        cc_b = compile(C_b; grid=kgrid, dispersion=disp_b, width=0.25, params=(g=0.5,))
+        cc_b = KC.compile_kernel(
+            C_b; grid=kgrid, dispersion=disp_b, width=0.25, params=(g=0.5,)
+        )
         n_noneq = [
             0.4 * exp(-1.5 * k[1]^2) + 0.1 * exp(-0.3 * (k[1] - 0.5)^2) for
             k in kgrid.points
@@ -226,7 +229,7 @@ using KeldyshContraction:
         @test abs(sum(du_noneq)) < 1e-12 * maximum(abs, du_noneq)
         # Detailed balance: as Lorentzian shell width shrinks (0.25 -> 0.01), du_BE drops > 10x,
         # and exact algebraic on-shell evaluation vanishes to machine precision!
-        cc_b_narrow = compile(
+        cc_b_narrow = KC.compile_kernel(
             C_b; grid=kgrid, dispersion=disp_b, width=0.01, params=(g=0.5,)
         )
         n_BE = [nB(disp_b(k[1])) for k in kgrid.points]
@@ -276,7 +279,7 @@ using KeldyshContraction:
         @test length(C_hub) == 1
 
         # Multi-species compilation with distinct spin-up and spin-down dispersions & states
-        cc_hub = compile(
+        cc_hub = KC.compile_kernel(
             C_hub;
             grid=kgrid,
             dispersion=(cu=k -> 0.5 * k^2, cd=k -> 0.5 * k^2),
@@ -357,7 +360,7 @@ using KeldyshContraction:
         C_deph = KC.kinetic_kernel(S_deph, 1)
         @test !isempty(C_deph)
         kgrid = MomentumGrid(collect(range(-1.5, 1.5; length=9)); weights=fill(3.0 / 8, 9))
-        cc_deph = compile(
+        cc_deph = KC.compile_kernel(
             C_deph; grid=kgrid, dispersion=k -> k^2, width=0.2, params=(γ_deph=0.3,)
         )
         n_test = [0.2 + 0.5 * exp(-k[1]^2) for k in kgrid.points]
@@ -494,7 +497,7 @@ using KeldyshContraction:
         #     Hartree-Fock Σ^HF_up = +U n_dn (independent of n_up!)
         @qfields cu::Fermion cd::Fermion
         @params U::Real
-        S_hub = keldysh_action(-U * bar(cu) * cu * bar(cd) * cd)
+        S_hub = keldysh_action(-U * bar(cu) * cu * bar(cd) * cd; ordering=NormalOrdered)
         Σ_up = self_energy(S_hub, 1:2; target=cu, skeleton=true)
         fn_up = compile(Σ_up, grid)
 
@@ -564,16 +567,16 @@ using KeldyshContraction:
                     G_val_X(comp, X0, ω), (dG_dX(comp, X0, ω),), (dG_dω(comp, X0, ω),)
                 )
             end
-        plan_w0 = compile(Σ2_mom; G=G_w0_at(X0), component=Retarded)
-        plan_w1 = compile(Σ2_w1; G=G_w1, component=Retarded)
+        plan_w0 = KC.compile_callbacks(Σ2_mom; G=G_w0_at(X0), component=Retarded)
+        plan_w1 = KC.compile_callbacks(Σ2_w1; G=G_w1, component=Retarded)
 
         res_w1 = plan_w1([0.3, -0.4], [0.7, 1.0])
         h = 1e-6
         fd_dp =
             (plan_w0([0.3, -0.4], [0.7 + h, 1.0]) - plan_w0([0.3, -0.4], [0.7 - h, 1.0])) /
             (2 * h)
-        plan_w0_p = compile(Σ2_mom; G=G_w0_at(X0 + h), component=Retarded)
-        plan_w0_m = compile(Σ2_mom; G=G_w0_at(X0 - h), component=Retarded)
+        plan_w0_p = KC.compile_callbacks(Σ2_mom; G=G_w0_at(X0 + h), component=Retarded)
+        plan_w0_m = KC.compile_callbacks(Σ2_mom; G=G_w0_at(X0 - h), component=Retarded)
         fd_dX =
             (plan_w0_p([0.3, -0.4], [0.7, 1.0]) - plan_w0_m([0.3, -0.4], [0.7, 1.0])) /
             (2 * h)
@@ -588,7 +591,7 @@ using KeldyshContraction:
         @params g_w::Real
         S_w = keldysh_action(-(g_w / 2) * bar(ψ_w)^2 * ψ_w^2)
         P1_w1 = wigner_transform(propagator(S_w, 1); gradient_order=Val(1))
-        plan_p1_K = compile(P1_w1; G=G_w1, component=Keldysh)
+        plan_p1_K = KC.compile_callbacks(P1_w1; G=G_w1, component=Keldysh)
         q_w, l_w, g_val = 0.7, 0.3, 0.8
         res_p1_K = plan_p1_K([l_w], (q=q_w, g_w=g_val))
         # Exact tadpole jet T(X) = +g_w * G^K(X, l) (independent of external momentum q)

@@ -4,14 +4,14 @@
 const InsertionValues{N} = Dict{Tuple{ComplexF64,NTuple{N,Float64}},ComplexF64}
 
 """One component of the insertion of a dressed line, with the values and slices found so far."""
-struct EvaluatedInsertion{F<:CompiledIntegrand,D<:Domain,N}
+struct EvaluatedInsertion{F<:Integrand,D<:Domain,N}
     integrand::F
     domain::D
     values::InsertionValues{N}
     slices::Dict{Tuple{Int,NTuple{N,Float64}},AbstractLineSlice}
 end
 
-function EvaluatedInsertion(f::CompiledIntegrand, D::Domain)
+function EvaluatedInsertion(f::Integrand, D::Domain)
     N = length(first(D.grid.points))
     slices = Dict{Tuple{Int,NTuple{N,Float64}},AbstractLineSlice}()
     return EvaluatedInsertion(f, D, InsertionValues{N}(), slices)
@@ -61,7 +61,7 @@ end
 
 decay_degree(::DressedSlice)::Int = -1
 
-function DressedLine(W::ResummedPropagator, entries::Vector{Pair{Any,Any}}, params)
+function DressedLine(W::ResummedLine, entries::Vector{Pair{Any,Any}}, params)
     D = W.domain
     D isa NoDomain && throw(
         ArgumentError(
@@ -153,13 +153,13 @@ function value(s::DressedSlice{<:DressedLine,Keldysh}, ω::Number)::ComplexF64
 end
 
 """
-    poles(W::ResummedPropagator; near, k, lines, params)
+    poles(W::ResummedLine; near, k, lines, params)
 
 The pole of a dressed line found from the start value `near`: a zero of `1/G₀ᴿ - Σᴿ`, with Σ
 integrated on the domain of `W`. Below the real axis Σᴿ is its analytic continuation.
 """
 function poles(
-    W::ResummedPropagator; near::Number, k=0.0, lines=(), params::NamedTuple=NamedTuple()
+    W::ResummedLine; near::Number, k=0.0, lines=(), params::NamedTuple=NamedTuple()
 )::ComplexF64
     line = DressedLine(W, line_entries(lines), params)
     momentum = momentum_tuple(k)
@@ -185,7 +185,7 @@ function poles(
 end
 
 function line_value(
-    W::ResummedPropagator, l::Line, c::AbstractComponent, ω::Number, k, params::NamedTuple
+    W::ResummedLine, l::Line, c::AbstractComponent, ω::Number, k, params::NamedTuple
 )
     line = DressedLine(W, Pair{Any,Any}[], params)
     return value(slice(DressedLineComponent(line, c), momentum_tuple(k)), ω)

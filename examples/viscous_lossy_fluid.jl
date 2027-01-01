@@ -15,7 +15,6 @@
 # optical theorem, and ``t^{3/8}`` hydrodynamic scaling.
 
 using KeldyshContraction
-using KeldyshContraction: AsymmetricRAK, regular_branch
 
 # ## Hubbard–Stratonovich Keldysh action (SM Sec. I.1)
 #

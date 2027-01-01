@@ -1,5 +1,6 @@
 using Test
 using KeldyshContraction
+using KeldyshContraction: change_basis
 using KeldyshContraction: ExactScalar, PropagatorMatrix, coeff, sector, shift, terms
 
 const KC = KeldyshContraction
@@ -112,4 +113,45 @@ end
         change_basis(self_energy(S_loss, 1), KC.ContourPM()), KC.SymmetricRAK()
     )
     @test value(rotated_back[Retarded]).R ≈ value(Σ_x).R ≈ -0.6im
+end
+
+@testset "A line of S₀ on a two-time grid" begin
+    @params ε κ P m
+    thermal_mode(f) = free_propagator(
+        keldysh_action(im * bar(f) * partial(f, :t) - ε * bar(f) * f);
+        distribution=thermal(1.5; μ=0),
+    )
+    @qfields a::Boson c::Fermion φ::RealBoson
+    grid = ContourGrid(KonstantinovPerelContour(1.5); nt=4, dt=0.2, nτ=5)
+    for (f, kind) in ((a, Boson), (c, Fermion))
+        G = compile(thermal_mode(f)[Propagator(f)], grid; params=(ε=1.2,))
+        exact = KeldyshContraction.thermal_propagator(grid, kind; energy=1.2)
+        for component in (Retarded, Advanced, Lesser, Matsubara, RightMixing)
+            @test G[component] ≈ exact[component] rtol = 1e-13
+        end
+    end
+    other = ContourGrid(KonstantinovPerelContour(2.0); nt=4, dt=0.2, nτ=5)
+    @test_throws "the contour has" compile(
+        thermal_mode(a)[Propagator(a)], other; params=(ε=1.2,)
+    )
+
+    # A damped mode: G^<(t, t') = -i n e^{-iε(t - t') - (κ - P)|t - t'|/2}, in any basis.
+    real_time = ContourGrid(KeldyshContour(); nt=4, dt=0.3)
+    for basis in (KeldyshContraction.SymmetricRAK(), AsymmetricRAK())
+        S = keldysh_action(
+            im * bar(a) * partial(a, :t) - ε * bar(a) * a;
+            jump_ops=[a => κ, bar(a) => P],
+            basis,
+        )
+        G = compile(
+            free_propagator(S)[Propagator(a)], real_time; params=(ε=1.0, κ=0.6, P=0.2)
+        )
+        @test G[Lesser][3, 1] ≈ -0.5im * cis(-0.6) * exp(-0.2 * 0.6)
+        @test G[Lesser][1, 3] ≈ -0.5im * cis(0.6) * exp(-0.2 * 0.6)
+    end
+
+    S = keldysh_action((1//2) * partial(φ, :t)^2 - (m^2//2) * φ^2)
+    G₀ = free_propagator(S; distribution=thermal(2.0; μ=0))
+    G = compile(G₀[Propagator(φ, φ)], real_time; params=(m=0.7,))
+    @test G[Lesser][1, 1] ≈ -im * coth(0.7) / (2 * 0.7)
 end

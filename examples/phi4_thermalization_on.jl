@@ -15,7 +15,6 @@
 # dynamics.
 
 using KeldyshContraction
-using KeldyshContraction: Orthogonal
 
 # ## Self-conjugate real ϕ⁴ Keldysh action
 #
@@ -46,11 +45,11 @@ C2
 # ## O(N) large-N expansion: collisionless LO vs thermalizing NLO
 #
 # Now promote ``\phi`` to an ``N``-component ``O(N)`` vector by declaring a symbolic
-# dimension `N`, binding internal indices `a, b` in `Orthogonal(N)`, and writing the
+# dimension `N`, binding internal indices `a, b` in `O(N)`, and writing the
 # ``\lambda / (4N)`` quartic interaction directly as a single `QExpr`:
 
 @dims N
-@indices a b::Orthogonal(N)
+@indices a b::O(N)
 
 S_on = keldysh_action(-(λ / (4 * N)) * (ϕ[a] * ϕ[a]) * (ϕ[b] * ϕ[b]))
 

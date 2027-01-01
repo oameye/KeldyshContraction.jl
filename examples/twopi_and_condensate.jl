@@ -13,7 +13,6 @@
 # charge-2 auxiliary pair field.
 
 using KeldyshContraction
-using KeldyshContraction: AnomalousBlock, NormalBlock, component, sector, shift
 
 # ## Normal-phase 2PI self-energy and Bethe–Salpeter kernel
 #
@@ -52,8 +51,8 @@ S_paired = keldysh_action(-(g // 2) * bar(ψ)^2 * ψ^2; pairing=[(ψ, ψ)])
 # Inspecting the normal and anomalous channels via `component`:
 
 (
-    normal_diagrams=length(component(Σ_nambu, NormalBlock)),
-    anomalous_diagrams=length(component(Σ_nambu, AnomalousBlock)),
+    normal_diagrams=length(Σ_nambu[1, 1]),
+    anomalous_diagrams=length(Σ_nambu[1, 2]),
     block_size=size(matrix(Σ_nambu)),
 )
 

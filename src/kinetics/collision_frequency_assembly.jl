@@ -287,7 +287,7 @@ end
 Regular strict-QP expression after exact `F -> n` substitution.
 
 `collision_normalized` records whether the collision-specific factor `C_n = σ I_package/2`
-was applied. Public [`reduce_occupations`](@ref) sets `collision_normalized = true`;
+was applied. Public `reduce_occupations` sets `collision_normalized = true`;
 non-collision observables such as `spectral_self_energy_kernel` set
 `collision_normalized = false`, and [`collision_kernel`](@ref) rejects unnormalized expressions.
 """

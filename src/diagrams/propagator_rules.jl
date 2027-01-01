@@ -8,15 +8,15 @@
 """
     AbstractPropagatorRule
 
-Open protocol governing which field pairs contract, what [`PropagatorLineSpec`](@ref) each
+Open protocol governing which field pairs contract, what `PropagatorLineSpec` each
 edge receives, and what index tensor accompanies the edge.
 
 Custom subtypes implement:
 - `can_contract(rule, f1::FieldSpec, f2::FieldSpec)::Bool`
 - `propagator_spec(rule, f1::FieldSpec, f2::FieldSpec, contour::AbstractContour, basis::AbstractContourBasis)::PropagatorLineSpec`
-  (constructing `PropagatorLineSpec(name, role, component, ...)` with any [`AbstractComponent`](@ref) such as `Retarded`, `Advanced`, `Keldysh`, or `Formal`)
+  (constructing `PropagatorLineSpec(name, role, component, ...)` with any `AbstractComponent` such as `Retarded`, `Advanced`, `Keldysh`, or `Formal`)
 - `edge_index_tensor(rule, f1::FieldSpec, f2::FieldSpec, idx1::Vector{SymIndex}, idx2::Vector{SymIndex}, edge_id::UInt16)`
-  returning a vector of [`AbstractTensor`](@ref) (such as `Delta(idx1[r], idx2[r])`) or [`TensorAtom`](@ref)
+  returning a vector of [`AbstractTensor`](@ref) (such as `Delta(idx1[r], idx2[r])`) or `TensorAtom`
 """
 abstract type AbstractPropagatorRule end
 
@@ -40,7 +40,7 @@ Supports:
 - Matrix / non-diagonal propagators (`matrix=true` or `matrix_families=[ψ]` for Dirac spinor,
   multi-band, spin-orbit, or gauge propagators)
 - Cross-family mixing propagators (`mixing=true`)
-- Lines that a quadratic action allows (`coupled`), see [`contraction_rule`](@ref)
+- Lines that a quadratic action allows (`coupled`), see `contraction_rule`
 """
 struct PropagatorRule <: AbstractPropagatorRule
     anomalous::Bool
@@ -84,7 +84,7 @@ end
 """
     MatrixPropagatorRule(families...) -> PropagatorRule
 
-Construct a [`PropagatorRule`](@ref) enabling non-diagonal matrix-valued propagators
+Construct a `PropagatorRule` enabling non-diagonal matrix-valued propagators
 (preserving endpoint index structure rather than collapsing to Kronecker deltas) for the
 specified `families` (or all families if none are given).
 """
@@ -512,7 +512,7 @@ end
     propagator_spec(rule::AbstractPropagatorRule, f1, f2, contour, basis; role=LineRole.Bare)
     propagator_spec(rule::AbstractPropagatorRule, f1, f2, contour, basis, role)
 
-Return the [`PropagatorLineSpec`](@ref) describing the contraction of `f1` and `f2` under
+Return the `PropagatorLineSpec` describing the contraction of `f1` and `f2` under
 `rule` on `contour` in `basis`.
 
 Extend the 5-argument + keyword `role` method for custom subtypes of
@@ -693,7 +693,7 @@ end
 Construct a normal line ``G = -i\\langle f\\,\\bar{f}\\rangle`` (or off-diagonal
 ``-i\\langle f_1\\,\\bar{f}_2\\rangle``).
 
-Used as a target for [`δ`](@ref), [`self_energy`](@ref), [`bethe_salpeter`](@ref), and
+Used as a target for `δ`, [`self_energy`](@ref), [`bethe_salpeter`](@ref), and
 [`dyson_resum`](@ref).
 """
 G(f) = (m=_to_mixed_fam(f); Line(m, m, PropagatorPairing.Normal, LineRole.Full, :G))
@@ -722,7 +722,7 @@ end
 Construct an anomalous line ``F = -i\\langle f\\,f\\rangle`` (or cross-species
 pairing ``-i\\langle f_1\\,f_2\\rangle``).
 
-Used for Nambu-Gor'kov 2PI functional differentiation with [`δ`](@ref) and
+Used for Nambu-Gor'kov 2PI functional differentiation with `δ` and
 [`self_energy`](@ref); use `bar(F(f))` for the conjugate ``\\bar{F}``.
 """
 F(f) = (m=_to_mixed_fam(f); Line(m, m, PropagatorPairing.Anomalous, LineRole.Full, :F))
@@ -737,7 +737,7 @@ end
 
 Construct a conjugate anomalous line ``\\bar{F} = -i\\langle \\bar{f}\\,\\bar{f}\\rangle``
 (or cross-species ``-i\\langle \\bar{f}_1\\,\\bar{f}_2\\rangle``), equivalent to `bar(F(f))`
-and [`AnomalousBar`](@ref).
+and `AnomalousBar`.
 """
 function Fbar(f)
     return (

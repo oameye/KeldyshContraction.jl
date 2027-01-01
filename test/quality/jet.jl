@@ -24,7 +24,7 @@ const _JET_PLAN = let
     S = keldysh_action(-(λ / 24) * ϕ^4)
     Σ = self_energy(S, 1)
     gf = (comp, fam, p) -> ComplexF64(1.0 / (p[1]^2 + 1.0))
-    compile(Σ; G=gf, component=Retarded)
+    KC.compile_callbacks(Σ; G=gf, component=Retarded)
 end
 
 function cas_compiled_plan_workload()
@@ -37,7 +37,7 @@ const _JET_COLLISION, _JET_COLLISION_U, _JET_COLLISION_P = let
     S = keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2)
     C = KC.kinetic_kernel(S, 2)
     grid = KC.MomentumGrid(collect(range(-2.0, 2.0; length=7)))
-    cc = compile(C; grid=grid, dispersion=k -> k^2, params=(g=0.5,), width=0.2)
+    cc = KC.compile_kernel(C; grid=grid, dispersion=k -> k^2, params=(g=0.5,), width=0.2)
     u = [1.0 / (exp(k[1]^2 + 0.5) - 1.0) for k in grid.points]
     (cc, u, (g=0.5,))
 end
@@ -107,7 +107,7 @@ const _JET_PLAN_2D = let
     S = keldysh_action(-(λ / 24) * ϕ^4)
     Σ = self_energy(S, 1)
     gf2 = (comp, _fam, p) -> inv(p[1]^2 + p[2]^2 + 1.0 + 0.1im)
-    compile(Σ; G=gf2, component=Retarded, spatial_dim=2)
+    KC.compile_callbacks(Σ; G=gf2, component=Retarded, spatial_dim=2)
 end
 _jet_2d_plan_obj(u) = real(_JET_PLAN_2D(u, (q=(0.2, -0.1), λ=0.5)))
 const _JET_PLAN_2D_X = [0.1, -0.3]
@@ -141,8 +141,8 @@ const _JET_PLAN_W1_K, _JET_PLAN_W1_ALL = let
             end
         end
     (
-        compile(Σ_w1; G=gf_w1, component=Keldysh),
-        compile(Σ_w1; G=gf_w1, component=KC.AllComponents),
+        KC.compile_callbacks(Σ_w1; G=gf_w1, component=Keldysh),
+        KC.compile_callbacks(Σ_w1; G=gf_w1, component=KC.AllComponents),
     )
 end
 
@@ -161,7 +161,7 @@ const _JET_HUB_COLLISION, _JET_HUB_U_DUAL, _JET_HUB_U_FLOAT, _JET_HUB_P = let
     S = keldysh_action(-U * bar(cu) * bar(cd) * cd * cu)
     C = KC.kinetic_kernel(S, 2; target=cu)
     grid = KC.MomentumGrid(collect(range(-1.5, 1.5; length=5)))
-    cc = compile(
+    cc = KC.compile_kernel(
         C;
         grid=grid,
         dispersion=(cu=k -> 0.5 * k^2, cd=k -> 0.5 * k^2),

@@ -1,6 +1,6 @@
 # Closed functional calculus (`δ` / `differentiate`), `physical_project`,
 # observable 2PI extractors (`self_energy`, `nambu_self_energy`, `bethe_salpeter`),
-# `ResummedPropagator` (`dyson_resum`, `dyson_expand`), static-to-dynamic `substitute`
+# `ResummedLine` (`dyson_resum`, `dyson_expand`), static-to-dynamic `substitute`
 # guard, and `expand_skeleton`.
 
 #########################
@@ -901,7 +901,7 @@ end
 
 Derive the conserving Baym-Kadanoff 2PI self-energy `Σ = ±i δΓ₂/δG` by cutting one internal
 propagator matching `target` (`Propagator(f)`, `Anomalous(f)`, `Fbar(f)`, or a field family).
-Passing a `(f1, f2)` tuple returns the full 2x2 [`NambuSelfEnergy`](@ref).
+Passing a `(f1, f2)` tuple returns the full 2x2 `NambuSelfEnergy`.
 """
 function self_energy(
     Γ::DiagramExpr{Rep,EffectiveActionRole}; physical::Bool=true
@@ -1123,7 +1123,7 @@ end
 Compute the four-point Bethe-Salpeter irreducible scattering kernel by differentiating a
 2PI effective action twice (or a 2PI self-energy once) with respect to propagator handles.
 
-See also [`twopi_action`](@ref), [`self_energy`](@ref), [`δ`](@ref).
+See also [`twopi_action`](@ref), [`self_energy`](@ref), `δ`.
 """
 function bethe_salpeter(
     Γ::DiagramExpr{Rep,EffectiveActionRole}, t1=nothing, t2=t1; physical::Bool=true
@@ -1608,6 +1608,14 @@ function one_point_eom(
     return OnePointEOM{Rep}(tree, q_part)
 end
 
+# The index loops of Γ₂ run through its lines, so they close only together with the vertices.
+function contract_tensors(
+    Γ::DiagramExpr{Rep,EffectiveActionRole};
+    rules::Tuple{Vararg{AbstractTensorRule}}=DEFAULT_TENSOR_RULES,
+) where {Rep<:AbstractDiagramRep}
+    return contract_vacuum(Γ; rules)
+end
+
 """
     contract_vacuum(Γ::DiagramExpr{Rep, EffectiveActionRole}; rules=DEFAULT_TENSOR_RULES)
 
@@ -1733,7 +1741,7 @@ end
     NambuPropagator{Rep}
 
 Concrete 2x2 Nambu-Gor'kov propagator block `(normal, anomalous, anomalous_bar, normal_transpose)`
-returned by [`dyson_expand`](@ref) on a [`NambuResummedPropagator`](@ref).
+returned by [`dyson_expand`](@ref) on a `NambuResummedPropagator`.
 
 Supports [`component`](@ref) / `getindex` (`NormalBlock`, `AnomalousBlock`,
 `AnomalousBarBlock`, `NormalTransposeBlock`) and [`matrix`](@ref).
@@ -1924,7 +1932,7 @@ end
     substitute(d::DiagramExpr{MomentumRep}, ansatz::FDTAnsatz...)
     substitute(d::DiagramExpr{MomentumRep}, rules::Pair{<:Any,<:Function}...)
 
-Substitute one or more analytic [`FDTAnsatz`](@ref) objects (matched per species) or
+Substitute one or more analytic `FDTAnsatz` objects (matched per species) or
 component callable rules (`Retarded => (ω, p) -> ...`, `Advanced => ...`, `Keldysh => ...`)
 into a single-component momentum-space [`DiagramExpr`](@ref), returning an exact
 `Symbolics.Num` (or `Complex{Symbolics.Num}`) integrand over the diagram's routed external
@@ -2103,7 +2111,7 @@ function wigner_gradient_expand(
 end
 
 #########################
-#  ResummedPropagator (`dyson_resum`, `dyson_expand`)
+#  ResummedLine (`dyson_resum`, `dyson_expand`)
 #########################
 
 abstract type AbstractLoopDomain end
@@ -2112,15 +2120,15 @@ abstract type AbstractLoopDomain end
 struct NoDomain <: AbstractLoopDomain end
 
 """
-    ResummedPropagator
+    ResummedLine
 
 Symbolic Dyson, RPA, or T-matrix resummed propagator representing `G = G₀ + G₀ Σ G` (or
 `G - G₀` when `subtract_bare == true`).
 
-Carries its bare [`PropagatorLineSpec`](@ref) and irreducible self-energy insertion. `domain` is
-the [`Domain`](@ref) of the loops in the insertion, or [`NoDomain`](@ref) for symbolic use.
+Carries its bare `PropagatorLineSpec` and irreducible self-energy insertion. `domain` is
+the [`Domain`](@ref) of the loops in the insertion, or `NoDomain` for symbolic use.
 """
-struct ResummedPropagator{D<:AbstractLoopDomain}
+struct ResummedLine{D<:AbstractLoopDomain}
     name::Symbol
     channel::ChannelKind.T
     bare::PropagatorLineSpec
@@ -2131,7 +2139,7 @@ struct ResummedPropagator{D<:AbstractLoopDomain}
     domain::D
 end
 
-function Base.isequal(a::ResummedPropagator, b::ResummedPropagator)::Bool
+function Base.isequal(a::ResummedLine, b::ResummedLine)::Bool
     return a.name === b.name &&
            a.channel === b.channel &&
            isequal(a.bare, b.bare) &&
@@ -2141,10 +2149,10 @@ function Base.isequal(a::ResummedPropagator, b::ResummedPropagator)::Bool
            isequal(a.contour, b.contour) &&
            isequal(a.domain, b.domain)
 end
-Base.:(==)(a::ResummedPropagator, b::ResummedPropagator) = isequal(a, b)
-function Base.hash(x::ResummedPropagator, h::UInt)
+Base.:(==)(a::ResummedLine, b::ResummedLine) = isequal(a, b)
+function Base.hash(x::ResummedLine, h::UInt)
     return hash(
-        ResummedPropagator,
+        ResummedLine,
         hash(
             x.contour,
             hash(
@@ -2230,14 +2238,14 @@ function bare_family_from_arg(bare, bare_spec::PropagatorLineSpec)::FieldFamily{
     )
 end
 
-function component(W::ResummedPropagator, which::AbstractComponent)
+function component(W::ResummedLine, which::AbstractComponent)
     return component(dyson_expand(W; max_order=1), which)
 end
-Base.getindex(W::ResummedPropagator, which::ComponentArg) = component(W, which)
+Base.getindex(W::ResummedLine, which::ComponentArg) = component(W, which)
 
 """
     dyson_resum(bare, Σ::DiagramExpr{MomentumRep, SelfEnergyRole}[, D::Domain];
-                name=:G_resum, subtract_bare=false, channel=ChannelKind.Dyson) -> ResummedPropagator
+                name=:G_resum, subtract_bare=false, channel=ChannelKind.Dyson) -> ResummedLine
 
 Construct a Dyson-resummed propagator `G = G₀ + G₀ Σ G` from a bare propagator handle or
 kernel and an irreducible self-energy `Σ`.
@@ -2255,12 +2263,10 @@ function dyson_resum(
     name::Symbol=:G_resum,
     subtract_bare::Bool=false,
     channel::ChannelKind.T=ChannelKind.Dyson,
-)::ResummedPropagator
+)::ResummedLine
     bare_spec = _bare_line_from_arg(bare)
     bfam = bare_family_from_arg(bare, bare_spec)
-    return ResummedPropagator(
-        name, channel, bare_spec, bfam, Σ, subtract_bare, Σ.contour, domain
-    )
+    return ResummedLine(name, channel, bare_spec, bfam, Σ, subtract_bare, Σ.contour, domain)
 end
 
 function bare_spec_with_component(
@@ -2450,15 +2456,15 @@ function expand_dyson_order_terms!(
 end
 
 """
-    dyson_expand(R::ResummedPropagator; max_order::Int=1) -> DiagramExpr{MomentumRep, PropagatorRole}
+    dyson_expand(R::ResummedLine; max_order::Int=1) -> DiagramExpr{MomentumRep, PropagatorRole}
 
-Expand a [`ResummedPropagator`](@ref) as a geometric Dyson chain
+Expand a [`ResummedLine`](@ref) as a geometric Dyson chain
 `G₀ + G₀ Σ G₀ + G₀ Σ G₀ Σ G₀ + ...` up to `max_order` insertions of `R.insertion`,
 respecting exact 2x2 Keldysh RAK Langreth matrix multiplication when `R` is on a rotated
 Keldysh basis.
 """
 function dyson_expand(
-    R::ResummedPropagator; max_order::Int=1
+    R::ResummedLine; max_order::Int=1
 )::DiagramExpr{MomentumRep,PropagatorRole}
     max_order >= 0 || throw(ArgumentError("max_order must be non-negative, got $max_order"))
     out = Dict{DiagramKey{MomentumRep},WeightExpr}()
@@ -2589,7 +2595,7 @@ function dyson_expand(
         out, true, out_fams, R.contour, EMPTY_RESUMMED, NO_FREE_ACTION
     )
 end
-# Note: `Base.show(::IO, ::ResummedPropagator)` is in `src/display/display_trait.jl`.
+# Note: `Base.show(::IO, ::ResummedLine)` is in `src/display/display_trait.jl`.
 
 #########################
 #  `substitute` on DiagramExpr (with Static-to-Dynamic Safety Guard)
@@ -2601,26 +2607,26 @@ function substitute(
     isempty(rules) && return d
     scalar_rules = Pair[]
     kernel_repl = Dict{Symbol,Any}()
-    handle_repl = Pair{Line,ResummedPropagator}[]
+    handle_repl = Pair{Line,ResummedLine}[]
     new_resummed = copy(d.resummed)
 
     for (key, rhs) in rules
-        lhs = rhs isa ResummedPropagator && key isa Union{FieldFamily,Field} ? G(key) : key
+        lhs = rhs isa ResummedLine && key isa Union{FieldFamily,Field} ? G(key) : key
         if lhs isa Line
-            rhs isa ResummedPropagator || throw(
+            rhs isa ResummedLine || throw(
                 ArgumentError(
-                    "Line substitution on DiagramExpr requires a ResummedPropagator on RHS, got $(typeof(rhs))",
+                    "Line substitution on DiagramExpr requires a ResummedLine on RHS, got $(typeof(rhs))",
                 ),
             )
             push!(handle_repl, lhs => rhs)
             rdef = ResummedLineDef(rhs)
             rdef in new_resummed || push!(new_resummed, rdef)
         elseif lhs isa Kernel
-            if rhs isa ResummedPropagator
+            if rhs isa ResummedLine
                 if !lhs.retarded
                     throw(
                         ArgumentError(
-                            "cannot substitute static kernel $(lhs.name) (retarded=false, where V^K ≡ 0 already pruned diagrams) with dynamic ResummedPropagator $(rhs.name); rebuild with a retarded Kernel / influence_action first to preserve G^R W^K and Σ^K_GW terms",
+                            "cannot substitute static kernel $(lhs.name) (retarded=false, where V^K ≡ 0 already pruned diagrams) with dynamic ResummedLine $(rhs.name); rebuild with a retarded Kernel / influence_action first to preserve G^R W^K and Σ^K_GW terms",
                         ),
                     )
                 end
@@ -2639,7 +2645,7 @@ function substitute(
             else
                 throw(
                     ArgumentError(
-                        "kernel substitution requires Kernel or ResummedPropagator on RHS, got $(typeof(rhs))",
+                        "kernel substitution requires Kernel or ResummedLine on RHS, got $(typeof(rhs))",
                     ),
                 )
             end
@@ -2659,7 +2665,7 @@ function substitute(
             for (ei, e) in enumerate(ng.edges)
                 if e.spec.role === LineRole.Kernel && haskey(kernel_repl, e.spec.name)
                     target = kernel_repl[e.spec.name]
-                    nspec = if target isa ResummedPropagator
+                    nspec = if target isa ResummedLine
                         PropagatorLineSpec(
                             target.name,
                             LineRole.Resummed,
@@ -3205,7 +3211,7 @@ Symbolic 4-point Bethe-Salpeter ladder/RPA vertex resummation
 struct BetheSalpeterResummation
     name::Symbol
     channel::ChannelKind.T
-    resummed::ResummedPropagator{NoDomain}
+    resummed::ResummedLine{NoDomain}
 end
 
 function Base.isequal(a::BetheSalpeterResummation, b::BetheSalpeterResummation)::Bool

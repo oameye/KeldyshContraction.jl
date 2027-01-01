@@ -1,6 +1,15 @@
 using Test
 using KeldyshContraction
 using KeldyshContraction:
+    influence_action,
+    bubble,
+    vary,
+    change_basis,
+    fourier_transform,
+    check_invariants,
+    dyson_expand,
+    simplify
+using KeldyshContraction:
     AllPinch,
     Anomalous,
     AsymmetricRAK,
@@ -41,12 +50,12 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
         # 1a. Quenched disorder elastic frequency routing: D_imp receives ω=0 while G keeps ω_ext
         S_imp = keldysh_action(-u_imp * V_imp * bar(ψ) * ψ)
         Σ_imp = self_energy(S_imp, 2; target=ψ)
-        @test_throws ArgumentError compile(
+        @test_throws ArgumentError KC.compile_callbacks(
             Σ_imp; G=(comp, fam, p) -> 1.0, component=Retarded
         )
         seen_D_freq = Float64[]
         seen_G_freq = Float64[]
-        plan_imp = compile(
+        plan_imp = KC.compile_callbacks(
             Σ_imp;
             G=(comp, fam, p) -> begin
                 push!(seen_G_freq, p[1])
@@ -67,10 +76,10 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
         # 1b. Bilocal kernel edge requires K= evaluator
         S_dyn = influence_action(V_ret(x - y) * bar(ψ(x)) * ψ(x) * bar(ψ(y)) * ψ(y))
         Σ_gw = self_energy(S_dyn, 1; target=ψ)
-        @test_throws ArgumentError compile(
+        @test_throws ArgumentError KC.compile_callbacks(
             Σ_gw; G=(comp, fam, p) -> 1.0, component=Retarded
         )
-        plan_gw = compile(
+        plan_gw = KC.compile_callbacks(
             Σ_gw;
             G=(comp, fam, p) -> 1.0 / (p[1] + 0.3im),
             K=(comp, name, p) -> 1.0 / (1.0 + p[1]^2),
@@ -84,7 +93,7 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
         Σ_w1 = wigner_transform(
             self_energy(keldysh_action(-(g / 2) * bar(b)^2 * b^2), 1); gradient_order=Val(1)
         )
-        plan_w1 = compile(
+        plan_w1 = KC.compile_callbacks(
             Σ_w1; G=(c, f, p) -> WignerJet(1.0 + 0.0im, (0.0,), (0.0,)), component=Retarded
         )
         @test_throws ArgumentError KC.emit_code(plan_w1)
@@ -400,11 +409,11 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
         W_nambu = dyson_resum(b_n, Σ_nambu)
         @test_throws ArgumentError dyson_expand(W_nambu; max_order=2)
 
-        # 9c. MetricSignature.Canonical matches default signature=nothing sign
+        # 9c. MetricKind.Euclidean matches default signature=nothing sign
         A_def = WignerJet(1.0, (2.0,), (0.0,))
         B_def = WignerJet(1.0, (0.0,), (3.0,))
-        A_can = WignerJet(1.0, (2.0,), (0.0,); signature=KC.MetricSignature.Canonical)
-        B_can = WignerJet(1.0, (0.0,), (3.0,); signature=KC.MetricSignature.Canonical)
+        A_can = WignerJet(1.0, (2.0,), (0.0,); signature=KC.MetricKind.Euclidean)
+        B_can = WignerJet(1.0, (0.0,), (3.0,); signature=KC.MetricKind.Euclidean)
         @test isapprox(moyal_star(A_def, B_def), moyal_star(A_can, B_can); atol=1e-12)
 
         # 9d. compile(::CollisionKernel) respects MomentumGrid.measure_factor (radial_momentum_grid)
@@ -415,8 +424,12 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
         C_rad = KC.kinetic_kernel(Σ_rad)
         g_rad_1 = KC.radial_momentum_grid(collect(range(0.5, 2.5; length=6)); dim=3)
         g_rad_unit = MomentumGrid(g_rad_1.points, g_rad_1.weights)
-        f_rad_w = compile(C_rad; grid=g_rad_1, dispersion=p -> p^2, params=(g_rad=0.5,))
-        f_rad_u = compile(C_rad; grid=g_rad_unit, dispersion=p -> p^2, params=(g_rad=0.5,))
+        f_rad_w = KC.compile_kernel(
+            C_rad; grid=g_rad_1, dispersion=p -> p^2, params=(g_rad=0.5,)
+        )
+        f_rad_u = KC.compile_kernel(
+            C_rad; grid=g_rad_unit, dispersion=p -> p^2, params=(g_rad=0.5,)
+        )
         n_test = [0.2 + 0.1 * i for i in 1:6]
         @test !isapprox(f_rad_w(n_test), f_rad_u(n_test); rtol=1e-6)
 
@@ -439,10 +452,10 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
         Σ_nl = self_energy(S_nl, 2; target=b_rad)
         C_nl = KC.kinetic_kernel(Σ_nl; spectral=KC.StrictQuasiparticle, pinch=RegularPinch)
         @test C_nl isa KC.NonlocalCollisionKernel
-        @test_throws ArgumentError compile(
+        @test_throws ArgumentError KC.compile_kernel(
             C_nl; grid=MomentumGrid([0.5, 1.0]; weights=[0.5, 0.5]), dispersion=p -> p^2
         )
-        f_nl = compile(
+        f_nl = KC.compile_kernel(
             C_nl;
             grid=MomentumGrid([0.5, 1.0]; weights=[0.5, 0.5]),
             dispersion=p -> p^2,
@@ -631,8 +644,8 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
         for obj in (eom_2pi, bs_res, W_n, C_nl_1, fw_p7, mfw_1, rfc_p7, rep1, rep1[1])
             r_tex = render(obj, KC.LaTeX)
             r_typ = render(obj, KC.Typst)
-            @test r_tex isa KC.Rendered{KC.LaTeX}
-            @test r_typ isa KC.Rendered{KC.Typst}
+            @test r_tex isa String
+            @test r_typ isa String
             @test !isempty(String(r_tex))
             @test !isempty(String(r_typ))
         end
@@ -642,7 +655,7 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
         grid_p7 = MomentumGrid([0.5, 1.0]; weights=[0.5, 0.5])
         u_p7 = [0.3, 0.6]
 
-        f_nl_p7 = compile(
+        f_nl_p7 = KC.compile_kernel(
             C_nl_1; grid=grid_p7, dispersion=p -> p^2, V=q -> 1.0 / (1.0 + q^2)
         )
         @test f_nl_p7 isa KC.CompiledNonlocalCollision
@@ -653,7 +666,7 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
         @test f_nl_p7(du_nl_buf, u_p7, nothing, 0.0) === du_nl_buf
         @test du_nl_buf == du_nl_ref
 
-        f_fw_p7 = compile(
+        f_fw_p7 = KC.compile_kernel(
             KC.kinetic_kernel(lindblad_action(b_p7 => γ_p7), 1; spectral=Lorentzian);
             grid=grid_p7,
             model=Lorentzian(1.0, 0.25),
@@ -716,14 +729,16 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
         @indices a_adj::Adjoint(N_adj)
         @test a_adj.space == KC.AdjointSpace(N_adj)
 
-        # 10l. dyson_expand(W) default max_order=1 and positional compile(C, grid; dispersion=...)
+        # 10l. dyson_expand(W) default max_order=1 and positional KC.compile_kernel(C, grid; dispersion=...)
         @test dyson_expand(bs_res) == dyson_expand(bs_res; max_order=1)
         W_scalar = dyson_resum(b_p7, self_energy(S_p7, 1))
         @test dyson_expand(W_scalar) == dyson_expand(W_scalar; max_order=1)
 
         C_pos = KC.kinetic_kernel(S_p7, 2)
-        f_pos = compile(C_pos, grid_p7; dispersion=p -> p^2, params=(g_p7=0.5,))
-        f_kw = compile(C_pos; grid=grid_p7, dispersion=p -> p^2, params=(g_p7=0.5,))
+        f_pos = KC.compile_kernel(C_pos, grid_p7; dispersion=p -> p^2, params=(g_p7=0.5,))
+        f_kw = KC.compile_kernel(
+            C_pos; grid=grid_p7, dispersion=p -> p^2, params=(g_p7=0.5,)
+        )
         @test f_pos(u_p7) == f_kw(u_p7)
     end
 end
@@ -799,7 +814,7 @@ end
     fw = KC.kinetic_kernel(
         keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2), 2; spectral=Lorentzian
     )
-    @test_throws ArgumentError compile(
+    @test_throws ArgumentError KC.compile_kernel(
         fw;
         grid=MomentumGrid([0.5, 1.0]; weights=[0.5, 0.5]),
         model=Lorentzian(1.0, 0.25),

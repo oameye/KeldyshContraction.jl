@@ -184,7 +184,7 @@ Base.iszero(::QField) = false
 
 name(ϕ::QSym) = ϕ.name
 
-"""Regularization used for equal-time Keldysh contractions."""
+# Regularization used for equal-time Keldysh contractions.
 @enumx Regularization::Int8 begin
     Plus = 1
     Zero = 0

@@ -15,7 +15,6 @@
 # extract the regular on-shell branch at second order in two-body loss.
 
 using KeldyshContraction
-using KeldyshContraction: evaluate, regular_branch
 
 # ## Microscopic p-wave Keldysh action
 #
@@ -54,15 +53,17 @@ Cγp
 # ## Seeing derivatives lower into momentum polynomials
 #
 # Computing the momentum-space one-loop self-energy `self_energy(Sγ, 1)` lowers every
-# coordinate derivative into exact momentum polynomials. Evaluating the retarded self-energy
-# at ``(k_x = 3, q_x = 1)`` with unit propagators checks the ``(k_x - q_x)^2`` kinematic
-# weight directly:
+# coordinate derivative into exact momentum polynomials. `compile` gives its integrand as a
+# function of the loop and external `(ω, k)`. At ``(k_x = 3, q_x = 1)`` with unit lines it is
+# the ``(k_x - q_x)^2`` weight:
 
 Σγp = self_energy(Sγ, 1)
-unit_G = (R=Returns(1.0), A=Returns(1.0), K=Returns(1.0))
-evaluate(
-    Σγp[Retarded], ([0.0, 3.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0]); G=unit_G, params=(γp=1.0,)
+one_line(ω, k) = 1.0
+unit_lines = (ψ => (R=one_line, A=one_line, K=one_line),)
+integrand = compile(
+    Σγp[Retarded], Domain(MomentumGrid([0.0])); lines=unit_lines, params=(γp=1.0,)
 )
+integrand(((0.0, 1.0),), (q=(0.0, 3.0),))
 
 # ## Second-order coherent p-wave scattering
 #

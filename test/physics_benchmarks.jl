@@ -1,6 +1,7 @@
 using Test
 using LinearAlgebra
 using KeldyshContraction
+using KeldyshContraction: influence_action, correlator, change_basis
 import KeldyshContraction as KC
 using KeldyshContraction:
     G,
@@ -78,7 +79,7 @@ using KeldyshContraction:
 
         # Exact discrete particle-number conservation sum(du) == 0 to machine precision
         kgrid = MomentumGrid(collect(range(-2.0, 2.0; length=17)); weights=fill(0.25, 17))
-        rhs! = compile(
+        rhs! = KC.compile_kernel(
             C_sym; grid=kgrid, dispersion=k -> 0.5 * k^2, width=0.3, params=(g=0.5,)
         )
         n0 = exp.(-(first.(kgrid.points) .^ 2))
@@ -107,8 +108,8 @@ using KeldyshContraction:
             -0.6im / (p^2 + 0.09)
         end
         for comp in (Retarded, Advanced, Keldysh)
-            vs = compile(Σ_ys; G=G_eval, component=comp)([0.7], (q=1.2, g=0.5))
-            va = compile(Σ_ya; G=G_eval, component=comp)([0.7], (q=1.2, g=0.5))
+            vs = KC.compile_callbacks(Σ_ys; G=G_eval, component=comp)([0.7], (q=1.2, g=0.5))
+            va = KC.compile_callbacks(Σ_ya; G=G_eval, component=comp)([0.7], (q=1.2, g=0.5))
             @test isapprox(vs, va; rtol=1e-12)
         end
     end
@@ -244,7 +245,22 @@ using KeldyshContraction:
         grid_kp = ContourGrid(KonstantinovPerelContour(1.0); nt=6, dt=0.1, nτ=11)
 
         # Boson: HF = +2 g n_B(1.3), causal Im(Σ^> - Σ^<) < 0, exact KMS
-        Σ_b = self_energy(keldysh_action(-(g / 2) * bar(b)^2 * b^2), 1:2; skeleton=true)
+        # Σ^HF follows the ordering of the action, as `integrate` does, and refuses loss.
+        for (ordering, vacuum) in ((Weyl, 0.4), (NormalOrdered, 0.0))
+            Σ_hf = self_energy(keldysh_action(-(g / 2) * bar(b)^2 * b^2; ordering), 1)
+            G_0 = thermal_propagator(grid_kp, Boson; energy=1.3)
+            hf = compile(Σ_hf, grid_kp)(G_0; params=Dict(g => 0.4)).hf
+            @test hf[1] ≈ 2 * 0.4 / (exp(1.3) - 1) + vacuum rtol = 1e-12
+        end
+        @test_throws "takes Hamiltonian vertices" compile(
+            self_energy(lindblad_action(b^2 => g), 1), grid_kp
+        )
+
+        Σ_b = self_energy(
+            keldysh_action(-(g / 2) * bar(b)^2 * b^2; ordering=NormalOrdered),
+            1:2;
+            skeleton=true,
+        )
         G_b = thermal_propagator(grid_kp, Boson; energy=1.3)
         fn_b = compile(Σ_b, grid_kp)
         out_b = fn_b(G_b; params=Dict(g => 0.4))
@@ -260,7 +276,9 @@ using KeldyshContraction:
 
         # Hubbard fermion: HF = +U n_F(0.7), causal Im(Σ^> - Σ^<) < 0, exact KMS
         Σ_f = self_energy(
-            keldysh_action(-U * bar(c_up) * c_up * bar(c_dn) * c_dn),
+            keldysh_action(
+                -U * bar(c_up) * c_up * bar(c_dn) * c_dn; ordering=NormalOrdered
+            ),
             1:2;
             target=c_up,
             skeleton=true,
@@ -347,7 +365,7 @@ using KeldyshContraction:
             [0.0 1.0; 1.0 0.0],
             zeros(2, 2),
             zeros(2, 2);
-            signature=KC.MetricSignature.Minkowski,
+            signature=KC.MetricKind.MinkowskiMostlyMinus,
         )
         B2_m = WignerJet(
             0.0,
@@ -356,7 +374,7 @@ using KeldyshContraction:
             zeros(2, 2),
             zeros(2, 2),
             [0.0 1.0; 1.0 0.0];
-            signature=KC.MetricSignature.Minkowski,
+            signature=KC.MetricKind.MinkowskiMostlyMinus,
         )
         @test isapprox(moyal_star(B1_m, B2_m; order=Val(2)), +0.25; atol=1e-12)
     end
@@ -390,7 +408,7 @@ using KeldyshContraction:
         ev_prop = evaluate(
             propagator(S_b, 1)[Retarded], (1.2, 0.7); G=G_eval, params=(g=0.5,)
         )
-        plan_prop_R = compile(propagator(S_b, 1); G=G_eval, component=Retarded)
+        plan_prop_R = KC.compile_callbacks(propagator(S_b, 1); G=G_eval, component=Retarded)
         @test isapprox(ev_prop.R, plan_prop_R([0.7], (q=1.2, g=0.5)); rtol=1e-12)
         @test isapprox(
             ev_prop.R,
@@ -430,7 +448,7 @@ using KeldyshContraction:
         )
         @test length(poles) == 1
         # Verify exact root of 1 - V_val * Π^R(Ω) == 0 against compiled Π^R(Ω) directly
-        plan_Ω = compile(Ω_χ; G=G_simple, component=Retarded)
+        plan_Ω = KC.compile_callbacks(Ω_χ; G=G_simple, component=Retarded)
         Ω_pole = complex(poles[1])
         @test abs(
             1.0 - 1.0 * plan_Ω([ComplexF64[0.0, 0.0]], (q=ComplexF64[Ω_pole, 0.0], h=1.0))

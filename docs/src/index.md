@@ -32,7 +32,7 @@ features:
     details: Route momenta exactly, apply Wigner and Kadanoff–Baym lowering, integrate internal frequencies, quotient loop symmetries, and compile kernels to numeric evaluators.
   - icon: Δ
     title: Open spectral, background, and Wigner protocols
-    details: Extend kinetics with custom occupation backgrounds, Lorentzian spectral models, self-consistent linearizations, moment projections, and order-2 Wigner jet arithmetic.
+    details: Add your own line models, contours, field kinds and tensors with a few methods, without touching the package.
   - icon: ∑
     title: Open index spaces, tensors, and contours
     details: Contract arbitrary symbolic dimensions, O(N), SU(N), Lorentz, spinor, Pauli, and user-defined tensors, and evaluate two- and three-branch Gregory-Langreth convolutions.
@@ -88,7 +88,7 @@ See the [Manual](@ref fields-and-actions-manual) for the public workflow and
 ### Expression-first actions and unified 1PI/2PI diagrams
 
 Write Lagrangians directly as [`QExpr`](@ref) expressions and build an [`Action`](@ref) with [`keldysh_action`](@ref),
-[`lindblad_action`](@ref), and [`influence_action`](@ref), combining fields, couplings,
+and [`lindblad_action`](@ref), combining fields, couplings,
 condensate backgrounds, non-local [`@kernels`](@ref), and internal index tensors in one
 algebra. Lower them into a single unified [`DiagramExpr`](@ref) representation with
 [`correlator`](@ref), [`propagator`](@ref), [`self_energy`](@ref),

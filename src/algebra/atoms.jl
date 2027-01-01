@@ -148,7 +148,7 @@ end
 Symbolic non-local or retarded double-contour interaction kernel callable on discrete
 coordinates (`V(x - y)` or `U(x, y, z)`). When `retarded=true`, the kernel represents a
 double-contour influence kernel `V_C(x, y)` (with components `V^R`, `V^A`, `V^K` satisfying
-`V^R(x, y) = V^A(y, x)`) and must be used inside [`influence_action`](@ref).
+`V^R(x, y) = V^A(y, x)`) and must be used inside `influence_action`.
 """
 struct Kernel
     name::Symbol

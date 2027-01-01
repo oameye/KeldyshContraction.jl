@@ -152,8 +152,8 @@ struct ExternalSpectralMode <: AbstractLinearizationMode end
 Self-consistent finite-width collision response around a supplied occupation background.
 
 Parameterized by `Mode <: AbstractLinearizationMode` (`FixedFrequencyMode` for
-[`FiniteWidthCollisionLinearization`](@ref) and `ExternalSpectralMode` for
-[`ExternalSpectralCollisionLinearization`](@ref)). For every analytically resolved
+`FiniteWidthCollisionLinearization` and `ExternalSpectralMode` for
+`ExternalSpectralCollisionLinearization`). For every analytically resolved
 finite-width term, the response is retained in three inspectable forms: the fixed-model
 occupation response (`occupation`), the spectral-data response (`spectral`), and their
 exact product-rule sum (`terms`). Unsupported affine sectors remain explicit and are not
@@ -730,7 +730,7 @@ end
     LorentzianSpectralModel(f, collision::FiniteWidthFrequencyCollision[, ::Type{M}])
     LorentzianSpectralModel(data::LorentzianSpectralData, collision::FiniteWidthFrequencyCollision)
 
-Construct a [`LorentzianSpectralModel`](@ref) for every resolved spectral line appearing in
+Construct a `LorentzianSpectralModel` for every resolved spectral line appearing in
 `collision` (including the external line), either via a callback
 `f(line) -> LorentzianSpectralData` (compatible with Julia `do` blocks) or by assigning a
 uniform `LorentzianSpectralData` to every line. Pass an explicit real scalar type `M` when
