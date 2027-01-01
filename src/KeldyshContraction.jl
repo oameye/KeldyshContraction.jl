@@ -95,9 +95,11 @@ include("contours/contour_core.jl")
 include("public_api.jl")
 include("open_protocols.jl")
 include("kinetics/cas_kinetics.jl")
+include("kinetics/collision.jl")
 include("kinetics/compile.jl")
 include("numerics/line_models.jl")
 include("numerics/integrate.jl")
+include("numerics/collision_rates.jl")
 include("numerics/grid_convolution.jl")
 include("numerics/dressed_lines.jl")
 include("invariants.jl")
@@ -158,6 +160,8 @@ export @qfields,
     thermal,
     Domain,
     Residues,
+    OnShell,
+    Quasiparticle,
     Quadrature,
     integrate,
     poles,
@@ -325,7 +329,12 @@ public ExactScalar,
     CompiledNonlocalCollision,
     CompiledFiniteWidthCollision,
     ContourBlock,
-    Quasiparticle,
+    Collision,
+    CollisionRHS,
+    LinearizedCollision,
+    ProjectedCollision,
+    spectral_branches,
+    retarded_from_spectral,
     Line,
     line_value,
     AbstractLineModel,

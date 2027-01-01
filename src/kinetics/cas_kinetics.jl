@@ -201,6 +201,20 @@ end
     end
 end
 
+"""
+Value of background fields in units of their physical amplitude: φ_q = 0 and φ_c = √2 φ (φ in
+AsymmetricRAK), as in [`substitute`](@ref) of an action.
+"""
+function background_amplitude(contour::ContourMeta, cfields::Vector{CFieldAtom})::Coeff
+    amplitude = one(Coeff)
+    for cf in cfields
+        is_unbranched(cf.branch) && continue
+        cf.branch.slot == ROTATED_FIRST.slot && return zero(Coeff)
+        contour.basis_kind === BasisKind.AsymmetricRAK || (amplitude *= SQRT2)
+    end
+    return amplitude
+end
+
 function _split_coeff_for_lowering(
     c::Coeff, cfields::Vector{CFieldAtom}, dim_vars::Set{Symbol}
 )::Vector{Tuple{Coeff,ParameterMonomial,Coeff}}
@@ -479,7 +493,7 @@ function _diagram_expr_to_kinetic_sectors(
                 e.spec.is_static
                 throw(
                     ArgumentError(
-                        "homogeneous quasiparticle kinetic lowering does not support $(e.spec.role) / static edge $(e.spec.name); use `compile(Σ; G=...)` or `collision_kernel(Σ)` for static non-local V(q) / resummed diagrams",
+                        "homogeneous quasiparticle kinetic lowering does not support $(e.spec.role) / static edge $(e.spec.name); use `compile(Σ; G=...)` or `kinetic_kernel(Σ)` for static non-local V(q) / resummed diagrams",
                     ),
                 )
             end
@@ -539,7 +553,13 @@ function _diagram_expr_to_kinetic_sectors(
                 flow.basis[1],
                 MomentumPolynomial(fkey.mom_monomial, one(ComplexRationals)),
             )
-            scaled = coeff_val * ext_scale * edge_scale * exact_scalar(phase)
+            scaled =
+                coeff_val *
+                ext_scale *
+                edge_scale *
+                exact_scalar(phase) *
+                background_amplitude(Σ.contour, fkey.cfields)
+            iszero(scaled) && continue
             pieces = _split_coeff_for_lowering(scaled, fkey.cfields, dim_vars)
             for (scalar_part, pm, dim_part) in pieces
                 isone(dim_part) || throw(
@@ -597,7 +617,7 @@ end
 
 Lower a single-coupling-sector unified `DiagramExpr` self-energy directly to a
 `KineticSelfEnergy`, honoring `Σ.contour.norm` (`BasisNormalization`) and derivative kinematics.
-For multi-coupling actions, select a sector first via `Σ[g^2]` or call `collision_kernel(Σ)`.
+For multi-coupling actions, select a sector first via `Σ[g^2]` or call `kinetic_kernel(Σ)`.
 """
 function kinetic_expression(Σ::DiagramExpr{WignerRep{0},SelfEnergyRole})
     sectors = _diagram_expr_to_kinetic_sectors(Σ)
@@ -606,7 +626,7 @@ function kinetic_expression(Σ::DiagramExpr{WignerRep{0},SelfEnergyRole})
     length(sectors) == 1 && return only(sectors)
     return throw(
         ArgumentError(
-            "kinetic_expression expects a single coupling sector (found $(length(sectors)) sectors); select one via `Σ[g^2]` or call `collision_kernel(Σ)` directly",
+            "kinetic_expression expects a single coupling sector (found $(length(sectors)) sectors); select one via `Σ[g^2]` or call `kinetic_kernel(Σ)` directly",
         ),
     )
 end
@@ -839,7 +859,7 @@ Return the finite regular collision branch of a `ReducedFrequencyCollision` (com
 """
 regular_branch(C::CollisionKernel) = C
 function regular_branch(R::ReducedFrequencyCollision)
-    return collision_kernel(resolved_only(R))
+    return kinetic_kernel(resolved_only(R))
 end
 
 """
@@ -859,12 +879,8 @@ end
 #  Quasiparticle Spectral Model
 #########################
 
-"""
-    Quasiparticle()
-
-Strict zero-width quasiparticle spectral model `A(ω) = 2π δ(ω - ε_p)`.
-"""
-struct Quasiparticle <: AbstractSpectralModel end
+"""Strict zero-width spectral model `A(ω) = 2π δ(ω - ε_p)` of the kinetic engine."""
+struct StrictQuasiparticle <: AbstractSpectralModel end
 
 #########################
 #  Direct collision_kernel on DiagramExpr & Extended QExpr pinch/spectral Contract
@@ -875,14 +891,14 @@ function _compile_qp_kinetic_sector(KΣ::KineticSelfEnergy, ::RegularPinch)
     SD = spectral_dispersive(I)
     R = reduce_frequencies(SD)
     occ = reduce_occupations(resolved_only(R))
-    return collision_kernel(quotient_momenta(occ))
+    return kinetic_kernel(quotient_momenta(occ))
 end
 
 function _compile_qp_kinetic_sector(KΣ::KineticSelfEnergy, ::StrictPinch)
     I = off_shell_collision(KΣ)
     SD = spectral_dispersive(I)
     R = reduce_frequencies(SD)
-    return collision_kernel(R)
+    return kinetic_kernel(R)
 end
 
 function _compile_qp_sectors(
@@ -896,7 +912,7 @@ function _compile_qp_sectors(
     return acc
 end
 
-const _QPSpectralArg = Union{Nothing,Quasiparticle,Type{Quasiparticle}}
+const _QPSpectralArg = Union{Nothing,StrictQuasiparticle,Type{StrictQuasiparticle}}
 const _FiniteWidthSpectralArg = Union{Type{<:AbstractSpectralModel},AbstractSpectralModel}
 
 function _compile_collision_sectors(
@@ -1158,6 +1174,7 @@ end
 Base.isempty(C::NonlocalCollisionKernel) = isempty(C.terms)
 Base.length(C::NonlocalCollisionKernel) = length(C.terms)
 target_family(C::NonlocalCollisionKernel) = C.target
+order(C::NonlocalCollisionKernel) = C.order
 
 function Base.show(io::IO, C::NonlocalCollisionKernel)
     print(
@@ -1196,6 +1213,21 @@ end
 function _lower_nonlocal_collision_kernel(
     Σ::DiagramExpr{WignerRep{0},SelfEnergyRole}, pinch::AbstractPinchPolicy
 )::NonlocalCollisionKernel{ComplexRationals,Mixed}
+    kernel, is_pinched = lower_nonlocal_kernel(Σ)
+    pinch isa StrictPinch &&
+        is_pinched &&
+        throw(
+            ArgumentError(
+                "non-local collision kernel encountered unresolved causal-frequency pinches; pass `pinch=RegularPinch` to keep regular sectors",
+            ),
+        )
+    return kernel
+end
+
+"""The regular non-local kernel of `Σ`, and whether a pinched part was left out."""
+function lower_nonlocal_kernel(
+    Σ::DiagramExpr{WignerRep{0},SelfEnergyRole}
+)::Tuple{NonlocalCollisionKernel{ComplexRationals,Mixed},Bool}
     ctx = HomogeneousWignerContext()
     dim_vars = Set{Symbol}()
     # Group by (ParameterMonomial, sorted static kernel factors) so every distinct V(q1)*V(q2)
@@ -1269,7 +1301,13 @@ function _lower_nonlocal_collision_kernel(
                 flow.basis[1],
                 MomentumPolynomial(fkey.mom_monomial, one(ComplexRationals)),
             )
-            scaled = coeff_val * ext_scale * edge_scale * exact_scalar(phase)
+            scaled =
+                coeff_val *
+                ext_scale *
+                edge_scale *
+                exact_scalar(phase) *
+                background_amplitude(Σ.contour, fkey.cfields)
+            iszero(scaled) && continue
             pieces = _split_coeff_for_lowering(scaled, fkey.cfields, dim_vars)
             for (scalar_part, pm, _) in pieces
                 is_rational_scalar(scalar_part) || continue
@@ -1308,16 +1346,11 @@ function _lower_nonlocal_collision_kernel(
         throw(ArgumentError("cannot build NonlocalCollisionKernel from empty SelfEnergy"))
 
     nl_terms = NonlocalCollisionTerm{ComplexRationals,Mixed}[]
+    is_pinched = false
     for ((pm, kfactors), (eR, eA, eK, vord)) in grouped
         kse = KineticSelfEnergy(eK, eR, eA, vord, pm, target_fam, ctx)
         red = reduce_frequencies(spectral_dispersive(off_shell_collision(kse)))
-        if pinch isa StrictPinch && !isempty(red.blocked)
-            throw(
-                ArgumentError(
-                    "non-local collision kernel encountered unresolved causal-frequency pinches; pass `pinch=RegularPinch` to keep regular sectors",
-                ),
-            )
-        end
+        is_pinched |= !isempty(red.blocked)
         occ = reduce_occupations(red)
         for (rsec, poly) in occ.terms
             iszero(poly) && continue
@@ -1334,7 +1367,8 @@ function _lower_nonlocal_collision_kernel(
             )
         end
     end
-    return NonlocalCollisionKernel{ComplexRationals,Mixed}(nl_terms, max_vord, target_fam)
+    kernel = NonlocalCollisionKernel{ComplexRationals,Mixed}(nl_terms, max_vord, target_fam)
+    return kernel, is_pinched
 end
 
 function _has_elastic_disorder_only(Σ::DiagramExpr)::Bool
@@ -1414,8 +1448,10 @@ function _collision_kernel_stable(
     Σ::DiagramExpr{WignerRep{0},SelfEnergyRole}, spectral, pinch::AbstractPinchPolicy
 )
     norm_spectral =
-        if spectral === nothing || spectral === Quasiparticle || spectral isa Quasiparticle
-            Quasiparticle()
+        if spectral === nothing ||
+            spectral === StrictQuasiparticle ||
+            spectral isa StrictQuasiparticle
+            StrictQuasiparticle()
         elseif spectral isa AbstractSpectralModel
             throw(
                 ArgumentError(
@@ -1425,10 +1461,10 @@ function _collision_kernel_stable(
         else
             spectral
         end
-    if norm_spectral isa Quasiparticle && _has_static_nonlocal_kernel_edges(Σ)
+    if norm_spectral isa StrictQuasiparticle && _has_static_nonlocal_kernel_edges(Σ)
         return _lower_nonlocal_collision_kernel(Σ, pinch)
     end
-    if norm_spectral isa Quasiparticle && _has_elastic_disorder_only(Σ)
+    if norm_spectral isa StrictQuasiparticle && _has_elastic_disorder_only(Σ)
         return _lower_elastic_disorder_collision_kernel(Σ)
     end
     sectors = _diagram_expr_to_kinetic_sectors(Σ)
@@ -1437,17 +1473,17 @@ function _collision_kernel_stable(
     return _compile_collision_sectors(sectors, norm_spectral, pinch)
 end
 
-function collision_kernel(
+function kinetic_kernel(
     Σ::DiagramExpr{WignerRep{0},SelfEnergyRole};
-    spectral=Quasiparticle(),
+    spectral=StrictQuasiparticle(),
     pinch::PinchPolicyArg=StrictPinch(),
 )
     return _collision_kernel_stable(Σ, spectral, as_pinch_policy(pinch))
 end
 
-function collision_kernel(
+function kinetic_kernel(
     Σ::DiagramExpr{WignerRep{O},SelfEnergyRole};
-    spectral=Quasiparticle(),
+    spectral=StrictQuasiparticle(),
     pinch::PinchPolicyArg=StrictPinch(),
 ) where {O}
     return throw(
@@ -1457,67 +1493,45 @@ function collision_kernel(
     )
 end
 
-function collision_kernel(
+function kinetic_kernel(
     Σ::DiagramExpr{MomentumRep,SelfEnergyRole};
-    spectral=Quasiparticle(),
+    spectral=StrictQuasiparticle(),
     pinch::PinchPolicyArg=StrictPinch(),
 )
-    return collision_kernel(
+    return kinetic_kernel(
         wigner_transform(Σ; gradient_order=Val(0)); spectral=spectral, pinch=pinch
     )
 end
 
-function collision_kernel(
+function kinetic_kernel(
     Σ::DiagramExpr{CoordinateRep,SelfEnergyRole};
-    spectral=Quasiparticle(),
+    spectral=StrictQuasiparticle(),
     pinch::PinchPolicyArg=StrictPinch(),
 )
-    return collision_kernel(fourier_transform(Σ); spectral, pinch)
+    return kinetic_kernel(fourier_transform(Σ); spectral, pinch)
 end
 
-"""
-    collision_kernel(S::Action, order; target=nothing, spectral=Quasiparticle(), pinch=StrictPinch)
-    collision_kernel(Σ::DiagramExpr; spectral=Quasiparticle(), pinch=StrictPinch)
-
-Compile a perturbative action, [`DiagramExpr`](@ref) self-energy, or intermediate kinetic
-expression to a canonical strict-quasiparticle [`CollisionKernel`](@ref).
-
-Throws an error if genuine causal-frequency pinches or unresolved finite-Trotter states remain;
-pass `pinch=RegularPinch` to discard unresolved branches explicitly, `pinch=AllPinch` to
-retain both branches, or `spectral=Lorentzian` for finite-width evaluation.
-
-# Examples
-
-```jldoctest
-julia> @qfields ϕ::Boson; @params γ;
-
-julia> S = lindblad_action(ϕ^2 => γ);
-
-julia> length(collision_kernel(S, 1))
-1
-```
-
-See also [`CollisionKernel`](@ref), [Quantum kinetic theory](@ref kinetics-theory).
-"""
-function collision_kernel(
+function kinetic_kernel(
     S::Action,
     order::Union{Int,AbstractUnitRange{Int}};
     target=nothing,
-    spectral=Quasiparticle(),
+    spectral=StrictQuasiparticle(),
     pinch::PinchPolicyArg=StrictPinch(),
-    rule::AbstractPropagatorRule=PropagatorRule(),
 )
-    fam = target_family(S, target)
-    Σ = self_energy(S, order; target=fam, rule)
-    # One-body loss and pump sit in S₀. Their rate enters the kinetic equation once.
-    one_body = self_energy(one_body_vertices(S), 1; target=fam)
-    return collision_kernel(isempty(one_body) ? Σ : Σ + one_body; spectral, pinch)
+    return kinetic_kernel(kinetic_self_energy(S, order; target); spectral, pinch)
 end
 
-"""The quadratic terms of `S₀` as vertices. Hermitian terms cancel in the collision integral."""
-function one_body_vertices(S::Action)::Action
-    empty = QExpr(S.contour)
-    return Action(S.contour, empty, empty, empty, S.S0, S.pairing, S.is_shifted)
+"""`Σ` of the vertices, plus one-body loss and pump. Those sit in S₀ and enter a rate once."""
+function kinetic_self_energy(
+    S::Action,
+    order::Union{Int,AbstractUnitRange{Int}};
+    target=nothing,
+    rule::AbstractPropagatorRule=PropagatorRule(),
+)
+    field = target === nothing ? target_family(S, nothing) : target
+    Σ = self_energy(S, order; target=field, rule)
+    one_body = self_energy(one_body_vertices(S), 1; target=field)
+    return isempty(one_body) ? Σ : Σ + one_body
 end
 
 #########################

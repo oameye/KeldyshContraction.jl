@@ -69,11 +69,11 @@ end
         @test ΣW_sym isa KC.DiagramExpr{KC.WignerRep{0},KC.SelfEnergyRole}
         @test length(ΣW_sym) == length(Σ_loss_sym)
 
-        C_loss_sym = collision_kernel(Σ_loss_sym)
-        C_loss_asym = collision_kernel(Σ_loss_asym)
+        C_loss_sym = KC.kinetic_kernel(Σ_loss_sym)
+        C_loss_asym = KC.kinetic_kernel(Σ_loss_asym)
         @test C_loss_sym == C_loss_asym
-        # Exact match against legacy collision_kernel(S_loss_sym, 1) (including -4 n_k n_q & vacuum cancellation!)
-        @test C_loss_sym == collision_kernel(S_loss_sym, 1)
+        # Exact match against legacy KC.kinetic_kernel(S_loss_sym, 1) (including -4 n_k n_q & vacuum cancellation!)
+        @test C_loss_sym == KC.kinetic_kernel(S_loss_sym, 1)
 
         # Coherent 2-to-2 elastic scattering (order 2) in SymmetricRAK vs AsymmetricRAK
         S_g_sym = keldysh_action(-(g // 2) * bar(b)^2 * b^2)
@@ -81,17 +81,17 @@ end
 
         Σ_g_sym = self_energy(S_g_sym, 2)
         Σ_g_asym = self_energy(S_g_asym, 2)
-        C_g_sym = collision_kernel(Σ_g_sym; pinch=RegularPinch())
-        C_g_asym = collision_kernel(Σ_g_asym; pinch=RegularPinch())
+        C_g_sym = KC.kinetic_kernel(Σ_g_sym; pinch=RegularPinch())
+        C_g_asym = KC.kinetic_kernel(Σ_g_asym; pinch=RegularPinch())
         @test !isempty(C_g_sym)
         @test C_g_sym == C_g_asym
 
         # Pinch contract: AllPinch() preserves both branches, regular_branch matches RegularPinch()
-        R_all = collision_kernel(Σ_g_sym; pinch=AllPinch())
+        R_all = KC.kinetic_kernel(Σ_g_sym; pinch=AllPinch())
         @test regular_branch(R_all) == C_g_sym
         pb = pinch_branch(R_all)
         @test hasproperty(pb, :blocked) && hasproperty(pb, :unresolved)
-        @test_throws TypeError collision_kernel(Σ_g_sym; pinch=:bogus)
+        @test_throws TypeError KC.kinetic_kernel(Σ_g_sym; pinch=:bogus)
     end
 
     @testset "Algebraic CollisionKernel, multi-coupling sectors, per-channel dilute & classical limits" begin
@@ -102,9 +102,9 @@ end
         S_2body = lindblad_action(b^2 => γ)
         S_g = keldysh_action(-(g // 2) * bar(b)^2 * b^2)
 
-        C1 = collision_kernel(S_1body, 1)
-        C2 = collision_kernel(self_energy(S_2body, 1))
-        Cg = collision_kernel(self_energy(S_g, 2); pinch=RegularPinch())
+        C1 = KC.kinetic_kernel(S_1body, 1)
+        C2 = KC.kinetic_kernel(self_energy(S_2body, 1))
+        Cg = KC.kinetic_kernel(self_energy(S_g, 2); pinch=RegularPinch())
 
         # Algebraic +, -, scalar *, sector/getindex/coeff
         C_tot = C1 + C2
@@ -238,7 +238,7 @@ end
         # MomentumGrid projection on LinearizedCollisionIntegrandKernel
         @params γ
         @qfields b::Boson
-        C_loss = collision_kernel(lindblad_action(b^2 => γ), 1)
+        C_loss = KC.kinetic_kernel(lindblad_action(b^2 => γ), 1)
         lin_mom = linearize(C_loss, ADBoseDist(1.0, -1.0))
         grid = MomentumGrid(range(-1.5, 1.5; length=5))
         K_proj = project(lin_mom, (:n => Returns(1.0),); grid=grid)
@@ -398,7 +398,7 @@ end
         @test isapprox(grad_g[1], fd_g; rtol=1e-7)
 
         # ForwardDiff through BackgroundStyle (ADBoseDist) and Lorentzian
-        C_loss = collision_kernel(lindblad_action(b^2 => γ), 1)
+        C_loss = KC.kinetic_kernel(lindblad_action(b^2 => γ), 1)
         poly_loss = only(values(C_loss.terms))
         f_beta(x) = real(evaluate(poly_loss, ADBoseDist(x[1], -0.5), (0.4, 0.8)))
         grad_beta = ForwardDiff.gradient(f_beta, [1.2])
@@ -471,12 +471,12 @@ end
         @test isapprox(g_3d_ad, g_3d_fd; rtol=1e-7)
 
         # CompiledCollision ForwardDiff w.r.t. dispersion mass and Lorentzian width + 2D grid
-        C_el = collision_kernel(Sg, 2)
+        C_el = KC.kinetic_kernel(Sg, 2)
         @test iszero(project(C_el, KC.NumberMoment()))
         @test iszero(project(C_el, KC.EnergyMoment()))
         @test !iszero(project(C_loss, KC.NumberMoment()))
         @test iszero(project(C_el - C_el, KC.NumberMoment()))
-        @test iszero(project(collision_kernel(Sg, 1), KC.NumberMoment()))
+        @test iszero(project(KC.kinetic_kernel(Sg, 1), KC.NumberMoment()))
         grid_1d = MomentumGrid(collect(range(-1.5, 1.5; length=7)))
         u_el = [0.2 + 0.5 * exp(-k[1]^2) for k in grid_1d.points]
         f_mw(x) = begin

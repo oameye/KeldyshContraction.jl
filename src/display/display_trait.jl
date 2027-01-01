@@ -3864,6 +3864,36 @@ function _emit_nonlocal_collision_math(
     end
     return string(lhs, join(parts, sep))
 end
+latex_string(C::Collision)::String = latex_string(C.kernel)
+typst_string(C::Collision)::String = typst_string(C.kernel)
+project_display(C::Collision{<:CollisionKernel})::DisplayDocument =
+    project_display(C.kernel)
+
+function Base.show(io::IO, ::MIME"text/plain", C::Collision)
+    field = target_family(C).name
+    if isempty(C.kernel)
+        print(io, "Collision of ", field, ": 0")
+    else
+        show(io, MIME"text/plain"(), C.kernel)
+    end
+    C.is_pinched && print(
+        io,
+        "\nA pinched sector was left out of this kernel; regular_branch(C) accepts that.",
+    )
+    return nothing
+end
+function Base.show(io::IO, C::Collision)
+    return print(
+        io, "Collision(", target_family(C).name, ", ", length(C.kernel), " sectors)"
+    )
+end
+function Base.show(io::IO, ::MIME"text/latex", C::Collision)
+    return show(io, MIME"text/latex"(), Rendered{LaTeX}(latex_string(C)))
+end
+function Base.show(io::IO, ::MIME"text/typst", C::Collision)
+    return show(io, MIME"text/typst"(), Rendered{Typst}(typst_string(C)))
+end
+
 latex_string(C::NonlocalCollisionKernel)::String =
     _emit_nonlocal_collision_math(LatexMath(), C)
 typst_string(C::NonlocalCollisionKernel)::String =

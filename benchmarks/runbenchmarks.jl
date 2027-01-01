@@ -22,13 +22,17 @@ let
     S_loss = lindblad_action(ψ * ψ => γ)
     Σ2_coord = self_energy(S_scat, 2; representation=CoordinateRep)
     Σ2_mom = fourier_transform(Σ2_coord)
-    C2 = collision_kernel(Σ2_mom)
+    C2 = KeldyshContraction.kinetic_kernel(Σ2_mom)
 
     SUITE["boson"]["self_energy_O1"] = @benchmarkable self_energy($S_scat, 1)
     SUITE["boson"]["self_energy_O2"] = @benchmarkable self_energy($S_scat, 2)
     SUITE["boson"]["fourier_transform_O2"] = @benchmarkable fourier_transform($Σ2_coord)
-    SUITE["boson"]["collision_kernel_O2"] = @benchmarkable collision_kernel($Σ2_mom)
-    SUITE["boson"]["two_body_loss_O1"] = @benchmarkable collision_kernel($S_loss, 1)
+    SUITE["boson"]["collision_kernel_O2"] = @benchmarkable KeldyshContraction.kinetic_kernel(
+        $Σ2_mom
+    )
+    SUITE["boson"]["two_body_loss_O1"] = @benchmarkable KeldyshContraction.kinetic_kernel(
+        $S_loss, 1
+    )
 
     # Compiled numerical hot loops
     G_fn = (R=p -> inv(p + 0.3im), A=p -> inv(p - 0.3im), K=p -> -0.6im / (p^2 + 0.09))
@@ -73,7 +77,9 @@ let
     Σ2_h = self_energy(S_hub, 2; target=cu)
     SUITE["hubbard"]["self_energy_O2"] = @benchmarkable self_energy($S_hub, 2; target=$cu)
     SUITE["hubbard"]["twopi_action_O2"] = @benchmarkable twopi_action($S_hub, 2)
-    SUITE["hubbard"]["collision_kernel_O2"] = @benchmarkable collision_kernel($Σ2_h)
+    SUITE["hubbard"]["collision_kernel_O2"] = @benchmarkable KeldyshContraction.kinetic_kernel(
+        $Σ2_h
+    )
 end
 
 # 4. Two-time Konstantinov-Perel contour Langreth convolution & compiled second-Born self-energy

@@ -96,8 +96,8 @@ end
     expression = quotient_expression(sector, raw, quotient_test_ϕ, parameter)
 
     quotient = @inferred quotient_momenta(expression)
-    kernel = @inferred collision_kernel(quotient)
-    @test collision_kernel(expression).terms == kernel.terms
+    kernel = @inferred KC.kinetic_kernel(quotient)
+    @test KC.kinetic_kernel(expression).terms == kernel.terms
     @test length(loop_quotient_terms(quotient)) == 1
     _, polynomial = only(loop_quotient_terms(quotient))
     @test length(polynomial) == 1
@@ -108,20 +108,20 @@ end
     swapped = quotient_expression(
         sector, transform_loop_momenta(raw, swap), quotient_test_ϕ, parameter
     )
-    @test collision_kernel(swapped).terms == kernel.terms
+    @test KC.kinetic_kernel(swapped).terms == kernel.terms
 
     sign_flip = loop_permutation_transform(basis, external, [1, 2], [-1, 1], [0, 0])
     flipped = quotient_expression(
         sector, transform_loop_momenta(raw, sign_flip), quotient_test_ϕ, parameter
     )
-    @test collision_kernel(flipped).terms == kernel.terms
+    @test KC.kinetic_kernel(flipped).terms == kernel.terms
 
     inequivalent = n(q) + n(q + r)
     inequivalent_expression = quotient_expression(
         sector, inequivalent, quotient_test_ϕ, parameter
     )
     _, inequivalent_polynomial = only(
-        collision_kernel_terms(collision_kernel(inequivalent_expression))
+        collision_kernel_terms(KC.kinetic_kernel(inequivalent_expression))
     )
     @test length(inequivalent_polynomial) == 2
 end
@@ -146,7 +146,7 @@ end
     )
     nq = OccupationPolynomial(OccupationAtom(quotient_test_ϕ, q), one(C))
     expression = quotient_expression(sector, nq, quotient_test_ϕ, parameter, Val(1))
-    kernel = @inferred collision_kernel(expression)
+    kernel = @inferred KC.kinetic_kernel(expression)
 
     swap = loop_permutation_transform(basis, external, [2, 1])
     swapped_sector, swapped_factor = quotient_transform_sector(sector, swap)
@@ -154,7 +154,7 @@ end
     swapped_expression = quotient_expression(
         swapped_sector, transform_loop_momenta(nq, swap), quotient_test_ϕ, parameter, Val(1)
     )
-    @test collision_kernel(swapped_expression).terms == kernel.terms
+    @test KC.kinetic_kernel(swapped_expression).terms == kernel.terms
 
     sign_flip = loop_permutation_transform(basis, external, [1, 2], [-1, 1], [0, 0])
     flipped_sector, flipped_factor = quotient_transform_sector(sector, sign_flip)
@@ -166,7 +166,7 @@ end
         parameter,
         Val(1),
     )
-    @test collision_kernel(flipped_expression).terms == kernel.terms
+    @test KC.kinetic_kernel(flipped_expression).terms == kernel.terms
 end
 
 @testset "fermionic derivative kinematics use the same quotient" begin
@@ -191,7 +191,7 @@ end
     n(momentum) = OccupationPolynomial(OccupationAtom(quotient_test_ψ, momentum), one(C))
     expression = quotient_expression(sector, n(q) + 3 * n(r), quotient_test_ψ, parameter)
 
-    kernel = @inferred collision_kernel(expression)
+    kernel = @inferred KC.kinetic_kernel(expression)
     @test KC.statistics(kernel) === Fermion
     @test length(collision_kernel_terms(kernel)) == 1
     kernel_sector, polynomial = only(collision_kernel_terms(kernel))
@@ -210,7 +210,7 @@ end
         quotient_test_ψ,
         parameter,
     )
-    @test collision_kernel(swapped_expression).terms == kernel.terms
+    @test KC.kinetic_kernel(swapped_expression).terms == kernel.terms
 end
 
 @testset "reflection-odd derivative loop atoms vanish exactly" begin
@@ -233,7 +233,7 @@ end
     n(momentum) = OccupationPolynomial(OccupationAtom(quotient_test_ψ, momentum), one(C))
     expression = quotient_expression(sector, n(q) + 3 * n(r), quotient_test_ψ, parameter)
 
-    kernel = @inferred collision_kernel(expression)
+    kernel = @inferred KC.kinetic_kernel(expression)
     @test isempty(collision_kernel_terms(kernel))
 end
 
@@ -247,7 +247,7 @@ end
     n(momentum) = OccupationPolynomial(OccupationAtom(quotient_test_ϕ, momentum), one(C))
     raw = n(loops[1] + loops[3]) + 2 * n(loops[2] - loops[4])
     expression = quotient_expression(sector, raw, quotient_test_ϕ, parameter)
-    kernel = @inferred collision_kernel(expression)
+    kernel = @inferred KC.kinetic_kernel(expression)
 
     transform = loop_permutation_transform(
         basis, external, [4, 2, 1, 3], [-1, 1, -1, 1], [0, 0, 0, 0]
@@ -255,5 +255,5 @@ end
     transformed_expression = quotient_expression(
         sector, transform_loop_momenta(raw, transform), quotient_test_ϕ, parameter
     )
-    @test collision_kernel(transformed_expression).terms == kernel.terms
+    @test KC.kinetic_kernel(transformed_expression).terms == kernel.terms
 end

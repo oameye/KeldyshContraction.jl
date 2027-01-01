@@ -11,9 +11,8 @@ and the repeated-line caveat, see [Finite-width spectral models](@ref finite-wid
 
 ## Open spectral models and Lorentzian evaluation
 
-Pass `spectral=Lorentzian` to [`collision_kernel`](@ref) to obtain the finite-width frequency
-collision directly from an [`Action`](@ref) or [`DiagramExpr`](@ref) self-energy, in
-contrast to the default strict-quasiparticle [`Quasiparticle`](@ref) model. Specify broadened
+Pass `spectral=Lorentzian` to `kinetic_kernel` to obtain the finite-width frequency
+collision directly from an [`Action`](@ref) or [`DiagramExpr`](@ref) self-energy. Specify broadened
 quasiparticle lines with [`Lorentzian`](@ref) (a concrete [`AbstractSpectralModel`](@ref)
 accepting constant or callable `(E, Γ, Z)` parameters) and choose how the external frequency
 is treated via the `ω` keyword:
@@ -31,7 +30,7 @@ using KeldyshContraction:
 @params g
 Sg = keldysh_action(-(g // 2) * bar(ϕ)^2 * ϕ^2)
 
-fw = collision_kernel(Sg, 2; spectral=Lorentzian)
+fw = KeldyshContraction.kinetic_kernel(Sg, 2; spectral=Lorentzian)
 lor = Lorentzian(1.0, 0.25)
 ev_ext = evaluate(fw, lor)
 ev_fix = evaluate(fw, lor; ω=1.0)
@@ -48,7 +47,6 @@ Inspect the total, occupation, and spectral-response pieces of `lin_sc` with
 
 ```@docs
 AbstractSpectralModel
-Quasiparticle
 Lorentzian
 FiniteWidthFrequencyCollision
 MultiSectorFiniteWidthCollision

@@ -19,7 +19,7 @@ using KeldyshContraction:
         # Periodic 1D lattice Brillouin zone conserves total number strictly (including umklapp!)
         @params g::Real
         @qfields ψ::Boson
-        C_el = collision_kernel(keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2), 2)
+        C_el = KC.kinetic_kernel(keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2), 2)
         ks_bz = collect(range(-pi, pi; length=13))[1:12] # uniform 12-site BZ [-π, π)
         grid_bz = MomentumGrid(ks_bz; periodic=true)
         @test grid_bz.periodic
@@ -51,7 +51,7 @@ using KeldyshContraction:
         # 2a. Elastic quenched disorder Born collision kernel
         S_imp = keldysh_action(-u_imp * V_imp * bar(ψ) * ψ)
         Σ_imp = self_energy(S_imp, 2; target=ψ)
-        C_imp = collision_kernel(Σ_imp)
+        C_imp = KC.kinetic_kernel(Σ_imp)
         @test !isempty(C_imp)
         @test KC.check_conservation(C_imp; moments=(KC.NumberMoment(), KC.EnergyMoment())).passed
         @test KC.check_detailed_balance(C_imp).passed
@@ -59,14 +59,14 @@ using KeldyshContraction:
         # 2b. Colored-bath D(ω, q) Golden-Rule collision kernel from influence_action
         S_bath = influence_action(D_bath(x - y) * bar(ψ(x)) * ψ(x) * bar(ψ(y)) * ψ(y))
         Σ_bath = self_energy(S_bath, 1; target=ψ)
-        C_bath = collision_kernel(Σ_bath)
+        C_bath = KC.kinetic_kernel(Σ_bath)
         @test !isempty(C_bath)
         @test KC.check_detailed_balance(C_bath).passed
 
         # 2c. Non-local static potential V(x - y) -> NonlocalCollisionKernel & compile(..., V=q->...)
         S_v = keldysh_action(-g * V_stat(x - y) * bar(ψ(x)) * ψ(x) * bar(ψ(y)) * ψ(y))
         Σ_v2 = self_energy(S_v, 2; target=ψ)
-        C_nl = collision_kernel(Σ_v2; pinch=RegularPinch())
+        C_nl = KC.kinetic_kernel(Σ_v2; pinch=RegularPinch())
         @test C_nl isa KC.NonlocalCollisionKernel
         @test !isempty(C_nl)
         grid_v = MomentumGrid(collect(range(-1.0, 1.0; length=5)))
@@ -88,8 +88,8 @@ using KeldyshContraction:
         S_v_b = keldysh_action(
             -(g / 2) * V_stat(x - y) * bar(φ_nl(x)) * φ_nl(x) * bar(φ_nl(y)) * φ_nl(y)
         )
-        C_nl_b = collision_kernel(self_energy(S_v_b, 2; target=φ_nl); pinch=RegularPinch())
-        C_loc_b = collision_kernel(keldysh_action(-(g / 2) * bar(φ_nl)^2 * φ_nl^2), 2)
+        C_nl_b = KC.kinetic_kernel(self_energy(S_v_b, 2; target=φ_nl); pinch=RegularPinch())
+        C_loc_b = KC.kinetic_kernel(keldysh_action(-(g / 2) * bar(φ_nl)^2 * φ_nl^2), 2)
         ks_cmp = collect(range(-pi, pi; length=9))[1:8]
         grid_cmp = MomentumGrid(ks_cmp; periodic=true)
         u_cmp = [0.3 + 0.2 * cos(k) + 0.1 * sin(2k) for k in ks_cmp]
@@ -175,7 +175,7 @@ using KeldyshContraction:
 
         # 4a. Multi-coupling finite-width Lorentzian collision_kernel + evaluate + compile
         S_mix = keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2; jump_ops=[ψ => γ])
-        mfw = collision_kernel(S_mix, 1; spectral=Lorentzian)
+        mfw = KC.kinetic_kernel(S_mix, 1; spectral=Lorentzian)
         @test mfw isa KC.MultiSectorFiniteWidthCollision
         @test length(mfw) == 2
         # Clean (family, momentum) callback works in Lorentzian!
@@ -191,7 +191,7 @@ using KeldyshContraction:
         # Single-sector compile(::FiniteWidthFrequencyCollision): exact one-body loss rates
         grid_unit = MomentumGrid([0.0]; weights=[1.0], measure=1.0)
         # Boson L = ψ => γ: exact C_n = -γ n (σ_S = +1 -> -1.0 at γ=1, n=1)
-        fw_b1 = collision_kernel(lindblad_action(ψ => γ), 1; spectral=Lorentzian)
+        fw_b1 = KC.kinetic_kernel(lindblad_action(ψ => γ), 1; spectral=Lorentzian)
         cfw_b1 = compile(
             fw_b1; grid=grid_unit, model=Lorentzian(1.0, 0.25), params=(γ=1.0,)
         )
@@ -199,18 +199,18 @@ using KeldyshContraction:
 
         # Fermion L = c => γ: exact C_n = -γ n (σ_S = -1 -> -0.5 at γ=0.5, n=1)
         @qfields c_fw::Fermion
-        fw_f = collision_kernel(lindblad_action(c_fw => γ), 1; spectral=Lorentzian)
+        fw_f = KC.kinetic_kernel(lindblad_action(c_fw => γ), 1; spectral=Lorentzian)
         cfw_f = compile(fw_f; grid=grid_unit, model=Lorentzian(1.0, 0.25), params=(γ=0.5,))
         @test isapprox(cfw_f([1.0])[1], -0.5; rtol=1e-12)
 
         # Two-body loss: C_n(k) = -4γ n(k) ∫n, whatever the width
-        fw1 = collision_kernel(lindblad_action(ψ^2 => γ), 1; spectral=Lorentzian)
+        fw1 = KC.kinetic_kernel(lindblad_action(ψ^2 => γ), 1; spectral=Lorentzian)
         cfw1 = compile(fw1; grid=grid_fw, model=Lorentzian(1.0, 0.25), params=(γ=0.4,))
         density = grid_fw.measure_factor * sum(grid_fw.weights .* n_fw)
         @test cfw1(n_fw) ≈ -4 * 0.4 * density .* n_fw
 
         # 4b. Physical Chapman-Enskog Galerkin projection with exact conserved zero mode
-        C_el = collision_kernel(keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2), 2)
+        C_el = KC.kinetic_kernel(keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2), 2)
         ks_ce = collect(range(-pi, pi; length=11))[1:10]
         grid_ce = MomentumGrid(ks_ce; periodic=true)
         proj = project(

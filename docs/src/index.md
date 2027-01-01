@@ -96,11 +96,8 @@ algebra. Lower them into a single unified [`DiagramExpr`](@ref) representation w
 [Fields and interactions](@ref fields-and-actions-manual) and
 [2PI effective action and condensates](@ref twopi-and-condensates-manual).
 
-### Strict-quasiparticle, finite-width, and compiled kinetics
+### Kinetics
 
-[`collision_kernel`](@ref) compiles an action or self-energy directly into a canonical
-[`CollisionKernel`](@ref) (or a finite-width [`Lorentzian`](@ref) collision via
-`spectral=Lorentzian`), composing cleanly with [`linearize`](@ref), [`project`](@ref),
-[`evaluate`](@ref), and [`compile`](@ref). See
-[Kinetic reduction and linear response](@ref kinetics-manual) and
-[Finite-width kinetics](@ref finite-width-manual).
+[`collision_kernel`](@ref) reduces an action to a symbolic [`Collision`](@ref), including one-body
+loss, real fields and momentum factors. [`compile`](@ref) gives its rate on a momentum grid, and
+[`linearize`](@ref) and [`project`](@ref) its relaxation matrix. See [Kinetics](@ref kinetics-manual).

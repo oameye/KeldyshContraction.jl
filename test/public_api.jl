@@ -60,6 +60,8 @@ const EXPECTED_EXPORTS = Set{Symbol}([
     :thermal,
     :Domain,
     :Residues,
+    :OnShell,
+    :Quasiparticle,
     :Quadrature,
     :integrate,
     :poles,
@@ -227,7 +229,12 @@ const EXPECTED_QUALIFIED_PUBLIC = Set{Symbol}([
     :CompiledNonlocalCollision,
     :CompiledFiniteWidthCollision,
     :ContourBlock,
-    :Quasiparticle,
+    :Collision,
+    :CollisionRHS,
+    :LinearizedCollision,
+    :ProjectedCollision,
+    :spectral_branches,
+    :retarded_from_spectral,
     :Line,
     :line_value,
     :AbstractLineModel,
@@ -396,10 +403,10 @@ end
 
     # 2. Loss collision kernel, linearization, and finite-width Lorentzian evaluation
     S_loss = lindblad_action(ψ^2 => γ)
-    C_loss = collision_kernel(S_loss, 1)
+    C_loss = KeldyshContraction.kinetic_kernel(S_loss, 1)
     lin = linearize(C_loss, 0.5)
     @test !isempty(lin.terms)
-    fw = collision_kernel(S_loss, 1; spectral=Lorentzian)
+    fw = KeldyshContraction.kinetic_kernel(S_loss, 1; spectral=Lorentzian)
     ev = evaluate(fw, Lorentzian(1.0, 0.25))
     @test !isempty(ev[KeldyshContraction.DistributionComponent].resolved)
 

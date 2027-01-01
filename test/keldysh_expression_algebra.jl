@@ -235,7 +235,7 @@ KC.tensor_name(::CustomSymTensor) = :M_sym
         # 4. Bosonic 2-body loss exact 1-loop collision coefficient: -4 * n_k * n_q
         @params g_b γ_b
         @qfields bb::Boson
-        K1 = collision_kernel(lindblad_action(bb * bb => γ_b), 1)
+        K1 = KC.kinetic_kernel(lindblad_action(bb * bb => γ_b), 1)
         @test length(K1.terms) == 1
         poly1 = only(values(K1.terms))
         @test length(poly1.terms) == 1

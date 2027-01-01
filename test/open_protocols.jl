@@ -258,7 +258,7 @@ end
         @params γ
         @qfields b::Boson
         S_loss = lindblad_action(b^2 => γ)
-        C = collision_kernel(S_loss, 1)
+        C = KC.kinetic_kernel(S_loss, 1)
 
         @test background_style(1.0) === PointwiseBackground()
         @test background_style(Dict(b => 2.0)) === PointwiseBackground()
@@ -309,8 +309,8 @@ end
         Sg = keldysh_action(-(g // 2) * bar(b)^2 * b^2)
 
         # Direct finite-width collision kernel from QExpr (also accepts any AbstractSpectralModel subtype)
-        fw = collision_kernel(Sg, 2; spectral=Lorentzian)
-        @test_throws ArgumentError collision_kernel(
+        fw = KC.kinetic_kernel(Sg, 2; spectral=Lorentzian)
+        @test_throws ArgumentError KC.kinetic_kernel(
             Sg, 2; spectral=Lorentzian, pinch=RegularPinch
         )
         lor = Lorentzian(1.0, 0.25)
@@ -470,7 +470,7 @@ end
         @params g
         @qfields b::Boson
         Sg = keldysh_action(-(g // 2) * bar(b)^2 * b^2)
-        fw = collision_kernel(Sg, 2; spectral=Lorentzian)
+        fw = KC.kinetic_kernel(Sg, 2; spectral=Lorentzian)
         lor_const = Lorentzian(1.0, 0.25)
         lor_fn2 = Lorentzian(_line -> 1.0, _line -> 0.25)
         lor_fn3 = Lorentzian(_line -> 1.0, _line -> 0.25, _line -> 1.0)
@@ -578,14 +578,14 @@ end
             );
             atol=1e-14,
         )
-        C_cons = collision_kernel(Sg, 2)
+        C_cons = KC.kinetic_kernel(Sg, 2)
         @test KC.check_conservation(C_cons; moments=KC.NumberMoment).passed
         @test KC.check_conservation(C_cons; moments=KC.NumberMoment()).passed
 
         # 10. Custom AbstractSpectralModel on MultiSectorFiniteWidthCollision & compile
         @params γ_fw
         S_multi = keldysh_action(-(g // 2) * bar(b)^2 * b^2; jump_ops=[b^2 => γ_fw])
-        mfw = collision_kernel(S_multi, 1:2; spectral=Lorentzian)
+        mfw = KC.kinetic_kernel(S_multi, 1:2; spectral=Lorentzian)
         @test mfw isa KC.MultiSectorFiniteWidthCollision
         @test evaluate(mfw, custom_spec) == evaluate(mfw, lor_const)
         @test linearize(mfw, custom_spec, 0.5) == linearize(mfw, lor_const, 0.5)
@@ -595,7 +595,7 @@ end
         )
         S_loss = keldysh_action(-(g // 2) * bar(b)^2 * b^2; jump_ops=[b => γ_fw])
         cmfw = compile(
-            collision_kernel(S_loss, 1; spectral=Lorentzian);
+            KC.kinetic_kernel(S_loss, 1; spectral=Lorentzian);
             grid=grid_fw,
             model=custom_spec,
             params=(g=0.5, γ_fw=0.1),
@@ -603,7 +603,7 @@ end
         @test cmfw([0.2, 0.4]) ≈ -0.1 .* [0.2, 0.4]
 
         # 11. BackgroundStyle preserves Complex/Rational without forced Int/Float64 coercion
-        C_loss = collision_kernel(lindblad_action(b^2 => γ_fw), 1)
+        C_loss = KC.kinetic_kernel(lindblad_action(b^2 => γ_fw), 1)
         poly_loss = only(values(C_loss.terms))
         val_cplx = evaluate(poly_loss, _IntFieldComplexBg(3))
         @test val_cplx isa Complex{Rational{Int}}
@@ -615,7 +615,7 @@ end
 
         # 13. LineRole.Custom rejected cleanly in collision_kernel & compile
         Σ_custom_role = self_energy(Sg, 1; rule=_CustomRoleRule())
-        @test_throws ArgumentError collision_kernel(Σ_custom_role)
+        @test_throws ArgumentError KC.kinetic_kernel(Σ_custom_role)
         @test_throws ArgumentError compile(
             Σ_custom_role; G=(c, f, p) -> 1.0, component=Retarded
         )
