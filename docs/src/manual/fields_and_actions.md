@@ -5,7 +5,7 @@ CurrentModule = KeldyshContraction
 # [Fields and interactions](@id fields-and-actions-manual)
 
 Every calculation starts by declaring physical field families and assembling a contour
-interaction action as a [`QExpr`](@ref). For the underlying RAK and Larkin–Ovchinnikov
+[`Action`](@ref). For the underlying RAK and Larkin–Ovchinnikov
 conventions, see [Schwinger–Keldysh field theory](@ref keldysh-theory).
 
 ## Declaring fields and field traits
@@ -32,7 +32,7 @@ Fermion
 Majorana
 Ghost
 QuenchedDisorder
-MSRField
+MSRJField
 PopovFedotov
 Forward
 Backward
@@ -109,8 +109,8 @@ retarded bilocal influence kernels:
   Grassmann parity.
 - [`influence_action`](@ref) constructs double-contour Feynman–Vernon influence actions for
   retarded bilocal kernels.
-- [`split_action`](@ref) separates an action by quantum-field degree into background, linear,
-  quadratic, and interaction sectors; [`change_basis`](@ref) converts between contour bases.
+- Every builder returns an [`Action`](@ref) with background, linear, quadratic, and
+  interaction sectors. Actions add with `+`; [`change_basis`](@ref) converts between contour bases.
 
 ```@example fields
 @params γ
@@ -135,8 +135,8 @@ basis_normalization
 keldysh_action
 lindblad_action
 influence_action
-msr_action
+msrj_action
 StochasticCalculus
-split_action
+OperatorOrdering
 change_basis
 ```

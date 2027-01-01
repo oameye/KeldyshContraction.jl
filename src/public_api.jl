@@ -419,10 +419,10 @@ Faddeev-Popov ghost field kind (Grassmann exchange with periodic KMS).
 Quenched disorder auxiliary field kind (static, elastic `ω_q = 0`).
 """ QuenchedDisorder
 @doc """
-    MSRField
+    MSRJField
 
 Martin-Siggia-Rose classical stochastic response field kind.
-""" MSRField
+""" MSRJField
 @doc """
     PopovFedotov
 

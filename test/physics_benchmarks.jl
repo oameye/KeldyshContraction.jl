@@ -190,7 +190,7 @@ using KeldyshContraction:
         @qfields b::Boson
         @params g::Real
         S_bec = keldysh_action(-(g // 2) * bar(b)^2 * b^2)
-        Γ_bec = twopi_action(S_bec, 1; anomalous=true)
+        Γ_bec = twopi_action(S_bec, 1; rule=PropagatorRule(; anomalous=true))
         Δ_bec = self_energy(Γ_bec, F(b))
         @test length(Δ_bec[Retarded]) == 1 &&
             length(Δ_bec[Advanced]) == 1 &&
@@ -202,7 +202,9 @@ using KeldyshContraction:
         @qfields c_up::Fermion c_dn::Fermion
         @params U::Real
         S_hub = keldysh_action(-U * bar(c_up) * bar(c_dn) * c_dn * c_up)
-        Γ_bcs1 = twopi_action(S_hub, 1, PropagatorRule(; anomalous_pairs=[(c_up, c_dn)]))
+        Γ_bcs1 = twopi_action(
+            S_hub, 1; rule=PropagatorRule(; anomalous_pairs=[(c_up, c_dn)])
+        )
         Σ_nambu = self_energy(Γ_bcs1, (c_up, c_dn))
         @test size(matrix(Σ_nambu)) == (2, 2)
         @test component(Σ_nambu, KC.NormalBlock) == Σ_nambu.normal
@@ -392,11 +394,9 @@ using KeldyshContraction:
             im * 0.5 * G_eval(Retarded(), b, 1.2)^2 * G_eval(Keldysh(), b, 0.7);
             rtol=1e-12,
         )
-        A_b = KC.split_action(S_b)
-        A_b_asym = change_basis(A_b, AsymmetricRAK())
-        @test A_b_asym isa KC.Action
-        @test A_b_asym == KC.split_action(change_basis(S_b, AsymmetricRAK()))
-        @test change_basis(A_b_asym, KC.DefaultBasis()) == A_b
+        S_b_asym = change_basis(S_b, AsymmetricRAK())
+        @test S_b_asym isa KC.Action
+        @test change_basis(S_b_asym, KC.DefaultBasis()) == S_b
         Σ_w0 = wigner_transform(self_energy(S_b, 1))
         Σ_w0_asym = change_basis(Σ_w0, AsymmetricRAK())
         @test Σ_w0_asym isa KC.DiagramExpr{KC.WignerRep{0},KC.SelfEnergyRole}

@@ -170,7 +170,7 @@ function make_field_family(
     )
 end
 function make_field_family(
-    name::Symbol, ::Type{MSRField}; indices::FieldIndices=FieldIndices()
+    name::Symbol, ::Type{MSRJField}; indices::FieldIndices=FieldIndices()
 )
     return FieldFamily{Boson}(name, indices; real=true, charge=0, kind=FieldKindTag.MSR)
 end

@@ -88,7 +88,7 @@ truncate_large_n
 ## Large-N scaling in diagrams
 
 Because symbolic dimension factors such as `λ / (4 * N)` or `g / sqrt(N)` live directly inside
-the [`QExpr`](@ref) action, [`self_energy`](@ref) and [`twopi_action`](@ref) retain exact
+the [`Action`](@ref), [`self_energy`](@ref) and [`twopi_action`](@ref) retain exact
 symbolic ``N``-dependence automatically.
 
 ```@example indices

@@ -9,7 +9,6 @@ using KeldyshContraction:
     TikZ,
     DOT,
     QuenchedDisorder,
-    split_action,
     ChannelKind,
     δ,
     Forward,
@@ -157,7 +156,7 @@ using KeldyshContraction:
         @qfields cu::Fermion cd::Fermion
         @params U::Real
         S_hub = keldysh_action(-U * bar(cu) * bar(cd) * cd * cu)
-        Γ_bcs = twopi_action(S_hub, 1, PropagatorRule(; anomalous_pairs=[(cu, cd)]))
+        Γ_bcs = twopi_action(S_hub, 1; rule=PropagatorRule(; anomalous_pairs=[(cu, cd)]))
         Σ_nambu = self_energy(Γ_bcs, (cu, cd))
         nambu_tex = String(render(Σ_nambu, LaTeX))
         nambu_typ = String(render(Σ_nambu, Typst))
@@ -182,9 +181,7 @@ using KeldyshContraction:
             occursin("x_{d}", rich_tex)
         @test occursin("partial", rich_typ)
         S_trot = lindblad_action(b_d^2 => γ_d)
-        A_trot = split_action(
-            keldysh_action(bar(b_d) * b_d - (g_d // 2) * bar(b_d)^2 * b_d^2) + S_trot
-        )
+        A_trot = (keldysh_action(bar(b_d) * b_d - (g_d // 2) * bar(b_d)^2 * b_d^2) + S_trot)
         @test occursin("\\gamma", String(render(S_trot, LaTeX)))
         @test occursin("gamma", String(render(S_trot, Typst)))
         @test occursin("g", String(render(A_trot, LaTeX)))

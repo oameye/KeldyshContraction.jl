@@ -24,9 +24,12 @@ abstract type AbstractPropagatorRule end
 #  PropagatorRule
 #########################
 
+"""A field family together with whether it is barred. Real fields are never barred."""
+const BarredFamily = Tuple{FieldFamily{Mixed},Bool}
+
 """
     PropagatorRule(; anomalous=false, matrix=false, mixing=false,
-                     anomalous_pairs=(), matrix_families=(), bare_action=nothing)
+                     anomalous_pairs=(), matrix_families=(), coupled=())
 
 Composable, concrete propagator-contraction rule for Wick contractions.
 
@@ -37,7 +40,7 @@ Supports:
 - Matrix / non-diagonal propagators (`matrix=true` or `matrix_families=[ψ]` for Dirac spinor,
   multi-band, spin-orbit, or gauge propagators)
 - Cross-family mixing propagators (`mixing=true`)
-- Optional `bare_action` `S0::QExpr` metadata
+- Lines that a quadratic action allows (`coupled`), see [`contraction_rule`](@ref)
 """
 struct PropagatorRule <: AbstractPropagatorRule
     anomalous::Bool
@@ -45,7 +48,7 @@ struct PropagatorRule <: AbstractPropagatorRule
     mixing::Bool
     anomalous_pairs::Vector{Tuple{FieldFamily{Mixed},FieldFamily{Mixed}}}
     matrix_families::Vector{FieldFamily{Mixed}}
-    bare_action::QExpr
+    coupled::Vector{Vector{BarredFamily}}
 end
 
 function _normalize_family_pair(p)::Tuple{FieldFamily{Mixed},FieldFamily{Mixed}}
@@ -62,7 +65,7 @@ function PropagatorRule(;
     anomalous_pairs=(),
     spin_singlet=nothing,
     matrix_families=(),
-    bare_action::Union{Nothing,QExpr}=nothing,
+    coupled::Vector{Vector{BarredFamily}}=Vector{BarredFamily}[],
 )
     ap = Tuple{FieldFamily{Mixed},FieldFamily{Mixed}}[
         _normalize_family_pair(p) for p in anomalous_pairs
@@ -75,14 +78,9 @@ function PropagatorRule(;
         promote_family(Mixed, f isa FieldFamily ? f : field_family(f)) for
         f in matrix_families
     ]
-    ba = bare_action === nothing ? zero(QExpr) : bare_action
-    return PropagatorRule(anomalous, matrix, mixing, ap, mf, ba)
+    return PropagatorRule(anomalous, matrix, mixing, ap, mf, coupled)
 end
 
-DefaultPropagatorRule() = PropagatorRule()
-function AnomalousPropagatorRule(; anomalous_pairs=())
-    return PropagatorRule(; anomalous=isempty(anomalous_pairs), anomalous_pairs)
-end
 """
     MatrixPropagatorRule(families...) -> PropagatorRule
 
@@ -93,7 +91,61 @@ specified `families` (or all families if none are given).
 function MatrixPropagatorRule(families...)
     return PropagatorRule(; matrix=isempty(families), matrix_families=collect(families))
 end
-BareCorrelator(S0::QExpr) = PropagatorRule(; bare_action=S0)
+
+"""
+    contraction_rule(S::Action) -> PropagatorRule
+
+The lines that `S₀` and the `pairing` of the action allow. A term `X Y` of `S₀` makes `X`
+transform like the conjugate of `Y`. The line ``⟨X Y⟩`` exists if and only if `X` transforms
+like the conjugate of `Y`: `āb` gives a line from `a` to `b`, `ψψ` gives anomalous lines.
+"""
+function contraction_rule(S::Action)::PropagatorRule
+    classes = Vector{BarredFamily}[]
+    for (mono, _) in S.S0.terms
+        length(mono) == 2 || continue
+        x, y = barred_family.(mono.fields)
+        join_classes!(classes, x, conjugate(y))
+        join_classes!(classes, conjugate(x), y)
+    end
+    for (f, g) in S.pairing
+        join_classes!(classes, (f, false), conjugate((g, false)))
+        join_classes!(classes, conjugate((f, false)), (g, false))
+    end
+    return PropagatorRule(; coupled=classes)
+end
+
+function barred_family(a::FieldAtom)::BarredFamily
+    family = _to_mixed_fam(a)
+    return (family, !family.self_conjugate && a.orientation === Orientation.Barred)
+end
+function barred_family(f::FieldSpec)::BarredFamily
+    return (f.family, !f.family.self_conjugate && f.orientation === Orientation.Barred)
+end
+conjugate((f, barred)::BarredFamily)::BarredFamily = (f, !f.self_conjugate && !barred)
+
+function join_classes!(
+    classes::Vector{Vector{BarredFamily}}, x::BarredFamily, y::BarredFamily
+)
+    x == y && return classes
+    i = findfirst(c -> x in c, classes)
+    j = findfirst(c -> y in c, classes)
+    if i === nothing && j === nothing
+        push!(classes, BarredFamily[x, y])
+    elseif i === nothing
+        push!(classes[j], x)
+    elseif j === nothing
+        push!(classes[i], y)
+    elseif i != j
+        append!(classes[i], classes[j])
+        deleteat!(classes, j)
+    end
+    return classes
+end
+
+function is_coupled(rule::PropagatorRule, f1::FieldSpec, f2::FieldSpec)::Bool
+    x, y = barred_family(f1), conjugate(barred_family(f2))
+    return any(c -> x in c && y in c, rule.coupled)
+end
 
 function Base.isequal(a::PropagatorRule, b::PropagatorRule)::Bool
     return a.anomalous == b.anomalous &&
@@ -101,7 +153,7 @@ function Base.isequal(a::PropagatorRule, b::PropagatorRule)::Bool
            a.mixing == b.mixing &&
            isequal(a.anomalous_pairs, b.anomalous_pairs) &&
            isequal(a.matrix_families, b.matrix_families) &&
-           isequal(a.bare_action, b.bare_action)
+           isequal(a.coupled, b.coupled)
 end
 Base.:(==)(a::PropagatorRule, b::PropagatorRule) = isequal(a, b)
 function Base.hash(r::PropagatorRule, h::UInt)
@@ -111,7 +163,7 @@ function Base.hash(r::PropagatorRule, h::UInt)
     h = hash(r.mixing, h)
     h = hash(r.anomalous_pairs, h)
     h = hash(r.matrix_families, h)
-    return hash(r.bare_action, h)
+    return hash(r.coupled, h)
 end
 
 function Base.:|(a::PropagatorRule, b::PropagatorRule)::PropagatorRule
@@ -123,9 +175,13 @@ function Base.:|(a::PropagatorRule, b::PropagatorRule)::PropagatorRule
     for f in b.matrix_families
         f in mf || push!(mf, f)
     end
-    ba = iszero(b.bare_action) ? a.bare_action : b.bare_action
     return PropagatorRule(
-        a.anomalous || b.anomalous, a.matrix || b.matrix, a.mixing || b.mixing, ap, mf, ba
+        a.anomalous || b.anomalous,
+        a.matrix || b.matrix,
+        a.mixing || b.mixing,
+        ap,
+        mf,
+        vcat(a.coupled, b.coupled),
     )
 end
 
@@ -160,6 +216,7 @@ function can_contract(rule::PropagatorRule, f1::FieldSpec, f2::FieldSpec)::Bool
         return isequal(f1.family, f2.family)
     end
 
+    is_coupled(rule, f1, f2) && return true
     same_fam = isequal(f1.family, f2.family)
     if f1.family.self_conjugate && f2.family.self_conjugate
         return same_fam || rule.mixing

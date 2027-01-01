@@ -12,7 +12,7 @@ numerical evaluators. For the underlying Kadanoff–Baym derivation, see
 
 ## Direct collision compilation and asymptotic limits
 
-Call [`collision_kernel`](@ref) directly on a local [`QExpr`](@ref), [`Action`](@ref), or
+Call [`collision_kernel`](@ref) directly on an [`Action`](@ref) or
 [`DiagramExpr`](@ref) self-energy to compile a canonical [`CollisionKernel`](@ref) in one
 step. Pass `pinch=RegularPinch()` when a dissipative sector contains
 causal-frequency pinches and you want the finite regular collision branch. Extract low-density

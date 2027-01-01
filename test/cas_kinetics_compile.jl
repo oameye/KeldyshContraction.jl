@@ -59,7 +59,7 @@ end
         @qfields b::Boson
 
         # Two-body loss (order 1) in SymmetricRAK vs AsymmetricRAK
-        S_loss_sym = lindblad_action(b^2, γ)
+        S_loss_sym = lindblad_action(b^2 => γ)
         S_loss_asym = change_basis(S_loss_sym, AsymmetricRAK())
 
         Σ_loss_sym = self_energy(S_loss_sym, 1)
@@ -98,11 +98,11 @@ end
         @params g γ κ
         @qfields b::Boson
 
-        S_1body = lindblad_action(b, κ)
-        S_2body = lindblad_action(b^2, γ)
+        S_1body = lindblad_action(b => κ)
+        S_2body = lindblad_action(b^2 => γ)
         S_g = keldysh_action(-(g // 2) * bar(b)^2 * b^2)
 
-        C1 = collision_kernel(self_energy(S_1body, 1))
+        C1 = collision_kernel(S_1body, 1)
         C2 = collision_kernel(self_energy(S_2body, 1))
         Cg = collision_kernel(self_energy(S_g, 2); pinch=RegularPinch())
 
@@ -238,7 +238,7 @@ end
         # MomentumGrid projection on LinearizedCollisionIntegrandKernel
         @params γ
         @qfields b::Boson
-        C_loss = collision_kernel(lindblad_action(b^2, γ), 1)
+        C_loss = collision_kernel(lindblad_action(b^2 => γ), 1)
         lin_mom = linearize(C_loss, ADBoseDist(1.0, -1.0))
         grid = MomentumGrid(range(-1.5, 1.5; length=5))
         K_proj = project(lin_mom, (:n => Returns(1.0),); grid=grid)
@@ -398,7 +398,7 @@ end
         @test isapprox(grad_g[1], fd_g; rtol=1e-7)
 
         # ForwardDiff through BackgroundStyle (ADBoseDist) and Lorentzian
-        C_loss = collision_kernel(lindblad_action(b^2, γ), 1)
+        C_loss = collision_kernel(lindblad_action(b^2 => γ), 1)
         poly_loss = only(values(C_loss.terms))
         f_beta(x) = real(evaluate(poly_loss, ADBoseDist(x[1], -0.5), (0.4, 0.8)))
         grad_beta = ForwardDiff.gradient(f_beta, [1.2])

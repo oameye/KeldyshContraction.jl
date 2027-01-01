@@ -87,7 +87,7 @@ See the [Manual](@ref fields-and-actions-manual) for the public workflow and
 
 ### Expression-first actions and unified 1PI/2PI diagrams
 
-Write interactions directly as [`QExpr`](@ref) expressions with [`keldysh_action`](@ref),
+Write Lagrangians directly as [`QExpr`](@ref) expressions and build an [`Action`](@ref) with [`keldysh_action`](@ref),
 [`lindblad_action`](@ref), and [`influence_action`](@ref), combining fields, couplings,
 condensate backgrounds, non-local [`@kernels`](@ref), and internal index tensors in one
 algebra. Lower them into a single unified [`DiagramExpr`](@ref) representation with

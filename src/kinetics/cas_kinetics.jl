@@ -1459,8 +1459,7 @@ function collision_kernel(
 end
 
 """
-    collision_kernel(S::QExpr, order; target=nothing, spectral=Quasiparticle(), pinch=StrictPinch)
-    collision_kernel(A::Action, order; target=nothing, spectral=Quasiparticle(), pinch=StrictPinch)
+    collision_kernel(S::Action, order; target=nothing, spectral=Quasiparticle(), pinch=StrictPinch)
     collision_kernel(Σ::DiagramExpr; spectral=Quasiparticle(), pinch=StrictPinch)
 
 Compile a perturbative action, [`DiagramExpr`](@ref) self-energy, or intermediate kinetic
@@ -1475,7 +1474,7 @@ retain both branches, or `spectral=Lorentzian` for finite-width evaluation.
 ```jldoctest
 julia> @qfields ϕ::Boson; @params γ;
 
-julia> S = lindblad_action(ϕ^2, γ);
+julia> S = lindblad_action(ϕ^2 => γ);
 
 julia> length(collision_kernel(S, 1))
 1
@@ -1484,44 +1483,24 @@ julia> length(collision_kernel(S, 1))
 See also [`CollisionKernel`](@ref), [Quantum kinetic theory](@ref kinetics-theory).
 """
 function collision_kernel(
-    S::QExpr,
+    S::Action,
     order::Union{Int,AbstractUnitRange{Int}};
     target=nothing,
     spectral=Quasiparticle(),
     pinch::PinchPolicyArg=StrictPinch(),
-    propagators::AbstractPropagatorRule=DefaultPropagatorRule(),
-    contour=nothing,
-    basis=nothing,
-    check_charge::Bool=true,
+    rule::AbstractPropagatorRule=PropagatorRule(),
 )
-    Σ = self_energy(
-        S,
-        order;
-        target,
-        propagators,
-        contour,
-        basis,
-        physical=true,
-        representation=MomentumRep,
-        check_charge,
-    )
-    return collision_kernel(Σ; spectral, pinch)
+    fam = target_family(S, target)
+    Σ = self_energy(S, order; target=fam, rule)
+    # One-body loss and pump sit in S₀. Their rate enters the kinetic equation once.
+    one_body = self_energy(one_body_vertices(S), 1; target=fam)
+    return collision_kernel(isempty(one_body) ? Σ : Σ + one_body; spectral, pinch)
 end
 
-function collision_kernel(
-    A::Action,
-    order::Union{Int,AbstractUnitRange{Int}};
-    target=nothing,
-    propagators::Union{Nothing,AbstractPropagatorRule}=nothing,
-    kwargs...,
-)
-    return collision_kernel(
-        A.S_int,
-        order;
-        target=_action_default_target(A, target),
-        propagators=_action_propagators(A, propagators),
-        kwargs...,
-    )
+"""The quadratic terms of `S₀` as vertices. Hermitian terms cancel in the collision integral."""
+function one_body_vertices(S::Action)::Action
+    empty = QExpr(S.contour)
+    return Action(S.contour, empty, empty, empty, S.S0, S.pairing, S.is_shifted)
 end
 
 #########################

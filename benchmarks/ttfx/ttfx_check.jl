@@ -18,7 +18,7 @@ let
     Γ = twopi_action(S, 2)
     δ(Γ, G(ϕ))
 
-    S_loss = lindblad_action(ψ^2, γ)
+    S_loss = lindblad_action(ψ^2 => γ)
     collision_kernel(S_loss, 1)
 
     j1 = WignerJet(2.0 + 0.1im, (0.3, -0.2), (0.4, 0.1))

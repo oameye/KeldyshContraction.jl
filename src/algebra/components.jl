@@ -187,10 +187,9 @@ end
     StochasticCalculus
 
 Closed 1-byte enum selecting the stochastic-integral discretization convention in
-[`msr_action`](@ref):
-- `StochasticCalculus.Ito`: Ito discretization (zero functional Jacobian).
-- `StochasticCalculus.Stratonovich`: Stratonovich midpoint discretization (adds Jacobian
-  `+(i/2) ∂F/∂ϕ`).
+[`msrj_action`](@ref):
+- `StochasticCalculus.Ito`: θ(0) = 0
+- `StochasticCalculus.Stratonovich`: midpoint rule, converted to Itô form by the builder
 """
 @enumx StochasticCalculus::UInt8 begin
     Ito = 1

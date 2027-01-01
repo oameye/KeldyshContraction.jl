@@ -115,7 +115,7 @@ const KC = KeldyshContraction
         J_nu = bar(ψ)[γ] * DiracGamma(up(ν), γ, δ) * ψ[δ]
         rule_dirac = KC.MatrixPropagatorRule(ψ)
         Π_qed = correlator(
-            zero(KC.QExpr), (J_mu, J_nu), 0; propagators=rule_dirac, basis=ContourPM()
+            keldysh_action(0; basis=ContourPM()), (J_mu, J_nu), 0; rule=rule_dirac
         )
         @test !isempty(Π_qed)
         q_dot_Π = KC.momentum(:q)[down(μ)] * Π_qed
@@ -177,11 +177,11 @@ const KC = KeldyshContraction
         @test_throws ArgumentError ψ[1, 2]
 
         # Algebraic inter-fold RAK pruning (bosons): ONLY cl-cl Wightman survives!
-        S_free = zero(KC.QExpr)
-        G_cc = physical_project(correlator(S_free, (ϕ_c1, ϕ_c2), 0; contour=c2))
-        G_qq = physical_project(correlator(S_free, (ϕ_q1, ϕ_q2), 0; contour=c2))
-        G_cq = physical_project(correlator(S_free, (ϕ_c1, ϕ_q2), 0; contour=c2))
-        G_qc = physical_project(correlator(S_free, (ϕ_q1, ϕ_c2), 0; contour=c2))
+        S_free = keldysh_action(0; contour=c2)
+        G_cc = physical_project(correlator(S_free, (ϕ_c1, ϕ_c2), 0))
+        G_qq = physical_project(correlator(S_free, (ϕ_q1, ϕ_q2), 0))
+        G_cq = physical_project(correlator(S_free, (ϕ_c1, ϕ_q2), 0))
+        G_qc = physical_project(correlator(S_free, (ϕ_q1, ϕ_c2), 0))
         @test !isempty(G_cc)
         spec_cc = only(edges(only(terms(G_cc)))).spec
         @test spec_cc.component === KC.PropagatorComponent.Wightman
@@ -196,12 +196,10 @@ const KC = KeldyshContraction
         ψ_2_f1 = at_branch(ψ, 2; fold=1)
         ψb_1_f2 = at_branch(bar(ψ), 1; fold=2)
         ψb_2_f2 = at_branch(bar(ψ), 2; fold=2)
-        @test !isempty(
-            physical_project(correlator(S_free, (ψ_1_f1, ψb_2_f2), 0; contour=c2))
-        )
-        @test iszero(physical_project(correlator(S_free, (ψ_1_f1, ψb_1_f2), 0; contour=c2)))
-        @test iszero(physical_project(correlator(S_free, (ψ_2_f1, ψb_1_f2), 0; contour=c2)))
-        @test iszero(physical_project(correlator(S_free, (ψ_2_f1, ψb_2_f2), 0; contour=c2)))
+        @test !isempty(physical_project(correlator(S_free, (ψ_1_f1, ψb_2_f2), 0)))
+        @test iszero(physical_project(correlator(S_free, (ψ_1_f1, ψb_1_f2), 0)))
+        @test iszero(physical_project(correlator(S_free, (ψ_2_f1, ψb_1_f2), 0)))
+        @test iszero(physical_project(correlator(S_free, (ψ_2_f1, ψb_2_f2), 0)))
 
         # ContourGrid & ContourBlock on OTOCContour(2) with GenericContourStorage
         grid_otoc = ContourGrid(c2; nt=5, dt=0.1)

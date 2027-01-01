@@ -8,7 +8,6 @@ using KeldyshContraction:
     Metric,
     up,
     down,
-    split_action,
     map_coefficients,
     terms,
     sector,
@@ -53,7 +52,7 @@ using KeldyshContraction:
         @test F == 42
 
         # Propagator / Anomalous handles + bare FieldFamily acceptance
-        Γ2 = twopi_action(S, 1; anomalous=true)
+        Γ2 = twopi_action(S, 1; rule=KeldyshContraction.PropagatorRule(; anomalous=true))
         @test self_energy(Γ2, Propagator(ψ)) == self_energy(Γ2, ψ)
         @test vary(Γ2, Anomalous(ψ)) == δ(Γ2, Anomalous(ψ))
         @test bar(Anomalous(ψ)) == KeldyshContraction.AnomalousBar(ψ)
@@ -76,17 +75,20 @@ using KeldyshContraction:
         @params g::Real γ::Real λ::Real
         @qfields ψ::Boson ϕ::RealBoson
         S = keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2; jump_ops=[ψ^2 => γ])
-        A = split_action(keldysh_action(bar(ψ) * ψ) + S)
+        A = (keldysh_action(bar(ψ) * ψ) + S)
 
         # map_coefficients across QExpr, Action, DiagramExpr, NambuSelfEnergy, CollisionKernel
         @test map_coefficients(c -> 2 * c, S) == 2 * S
-        @test map_coefficients(c -> 2 * c, A) ==
-            split_action(2 * (keldysh_action(bar(ψ) * ψ) + S))
+        @test map_coefficients(c -> 2 * c, A) == (2 * (keldysh_action(bar(ψ) * ψ) + S))
 
         Σ = self_energy(S, 1:2)
         @test map_coefficients(c -> 3 * c, Σ) == 3 * Σ
 
-        Γ_bec = twopi_action(keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2), 1; anomalous=true)
+        Γ_bec = twopi_action(
+            keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2),
+            1;
+            rule=KeldyshContraction.PropagatorRule(; anomalous=true),
+        )
         Σ_nambu = nambu_self_energy(Γ_bec, ψ)
         @test Σ_nambu[KeldyshContraction.NormalBlock] ==
             component(Σ_nambu, KeldyshContraction.NormalBlock)
@@ -102,13 +104,14 @@ using KeldyshContraction:
         @test map_coefficients(v -> 2 * v, C_loss) == 2 * C_loss
 
         # Collection protocols on QExpr and DiagramExpr
-        @test !isempty(S)
-        @test firstindex(S) == 1
-        @test lastindex(S) == length(terms(S))
-        @test S[1:1] == S[1]
-        @test length(collect(S)) == length(terms(S))
-        S_filt = filter(p -> !isempty(sector(p.second, g; vars=(g, γ))), S)
-        @test S_filt == sector(S, g; vars=(g, γ))
+        S_expr = KeldyshContraction.qexpr(S)
+        @test !isempty(S_expr)
+        @test firstindex(S_expr) == 1
+        @test lastindex(S_expr) == length(terms(S_expr))
+        @test S_expr[1:1] == S_expr[1]
+        @test length(collect(S_expr)) == length(terms(S_expr))
+        S_filt = filter(p -> !isempty(sector(p.second, g; vars=(g, γ))), S_expr)
+        @test S_filt == sector(S_expr, g; vars=(g, γ))
 
         Σ_phi4 = self_energy(keldysh_action(-(λ / 24) * ϕ^4), 1:2)
         @test firstindex(Σ_phi4) == 1
@@ -185,7 +188,9 @@ using KeldyshContraction:
         Σ_formal = δ(Γ2_unproj, Propagator(ψ))
         @test !check_causality(Σ_formal).passed
 
-        Γ_bec = twopi_action(S_el, 1; anomalous=true)
+        Γ_bec = twopi_action(
+            S_el, 1; rule=KeldyshContraction.PropagatorRule(; anomalous=true)
+        )
         @test Bool(check_invariants(nambu_self_energy(Γ_bec, ψ)))
 
         # CollisionKernel conservation & detailed balance (elastic passes, loss fails)
@@ -198,7 +203,7 @@ using KeldyshContraction:
 
         # Cubic Beliaev-Landau (energy conserved, number NOT conserved, μ=0 detailed balance passes!)
         S_bl = keldysh_action(-g3 * (bar(ψ)^2 * ψ + bar(ψ) * ψ^2))
-        C_bl = collision_kernel(S_bl, 2; check_charge=false)
+        C_bl = collision_kernel(S_bl, 2)
         @test check_conservation(C_bl; moments=(KeldyshContraction.EnergyMoment(),)).passed
         @test !check_conservation(C_bl; moments=(KeldyshContraction.NumberMoment(),)).passed
         @test check_detailed_balance(C_bl).passed
@@ -249,7 +254,7 @@ using KeldyshContraction:
 
         # Full MIME"text/latex" & MIME"text/typst" parity across all CAS types
         S = keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2)
-        A = split_action(keldysh_action(bar(ψ) * ψ) + S)
+        A = (keldysh_action(bar(ψ) * ψ) + S)
         Σ = self_energy(S, 1)
         C = collision_kernel(S, 2)
         j = WignerJet(1.0, (0.2,), (-0.1,))
@@ -276,9 +281,7 @@ using KeldyshContraction:
         # Factorized textbook Boltzmann gain/loss display on 2->2 and Beliaev-Landau 1->2
         c_el_str = repr(MIME"text/plain"(), C)
         @test occursin("(1+", c_el_str)
-        C_bl = collision_kernel(
-            keldysh_action(-g3 * (bar(ψ)^2 * ψ + bar(ψ) * ψ^2)), 2; check_charge=false
-        )
+        C_bl = collision_kernel(keldysh_action(-g3 * (bar(ψ)^2 * ψ + bar(ψ) * ψ^2)), 2)
         c_bl_str = repr(MIME"text/plain"(), C_bl)
         @test occursin("(1+", c_bl_str)
     end

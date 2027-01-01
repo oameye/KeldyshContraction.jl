@@ -1125,10 +1125,11 @@ end
 #  Unified DiagramExpr Convenience Builders on QExpr
 #########################
 
-function _default_target_family(S::QExpr, target)::FieldFamily{Mixed}
-    if target !== nothing
-        return _to_mixed_fam(target)
-    end
+target_family(::Action, target) = _to_mixed_fam(target)
+function target_family(S::Action, ::Nothing)::FieldFamily{Mixed}
+    return only_family(iszero(S.S_int) ? S.S0 : S.S_int)
+end
+function only_family(S::QExpr)::FieldFamily{Mixed}
     fams = FieldFamily{Mixed}[]
     for (mono, _) in S.terms
         for fa in mono.fields
@@ -1262,16 +1263,36 @@ function _two_point_rotated_ext_pairs(
     return pairs
 end
 
+"""Lines that S₀ connects to the fields `targets`: the lines a self-energy of `targets` is irreducible in."""
+function irreducible_lines(S::Action, targets)::IrreducibleLines
+    block = FieldFamily{Mixed}[targets...]
+    grown = true
+    while grown
+        grown = false
+        for (mono, _) in S.S0.terms
+            fams = _to_mixed_fam.(mono.fields)
+            any(in(block), fams) || continue
+            for f in fams
+                f in block || (push!(block, f); grown=true)
+            end
+        end
+    end
+    every_field = all(
+        all(a -> _to_mixed_fam(a) in block, mono.fields) for (mono, _) in S.S_int.terms
+    )
+    return IrreducibleLines(true, every_field, block)
+end
+
 @noinline function self_energy_normalized(
     S::QExpr,
     orders::UnitRange{Int},
     fam::FieldFamily{Mixed},
+    lines::IrreducibleLines,
     propagators::AbstractPropagatorRule,
     c_obj::StoredContour,
     b_obj::StoredContourBasis,
     skeleton::Bool,
     physical::Bool,
-    check_charge::Bool,
 )::DiagramExpr{CoordinateRep,SelfEnergyRole}
     has_mat = any(b -> is_imaginary(c_obj, b), branches(c_obj))
     pairs = _two_point_rotated_ext_pairs(fam, true, b_obj, has_mat)
@@ -1286,7 +1307,7 @@ end
             orders,
             true,
             true,
-            true,
+            lines,
             false,
             skeleton,
             physical,
@@ -1294,7 +1315,6 @@ end
             c_obj,
             b_obj,
             cmeta,
-            check_charge,
         )
         acc = isempty(acc) ? part : (acc + part)
     end
@@ -1302,81 +1322,72 @@ end
 end
 
 """
-    self_energy(S::QExpr, order; target=nothing, propagators=DefaultPropagatorRule(), ...)
-    self_energy(A::Action, order; ...)
+    self_energy(S::Action, order; target, skeleton=false, physical=true,
+                representation=MomentumRep, rule) -> DiagramExpr
 
-Compute the 1PI amputated self-energy as a [`DiagramExpr`](@ref) across single orders or
-order ranges (for example `1:2`).
-
-Supports multi-coupling actions, bilocal kernels, quenched disorder, matrix and anomalous
-propagators, and custom contours or bases.
+Self-energy of `target` at the given order (`Int` or `AbstractUnitRange`) in the vertices of
+`S_int`. The lines follow from `S₀`. Diagrams are one-particle irreducible in the lines that
+`S₀` connects to `target`; every other field is integrated out. `target` is optional when the
+vertices contain one field.
 """
 function self_energy(
-    S::QExpr,
+    S::Action,
     order::Union{Int,AbstractUnitRange{Int}};
     target=nothing,
-    propagators::AbstractPropagatorRule=DefaultPropagatorRule(),
-    anomalous::Bool=false,
-    contour=nothing,
-    basis=nothing,
+    rule::AbstractPropagatorRule=PropagatorRule(),
     skeleton::Bool=false,
     physical::Bool=true,
     representation::_DiagramRepArg=MomentumRep,
-    check_charge::Bool=true,
 )
     _validate_rep_arg(representation)
-    eff_props = _resolve_anomalous_propagators(propagators, anomalous)
+    refuse_drive(S)
     orders = order isa Int ? (order:order) : UnitRange{Int}(first(order), last(order))
-    fam = _default_target_family(S, target)
-    acc = _with_resolved_cb(S, contour, basis) do c_obj, b_obj
+    fam = target_family(S, target)
+    lines = skeleton ? IrreducibleLines(true) : irreducible_lines(S, (fam,))
+    full_rule = combine_rules(rule, S)
+    acc = _with_resolved_cb(S.S_int, nothing, nothing) do c_obj, b_obj
         return self_energy_normalized(
-            S, orders, fam, eff_props, c_obj, b_obj, skeleton, physical, check_charge
+            S.S_int, orders, fam, lines, full_rule, c_obj, b_obj, skeleton, physical
         )
     end
     return _finalize_diagram_rep(acc, representation)
 end
 
 """
-    propagator(S::QExpr, order; target=nothing, propagators=DefaultPropagatorRule(), ...)
-    propagator(A::Action, order; ...)
+    propagator(S::Action, order; target, physical=true, representation=MomentumRep, rule)
 
-Compute the connected dressed two-point propagator as a unified
-[`DiagramExpr{Rep, PropagatorRole}`](@ref) across arbitrary orders (`Int` or `AbstractUnitRange`).
+Connected dressed two-point propagator of `target` at the given order.
 """
 function propagator(
-    S::QExpr,
+    S::Action,
     order::Union{Int,AbstractUnitRange{Int}};
     target=nothing,
-    propagators::AbstractPropagatorRule=DefaultPropagatorRule(),
-    anomalous::Bool=false,
-    contour=nothing,
-    basis=nothing,
+    rule::AbstractPropagatorRule=PropagatorRule(),
     physical::Bool=true,
     representation::_DiagramRepArg=MomentumRep,
-    check_charge::Bool=true,
 )
     _validate_rep_arg(representation)
-    eff_props = _resolve_anomalous_propagators(propagators, anomalous)
-    fam = _default_target_family(S, target)
-    pairs = _two_point_ext_pairs_for_action(fam, false, S, basis, contour)
+    refuse_drive(S)
+    full_rule = combine_rules(rule, S)
+    fam = target_family(S, target)
+    pairs = _two_point_ext_pairs_for_action(fam, false, S.S_int, nothing, nothing)
     acc = zero(DiagramExpr{CoordinateRep,PropagatorRole})
     for (op1, op2) in pairs
         part = _correlator_impl(
             PropagatorRole,
-            S,
+            S.S_int,
             (op1, op2),
             order,
             true,
             false,
-            false,
+            IrreducibleLines(false),
             false,
             false,
             physical,
-            eff_props,
-            contour,
-            basis,
+            full_rule,
+            nothing,
+            nothing,
             CoordinateRep,
-            check_charge,
         )
         acc = isempty(acc) ? part : (acc + part)
     end
@@ -1384,262 +1395,93 @@ function propagator(
 end
 
 """
-    twopi_action(S::QExpr, order; propagators=DefaultPropagatorRule(), anomalous=false, ...)
-    twopi_action(A::Action, order; ...)
+    twopi_action(S::Action, order; physical=false, representation=MomentumRep, rule)
 
-Compute the 2PI vacuum effective action `Γ₂[G]` as a unified
-[`DiagramExpr{Rep, EffectiveActionRole}`](@ref).
+2PI vacuum effective action `Γ₂[G]`. The vertices have to be at least cubic: diagrams with a
+bilinear vertex are not 2PI.
 """
 function twopi_action(
-    S::QExpr,
+    S::Action,
     order::Union{Int,AbstractUnitRange{Int}};
-    propagators::AbstractPropagatorRule=DefaultPropagatorRule(),
-    anomalous::Bool=false,
-    contour=nothing,
-    basis=nothing,
+    rule::AbstractPropagatorRule=PropagatorRule(),
     physical::Bool=false,
     representation::_DiagramRepArg=MomentumRep,
-    check_charge::Bool=true,
 )
-    if anomalous
-        if propagators isa PropagatorRule
-            eff_props = propagators | AnomalousPropagatorRule()
-            return _correlator_impl(
-                EffectiveActionRole,
-                S,
-                (),
-                order,
-                true,
-                false,
-                false,
-                true,
-                false,
-                physical,
-                eff_props,
-                contour,
-                basis,
-                representation,
-                check_charge,
-            )
-        end
-        throw(
+    refuse_drive(S)
+    for (mono, _) in S.S_int.terms
+        length(mono) == 2 && throw(
             ArgumentError(
-                "Cannot combine a custom AbstractPropagatorRule with anomalous=true; handle anomalous contractions inside the custom rule.",
+                "twopi_action: the vertex $(join((string(a.name) for a in mono.fields), " ")) is bilinear, so its diagrams are not 2PI; put it in S₀",
             ),
         )
     end
     return _correlator_impl(
         EffectiveActionRole,
-        S,
+        S.S_int,
         (),
         order,
         true,
         false,
-        false,
+        IrreducibleLines(false),
         true,
         false,
         physical,
-        propagators,
-        contour,
-        basis,
+        combine_rules(rule, S),
+        nothing,
+        nothing,
         representation,
-        check_charge,
-    )
-end
-
-function twopi_action(
-    S::QExpr,
-    order::Union{Int,AbstractUnitRange{Int}},
-    propagators::AbstractPropagatorRule;
-    anomalous::Bool=false,
-    contour=nothing,
-    basis=nothing,
-    physical::Bool=false,
-    representation::_DiagramRepArg=MomentumRep,
-    check_charge::Bool=true,
-)
-    return twopi_action(
-        S,
-        order;
-        propagators,
-        anomalous,
-        contour,
-        basis,
-        physical,
-        representation,
-        check_charge,
     )
 end
 
 """
-    effective_vertex(S::QExpr, ops::Tuple, order; ...)
-    effective_vertex(A::Action, ops::Tuple, order; ...)
+    effective_vertex(S::Action, ops, order; skeleton=false, physical=true,
+                     representation=MomentumRep, rule)
 
-Compute the 1PI amputated N-point effective vertex `Γ^(N)` as a unified
-[`DiagramExpr{Rep, VertexRole}`](@ref).
+Amputated N-point vertex `Γ^(N)` with the external legs `ops`, irreducible in the lines that
+`S₀` connects to the legs.
 """
 function effective_vertex(
-    S::QExpr,
+    S::Action,
     ops::Union{Tuple,AbstractVector},
     order::Union{Int,AbstractUnitRange{Int}};
-    propagators::AbstractPropagatorRule=DefaultPropagatorRule(),
-    anomalous::Bool=false,
-    contour=nothing,
-    basis=nothing,
+    rule::AbstractPropagatorRule=PropagatorRule(),
     skeleton::Bool=false,
     physical::Bool=true,
     representation::_DiagramRepArg=MomentumRep,
-    check_charge::Bool=true,
 )
-    eff_props = _resolve_anomalous_propagators(propagators, anomalous)
+    refuse_drive(S)
+    legs = FieldFamily{Mixed}[
+        _to_mixed_fam(a) for op in ops for (mono, _) in qexpr(op).terms for a in mono.fields
+    ]
     return _correlator_impl(
         VertexRole,
-        S,
+        S.S_int,
         ops,
         order,
         true,
         true,
-        true,
+        irreducible_lines(S, unique(legs)),
         false,
         skeleton,
         physical,
-        eff_props,
-        contour,
-        basis,
+        combine_rules(rule, S),
+        nothing,
+        nothing,
         representation,
-        check_charge,
     )
 end
 
-# Action forwarding for all primary diagrammatic verbs
-_action_propagators(A::Action, ::Nothing) = BareCorrelator(A.S0)
-_action_propagators(::Action, propagators::AbstractPropagatorRule) = propagators
-
-function _action_default_target(A::Action, target)
-    target === nothing || return target
-    if !iszero(A.S_int)
-        return _default_target_family(A.S_int, nothing)
-    end
-    return _default_target_family(A.S0, nothing)
-end
-
 function bethe_salpeter(
-    S::QExpr,
+    S::Action,
     order::Union{Int,AbstractUnitRange{Int}};
     target=nothing,
     target2=target,
-    propagators::AbstractPropagatorRule=DefaultPropagatorRule(),
-    anomalous::Bool=false,
-    contour=nothing,
-    basis=nothing,
+    rule::AbstractPropagatorRule=PropagatorRule(),
     physical::Bool=true,
     representation::_DiagramRepArg=MomentumRep,
-    check_charge::Bool=true,
 )
-    Γ = twopi_action(
-        S,
-        order;
-        propagators,
-        anomalous,
-        contour,
-        basis,
-        physical=false,
-        representation,
-        check_charge,
-    )
+    Γ = twopi_action(S, order; rule, representation)
     return bethe_salpeter(Γ, target, target2; physical)
-end
-
-function bethe_salpeter(
-    A::Action,
-    order::Union{Int,AbstractUnitRange{Int}};
-    target=nothing,
-    propagators::Union{Nothing,AbstractPropagatorRule}=nothing,
-    kwargs...,
-)
-    return bethe_salpeter(
-        A.S_int,
-        order;
-        target=_action_default_target(A, target),
-        propagators=_action_propagators(A, propagators),
-        kwargs...,
-    )
-end
-
-function correlator(
-    A::Action,
-    ops,
-    order::Union{Int,AbstractUnitRange{Int}};
-    propagators::Union{Nothing,AbstractPropagatorRule}=nothing,
-    kwargs...,
-)
-    return correlator(
-        A.S_int, ops, order; propagators=_action_propagators(A, propagators), kwargs...
-    )
-end
-
-function propagator(
-    A::Action,
-    order::Union{Int,AbstractUnitRange{Int}};
-    target=nothing,
-    propagators::Union{Nothing,AbstractPropagatorRule}=nothing,
-    kwargs...,
-)
-    return propagator(
-        A.S_int,
-        order;
-        target=_action_default_target(A, target),
-        propagators=_action_propagators(A, propagators),
-        kwargs...,
-    )
-end
-
-function self_energy(
-    A::Action,
-    order::Union{Int,AbstractUnitRange{Int}};
-    target=nothing,
-    propagators::Union{Nothing,AbstractPropagatorRule}=nothing,
-    kwargs...,
-)
-    return self_energy(
-        A.S_int,
-        order;
-        target=_action_default_target(A, target),
-        propagators=_action_propagators(A, propagators),
-        kwargs...,
-    )
-end
-
-function twopi_action(
-    A::Action,
-    order::Union{Int,AbstractUnitRange{Int}};
-    propagators::Union{Nothing,AbstractPropagatorRule}=nothing,
-    kwargs...,
-)
-    return twopi_action(
-        A.S_int, order; propagators=_action_propagators(A, propagators), kwargs...
-    )
-end
-
-function twopi_action(
-    A::Action,
-    order::Union{Int,AbstractUnitRange{Int}},
-    propagators::AbstractPropagatorRule;
-    kwargs...,
-)
-    return twopi_action(A.S_int, order, propagators; kwargs...)
-end
-
-function effective_vertex(
-    A::Action,
-    ops::Union{Tuple,AbstractVector},
-    order::Union{Int,AbstractUnitRange{Int}};
-    propagators::Union{Nothing,AbstractPropagatorRule}=nothing,
-    kwargs...,
-)
-    return effective_vertex(
-        A.S_int, ops, order; propagators=_action_propagators(A, propagators), kwargs...
-    )
 end
 
 #########################
@@ -1687,7 +1529,6 @@ function simplify(e::OnePointEOM{Rep})::OnePointEOM{Rep} where {Rep}
 end
 
 """
-    one_point_eom(S::QExpr, Γ2::DiagramExpr{Rep, EffectiveActionRole}, φ; mode=VariationMode.Partial, physical=true) -> OnePointEOM{Rep}
     one_point_eom(A::Action, Γ2::DiagramExpr{Rep, EffectiveActionRole}, φ; mode=VariationMode.Partial, physical=true) -> OnePointEOM{Rep}
 
 Derive the complete 2PI condensate equation of motion
@@ -1695,7 +1536,7 @@ Derive the complete 2PI condensate equation of motion
 2PI quantum-fluctuation source `δ(Γ2, φ; mode=mode)`.
 """
 function one_point_eom(
-    S::QExpr,
+    S::Action,
     Γ2::DiagramExpr{Rep,EffectiveActionRole},
     φ::Union{CFieldFamily,CFieldAtom};
     mode::VariationMode.T=VariationMode.Partial,
@@ -1723,18 +1564,6 @@ function one_point_eom(
         q_raw
     end
     return OnePointEOM{Rep}(tree, q_part)
-end
-
-function one_point_eom(
-    A::Action,
-    Γ2::DiagramExpr{Rep,EffectiveActionRole},
-    φ::Union{CFieldFamily,CFieldAtom};
-    mode::VariationMode.T=VariationMode.Partial,
-    physical::Bool=true,
-)::OnePointEOM{Rep} where {Rep<:AbstractDiagramRep}
-    return one_point_eom(
-        A.S_bg + A.S_lin + A.S0 + A.S_int, Γ2, φ; mode=mode, physical=physical
-    )
 end
 
 """
@@ -3212,7 +3041,7 @@ end
 """
     expand_skeleton(Σ_skel; max_order::Int)
     expand_skeleton(Σ_skel, Σ_ins; max_order::Int)
-    expand_skeleton(S::Union{QExpr,Action}, Σ_skel; max_order::Int)
+    expand_skeleton(S::Action, Σ_skel; max_order::Int)
 
 Expand a bold/skeleton self-energy `Σ_skel[G]` by substituting `G = G₀ + G₀ Σ G₀ + ...`
 on every internal bold line up to vertex order `max_order`.
@@ -3286,7 +3115,7 @@ function _expand_skeleton_cb(
 end
 
 function expand_skeleton(
-    S::Union{QExpr,Action}, Σ_skel::DiagramExpr{Rep,SelfEnergyRole}; max_order::Int
+    S::Action, Σ_skel::DiagramExpr{Rep,SelfEnergyRole}; max_order::Int
 )::DiagramExpr{Rep,SelfEnergyRole} where {Rep<:AbstractDiagramRep}
     max_order >= 1 || throw(ArgumentError("max_order must be positive, got $max_order"))
     needed = FieldFamily{Mixed}[]

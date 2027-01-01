@@ -3,7 +3,7 @@ using LinearAlgebra
 using KeldyshContraction
 import KeldyshContraction as KC
 using KeldyshContraction:
-    msr_action,
+    msrj_action,
     shift,
     nambu_self_energy,
     PropagatorRule,
@@ -120,7 +120,7 @@ using KeldyshContraction:
 
         # 3a. Complete 2PI condensate one_point_eom(S, Γ2, Φ)
         S_bec = shift(keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2), ψ => Φ)
-        Γ2_bec = twopi_action(S_bec, 1; anomalous=true)
+        Γ2_bec = twopi_action(S_bec, 1; rule=PropagatorRule(; anomalous=true))
         eom_2pi = one_point_eom(S_bec, Γ2_bec, Φ)
         @test eom_2pi isa KC.OnePointEOM
         @test !iszero(eom_2pi.tree)
@@ -136,7 +136,7 @@ using KeldyshContraction:
         # 3c. Spin-singlet PropagatorRule + 2x2 Nambu dyson_resum
         S_hub = keldysh_action(-U * bar(c_up) * bar(c_dn) * c_dn * c_up)
         rule_ss = PropagatorRule(; spin_singlet=(c_up, c_dn))
-        Γ_bcs = twopi_action(S_hub, 1, rule_ss)
+        Γ_bcs = twopi_action(S_hub, 1; rule=rule_ss)
         Σ_nambu = nambu_self_energy(Γ_bcs, (c_up, c_dn))
         W_nambu = dyson_resum((c_up, c_dn), Σ_nambu; name=:G_bcs)
         @test W_nambu isa KC.NambuResummedPropagator
@@ -229,21 +229,13 @@ using KeldyshContraction:
         @test abs(M_ce[1, 2]) < 1e-10
     end
 
-    @testset "5. Native msr_action, Composable moyal_star_jet, Symbolic WignerRep{1} & Analytic Ansatz substitute" begin
-        # 5a. Native msr_action (Ito vs Stratonovich) for Model A / KPZ
+    @testset "5. Native msrj_action, Composable moyal_star_jet, Symbolic WignerRep{1} & Analytic Ansatz substitute" begin
+        # 5a. Native msrj_action (Ito vs Stratonovich) for Model A / KPZ
         @params r::Real u::Real D_n::Real
-        @qfields φ::KC.MSRField
-        drift = -(r * φ[Classical] + u * φ[Classical]^3)
-        S_ito = msr_action(
-            drift, D_n; field=φ, response=φ, regularization=KC.StochasticCalculus.Ito
-        )
-        S_stratonovich = msr_action(
-            drift,
-            D_n;
-            field=φ,
-            response=φ,
-            regularization=KC.StochasticCalculus.Stratonovich,
-        )
+        @qfields φ::KC.MSRJField
+        drift = -(r * φ + u * φ^3)
+        S_ito = msrj_action(drift, D_n * φ^2; field=φ, calculus=KC.Ito)
+        S_stratonovich = msrj_action(drift, D_n * φ^2; field=φ, calculus=KC.Stratonovich)
         @test !iszero(S_ito)
         @test KC.is_keldysh_real(S_ito)
         @test S_stratonovich != S_ito

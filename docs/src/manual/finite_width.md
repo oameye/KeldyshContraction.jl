@@ -12,7 +12,7 @@ and the repeated-line caveat, see [Finite-width spectral models](@ref finite-wid
 ## Open spectral models and Lorentzian evaluation
 
 Pass `spectral=Lorentzian` to [`collision_kernel`](@ref) to obtain the finite-width frequency
-collision directly from a [`QExpr`](@ref) action or [`DiagramExpr`](@ref) self-energy, in
+collision directly from an [`Action`](@ref) or [`DiagramExpr`](@ref) self-energy, in
 contrast to the default strict-quasiparticle [`Quasiparticle`](@ref) model. Specify broadened
 quasiparticle lines with [`Lorentzian`](@ref) (a concrete [`AbstractSpectralModel`](@ref)
 accepting constant or callable `(E, Γ, Z)` parameters) and choose how the external frequency

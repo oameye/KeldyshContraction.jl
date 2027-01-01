@@ -33,7 +33,6 @@ using PrecompileTools: @compile_workload
                 change_basis(S_b, AsymmetricRAK())
                 C_b = collision_kernel(S_b, 2)
                 S_loss = lindblad_action(ψ^2 => γ)
-                lindblad_action(ψ^2, γ)
                 C_loss = collision_kernel(S_loss, 1)
                 linearize(C_loss, 0.5)
                 kgrid = MomentumGrid(collect(range(-1.0, 1.0; length=5)))
@@ -154,8 +153,7 @@ using PrecompileTools: @compile_workload
 
         # Thin public entry-point wrappers that inline into the routes above
         precompile(keldysh_action, (QExpr,))
-        precompile(lindblad_action, (QExpr, Coeff))
-        precompile(twopi_action, (QExpr, Int))
+        precompile(twopi_action, (Action, Int))
         precompile(vary, (DiagramExpr{MomentumRep,EffectiveActionRole}, Line))
         precompile(render, (DiagramExpr{MomentumRep,SelfEnergyRole}, LaTeX))
         precompile(Base.:(*), (Coeff, QExpr))

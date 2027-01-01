@@ -11,7 +11,7 @@ using KeldyshContraction:
     covariant_partial,
     Ghost,
     PopovFedotov,
-    MSRField,
+    MSRJField,
     QuenchedDisorder,
     LarkinOvchinnikov,
     ContourPM,
@@ -26,7 +26,6 @@ using KeldyshContraction:
     Metric,
     up,
     down,
-    split_action,
     coeff,
     sector,
     rewrite,
@@ -299,7 +298,7 @@ KC.block_components(::TestOTOCContour{K}) where {K} = ntuple(i -> Symbol(:fold_,
     end
 
     @testset "Orthogonal FieldFamily Traits" begin
-        @qfields ϕ::Boson φ::RealBoson ψ::Fermion η::Majorana c::Ghost V::QuenchedDisorder x::MSRField χ::PopovFedotov
+        @qfields ϕ::Boson φ::RealBoson ψ::Fermion η::Majorana c::Ghost V::QuenchedDisorder x::MSRJField χ::PopovFedotov
 
         @test KC.exchange_statistics(ϕ) === KC.CommutingExchange()
         @test KC.kms_statistics(ϕ) === KC.PeriodicKMS()
@@ -319,7 +318,7 @@ KC.block_components(::TestOTOCContour{K}) where {K} = ntuple(i -> Symbol(:fold_,
         @test KC.kms_statistics(χ) isa KC.TwistedKMS
     end
 
-    @testset "Indexed Derivatives, Covariant Partial, IBP, split_action & CAS Verbs" begin
+    @testset "Indexed Derivatives, Covariant Partial, IBP, Action & CAS Verbs" begin
         @dims d N
         lor = LorentzSpace(d)
         @indices μ::lor
@@ -339,16 +338,16 @@ KC.block_components(::TestOTOCContour{K}) where {K} = ntuple(i -> Symbol(:fold_,
         expr_μ = bar(ψ) * partial(ψ, μ)
         @test integrate_by_parts(expr_μ, μ; on=ψ) == -partial(bar(ψ), μ) * ψ
 
-        # split_action -> Action(S_bg, S_lin, S0, S_int)
+        # Action(S_bg, S_lin, S0, S_int)
         @cfields φ
         S_full = shift(keldysh_action(-(g // 2) * bar(ϕ)^2 * ϕ^2), ϕ => φ)
-        act = split_action(S_full)
+        act = S_full
         @test act isa KC.Action
         @test !iszero(act.S_bg) &&
             !iszero(act.S_lin) &&
             !iszero(act.S0) &&
             !iszero(act.S_int)
-        @test act.S_bg + act.S_lin + act.S0 + act.S_int == S_full
+        @test act.S_bg + act.S_lin + act.S0 + act.S_int == KC.qexpr(S_full)
 
         # Universal CAS verbs: sector, coeff, series, filter_terms, canonicalize_indices
         S_mix = keldysh_action(-(g // 2) * bar(ϕ)^2 * ϕ^2) + lindblad_action(ϕ^2 => γ)
@@ -356,7 +355,7 @@ KC.block_components(::TestOTOCContour{K}) where {K} = ntuple(i -> Symbol(:fold_,
         @test sector(S_mix, γ; vars=(g, γ)) == lindblad_action(ϕ^2 => γ)
         @test S_mix == S_mix[g] + S_mix[γ]
         @test g * coeff(S_mix, g) == S_mix[g]
-        @test series(S_mix, γ, 0) == S_mix[g]
+        @test series(KC.qexpr(S_mix), γ, 0) == KC.qexpr(S_mix[g])
 
         # Canonicalize dummy indices so δ(a, b)*δ(b, a) == δ(c, d)*δ(d, c)
         @indices a b c d_idx::Orthogonal(N)
@@ -380,7 +379,7 @@ KC.block_components(::TestOTOCContour{K}) where {K} = ntuple(i -> Symbol(:fold_,
         S_if = influence_action((1 // 2) * V_ret(x - y) * ρ(x) * ρ(y))
         @test !iszero(S_if)
         comps = Set{KC.KernelComponent.T}()
-        for (_, w) in S_if.terms
+        for (_, w) in S_if.S_int.terms
             for (fk, _) in w.terms
                 for k in fk.kernels
                     push!(comps, k.component)
@@ -499,9 +498,8 @@ KC.block_components(::TestOTOCContour{K}) where {K} = ntuple(i -> Symbol(:fold_,
         S_act =
             keldysh_action(bar(ψ_gp) * ψ_gp - (g_gp // 2) * bar(ψ_gp)^2 * ψ_gp^2) +
             lindblad_action(ψ_gp^2 => γ_a)
-        A_act = split_action(S_act)
-        @test sector(A_act, g_gp; vars=(g_gp, γ_a)) == sector(S_act, g_gp; vars=(g_gp, γ_a))
-        @test sector(A_act, γ_a; vars=(g_gp, γ_a)) == sector(S_act, γ_a; vars=(g_gp, γ_a))
+        @test sector(S_act, g_gp; vars=(g_gp, γ_a)) isa KC.Action
+        @test sector(S_act, γ_a; vars=(g_gp, γ_a)) isa KC.Action
 
         # 5. bar(ϕ) == ϕ for RealBoson and Majorana
         @qfields ϕ_rb::RealBoson η_mj::Majorana
