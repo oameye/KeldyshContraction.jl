@@ -178,6 +178,7 @@ end
     c === PropagatorComponent.Static && return :static
     c === PropagatorComponent.General && return :general
     c === PropagatorComponent.Generic && return :G
+    c === PropagatorComponent.EqualTime && return :one
     return Symbol(propagator_component_tag(c, fold_pair))
 end
 
@@ -535,6 +536,7 @@ end
         edge_scale = one(ExactNum)
         n_ext_flow = Int(flow.n_external)
         for (i, e) in enumerate(g.edges)
+            is_equal_time_line(e.spec) && continue
             ecomp = e.spec.component
             enorm = _family_basis_norm(Σ.contour, e.src_field.family)
             edge_scale = edge_scale * _edge_basis_scale(enorm, ecomp)
@@ -564,7 +566,8 @@ end
                 ),
             )
         end
-        wbundles = O == 0 ? Vector{Int}[] : _order_wigner_bundles(g)
+        wbundles =
+            O == 0 ? Vector{Int}[] : _order_wigner_bundles(without_equal_time_lines(g))
 
         kin_groups = Dict{MomentumMonomial,Vector{CompiledCoeffTerm}}()
         for (fk, c) in w.terms
@@ -3869,7 +3872,9 @@ end
 function compile(
     Σ::DiagramExpr{Rep,SelfEnergyRole}, grid::ContourGrid{C,T}; params::P=NamedTuple()
 ) where {Rep<:AbstractDiagramRep,C<:AbstractContour,T<:Real,P}
-    hf_list, corr_list, families, param_syms = _build_contour_self_energy_ir(Σ)
+    hf_list, corr_list, families, param_syms = _build_contour_self_energy_ir(
+        restore_equal_time_lines(Σ)
+    )
     return CompiledContourSelfEnergy{C,T,P}(
         grid, hf_list, corr_list, families, param_syms, params
     )

@@ -1145,7 +1145,20 @@ function map_sectors(f, a::Action; is_shifted::Bool=a.is_shifted)::Action
 end
 
 function substitute(a::Action, rules::Pair...)::Action
-    return map_sectors(e -> substitute(e, rules...), a)
+    full_rules = Iterators.flatmap(r -> background_rules(a, r), rules)
+    return map_sectors(e -> substitute(e, full_rules...), a)
+end
+
+# A number for a background is its physical amplitude: φ_q = 0 and φ_c = √2 φ (φ in AsymmetricRAK).
+function background_rules(S::Action, rule::Pair)::Vector{Pair}
+    φ, value = rule
+    (φ isa CFieldFamily && value isa Union{Number,Coeff}) || return Pair[rule]
+    S.contour.basis_kind === BasisKind.ContourPM && return Pair[rule]
+    amplitude = Coeff(value)
+    S.contour.basis_kind === BasisKind.AsymmetricRAK || (amplitude *= SQRT2)
+    rules = Pair[φ[Classical] => amplitude, φ[Quantum] => 0]
+    φ.real || push!(rules, bar(φ[Classical]) => conj(amplitude), bar(φ[Quantum]) => 0)
+    return rules
 end
 function substitute(a::Action, rules::AbstractDict)::Action
     return substitute(a, (Pair(k, v) for (k, v) in rules)...)

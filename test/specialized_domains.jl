@@ -20,7 +20,6 @@ using KeldyshContraction:
     restrict_contour,
     sector,
     shift_momentum,
-    terms,
     up,
     ward_reduce,
     Forward,
@@ -183,7 +182,7 @@ const KC = KeldyshContraction
         G_cq = physical_project(correlator(S_free, (ϕ_c1, ϕ_q2), 0))
         G_qc = physical_project(correlator(S_free, (ϕ_q1, ϕ_c2), 0))
         @test !isempty(G_cc)
-        spec_cc = only(edges(only(terms(G_cc)))).spec
+        spec_cc = only(edges(only(collect(G_cc)))).spec
         @test spec_cc.component === KC.PropagatorComponent.Wightman
         @test spec_cc.fold_pair == (Int16(1), Int16(2))
         @test iszero(G_qq)

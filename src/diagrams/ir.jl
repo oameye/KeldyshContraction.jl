@@ -123,6 +123,8 @@ end
     Static = 14
     General = 15
     Generic = 16
+    # The equal-time commutator of a field with its conjugate. Its value is 1.
+    EqualTime = 17
 end
 
 @enumx PropagatorPairing::UInt8 begin
@@ -162,6 +164,7 @@ function propagator_component_tag(
     c === PropagatorComponent.Static && return "static"
     c === PropagatorComponent.General && return "general"
     c === PropagatorComponent.Generic && return "G"
+    c === PropagatorComponent.EqualTime && return "eq"
     if c === PropagatorComponent.Wightman
         return string("W_f", Int(fold_pair[1]), "_f", Int(fold_pair[2]))
     elseif c === PropagatorComponent.InterfoldContour
@@ -853,9 +856,6 @@ end
 #########################
 #  Inspection, Indexing, Components & Diagram Predicates
 #########################
-
-"""Return the sorted vector of `DiagramKey => WeightExpr` terms in a `DiagramExpr`."""
-terms(d::DiagramExpr) = weighted_pairs(d)
 
 """Return the `PropagatorEdge` vector of a `FeynmanGraph`, `DiagramKey`, `Pair`, or single-term `DiagramExpr`."""
 edges(g::FeynmanGraph) = g.edges

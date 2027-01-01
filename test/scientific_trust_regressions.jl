@@ -381,8 +381,7 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
         # 8e. Trotter regularization tags render distinctly on Lindblad diagrams
         @params γ::Real
         @qfields a_l::Boson
-        Σ_l = self_energy(lindblad_action(a_l^2 => γ), 1)[Retarded]
-        l_plain = repr(MIME"text/plain"(), Σ_l)
+        l_plain = KC.render(twopi_action(lindblad_action(a_l^2 => γ), 1), KC.Plain)
         @test occursin("[+]", l_plain) || occursin("[-]", l_plain)
     end
 
@@ -764,6 +763,8 @@ end
         @test value(Σ[Advanced]).A ≈ 0.5im
         @test value(Σ[Keldysh]).K ≈ -0.7im
     end
+    # The equal-time line is the exact commutator: Σᴿ = iγ + γGᴷ, and nothing else.
+    @test length(self_energy(lindblad_action(ψ^2 => γ), 1)[Retarded]) == 2
     # Two-body loss: Σᴿ = -2iγn with iGᴷ = 1 + 2n, which is zero in vacuum.
     @test value(self_energy(lindblad_action(ψ^2 => γ), 1)[Retarded]).R ≈ 1.0im - 0.7im
     # The equal-time Gᴿ and Gᴬ of a Hermitian interaction cancel.

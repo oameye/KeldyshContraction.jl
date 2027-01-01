@@ -762,6 +762,17 @@ function _emit_momentum_label(flow::MomentumFlowData, edge_idx::Int)::String
     return isempty(parts) ? "0" : join(parts)
 end
 
+function Base.show(io::IO, l::RoutedLine)
+    l.component === PropagatorComponent.EqualTime && return print(io, "1(", l.momentum, ")")
+    name = if l.line.a.name === l.line.b.name
+        l.line.a.name
+    else
+        "$(l.line.a.name),$(l.line.b.name)"
+    end
+    superscript = _emit_component(PlainMath(), l.component)
+    return print(io, l.line.name, "[", name, "]", superscript, "(", l.momentum, ")")
+end
+
 @inline function is_pi_poly_atom(v)::Bool
     return SymbolicUtils.isconst(v) && v.val isa Irrational{:π}
 end
@@ -967,9 +978,17 @@ function format_edge_reg_tag(
     end
 end
 
+# The equal-time commutator of a single mode is the number 1.
+is_displayed(e::DisplayEdge)::Bool =
+    !(e.component === PropagatorComponent.EqualTime && e.name === SINGLE_MODE_LINE)
+
 function _emit_edge(fmt::AbstractMathFormat, e::DisplayEdge)::String
+    if e.component === PropagatorComponent.EqualTime && !isempty(e.momentum_label)
+        # ∫_l 1, the commutator at one point
+        return "1($(_format_momentum_math(fmt, e.momentum_label)))"
+    end
     nm = _format_edge_name(fmt, e.name, e.family_label)
-    cp = if e.component === PropagatorComponent.Static
+    cp = if e.component in (PropagatorComponent.Static, PropagatorComponent.EqualTime)
         ""
     else
         _emit_component(fmt, e.component, e.fold_pair)
@@ -2241,7 +2260,7 @@ function emit_math(io::IO, fmt::PlainMath, doc::DisplayDocument)::Nothing
             end
             write(io, "\n    [", string(t.index), "] (", comp_tag, ") ")
             wstr = join([_emit_weight(fmt, w) for w in t.weights], " + ")
-            estr = join([_emit_edge(fmt, e) for e in t.edges], " * ")
+            estr = join([_emit_edge(fmt, e) for e in t.edges if is_displayed(e)], " * ")
             write(io, wstr)
             isempty(estr) || write(io, " * ", estr)
             for ch in t.trace_chains
@@ -2270,7 +2289,7 @@ function _emit_doc_terms_math(
     mul = fmt isa LatexMath ? " \\, " : " "
     for (i, t) in enumerate(terms)
         wstr = join([_emit_weight(fmt, w) for w in t.weights], " + ")
-        estr = join([_emit_edge(fmt, e) for e in t.edges], mul)
+        estr = join([_emit_edge(fmt, e) for e in t.edges if is_displayed(e)], mul)
         needs_parens = length(t.weights) > 1 || _has_top_level_addsub(wstr)
         if i == 1
             if needs_parens
