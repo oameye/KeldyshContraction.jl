@@ -1322,7 +1322,7 @@ const DEFAULT_TENSOR_RULES = (
     contract_custom_atom(::Val{species}, a::TensorAtom, ctx::ContractionContext)
 
 Single-atom contraction hook for custom [`AbstractTensor`](@ref) types. Return `nothing` if
-unapplicable, or a `TensorExpr` replacement for `a`.
+inapplicable, or a `TensorExpr` replacement for `a`.
 """
 contract_custom_atom(::TensorAtom, ::ContractionContext) = nothing
 function contract_custom_atom(::Val, a::TensorAtom, ctx::ContractionContext)
@@ -1334,7 +1334,7 @@ end
     contract_custom_pair(::Val{species}, a::TensorAtom, b::TensorAtom, shared::SymIndex, ctx::ContractionContext)
 
 Pairwise contraction hook for custom [`AbstractTensor`](@ref) atoms sharing contracted index
-`shared`. Return `nothing` if unapplicable, or a `TensorExpr` replacing `a * b`.
+`shared`. Return `nothing` if inapplicable, or a `TensorExpr` replacing `a * b`.
 """
 contract_custom_pair(::TensorAtom, ::TensorAtom, ::SymIndex, ::ContractionContext) = nothing
 function contract_custom_pair(
@@ -1348,7 +1348,7 @@ end
     contract_custom_cluster(::Val{species}, atoms::AbstractVector{TensorAtom}, species_sym::Symbol, ctx::ContractionContext)
 
 Multi-atom cluster contraction hook for custom [`AbstractTensor`](@ref) species (e.g.
-traces or multi-tensor Fierz identities). Return `nothing` if unapplicable, or a
+traces or multi-tensor Fierz identities). Return `nothing` if inapplicable, or a
 `TensorExpr` replacing the cluster.
 """
 function contract_custom_cluster(
