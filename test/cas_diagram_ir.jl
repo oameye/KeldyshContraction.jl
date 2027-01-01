@@ -1,4 +1,6 @@
 using KeldyshContraction
+using KeldyshContraction:
+    influence_action, physical_project, correlator, bubble, change_basis, dyson_expand
 import KeldyshContraction as KC
 using KeldyshContraction:
     MomVec,
@@ -231,7 +233,7 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
         @test found_spatial_transfer
     end
 
-    @testset "Two-Site Bilocal KernelEdge, ResummedPropagator & Static-to-Dynamic Guard" begin
+    @testset "Two-Site Bilocal KernelEdge, ResummedLine & Static-to-Dynamic Guard" begin
         @coords x y
         @kernels V_stat V_ret(retarded=true)
         @qfields ψ::Fermion
@@ -249,10 +251,10 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
         @test !isempty(Σ_gw_bare[Retarded])
         @test !isempty(Σ_gw_bare[Keldysh])
 
-        # 3. RPA / T-matrix / Dyson ResummedPropagator + dyson_expand
+        # 3. RPA / T-matrix / Dyson ResummedLine + dyson_expand
         Π_ph = bubble(ψ, ψ; channel=ChannelKind.ParticleHole)
         W = dyson_resum(V_ret, Π_ph; name=:W, channel=ChannelKind.ParticleHole)
-        @test W isa KC.ResummedPropagator
+        @test W isa KC.ResummedLine
         W_exp = dyson_expand(W; max_order=2)
         @test W_exp isa KC.DiagramExpr{KC.MomentumRep,KC.PropagatorRole}
         @test length(W_exp) >= 2
@@ -359,9 +361,9 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
                     return tanh(0.5 * β * ω) * (gr - ga)
                 end
             end
-        pR = compile(Σ_rak; G=G_maj_th, component=Retarded)
-        pA = compile(Σ_rak; G=G_maj_th, component=Advanced)
-        pK = compile(Σ_rak; G=G_maj_th, component=Keldysh)
+        pR = KC.compile_callbacks(Σ_rak; G=G_maj_th, component=Retarded)
+        pA = KC.compile_callbacks(Σ_rak; G=G_maj_th, component=Advanced)
+        pK = KC.compile_callbacks(Σ_rak; G=G_maj_th, component=Keldysh)
         ws = collect(range(-18.0, 18.0; length=100))
         dw = ws[2] - ws[1]
         ω_ext = 1.3
@@ -391,7 +393,7 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
         @test !isempty(C_maj)
         @test all(p -> iszero(KC.evaluate(last(p), 0.5)), C_maj.terms)
         kgrid_m = KC.MomentumGrid(collect(range(-1.5, 1.5; length=5)))
-        cc_maj = compile(
+        cc_maj = KC.compile_kernel(
             C_maj;
             grid=kgrid_m,
             dispersion=k -> 0.5 * k^2 + 0.3,

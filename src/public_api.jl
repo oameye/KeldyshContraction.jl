@@ -30,7 +30,7 @@ Transform a coordinate- or momentum-space [`DiagramExpr`](@ref) to Wigner repres
     component(block::ContourBlock, b1::BranchId, b2::BranchId)
 
 Select a semantic component from any multi-component Keldysh object using a concrete
-[`AbstractComponent`](@ref) selector (type or instance) or [`Matsubara`](@ref).
+`AbstractComponent` selector (type or instance) or [`Matsubara`](@ref).
 
 Supported targets:
 - Two-point [`DiagramExpr`](@ref): [`Retarded`](@ref), [`Advanced`](@ref), [`Keldysh`](@ref),
@@ -40,11 +40,11 @@ Supported targets:
   [`Lesser`](@ref), [`Greater`](@ref), [`Matsubara`](@ref), [`RightMixing`](@ref),
   [`LeftMixing`](@ref), [`Wightman`](@ref), or a pair of [`BranchId`](@ref) branches
   (`Forward`, `Backward`, `Matsubara`).
-- [`NambuSelfEnergy`](@ref): [`NormalBlock`](@ref), [`AnomalousBlock`](@ref),
-  [`AnomalousBarBlock`](@ref), [`NormalTransposeBlock`](@ref).
-- Affine collision containers: [`OffsetComponent`](@ref) or [`DistributionComponent`](@ref).
-- Finite-width linearizations: [`TotalComponent`](@ref), [`OccupationComponent`](@ref), or
-  [`SpectralComponent`](@ref).
+- `NambuSelfEnergy`: `NormalBlock`, `AnomalousBlock`,
+  `AnomalousBarBlock`, `NormalTransposeBlock`.
+- Affine collision containers: `OffsetComponent` or `DistributionComponent`.
+- Finite-width linearizations: `TotalComponent`, `OccupationComponent`, or
+  `SpectralComponent`.
 """
 component(collision::AffineCollision, ::OffsetComponent) = collision_offset(collision)
 function component(collision::AffineCollision, ::DistributionComponent)
@@ -81,10 +81,10 @@ end
     evaluate(x, args...; kwargs...)
 
 Evaluate a symbolic momentum, occupation polynomial, linearized collision kernel,
-[`Lorentzian`](@ref) spectral model, or finite-width collision expression.
+`Lorentzian` spectral model, or finite-width collision expression.
 
-Supports numerical or symbolic inputs as well as custom [`BackgroundStyle`](@ref) and
-[`AbstractSpectralModel`](@ref) extensions.
+Supports numerical or symbolic inputs as well as custom `BackgroundStyle` and
+`AbstractSpectralModel` extensions.
 """
 evaluate(m::LinearMomentum, basis_momenta) = evaluate_linear_momentum(m, basis_momenta)
 function evaluate(poly::MomentumPolynomial, basis_momenta)
@@ -140,10 +140,10 @@ evaluate(data::LorentzianSpectralData, ω::Real) = lorentzian_spectral_value(dat
     linearize(projection[, bg])
     linearize(fw::FiniteWidthFrequencyCollision, model::Lorentzian, bg; response=nothing, ω=nothing)
 
-Linearize an occupation polynomial, [`CollisionKernel`](@ref), moment projection, or
+Linearize an occupation polynomial, `CollisionKernel`, moment projection, or
 finite-width collision expression around a background `bg`.
 
-Accepts any object implementing [`BackgroundStyle`](@ref), including a plain `Number`,
+Accepts any object implementing `BackgroundStyle`, including a plain `Number`,
 `Dict`, `Function`, or custom distribution type.
 """
 linearize(poly::OccupationPolynomial) = occupation_linearization(poly)
@@ -476,48 +476,13 @@ Return the exact 2x2 barred field rotation matrix `Ū_B` for `(contour, basis, 
 @doc """
     basis_normalization(contour, basis; is_fermion=false, is_real=false)
 
-Auto-derive exact [`BasisNormalization`](@ref) factors (`gk_scale`, `gr_scale`, `ga_scale`, `sigmak_to_phys`) from `(U_B, Ū_B)`.
+Auto-derive exact `BasisNormalization` factors (`gk_scale`, `gr_scale`, `ga_scale`, `sigmak_to_phys`) from `(U_B, Ū_B)`.
 """ basis_normalization
-@doc """
-    BranchKind
-
-Enum module classifying contour branch kinds (`Unbranched`, `Contour`, `Rotated`, `Imaginary`).
-""" BranchKind
-@doc """
-    CausalDirection
-
-Enum module classifying directed propagator causality (`NonCausal`, `Forward`, `Backward`).
-""" CausalDirection
-@doc """
-    LineRole
-
-Enum module classifying internal propagator lines (`Bare`, `Full`, `Resummed`, `Kernel`, `Disorder`, `Custom`).
-""" LineRole
-@doc """
-    Orientation
-
-Enum module classifying path-integral field orientation (`Unbarred`, `Barred`).
-""" Orientation
-@doc """
-    FieldStatistics
-
-Enum module classifying quantum field exchange statistics (`Bosonic`, `Fermionic`).
-""" FieldStatistics
-@doc """
-    FieldKindTag
-
-Enum module tagging built-in field species (`Boson`, `RealBoson`, `Fermion`, `Majorana`, `Ghost`, `QuenchedDisorder`, `MSR`, `PopovFedotov`).
-""" FieldKindTag
 @doc """
     MetricKind
 
-Enum module classifying metric signatures on an [`IndexSpace`](@ref) (`None`, `Euclidean`, `MinkowskiMostlyMinus`, `MinkowskiMostlyPlus`, `Symplectic`).
+Enum module classifying metric signatures on an `IndexSpace` (`None`, `Euclidean`, `MinkowskiMostlyMinus`, `MinkowskiMostlyPlus`, `Symplectic`).
 """ MetricKind
-@doc """
-    IndexVariance
-
-Enum module classifying covariant/contravariant variance on a [`SymIndex`](@ref) (`SelfDual`, `Lower`, `Upper`).
-""" IndexVariance
 @doc """
     apply_tensor_rule!(rule::AbstractTensorRule, worklist, atoms, coeff, ctx::ContractionContext) -> Bool
 

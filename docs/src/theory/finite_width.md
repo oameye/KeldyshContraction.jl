@@ -50,19 +50,6 @@ Integrating the remaining external frequency against the normalized external spe
 width ``\Gamma_{\mathrm{full}} = \Gamma_{\mathrm{int}} + |\beta|\,\Gamma_{\mathrm{ext}}``
 and mismatch ``\Delta E = \beta E_{\mathrm{ext}} + \Delta_0``.
 
-## Self-consistent linear response
-
-When the spectral parameters depend on the kinetic state, ``(E, \Gamma, Z) = (E[n], \Gamma[n], Z[n])``,
-linearizing a resolved finite-width collision term ``W P`` obeys the full product rule
-
-```math
-\delta(W P) = \bar W\,\delta P + \bar P\,\delta W.
-```
-
-The first term differentiates the statistical occupation polynomial at fixed spectral data; the
-second propagates line-resolved variations ``(\delta E, \delta\Gamma, \delta Z)`` through
-``B_m(Z, \Gamma)`` and the Cauchy convolution.
-
 ## Repeated-line double-counting caveat
 
 At second order, a bare expansion can contain a multiplicity-two line ``A_q^2`` whose weight
@@ -71,5 +58,6 @@ When lines are already dressed Lorentzians whose width ``\Gamma`` resums those s
 insertions, such bare Dyson iterates must not be added on top of the dressed lines, or the
 insertion would be double-counted.
 
-For building Lorentzian models, evaluating finite-width collisions, and projecting self-consistent
-linear responses, see [Finite-width kinetics](@ref finite-width-manual).
+In a [`Collision`](@ref) a line takes the half width ``\Gamma/2``, `Quasiparticle(ε; width)`. The
+half widths of the lines of a golden-rule process then add up as above. Kernels with repeated lines
+are refused. See [Kinetics](@ref kinetics-manual).

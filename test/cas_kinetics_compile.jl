@@ -2,6 +2,7 @@ using Test
 using LinearAlgebra
 using ForwardDiff
 using KeldyshContraction
+using KeldyshContraction: bubble, change_basis, Greater
 import KeldyshContraction as KC
 using KeldyshContraction:
     MomentumGrid,
@@ -28,7 +29,7 @@ using KeldyshContraction:
     LeftMixing,
     ContourPM,
     ChannelKind,
-    MetricSignature,
+    MetricKind,
     KeldyshContour,
     SymmetricRAK,
     AsymmetricRAK,
@@ -153,17 +154,19 @@ end
         Vp = 0.7
         p_val = 1.4
         G0_inv_mink = WignerJet(
-            0.5, (0.0, -Vp), (1.0, -p_val); signature=MetricSignature.Minkowski
+            0.5, (0.0, -Vp), (1.0, -p_val); signature=MetricKind.MinkowskiMostlyMinus
         )
         F_mink = WignerJet(
-            2.0, (0.3, -0.4), (0.1, 0.8); signature=MetricSignature.Minkowski
+            2.0, (0.3, -0.4), (0.1, 0.8); signature=MetricKind.MinkowskiMostlyMinus
         )
         pb_mink = poisson_bracket(G0_inv_mink, F_mink)
         @test isapprox(pb_mink, 0.3 + p_val * (-0.4) - Vp * 0.8; atol=1e-13)
         G0_inv_vec = WignerJet(
-            0.5, [0.0, -Vp], [1.0, -p_val]; signature=MetricSignature.Minkowski
+            0.5, [0.0, -Vp], [1.0, -p_val]; signature=MetricKind.MinkowskiMostlyMinus
         )
-        F_vec = WignerJet(2.0, [0.3, -0.4], [0.1, 0.8]; signature=MetricSignature.Minkowski)
+        F_vec = WignerJet(
+            2.0, [0.3, -0.4], [0.1, 0.8]; signature=MetricKind.MinkowskiMostlyMinus
+        )
         @test isapprox(poisson_bracket(G0_inv_vec, F_vec), pb_mink; atol=1e-13)
         @test isapprox(
             moyal_star(G0_inv_vec, F_vec; order=Val(1)),
@@ -245,7 +248,7 @@ end
         @test size(matrix(K_proj)) == (1, 1)
         @test matrix(K_proj)[1, 1] < 0.0
 
-        # Unified collective_mode_poles on ResummedPropagator
+        # Unified collective_mode_poles on ResummedLine
         @qfields ψ::Fermion
         @kernels V
         Π = bubble(ψ, ψ)
@@ -374,7 +377,7 @@ end
             A=p -> inv(p^2 + 0.5 - 0.1im),
             K=p -> -im * 0.2 / ((p^2 + 0.5)^2 + 0.01),
         )
-        plan = compile(Σ; G=G_funcs, component=Retarded, include_measure=true)
+        plan = KC.compile_callbacks(Σ; G=G_funcs, component=Retarded, include_measure=true)
         @test !isempty(KC.ext_vars(plan))
         @test !isempty(KC.loop_vars(plan))
         @test KC.param_vars(plan) == [:g]
@@ -414,7 +417,9 @@ end
 
         # Tier 2: CompiledCollision SciML ODE (du, u, p, t) + AD Jacobian vs central FD
         grid = MomentumGrid(range(-1.0, 1.0; length=5))
-        rhs! = compile(C_loss; grid=grid, dispersion=p -> p^2 / 2, params=(γ=0.5,))
+        rhs! = KC.compile_kernel(
+            C_loss; grid=grid, dispersion=p -> p^2 / 2, params=(γ=0.5,)
+        )
         u0 = [0.2, 0.5, 0.8, 0.5, 0.2]
         du_ip = similar(u0)
         rhs!(du_ip, u0, (γ=0.5,), 0.0)
@@ -445,8 +450,8 @@ end
                 return -0.4im / ((r2 + 0.5)^2 + 0.04)
             end
         end
-        plan_2d = compile(Σ; G=G_multi, component=Retarded(), spatial_dim=2)
-        plan_2d_R = compile(Σ; G=G_multi, component=Retarded, spatial_dim=2)
+        plan_2d = KC.compile_callbacks(Σ; G=G_multi, component=Retarded(), spatial_dim=2)
+        plan_2d_R = KC.compile_callbacks(Σ; G=G_multi, component=Retarded, spatial_dim=2)
         @test isapprox(
             plan_2d([0.3, -0.2], (q=(0.5, 0.1), g=1.2)),
             plan_2d_R([0.3, -0.2], (q=(0.5, 0.1), g=1.2));
@@ -460,7 +465,7 @@ end
         ]
         @test isapprox(g_2d_ad, g_2d_fd; rtol=1e-7)
 
-        plan_3d = compile(Σ; G=G_multi, component=Retarded, spatial_dim=3)
+        plan_3d = KC.compile_callbacks(Σ; G=G_multi, component=Retarded, spatial_dim=3)
         f_3d(u) = real(plan_3d(u, (q=(0.2, -0.1, 0.4), g=1.2)))
         g_3d_ad = ForwardDiff.gradient(f_3d, [0.1, -0.3, 0.2])
         g_3d_fd = [
@@ -481,7 +486,7 @@ end
         u_el = [0.2 + 0.5 * exp(-k[1]^2) for k in grid_1d.points]
         f_mw(x) = begin
             m_val, w_val = x[1], x[2]
-            cc_mw = compile(
+            cc_mw = KC.compile_kernel(
                 C_el;
                 grid=grid_1d,
                 dispersion=k -> sum(abs2, k) / (2 * m_val),
@@ -499,7 +504,7 @@ end
 
         pts_2d = [(kx, ky) for kx in (-1.0, 0.0, 1.0) for ky in (-1.0, 0.0, 1.0)]
         grid_2d = MomentumGrid(pts_2d; weights=fill(1.0, length(pts_2d)))
-        cc_2d = compile(
+        cc_2d = KC.compile_kernel(
             C_el;
             grid=grid_2d,
             dispersion=k -> 0.5 * (k[1]^2 + k[2]^2),

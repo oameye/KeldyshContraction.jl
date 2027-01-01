@@ -25,7 +25,11 @@ C = collision_kernel(S, 2)
 One-body pump and loss sit in S₀. They enter the kernel once, next to the scattering. `n_ϕ(k)` is
 the occupation, and `δ` stands for ``2\pi\delta``. `C[g^2]` selects a coupling, and
 [`dilute_limit`](@ref) and [`classical_limit`](@ref) keep the lowest and highest powers of the
-occupation.
+occupation, which are the Boltzmann and the wave-kinetic equation:
+
+```@example kinetics
+(dilute_limit(C[g^2]), classical_limit(C[g^2]))
+```
 
 A real field is read as ``\varphi = b + \bar b`` with a positive energy, so its line has a branch at
 ``\varepsilon`` and one at ``-\varepsilon``. This gives emission and absorption:
@@ -41,24 +45,13 @@ says that it left out a sector, and `compile` refuses it until you accept the fi
 [`regular_branch`](@ref):
 
 ```@example kinetics
-using KeldyshContraction: regular_branch
-
 C2 = collision_kernel(lindblad_action(ϕ^2 => γ), 2)
 ```
 
 ```@docs
 collision_kernel(::Action, ::Union{Int,AbstractUnitRange{Int}})
 Collision
-CollisionKernel
-ReducedFrequencyCollision
-AffineCollision
-OffsetComponent
-DistributionComponent
 regular_branch
-pinch_branch
-StrictPinch
-RegularPinch
-AllPinch
 dilute_limit
 classical_limit
 ```
@@ -69,8 +62,6 @@ A process that conserves energy needs the half width `OnShell(η)` of its energy
 [`Domain`](@ref). Lines that you do not give come from S₀, undamped:
 
 ```@example kinetics
-using KeldyshContraction: MomentumGrid
-
 D = Domain(MomentumGrid(range(-5, 5; length=41)), OnShell(0.2))
 params = (g=1.0, γp=0.2, γl=0.5)
 rhs = compile(C, D; params)
@@ -107,7 +98,7 @@ response to modes. For processes without energy conservation or momentum factors
 conserve the number, the number mode is symbolic:
 
 ```@example kinetics
-using KeldyshContraction: EnergyMoment, NumberMoment, linearize, project
+using KeldyshContraction: EnergyMoment
 
 matrix(project(linearize(C, 2//3), (NumberMoment(),)))
 ```
@@ -125,19 +116,8 @@ size(J), matrix(project(linearize(C, n0), modes), D; params)
 ```@docs
 LinearizedCollision
 ProjectedCollision
-BackgroundStyle
-PointwiseBackground
-MomentumBackground
-background_style
-background_value
-evaluate
 linearize
-LinearizedCollisionKernel
-BackgroundLinearizedCollisionKernel
-LinearizedCollisionIntegrandKernel
 project
-CollisionMomentProjection
-ProjectedCollisionMatrix
 NumberMoment
 EnergyMoment
 ```
@@ -148,16 +128,7 @@ EnergyMoment
 self-energies, and [`emit_code`](@ref) writes standalone Julia source.
 
 ```@docs
-collective_mode_poles
-CollectiveModePole
 MomentumGrid
-radial_momentum_grid
-NonlocalCollisionKernel
 compile
-CompiledPlan
-CompiledCollision
-CompiledContourSelfEnergy
-CompiledNonlocalCollision
-CompiledFiniteWidthCollision
 emit_code
 ```

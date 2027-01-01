@@ -123,7 +123,7 @@ end
     keldysh_rotate(expr; contour=KeldyshContour(), basis=default_basis(contour))
 
 Rotate all real-time `Contour` (`+`/`-`) branch fields in `expr` (on every fold!) into the
-target [`AbstractContourBasis`](@ref) using exact `ExactNum` (`Q(i, √2)`) arithmetic.
+target `AbstractContourBasis` using exact `ExactNum` (`Q(i, √2)`) arithmetic.
 Imaginary-time (`Matsubara`) branch fields are preserved untouched.
 """
 function keldysh_rotate(
@@ -268,7 +268,7 @@ end
     change_basis(expr, to_basis; from_basis=nothing, contour=KeldyshContour())
 
 Exact invertible linear change of contour basis on a [`QExpr`](@ref), [`Action`](@ref),
-[`DiagramExpr`](@ref), or [`NambuSelfEnergy`](@ref), applying `U_from^{-1} U_to` per field
+[`DiagramExpr`](@ref), or `NambuSelfEnergy`, applying `U_from^{-1} U_to` per field
 (covariant on correlators/propagators, contravariant on self-energies/vertices) across every
 real-time fold and updating contour metadata.
 """
@@ -528,9 +528,13 @@ How `keldysh_action` reads the Lagrangian: `Weyl`, as a Weyl symbol (equal-time 
     Weyl = 0
     NormalOrdered = 1
 end
+"""`calculus=Ito` in [`msrj_action`](@ref): the noise acts after the field is read, θ(0) = 0."""
 const Ito = StochasticCalculus.Ito
+"""`calculus=Stratonovich` in [`msrj_action`](@ref): midpoint rule, converted to Itô."""
 const Stratonovich = StochasticCalculus.Stratonovich
+"""`ordering=Weyl` in [`keldysh_action`](@ref), the default: L is a Weyl symbol."""
 const Weyl = OperatorOrdering.Weyl
+"""`ordering=NormalOrdered` in [`keldysh_action`](@ref): L is read as a normal-ordered operator."""
 const NormalOrdered = OperatorOrdering.NormalOrdered
 
 """

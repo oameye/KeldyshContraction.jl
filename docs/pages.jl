@@ -6,9 +6,9 @@ pages = [
         "2PI effective action and condensates" => "manual/twopi_and_condensates.md",
         "Internal symmetries and large-N" => "manual/internal_indices.md",
         "Fourier and Wigner transforms" => "manual/transforms.md",
-        "Kinetic reduction and linear response" => "manual/kinetics.md",
-        "Finite-width kinetics" => "manual/finite_width.md",
+        "Kinetics" => "manual/kinetics.md",
         "Matsubara contour" => "manual/matsubara.md",
+        "Adding your own physics" => "manual/hooks.md",
     ],
     "Theory" => [
         "Schwinger–Keldysh field theory" => "theory/keldysh.md",

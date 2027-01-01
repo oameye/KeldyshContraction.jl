@@ -9,20 +9,19 @@
 # [Berges2004, Kamenev2011](@cite).
 #
 # In this example we combine a symbolic non-local `@kernels` potential with open
-# `FundamentalSpace(N)` internal indices in a single `QExpr`, derive the one-loop
+# `SU(N)` internal indices in a single `QExpr`, derive the one-loop
 # Hartree–Fock self-energy for both bosons and spin-1/2 fermions, and inspect the exact
 # ``\mathcal{O}(N^0)`` Hartree versus ``\mathcal{O}(N^{-1})`` Fock separation.
 
 using KeldyshContraction
-using KeldyshContraction: FundamentalSpace
 
 # ## Screened finite-range interaction and SU(N) flavor space
 #
-# Declare a symbolic dimension `N`, internal indices `a, b` in `FundamentalSpace(N)`,
+# Declare a symbolic dimension `N`, internal indices `a, b` in `SU(N)`,
 # discrete spacetime sites `x, y`, and a symmetric non-local potential `V`:
 
 @dims N
-@indices a b::FundamentalSpace(N)
+@indices a b::SU(N)
 @coords x y
 @kernels V(symmetric=true)
 

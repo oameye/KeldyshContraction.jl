@@ -4,7 +4,7 @@
     OccupationBackground(f, V, MomentumBackground())
 
 Typed occupation background parameterized by value type `V`, evaluator `F`, and evaluation
-mode `Mode <: BackgroundStyle` ([`PointwiseBackground`](@ref) or [`MomentumBackground`](@ref)).
+mode `Mode <: BackgroundStyle` (`PointwiseBackground` or `MomentumBackground`).
 
 - Pointwise (`OccupationBackground(f, V)` or `OccupationBackground(value)`): `f(atom)` maps
   each `OccupationAtom` to a scalar of type `V`. Exact for momentum-independent backgrounds
@@ -191,7 +191,7 @@ end
 """
 Evaluate a symbolic linearized collision kernel at a supplied occupation background.
 
-The same scope as [`OccupationBackground`](@ref) applies: the result is exact for a
+The same scope as `OccupationBackground` applies: the result is exact for a
 momentum-independent background or as a pointwise evaluation at one fixed phase-space point.
 """
 function evaluate_collision_background(

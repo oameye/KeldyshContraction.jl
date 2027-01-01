@@ -12,11 +12,10 @@ formal derivation, see [Perturbation theory and 2PI](@ref perturbation-theory).
 
 Build closed two-particle-irreducible vacuum skeletons with [`twopi_action`](@ref) (declare
 anomalous lines with `pairing=[(ψ, ψ)]` in [`keldysh_action`](@ref)).
-Differentiate directly with [`δ`](@ref) (or [`vary`](@ref)) against propagator handles
-[`Propagator`](@ref) and [`Anomalous`](@ref) (or bare field families), project onto the
-physical Keldysh manifold with [`physical_project`](@ref), or call [`self_energy`](@ref)
-(including Nambu-Gor'kov pair targets `(ψ, ψ)` or `(c_up, c_dn)`) and
-[`bethe_salpeter`](@ref) directly.
+Call [`self_energy`](@ref) and [`bethe_salpeter`](@ref) on it, with a line
+[`Propagator`](@ref) as target. For a pair target `(ψ, ψ)` or `(c_up, c_dn)` the self-energy is a
+2×2 block matrix, `Σ[1, 1]` normal and `Σ[1, 2]` anomalous. [`vary`](@ref) gives the plain
+functional derivative.
 
 ```@example twopi
 using KeldyshContraction
@@ -34,26 +33,9 @@ S = keldysh_action(-(g // 2) * bar(ϕ)^2 * ϕ^2)
 ```@docs
 twopi_action
 bethe_salpeter
-NambuSelfEnergy
-nambu_self_energy
-NormalBlock
-AnomalousBlock
-AnomalousBarBlock
-NormalTransposeBlock
-δ
 vary
 VariationMode
-Line
-line_value
-AbstractLineModel
 Propagator
-G
-G0
-Anomalous
-F
-AnomalousBar
-Fbar
-physical_project
 ```
 
 ## Symmetry breaking and condensates
@@ -64,8 +46,6 @@ degrees with [`sector`](@ref) and derive the Gross–Pitaevskii equation of moti
 with [`one_point_eom`](@ref).
 
 ```@example twopi
-using KeldyshContraction: sector, shift
-
 @cfields φ
 S_shifted = shift(S, ϕ => φ)
 S_cubic = sector(S_shifted, 3)
@@ -76,5 +56,4 @@ eom = one_point_eom(S_shifted, φ)
 shift
 OnePointEOM
 one_point_eom
-contract_vacuum
 ```

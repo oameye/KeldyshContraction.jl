@@ -8,7 +8,6 @@
 # response of the collision integral, symbolically and on a momentum grid.
 
 using KeldyshContraction
-using KeldyshContraction: EnergyMoment, MomentumGrid, NumberMoment, linearize, project
 
 # ## Microscopic Keldysh action
 #
@@ -95,7 +94,7 @@ integrate(loss, D) / (-4 * 0.1 * integrate(n, D)^2)
 
 C = Cg2 + Cγ
 lines = (ϕ => Quasiparticle(k -> k^2 / 2),)
-modes = (NumberMoment(), EnergyMoment())
+modes = (NumberMoment(), k -> k^2 / 2)
 matrix(project(linearize(C, n), modes), D; lines, params=(g=0.5, γ=0.1))
 
 # Interactions and loss broaden the lines themselves. Give them a half width instead, and the

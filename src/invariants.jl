@@ -143,7 +143,7 @@ end
     check_causality(x; atol=1e-10) -> InvariantCheckResult
 
 Verify Keldysh causality invariants:
-- On a two-point [`DiagramExpr`](@ref) or [`NambuSelfEnergy`](@ref): checks that the
+- On a two-point [`DiagramExpr`](@ref) or `NambuSelfEnergy`: checks that the
   unphysical [`Formal`](@ref) (`c-c` self-energy / `q-q` propagator) sector vanishes and no
   diagram contains a closed causal `R`/`A` loop.
 - On a numeric [`ContourBlock`](@ref): checks triangular support (`G^R(t1, t2) == 0` for
@@ -319,7 +319,7 @@ Verify the equilibrium Fluctuation-Dissipation Theorem (FDT):
   `G^K == G^> + G^<`.
 - When `energy === nothing` on a `KeldyshContour` block with `dt` and `β`, checks spectral
   FDT `G^K(ω) == F_eq(ω - μ) * (G^R(ω) - G^A(ω))` on dominant frequency modes via DFT.
-- On a [`CollisionKernel`](@ref), verifies thermal equilibrium detailed balance `C[n_eq] == 0`.
+- On a `CollisionKernel`, verifies thermal equilibrium detailed balance `C[n_eq] == 0`.
 """
 function check_fdt(
     G::ContourBlock{C,S};
@@ -610,7 +610,7 @@ end
     check_detailed_balance(C::CollisionKernel; β=1.0, μ=nothing, atol=1e-10) -> InvariantCheckResult
 
 Verify exact thermal detailed balance `C[n_eq] == 0` on every sector of a
-[`CollisionKernel`](@ref).
+`CollisionKernel`.
 
 Solves each sector's exact `δ(Δε)` energy-conservation shells in rational arithmetic to
 obtain on-shell mode energies, evaluates the thermal Bose-Einstein / Fermi-Dirac equilibrium
@@ -694,7 +694,7 @@ end
     check_conservation(C::CollisionKernel; moments=(NumberMoment(), EnergyMoment())) -> InvariantCheckResult
 
 Verify exact symbolic moment conservation (`dN/dt == 0`, `dE/dt == 0`) for a
-[`CollisionKernel`](@ref) via `iszero(project(C, NumberMoment()))` and
+`CollisionKernel` via `iszero(project(C, NumberMoment()))` and
 `iszero(project(C, EnergyMoment()))`.
 """
 function check_conservation(
@@ -744,10 +744,10 @@ end
     check_invariants(x; kwargs...) -> InvariantReport
 
 Run all applicable automated physics invariant checks on `x`:
-- [`DiagramExpr`](@ref) / [`NambuSelfEnergy`](@ref): [`check_causality`](@ref)
-- [`CollisionKernel`](@ref): [`check_conservation`](@ref), [`check_detailed_balance`](@ref)
-- [`ContourBlock`](@ref): [`check_causality`](@ref), [`check_kms`](@ref) (on KP contour),
-  and [`check_fdt`](@ref)
+- [`DiagramExpr`](@ref) / `NambuSelfEnergy`: `check_causality`
+- `CollisionKernel`: `check_conservation`, `check_detailed_balance`
+- [`ContourBlock`](@ref): `check_causality`, `check_kms` (on KP contour),
+  and `check_fdt`
 """
 function check_invariants(d::DiagramExpr)::InvariantReport
     return InvariantReport(InvariantCheckResult[check_causality(d)])

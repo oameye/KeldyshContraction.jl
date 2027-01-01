@@ -1,6 +1,7 @@
 using Test
 using LinearAlgebra
 using KeldyshContraction
+using KeldyshContraction: influence_action, bubble, dyson_expand
 import KeldyshContraction as KC
 using KeldyshContraction:
     msrj_action,
@@ -23,7 +24,7 @@ using KeldyshContraction:
         ks_bz = collect(range(-pi, pi; length=13))[1:12] # uniform 12-site BZ [-π, π)
         grid_bz = MomentumGrid(ks_bz; periodic=true)
         @test grid_bz.periodic
-        cc_bz = compile(
+        cc_bz = KC.compile_kernel(
             C_el; grid=grid_bz, dispersion=k -> -2.0 * cos(k), params=(g=0.5,), width=0.25
         )
         u0 = [0.4 + 0.3 * cos(k) + 0.1 * sin(2k) for k in ks_bz]
@@ -70,7 +71,7 @@ using KeldyshContraction:
         @test C_nl isa KC.NonlocalCollisionKernel
         @test !isempty(C_nl)
         grid_v = MomentumGrid(collect(range(-1.0, 1.0; length=5)))
-        cc_nl = compile(
+        cc_nl = KC.compile_kernel(
             C_nl;
             grid=grid_v,
             dispersion=k -> k^2,
@@ -93,7 +94,7 @@ using KeldyshContraction:
         ks_cmp = collect(range(-pi, pi; length=9))[1:8]
         grid_cmp = MomentumGrid(ks_cmp; periodic=true)
         u_cmp = [0.3 + 0.2 * cos(k) + 0.1 * sin(2k) for k in ks_cmp]
-        cc_nl_const = compile(
+        cc_nl_const = KC.compile_kernel(
             C_nl_b;
             grid=grid_cmp,
             dispersion=k -> -2.0 * cos(k),
@@ -101,7 +102,7 @@ using KeldyshContraction:
             params=(g=0.4,),
             width=0.3,
         )
-        cc_loc_cmp = compile(
+        cc_loc_cmp = KC.compile_kernel(
             C_loc_b;
             grid=grid_cmp,
             dispersion=k -> -2.0 * cos(k),
@@ -184,7 +185,7 @@ using KeldyshContraction:
         @test length(ev_map) == 1 # order-1 Hartree `g` sector has zero spectral collision; `γ` sector evaluates cleanly
 
         grid_fw = MomentumGrid(collect(range(-1.0, 1.0; length=5)))
-        cfw = compile(mfw; grid=grid_fw, model=lor_clean, params=(g=0.5, γ=0.2))
+        cfw = KC.compile_kernel(mfw; grid=grid_fw, model=lor_clean, params=(g=0.5, γ=0.2))
         n_fw = [0.3, 0.4, 0.5, 0.4, 0.3]
         @test cfw(n_fw) ≈ -0.2 .* n_fw
 
@@ -192,7 +193,7 @@ using KeldyshContraction:
         grid_unit = MomentumGrid([0.0]; weights=[1.0], measure=1.0)
         # Boson L = ψ => γ: exact C_n = -γ n (σ_S = +1 -> -1.0 at γ=1, n=1)
         fw_b1 = KC.kinetic_kernel(lindblad_action(ψ => γ), 1; spectral=Lorentzian)
-        cfw_b1 = compile(
+        cfw_b1 = KC.compile_kernel(
             fw_b1; grid=grid_unit, model=Lorentzian(1.0, 0.25), params=(γ=1.0,)
         )
         @test isapprox(cfw_b1([1.0])[1], -1.0; rtol=1e-12)
@@ -200,12 +201,16 @@ using KeldyshContraction:
         # Fermion L = c => γ: exact C_n = -γ n (σ_S = -1 -> -0.5 at γ=0.5, n=1)
         @qfields c_fw::Fermion
         fw_f = KC.kinetic_kernel(lindblad_action(c_fw => γ), 1; spectral=Lorentzian)
-        cfw_f = compile(fw_f; grid=grid_unit, model=Lorentzian(1.0, 0.25), params=(γ=0.5,))
+        cfw_f = KC.compile_kernel(
+            fw_f; grid=grid_unit, model=Lorentzian(1.0, 0.25), params=(γ=0.5,)
+        )
         @test isapprox(cfw_f([1.0])[1], -0.5; rtol=1e-12)
 
         # Two-body loss: C_n(k) = -4γ n(k) ∫n, whatever the width
         fw1 = KC.kinetic_kernel(lindblad_action(ψ^2 => γ), 1; spectral=Lorentzian)
-        cfw1 = compile(fw1; grid=grid_fw, model=Lorentzian(1.0, 0.25), params=(γ=0.4,))
+        cfw1 = KC.compile_kernel(
+            fw1; grid=grid_fw, model=Lorentzian(1.0, 0.25), params=(γ=0.4,)
+        )
         density = grid_fw.measure_factor * sum(grid_fw.weights .* n_fw)
         @test cfw1(n_fw) ≈ -4 * 0.4 * density .* n_fw
 
@@ -270,7 +275,7 @@ using KeldyshContraction:
             moyal_star(L1, KC.moyal_star_jet(L2, L3); order=1);
             atol=1e-12,
         )
-        # 2D Minkowski signature (MetricSignature.Minkowski -> (+1, -1)) matches moyal_star and satisfies associativity
+        # 2D Minkowski signature (MetricKind.MinkowskiMostlyMinus -> (+1, -1)) matches moyal_star and satisfies associativity
         M1 = WignerJet(
             1.2,
             (0.3, -0.4),
@@ -278,7 +283,7 @@ using KeldyshContraction:
             zeros(2, 2),
             zeros(2, 2),
             zeros(2, 2);
-            signature=KC.MetricSignature.Minkowski,
+            signature=KC.MetricKind.MinkowskiMostlyMinus,
         )
         M2 = WignerJet(
             0.8,
@@ -287,7 +292,7 @@ using KeldyshContraction:
             zeros(2, 2),
             zeros(2, 2),
             zeros(2, 2);
-            signature=KC.MetricSignature.Minkowski,
+            signature=KC.MetricKind.MinkowskiMostlyMinus,
         )
         M3 = WignerJet(
             -0.5,
@@ -296,25 +301,25 @@ using KeldyshContraction:
             zeros(2, 2),
             zeros(2, 2),
             zeros(2, 2);
-            signature=KC.MetricSignature.Minkowski,
+            signature=KC.MetricKind.MinkowskiMostlyMinus,
         )
         @test isapprox(
-            KC.moyal_star_jet(M1, M2; signature=KC.MetricSignature.Minkowski).value,
-            moyal_star(M1, M2; order=1, signature=KC.MetricSignature.Minkowski);
+            KC.moyal_star_jet(M1, M2; signature=KC.MetricKind.MinkowskiMostlyMinus).value,
+            moyal_star(M1, M2; order=1, signature=KC.MetricKind.MinkowskiMostlyMinus);
             atol=1e-12,
         )
         @test isapprox(
             moyal_star(
-                KC.moyal_star_jet(M1, M2; signature=KC.MetricSignature.Minkowski),
+                KC.moyal_star_jet(M1, M2; signature=KC.MetricKind.MinkowskiMostlyMinus),
                 M3;
                 order=1,
-                signature=KC.MetricSignature.Minkowski,
+                signature=KC.MetricKind.MinkowskiMostlyMinus,
             ),
             moyal_star(
                 M1,
-                KC.moyal_star_jet(M2, M3; signature=KC.MetricSignature.Minkowski);
+                KC.moyal_star_jet(M2, M3; signature=KC.MetricKind.MinkowskiMostlyMinus);
                 order=1,
-                signature=KC.MetricSignature.Minkowski,
+                signature=KC.MetricKind.MinkowskiMostlyMinus,
             );
             atol=1e-12,
         )

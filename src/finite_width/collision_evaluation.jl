@@ -2,8 +2,8 @@
     FiniteWidthFrequencyReductionKind
 
 Structural finite-width frequency reduction selected for one collision term. The values are
-[`FiniteWidthFactorized`](@ref), [`FiniteWidthConvolution`](@ref), and
-[`FiniteWidthUnsupported`](@ref).
+`FiniteWidthFactorized`, `FiniteWidthConvolution`, and
+`FiniteWidthUnsupported`.
 """
 @enum FiniteWidthFrequencyReductionKind::UInt8 begin
     FiniteWidthFactorized = 0
@@ -14,21 +14,21 @@ end
 @doc """
     FiniteWidthFactorized
 
-[`FiniteWidthFrequencyReductionKind`](@ref) of a term resolved by the factorized
-repeated/independent-line Lorentzian reduction, see [`finite_width_spectral_reduction`](@ref).
+`FiniteWidthFrequencyReductionKind` of a term resolved by the factorized
+repeated/independent-line Lorentzian reduction, see `finite_width_spectral_reduction`.
 """ FiniteWidthFactorized
 
 @doc """
     FiniteWidthConvolution
 
-[`FiniteWidthFrequencyReductionKind`](@ref) of a term resolved by the one-residual-shell Cauchy
-convolution, see [`finite_width_convolution_reduction`](@ref).
+`FiniteWidthFrequencyReductionKind` of a term resolved by the one-residual-shell Cauchy
+convolution, see `finite_width_convolution_reduction`.
 """ FiniteWidthConvolution
 
 @doc """
     FiniteWidthUnsupported
 
-[`FiniteWidthFrequencyReductionKind`](@ref) of a term outside both analytic Lorentzian backends.
+`FiniteWidthFrequencyReductionKind` of a term outside both analytic Lorentzian backends.
 The source term is kept and no finite value is assigned.
 """ FiniteWidthUnsupported
 
@@ -63,7 +63,7 @@ finite_width_source_term(term::FiniteWidthFrequencyTerm) = term.source
 """
     finite_width_reduction_kind(term)
 
-Return the [`FiniteWidthFrequencyReductionKind`](@ref) selected for a `FiniteWidthFrequencyTerm`.
+Return the `FiniteWidthFrequencyReductionKind` selected for a `FiniteWidthFrequencyTerm`.
 """
 finite_width_reduction_kind(term::FiniteWidthFrequencyTerm) = term.kind
 

@@ -26,7 +26,7 @@ function _canonicalize_field_atoms!(fs::Vector{FieldAtom})::Int8
     return sign
 end
 
-"""Canonical Grassmann-ordered product of [`FieldAtom`](@ref)s with cached hash."""
+"""Canonical Grassmann-ordered product of `FieldAtom`s with cached hash."""
 struct FieldMonomial
     fields::Vector{FieldAtom}
     cached_hash::UInt

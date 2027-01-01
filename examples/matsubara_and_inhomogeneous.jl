@@ -14,21 +14,10 @@
 #    equilibrium unless paired with the Botermans–Malfliet backflow term.
 #
 # In this example we relax each assumption in turn and verify both exact identities
-# numerically with `KonstantinovPerelContour`, `ContourGrid`, `thermal_propagator`,
+# numerically with `KonstantinovPerelContour`, `ContourGrid`, `free_propagator`,
 # `restrict_contour`, `langreth_convolution`, and `WignerJet` arithmetic.
 
 using KeldyshContraction
-using KeldyshContraction:
-    ContourGrid,
-    KeldyshContour,
-    KonstantinovPerelContour,
-    RightMixing,
-    WignerJet,
-    component,
-    kadanoff_baym_lhs,
-    langreth_convolution,
-    restrict_contour,
-    thermal_propagator
 using LinearAlgebra: norm
 
 # ## Thermal initial state on the Konstantinov–Perel contour
@@ -41,8 +30,8 @@ using LinearAlgebra: norm
 # imaginary-time track ``[0, \beta]``, and the mixed real/imaginary components
 # ``G^\rceil(t, \tau)`` and ``G^\lceil(\tau, t)`` [Stefanucci2013](@cite).
 #
-# Construct a `ContourGrid` on `KonstantinovPerelContour(β)` and build the exact free
-# thermal propagator with `thermal_propagator`:
+# Construct a `ContourGrid` on `KonstantinovPerelContour(β)` and compile the free propagator of
+# the mode on it:
 
 β = 1.5
 ω0 = 1.2
@@ -50,14 +39,21 @@ nt, nτ = 21, 21
 dt = 0.08
 kp = KonstantinovPerelContour(β)
 grid_kp = ContourGrid(kp; nt=nt, dt=dt, nτ=nτ)
-G_blk = thermal_propagator(grid_kp, Fermion; energy=ω0)
+
+@qfields ψ::Fermion
+@params ε
+S = keldysh_action(im * bar(ψ) * partial(ψ, :t) - ε * bar(ψ) * ψ)
+G₀ = free_propagator(S; distribution=thermal(β; μ=0))
+G_blk = compile(G₀[Propagator(ψ)], grid_kp; params=(ε=ω0,))
 
 # Because the mode starts in fermionic thermal equilibrium, the Kubo–Martin–Schwinger (KMS)
 # condition ties the two ends of the vertical track to the two real-time orderings:
-# ``G^\rceil(t, 0) = G^<(t, 0)`` and ``G^\rceil(t, \beta) = -G^>(t, 0)``:
+# ``G^\rceil(t, 0) = G^<(t, 0)`` and ``G^\rceil(t, \beta) = -G^>(t, 0)``, with
+# ``G^> = G^< + G^R - G^A``:
 
-Grm = component(G_blk, RightMixing)
-Gless, Ggtr = component(G_blk, Lesser), component(G_blk, Greater)
+Grm = G_blk[RightMixing]
+Gless = G_blk[Lesser]
+Ggtr = Gless + G_blk[Retarded] - G_blk[Advanced]
 (start_ratio=Grm[1, 1] / Gless[1, 1], end_ratio=Grm[1, end] / Ggtr[1, 1])
 
 # ## Generalized Langreth convolution and initial-correlation memory
@@ -85,7 +81,7 @@ grid_kel = ContourGrid(KeldyshContour(); nt=nt, dt=dt)
 G_kel = restrict_contour(G_blk, KeldyshContour())
 C_asym = langreth_convolution(G_kel, G_kel, grid_kel)
 
-memory_term = component(C_full, Lesser) - component(C_asym, Lesser)
+memory_term = C_full[Lesser] - C_asym[Lesser]
 exact_memory_diag =
     -im * β * (im * (1 / (exp(β * ω0) + 1))) * (-im * (1 - 1 / (exp(β * ω0) + 1)))
 (memory_norm=norm(memory_term), diag_t0_error=abs(memory_term[1, 1] - exact_memory_diag))

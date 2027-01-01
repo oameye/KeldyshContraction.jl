@@ -1,5 +1,6 @@
 using Test
 using KeldyshContraction
+using KeldyshContraction: bubble, vary, check_invariants
 using KeldyshContraction:
     Orthogonal,
     FundamentalSpace,
@@ -146,7 +147,7 @@ using KeldyshContraction:
         Π_sh = shift_momentum(Π, :l1 => :(l1 - q))
         @test length(Π_sh) == length(Π)
 
-        # ResummedPropagator bare FieldFamily & [Retarded] indexing
+        # ResummedLine bare FieldFamily & [Retarded] indexing
         W = dyson_resum(c, Π; name=:W_test, channel=ChannelKind.ParticleHole)
         @test !isempty(W[Retarded])
         @test !isempty(W[Keldysh])

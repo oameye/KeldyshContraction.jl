@@ -1,5 +1,6 @@
 using Test
 using KeldyshContraction
+using KeldyshContraction: change_basis, Greater
 import KeldyshContraction as KC
 using KeldyshContraction:
     BackgroundStyle,
@@ -124,7 +125,7 @@ end
 # Custom AbstractRenderFormat using ONLY public symbols
 struct _BracketFormat <: KC.AbstractRenderFormat end
 function KC.render(x, ::_BracketFormat; tag::String="BRK")
-    return KC.Rendered{_BracketFormat}("[$tag:" * String(render(x, KC.Plain)) * "]")
+    return "[$tag:" * render(x, KC.Plain) * "]"
 end
 
 # Custom AbstractComponent + container testing generic component(x, Type) fallback
@@ -590,11 +591,11 @@ end
         @test evaluate(mfw, custom_spec) == evaluate(mfw, lor_const)
         @test linearize(mfw, custom_spec, 0.5) == linearize(mfw, lor_const, 0.5)
         grid_fw = MomentumGrid([0.5, 1.0]; weights=[0.5, 0.5])
-        @test_throws ArgumentError compile(
+        @test_throws ArgumentError KC.compile_kernel(
             fw; grid=grid_fw, model=custom_spec, params=(g=0.5,)
         )
         S_loss = keldysh_action(-(g // 2) * bar(b)^2 * b^2; jump_ops=[b => γ_fw])
-        cmfw = compile(
+        cmfw = KC.compile_kernel(
             KC.kinetic_kernel(S_loss, 1; spectral=Lorentzian);
             grid=grid_fw,
             model=custom_spec,
@@ -616,7 +617,7 @@ end
         # 13. LineRole.Custom rejected cleanly in collision_kernel & compile
         Σ_custom_role = self_energy(Sg, 1; rule=_CustomRoleRule())
         @test_throws ArgumentError KC.kinetic_kernel(Σ_custom_role)
-        @test_throws ArgumentError compile(
+        @test_throws ArgumentError KC.compile_callbacks(
             Σ_custom_role; G=(c, f, p) -> 1.0, component=Retarded
         )
     end

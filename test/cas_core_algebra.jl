@@ -1,5 +1,6 @@
 using Test
 using KeldyshContraction
+using KeldyshContraction: influence_action, change_basis, simplify
 import KeldyshContraction as KC
 using KeldyshContraction:
     ExactScalar,

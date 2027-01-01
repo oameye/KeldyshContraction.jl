@@ -1,8 +1,8 @@
 module KeldyshForwardDiffExt
 
 using ForwardDiff: ForwardDiff
-using KeldyshContraction: KeldyshContraction, ExactScalar
-using ExactScalars: ExactScalars
+using KeldyshContraction: KeldyshContraction
+using ExactScalars: ExactScalars, ExactScalar
 
 function KeldyshContraction._eval_coeff(
     ::Type{D}, c::ExactScalar

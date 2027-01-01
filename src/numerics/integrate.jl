@@ -117,7 +117,7 @@ end
 The integrand of `x` as a callable `f(loops, at)`, without the measure. `loops` holds one
 `(ω, k...)` per loop. [`integrate`](@ref) takes it in place of `x`.
 """
-struct CompiledIntegrand{L}
+struct Integrand{L}
     lines::Vector{L}
     diagrams::Vector{IntegrandDiagram}
     external_names::Vector{Symbol}
@@ -187,7 +187,7 @@ function compile(
             ),
         )
     end
-    return CompiledIntegrand([l for l in bound], diagrams, external_names)
+    return Integrand([l for l in bound], diagrams, external_names)
 end
 
 coefficients(p::LinearMomentum)::Vector{Float64} = Float64[p[i] for i in 1:length(p)]
@@ -395,7 +395,7 @@ function diagram_value(d::IntegrandDiagram, slices, p::BasisPoint)::ComplexF64
     return x
 end
 
-function (f::CompiledIntegrand)(loops, at::NamedTuple)::ComplexF64
+function (f::Integrand)(loops, at::NamedTuple)::ComplexF64
     external = external_point(f, at)
     total = zero(ComplexF64)
     for d in f.diagrams
@@ -410,7 +410,7 @@ function (f::CompiledIntegrand)(loops, at::NamedTuple)::ComplexF64
     return total
 end
 
-function external_point(f::CompiledIntegrand, at::NamedTuple)
+function external_point(f::Integrand, at::NamedTuple)
     Set(keys(at)) == Set(f.external_names) || throw(
         ArgumentError(
             "at names $(collect(keys(at))), the expression has the external momenta $(f.external_names)",
@@ -476,7 +476,7 @@ end
 is_grid(at::NamedTuple)::Bool =
     any(p -> p isa AbstractVector || first(p) isa AbstractVector, at)
 
-function integrate_at_grid(f::CompiledIntegrand, D::Domain, at::NamedTuple)
+function integrate_at_grid(f::Integrand, D::Domain, at::NamedTuple)
     length(at) == 1 ||
         throw(ArgumentError("a grid of external points needs exactly one momentum in at"))
     name, p = only(keys(at)), only(at)
@@ -491,16 +491,13 @@ function integrate_at_grid(f::CompiledIntegrand, D::Domain, at::NamedTuple)
     return integrate_grid(f, D, name, p...)
 end
 
-function integrate(f::CompiledIntegrand, D::Domain; at::NamedTuple=NamedTuple())
+function integrate(f::Integrand, D::Domain; at::NamedTuple=NamedTuple())
     is_grid(at) && return integrate_at_grid(f, D, at)
     return integrate_loops(f, D, external_point(f, domain_momenta(at, D)))
 end
 
 function integrate_loops(
-    f::CompiledIntegrand,
-    D::Domain,
-    external::BasisPoint,
-    slice_at=(i, k) -> slice(f.lines[i], k),
+    f::Integrand, D::Domain, external::BasisPoint, slice_at=(i, k) -> slice(f.lines[i], k)
 )::ComplexF64
     total = zero(ComplexF64)
     for d in f.diagrams
@@ -809,7 +806,7 @@ function integrate(
     check_dimension(e.propagator, D)
     values = ParameterValues(params)
     form = quadratic_form_terms(e.propagator, values)
-    f = CompiledIntegrand(
+    f = Integrand(
         [FreeLine(e.propagator, form, e.line, e.component, values)],
         [
             IntegrandDiagram(

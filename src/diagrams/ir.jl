@@ -1009,6 +1009,28 @@ is_sunset(k::DiagramKey)::Bool = is_sunset(k.graph)
 is_sunset(p::Pair{<:DiagramKey,WeightExpr})::Bool = is_sunset(p.first.graph)
 is_sunset(d::DiagramExpr)::Bool = is_sunset(_single_diagram_graph(d, "is_sunset"))
 
+"""Shape of a diagram, see [`topology`](@ref)."""
+@enumx Topology Tadpole Hartree Fock Sunset Other
+
+"""
+    topology(d)::Topology.T
+
+Shape of one diagram: `Topology.Hartree` and `Topology.Fock` at one loop, `Topology.Sunset` with
+three lines between the two legs, `Topology.Tadpole` for any other diagram with a line that
+returns to its vertex, else `Topology.Other`. `d` is a term of a [`DiagramExpr`](@ref) or an
+expression with one diagram.
+"""
+function topology(g::FeynmanGraph)::Topology.T
+    is_hartree(g) && return Topology.Hartree
+    is_fock(g) && return Topology.Fock
+    is_sunset(g) && return Topology.Sunset
+    is_tadpole(g) && return Topology.Tadpole
+    return Topology.Other
+end
+topology(k::DiagramKey)::Topology.T = topology(k.graph)
+topology(p::Pair{<:DiagramKey,WeightExpr})::Topology.T = topology(p.first.graph)
+topology(d::DiagramExpr)::Topology.T = topology(_single_diagram_graph(d, "topology"))
+
 """Return `true` if `g` is a 2PI / skeleton diagram (no non-trivial 2-edge self-energy cut)."""
 function is_skeleton(g::FeynmanGraph)::Bool
     # A 2-point graph is skeleton iff removing any pair of distinct propagator edges

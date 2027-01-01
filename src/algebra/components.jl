@@ -63,16 +63,16 @@ struct Wightman <: AbstractComponent
 end
 Wightman(f1::Integer, f2::Integer) = Wightman(Int16(f1), Int16(f2))
 
-"""Normal diagonal Nambu block selector (`Σ_{11}`) for [`NambuSelfEnergy`](@ref)."""
+"""Normal diagonal Nambu block selector (`Σ_{11}`) for `NambuSelfEnergy`."""
 struct NormalBlock <: AbstractComponent end
 
-"""Anomalous off-diagonal Nambu block selector (`Δ = Σ_{12}`) for [`NambuSelfEnergy`](@ref)."""
+"""Anomalous off-diagonal Nambu block selector (`Δ = Σ_{12}`) for `NambuSelfEnergy`."""
 struct AnomalousBlock <: AbstractComponent end
 
-"""Conjugate anomalous Nambu block selector (`Δ̄ = Σ_{21}`) for [`NambuSelfEnergy`](@ref)."""
+"""Conjugate anomalous Nambu block selector (`Δ̄ = Σ_{21}`) for `NambuSelfEnergy`."""
 struct AnomalousBarBlock <: AbstractComponent end
 
-"""Transposed normal Nambu block selector (`Σ_{22}`) for [`NambuSelfEnergy`](@ref)."""
+"""Transposed normal Nambu block selector (`Σ_{22}`) for `NambuSelfEnergy`."""
 struct NormalTransposeBlock <: AbstractComponent end
 
 """Affine collision offset component selector for affine collision containers."""
@@ -120,7 +120,7 @@ All built-in formats accept both the type (`LaTeX`) and an instance (`LaTeX()`).
 """
 abstract type AbstractRenderFormat end
 
-"""Abstract supertype for math text renderers ([`Plain`](@ref), [`LaTeX`](@ref), [`Typst`](@ref))."""
+"""Abstract supertype for math text renderers (`Plain`, [`LaTeX`](@ref), [`Typst`](@ref))."""
 abstract type AbstractMathFormat <: AbstractRenderFormat end
 
 """Plain-text Unicode rendering format for [`render`](@ref)."""
@@ -172,7 +172,7 @@ end
 """
     VariationMode
 
-Closed 1-byte enum selecting functional variation mode in [`δ`](@ref), [`vary`](@ref),
+Closed 1-byte enum selecting functional variation mode in `δ`, [`vary`](@ref),
 and [`one_point_eom`](@ref):
 - `VariationMode.Partial`: explicit partial derivative `∂/∂A|_G` acting only on explicit
   background-field factors.
@@ -197,26 +197,13 @@ Closed 1-byte enum selecting the stochastic-integral discretization convention i
 end
 
 """
-    MetricSignature
-
-Closed 1-byte enum selecting standard spacetime metric signatures in [`WignerJet`](@ref),
-[`moyal_star`](@ref), and [`moyal_star_jet`](@ref):
-- `MetricSignature.Canonical`: Euclidean `(+1, +1, ..., +1)`.
-- `MetricSignature.Minkowski`: Lorentzian `(+1, -1, ..., -1)`.
-"""
-@enumx MetricSignature::UInt8 begin
-    Canonical = 1
-    Minkowski = 2
-end
-
-"""
     AbstractPinchPolicy
 
 Open abstract supertype for causal-frequency pinch handling policies passed to
 [`collision_kernel`](@ref).
 
-Built-in policies: [`StrictPinch`](@ref) (default, throw on unresolved pinches),
-[`RegularPinch`](@ref) (discard blocked pinch sectors), and [`AllPinch`](@ref) (return the
+Built-in policies: `StrictPinch` (default, throw on unresolved pinches),
+`RegularPinch` (discard blocked pinch sectors), and `AllPinch` (return the
 full frequency-reduced expression retaining both branches).
 """
 abstract type AbstractPinchPolicy end
@@ -238,7 +225,7 @@ const PinchPolicyArg = Union{AbstractPinchPolicy,Type{<:AbstractPinchPolicy}}
 """
     AbstractConvolutionMode
 
-Open abstract supertype for momentum-convolution modes passed to [`k_convolution`](@ref).
+Open abstract supertype for momentum-convolution modes passed to `k_convolution`.
 """
 abstract type AbstractConvolutionMode end
 
@@ -260,8 +247,8 @@ struct FundamentalGenerator end
     BackgroundStyle
 
 Open trait governing how a background occupation distribution is queried during kinetic
-evaluation and linearization. Subtypes are [`PointwiseBackground`](@ref) and
-[`MomentumBackground`](@ref).
+evaluation and linearization. Subtypes are `PointwiseBackground` and
+`MomentumBackground`.
 
 Custom distribution types opt in by implementing two methods:
 - `background_style(::Type{MyDist}) = MomentumBackground()` (or `PointwiseBackground()`)

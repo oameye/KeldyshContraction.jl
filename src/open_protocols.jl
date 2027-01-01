@@ -14,7 +14,7 @@
     background_style(x)
     background_style(::Type{T})
 
-Return the [`BackgroundStyle`](@ref) trait (`PointwiseBackground()` or
+Return the `BackgroundStyle` trait (`PointwiseBackground()` or
 `MomentumBackground()`) for a background distribution `x` or type `T`.
 """
 background_style(x) = background_style(typeof(x))
@@ -371,7 +371,7 @@ abstract type AbstractSpectralModel end
 """
     Lorentzian(energy, width, weight=1)
 
-Concrete [`AbstractSpectralModel`](@ref) representing a Lorentzian spectral function
+Concrete `AbstractSpectralModel` representing a Lorentzian spectral function
 following the package's `2π A(ω)` Keldysh normalization:
 
 ```math

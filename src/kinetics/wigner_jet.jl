@@ -13,8 +13,8 @@ Supports:
 - Scalar (`Float64`, `ComplexF64`, `BigFloat`, `ForwardDiff.Dual`, ...) and matrix
   (`Matrix`, `SMatrix`, spin-orbit / multi-band) values with non-commutative `*` and
   `inv(A)` (`inv(A).dX = -A⁻¹ * A.dX * A⁻¹`).
-- Optional explicit metric `signature` (`nothing` or `MetricSignature.Canonical` for
-  canonical Euclidean `(r, p)` / `(t, -ω)` pairing, `MetricSignature.Minkowski` for
+- Optional explicit metric `signature` (`nothing` or `MetricKind.Euclidean` for
+  canonical Euclidean `(r, p)` / `(t, -ω)` pairing, `MetricKind.MinkowskiMostlyMinus` for
   `(+1, -1, ..., -1)` on `(T, R...)` vs `(ω, p...)`, or an explicit tuple of `±1` signs).
 - Orders `O = 0`, `O = 1`, and `O = 2` (with second-order Moyal star product).
 """
@@ -28,12 +28,21 @@ struct WignerJet{O,V,G,H,Sig}
     signature::Sig
 end
 
+function check_jet_metric(sig::MetricKind.T)::Nothing
+    sig in (MetricKind.Euclidean, MetricKind.MinkowskiMostlyMinus) || throw(
+        ArgumentError(
+            "a WignerJet takes Euclidean, MinkowskiMostlyMinus or a tuple of signs"
+        ),
+    )
+    return nothing
+end
+
 @inline _normalize_signature(::Nothing, ::Val{N}) where {N} = nothing
-@inline function _normalize_signature(
-    sig::MetricSignature.T, ::Val{N}
-)::NTuple{N,Int8} where {N}
-    if sig === MetricSignature.Minkowski
-        N >= 1 || throw(ArgumentError("MetricSignature.Minkowski requires dimension >= 1"))
+@inline function _normalize_signature(sig::MetricKind.T, ::Val{N})::NTuple{N,Int8} where {N}
+    check_jet_metric(sig)
+    if sig === MetricKind.MinkowskiMostlyMinus
+        N >= 1 ||
+            throw(ArgumentError("MetricKind.MinkowskiMostlyMinus requires dimension >= 1"))
         return ntuple(i -> i == 1 ? Int8(1) : Int8(-1), Val(N))
     end
     return ntuple(_ -> Int8(-1), Val(N))
@@ -67,10 +76,11 @@ end
     return out
 end
 @inline _normalize_signature_vec(::Nothing, ::Int) = nothing
-@inline function _normalize_signature_vec(sig::MetricSignature.T, dim::Int)::Vector{Int8}
-    if sig === MetricSignature.Minkowski
+@inline function _normalize_signature_vec(sig::MetricKind.T, dim::Int)::Vector{Int8}
+    check_jet_metric(sig)
+    if sig === MetricKind.MinkowskiMostlyMinus
         dim >= 1 ||
-            throw(ArgumentError("MetricSignature.Minkowski requires dimension >= 1"))
+            throw(ArgumentError("MetricKind.MinkowskiMostlyMinus requires dimension >= 1"))
         return Int8[i == 1 ? Int8(1) : Int8(-1) for i in 1:dim]
     end
     return fill(Int8(-1), dim)
@@ -1147,9 +1157,9 @@ end
 
 Evaluate the Wigner Poisson bracket `{A, B}_PB` for scalar or matrix [`WignerJet`](@ref)s.
 
-- Default (`signature=nothing` or `MetricSignature.Canonical`, canonical `(r, p)` / `(t, -ω)`
+- Default (`signature=nothing` or `MetricKind.Euclidean`, canonical `(r, p)` / `(t, -ω)`
   pairing): `∂_X A ⋅ ∂_p B - ∂_p A ⋅ ∂_X B`.
-- Minkowski (`signature=MetricSignature.Minkowski` or `(+1, -1, ..., -1)` on `(T, R...)` vs
+- Minkowski (`signature=MetricKind.MinkowskiMostlyMinus` or `(+1, -1, ..., -1)` on `(T, R...)` vs
   `(ω, p...)`): `Σ_μ η_μ (∂_{p_μ} A ∂_{X_μ} B - ∂_{X_μ} A ∂_{p_μ} B)`.
 """
 function moyal_poisson_bracket(A::WignerJet, B::WignerJet; signature=nothing)

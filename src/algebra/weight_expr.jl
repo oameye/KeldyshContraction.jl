@@ -27,7 +27,7 @@ end
 """
     FactorKey
 
-Concrete commuting non-scalar monomial key inside a [`WeightExpr`](@ref): c-number
+Concrete commuting non-scalar monomial key inside a `WeightExpr`: c-number
 background/probe fields, non-local/bilocal kernels, internal/Lorentz tensors, and routed
 momentum monomial. All scalar numbers, coupling parameters, dimensions, radicals, and
 Floquet unit phases (`expim`) live directly in the paired `ExactScalars.ExactScalar`.

@@ -36,7 +36,7 @@ abstract type AbstractIndexSpace end
 Concrete index space with exact symbolic dimension, metric kind, and default variance.
 
 Stores exact `ExactScalars.ExactScalar` dimension, quadratic Casimir `C_R`, Dynkin index
-`T_R`, dual representation name, and default [`IndexVariance`](@ref).
+`T_R`, dual representation name, and default `IndexVariance`.
 """
 struct IndexSpace <: AbstractIndexSpace
     name::Symbol
@@ -139,7 +139,7 @@ function FundamentalSpace(N)
     )
 end
 
-"""Alias for [`FundamentalSpace`](@ref) representing the fundamental `U(N)` / `SU(N)` space."""
+"""Alias for `FundamentalSpace` representing the fundamental `U(N)` / `SU(N)` space."""
 Unitary(N) = FundamentalSpace(N)
 
 """
@@ -356,7 +356,7 @@ end
     @indices a in space
 
 Declare symbolic internal or Lorentz indices belonging to `space` (an
-[`AbstractIndexSpace`](@ref) or symbolic dimension).
+`AbstractIndexSpace` or symbolic dimension).
 
 Multiple groups can be declared in one call or inside a `begin ... end` block, e.g.
 `@indices (a, b) in N σ in FundamentalSpace(2)`.
@@ -496,12 +496,12 @@ Subtypes must implement:
 - [`tensor_indices`](@ref)`(t)::Vector{SymIndex}`
 
 Optional overrides:
-- [`tensor_name`](@ref)`(t)::Symbol` (defaults to `nameof(typeof(t))`)
-- [`to_tensor_atom`](@ref)`(t)::TensorAtom`
+- `tensor_name``(t)::Symbol` (defaults to `nameof(typeof(t))`)
+- `to_tensor_atom``(t)::TensorAtom`
 
 Custom contraction identities are registered via the 3-hook protocol
-[`contract_custom_atom`](@ref), [`contract_custom_pair`](@ref), and
-[`contract_custom_cluster`](@ref).
+`contract_custom_atom`, `contract_custom_pair`, and
+`contract_custom_cluster`.
 """
 abstract type AbstractTensor end
 
@@ -551,10 +551,10 @@ end
 """
     TensorAtom
 
-Concrete storage node for any built-in or custom tensor inside [`TensorExpr`](@ref),
+Concrete storage node for any built-in or custom tensor inside `TensorExpr`,
 [`QExpr`](@ref), and [`DiagramExpr`](@ref).
 
-Uses a 1-byte [`TensorSpecies.T`](@ref) enum for built-in tensor kinds (`Delta`, `Metric`,
+Uses a 1-byte `TensorSpecies.T` enum for built-in tensor kinds (`Delta`, `Metric`,
 `Epsilon`, `Pauli`, `SUNGenerator`, `DiracGamma`, `MomVec`, `MomDot`, `EdgeProp`,
 `DiagEdge`) and `TensorSpecies.Custom` with `custom_species::Symbol` for external
 [`AbstractTensorRule`](@ref) tensors hooking into [`contract_tensors`](@ref).
@@ -676,7 +676,7 @@ end
 """
     Delta(a::SymIndex, b::SymIndex)
 
-Symmetric Kronecker delta `δ(a, b)` on a single [`IndexSpace`](@ref).
+Symmetric Kronecker delta `δ(a, b)` on a single `IndexSpace`.
 """
 struct Delta <: AbstractTensor
     first::SymIndex
@@ -709,7 +709,7 @@ Base.show(io::IO, d::Delta) = show(io, to_tensor_atom(d))
 """
     Metric(a::SymIndex, b::SymIndex)
 
-Symmetric metric tensor `η(μ, ν)` on a metric [`IndexSpace`](@ref) that raises and lowers indices.
+Symmetric metric tensor `η(μ, ν)` on a metric `IndexSpace` that raises and lowers indices.
 """
 struct Metric <: AbstractTensor
     first::SymIndex
@@ -968,7 +968,7 @@ Base.show(io::IO, m::MomDot) = show(io, to_tensor_atom(m))
 """
     to_tensor_atom(t::AbstractTensor) -> TensorAtom
 
-Lower an [`AbstractTensor`](@ref) into the canonical concrete [`TensorAtom`](@ref) IR
+Lower an [`AbstractTensor`](@ref) into the canonical concrete `TensorAtom` IR
 representation.
 """
 function to_tensor_atom(t::AbstractTensor)::TensorAtom
@@ -1169,7 +1169,7 @@ end
 """
     TensorExpr
 
-Exact linear combination of products of [`TensorAtom`](@ref)s with `ExactScalars.ExactScalar`
+Exact linear combination of products of `TensorAtom`s with `ExactScalars.ExactScalar`
 coefficients.
 """
 struct TensorExpr
@@ -1264,7 +1264,7 @@ ContractionContext(contracted::Set{SymIndex}) = ContractionContext(0, contracted
 """
     fresh_index!(ctx::ContractionContext, space::AbstractIndexSpace) -> SymIndex
 
-Allocate a fresh dummy [`SymIndex`](@ref) in `space` and register it as contracted in `ctx`.
+Allocate a fresh dummy `SymIndex` in `space` and register it as contracted in `ctx`.
 """
 function fresh_index!(ctx::ContractionContext, space::IndexSpace)::SymIndex
     ctx.fresh_id += 1
@@ -2222,8 +2222,8 @@ end
 """
     contract_tensors(expr[, contracted]; rules=DEFAULT_TENSOR_RULES)
 
-Contract internal and Lorentz indices in a [`TensorExpr`](@ref), [`AbstractTensor`](@ref),
-[`TensorAtom`](@ref), or [`QExpr`](@ref) using `rules`.
+Contract internal and Lorentz indices in a `TensorExpr`, [`AbstractTensor`](@ref),
+`TensorAtom`, or [`QExpr`](@ref) using `rules`.
 
 Applies built-in `Delta`, `Metric`, momentum-vector, `Pauli`, `SUNGenerator`, and `Epsilon`
 rules alongside any custom [`AbstractTensorRule`](@ref) subtypes. When `contracted` is

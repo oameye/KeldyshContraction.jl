@@ -2,7 +2,7 @@
 # Algebraic `CollisionKernel` operations (including per-channel `dilute_limit`,
 # `classical_limit`, `regular_branch`, `pinch_branch`, `sector`, `coeff`),
 # `Quasiparticle`, `MomentumGrid`, `project(..., grid=...)`,
-# and unified `collective_mode_poles` for `ResummedPropagator`.
+# and unified `collective_mode_poles` for `ResummedLine`.
 
 #########################
 #  Package-Owned AD-Safe Scalar Evaluator (bridged by ext/KeldyshForwardDiffExt.jl)
@@ -23,7 +23,7 @@ end
 Promote a [`DiagramExpr`](@ref) directly to Wigner representation
 `DiagramExpr{WignerRep{O}, Role}` with zero re-lowering.
 
-Preserves exact contour provenance ([`BasisNormalization`](@ref)), symbolic weights, kernels,
+Preserves exact contour provenance (`BasisNormalization`), symbolic weights, kernels,
 tensors, and graph topology.
 """
 function wigner_transform(
@@ -329,7 +329,7 @@ function _diagram_expr_to_kinetic_sectors(
         if !(leg_kms isa PeriodicKMS || leg_kms isa AntiperiodicKMS)
             throw(
                 ArgumentError(
-                    "homogeneous quantum quasiparticle collision_kernel requires PeriodicKMS or AntiperiodicKMS statistics; got $(typeof(leg_kms)) on `$(leg_fam.name)`. Use `compile(Σ; G=...)` or MSR/Martin-Siggia-Rose equations directly",
+                    "homogeneous quantum quasiparticle collision_kernel requires PeriodicKMS or AntiperiodicKMS statistics; got $(typeof(leg_kms)) on `$(leg_fam.name)`. Use `compile(Σ, domain; lines)` or MSR/Martin-Siggia-Rose equations directly",
                 ),
             )
         end
@@ -493,7 +493,7 @@ function _diagram_expr_to_kinetic_sectors(
                 e.spec.is_static
                 throw(
                     ArgumentError(
-                        "homogeneous quasiparticle kinetic lowering does not support $(e.spec.role) / static edge $(e.spec.name); use `compile(Σ; G=...)` or `kinetic_kernel(Σ)` for static non-local V(q) / resummed diagrams",
+                        "homogeneous quasiparticle kinetic lowering does not support $(e.spec.role) / static edge $(e.spec.name); use `compile(Σ, domain; lines)` or `kinetic_kernel(Σ)` for static non-local V(q) / resummed diagrams",
                     ),
                 )
             end
@@ -513,7 +513,7 @@ function _diagram_expr_to_kinetic_sectors(
                 e.src_field.orientation === e.dst_field.orientation
                 throw(
                     ArgumentError(
-                        "homogeneous normal-state quasiparticle collision_kernel does not support anomalous propagator edge $(e.spec.name) (`F`/`Fbar`); use `nambu_self_energy` or `compile(Σ; G=..., F=..., Fbar=...)`",
+                        "homogeneous normal-state quasiparticle collision_kernel does not support anomalous propagator edge $(e.spec.name) (`F`/`Fbar`); use `compile(Σ, domain; lines)`",
                     ),
                 )
             end
@@ -538,7 +538,7 @@ function _diagram_expr_to_kinetic_sectors(
             iszero(coeff_val) && continue
             isempty(fkey.kernels) || throw(
                 ArgumentError(
-                    "kinetic lowering cannot drop non-local KernelAtom $(fkey.kernels[1]); use `compile(Σ; G=...)`",
+                    "kinetic lowering cannot drop non-local KernelAtom $(fkey.kernels[1]); use `compile(Σ, domain; lines)`",
                 ),
             )
             isempty(fkey.tensors) || throw(
@@ -948,7 +948,7 @@ end
     MultiSectorFiniteWidthCollision{C,S,G,Ctx}
 
 Multi-coupling finite-width collision container holding one
-[`FiniteWidthFrequencyCollision`](@ref) per coupling sector `ParameterMonomial`.
+`FiniteWidthFrequencyCollision` per coupling sector `ParameterMonomial`.
 Supports `sector(mfw, m)`, `mfw[m]`, `evaluate(mfw, model; ω=...)`, `linearize`, and
 `compile`.
 """
@@ -1106,7 +1106,7 @@ end
     NonlocalKernelFactor(name, momentum)
 
 Momentum-dependent static interaction or disorder form factor `name(momentum)` carried by a
-[`NonlocalCollisionKernel`](@ref) term.
+`NonlocalCollisionKernel` term.
 """
 struct NonlocalKernelFactor
     name::Symbol
@@ -1128,7 +1128,7 @@ end
 """
     NonlocalCollisionTerm{C,S}
 
-One frequency-reduced non-local collision term combining a [`CollisionKernelSector`](@ref),
+One frequency-reduced non-local collision term combining a `CollisionKernelSector`,
 a sorted list of static momentum-transfer form factors (`V(q)` / `D_imp(q)`), and an
 `OccupationPolynomial`.
 """
@@ -1488,7 +1488,7 @@ function kinetic_kernel(
 ) where {O}
     return throw(
         ArgumentError(
-            "collision_kernel extracts the local strict-quasiparticle collision integral at WignerRep{0}; got WignerRep{$O}. For gradient order $O >= 1, evaluate inhomogeneous diagrams via `compile(Σ; G=...)` with `WignerJet{$O}` propagators and `kadanoff_baym_lhs`.",
+            "collision_kernel extracts the local strict-quasiparticle collision integral at WignerRep{0}; got WignerRep{$O}. For gradient order $O >= 1, evaluate inhomogeneous diagrams via `compile(Σ, domain; lines)` with `WignerJet{$O}` propagators and `kadanoff_baym_lhs`.",
         ),
     )
 end
@@ -1545,7 +1545,7 @@ end
 Concrete discrete `D`-dimensional momentum grid with quadrature weights, phase-space
 measure factor `(2π)^(-D)`, and optional Brillouin-zone periodicity (`periodic=true`) for
 numerical collision compilation and Chapman-Enskog projection. For spherical 2D/3D grids,
-see [`radial_momentum_grid`](@ref).
+see `radial_momentum_grid`.
 """
 struct MomentumGrid{D,T<:Real}
     points::Vector{NTuple{D,T}}
@@ -1572,7 +1572,13 @@ function MomentumGrid(
     weights=nothing,
     measure::Union{Nothing,Real}=nothing,
     periodic::Bool=false,
+    dim::Int=1,
 ) where {T<:Real}
+    if dim != 1
+        (weights === nothing && measure === nothing && !periodic) ||
+            throw(ArgumentError("dim=$dim sets the weights and the measure"))
+        return radial_momentum_grid(xs; dim)
+    end
     FT = float(T)
     n = length(xs)
     n >= 1 || throw(ArgumentError("MomentumGrid requires at least 1 point"))
@@ -1684,7 +1690,7 @@ function project(
     value_type::Type{V}=Float64,
 )::ProjectedCollisionMatrix where {D,QT<:Real,V<:Number}
     isempty(modes) && throw(ArgumentError("Galerkin mode tuple must be non-empty"))
-    cc = compile(C; grid=grid, dispersion=dispersion, params=params, width=width)
+    cc = compile_kernel(C; grid=grid, dispersion=dispersion, params=params, width=width)
     pts = grid.points
     wts = grid.weights
     mf = grid.measure_factor
@@ -1837,7 +1843,7 @@ function project(
 end
 
 #########################
-#  Unified collective_mode_poles for ResummedPropagator
+#  Unified collective_mode_poles for ResummedLine
 #########################
 
 function _scalar_det(x::Number)
@@ -1865,20 +1871,20 @@ function _secant_pole(
         df = f_curr - f_prev
         iszero(df) && break
         Ω_next = Ω_curr - f_curr * (Ω_curr - Ω_prev) / df
-        isfinite(Ω_next) || error("ResummedPropagator pole solver diverged at Ω = $Ω_curr")
+        isfinite(Ω_next) || error("ResummedLine pole solver diverged at Ω = $Ω_curr")
         Ω_prev, f_prev = Ω_curr, f_curr
         Ω_curr = Ω_next
         f_curr = _scalar_det(denom_fn(Ω_curr))
     end
     abs(f_curr) <= tol || error(
-        "ResummedPropagator pole solver did not converge within $maxiter iterations (|f| = $(abs(f_curr)))",
+        "ResummedLine pole solver did not converge within $maxiter iterations (|f| = $(abs(f_curr)))",
     )
     return CollectiveModePole(Ω_curr, abs(f_curr))
 end
 
 """
-    collective_mode_poles(W::ResummedPropagator; denominator, guesses, tol=1e-12, maxiter=64)
-    collective_mode_poles(W::ResummedPropagator; G, grid, guesses, ext=0.0, params=NamedTuple(), V_val=1.0, tol=1e-12, maxiter=64)
+    collective_mode_poles(W::ResummedLine; denominator, guesses, tol=1e-12, maxiter=64)
+    collective_mode_poles(W::ResummedLine; G, grid, guesses, ext=0.0, params=NamedTuple(), V_val=1.0, tol=1e-12, maxiter=64)
 
 Solve the collective-mode pole equation `det(denominator(Ω)) = 0` starting from complex
 frequency guesses `guesses`.
@@ -1894,7 +1900,7 @@ function collective_mode_poles(
 end
 
 function collective_mode_poles(
-    W::ResummedPropagator;
+    W::ResummedLine;
     denominator=nothing,
     G=nothing,
     ext=0.0,
@@ -1910,7 +1916,7 @@ function collective_mode_poles(
     else
         G === nothing && throw(
             ArgumentError(
-                "collective_mode_poles(W::ResummedPropagator) requires either `denominator=Ω -> ...` or `G=...` (propagator evaluator for W.insertion)",
+                "collective_mode_poles(W::ResummedLine) requires either `denominator=Ω -> ...` or `G=...` (propagator evaluator for W.insertion)",
             ),
         )
         grid === nothing && throw(
@@ -1918,7 +1924,7 @@ function collective_mode_poles(
                 "collective_mode_poles(W; G=...) requires `grid::MomentumGrid` to integrate W.insertion",
             ),
         )
-        plan = compile(W.insertion; G=G, component=Retarded())
+        plan = compile_callbacks(W.insertion; G=G, component=Retarded())
         pts = grid.points
         wts = grid.weights
         mf = grid.measure_factor

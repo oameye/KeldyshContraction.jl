@@ -1464,7 +1464,7 @@ function quotient_momenta(
     )
 end
 
-"""Construct a canonical [`CollisionKernel`](@ref) from a loop-quotiented occupation expression."""
+"""Construct a canonical `CollisionKernel` from a loop-quotiented occupation expression."""
 function kinetic_kernel(
     expression::LoopQuotientedExpression{C,S,G,Ctx}
 ) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}

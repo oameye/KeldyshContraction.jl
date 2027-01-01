@@ -50,7 +50,7 @@ Frequency-dependent projected kinetic operator `M(Ω)` retaining explicit left a
 projection bases.
 
 `evaluator(Ω)` receives a complex collective frequency `Ω` and must return either a
-[`ProjectedCollisionMatrix`](@ref) or a square matrix matching the basis dimensions. This
+`ProjectedCollisionMatrix` or a square matrix matching the basis dimensions. This
 preserves genuine frequency dependence for the implicit pole condition
 `det[-iΩ G - M(Ω)] = 0`.
 """
@@ -168,7 +168,7 @@ Solve the nonlinear implicit collective-mode pole condition `det[-iΩ G - M(Ω)]
 from an initial guess `Ω0`, without discarding the frequency dependence of `M(Ω)`.
 
 Uses complex secant iteration on the nearest generalized-eigenvalue branch `λ_*(Ω) + iΩ = 0`
-and returns a [`CollectiveModePole`](@ref) whose residual is the smallest singular value of
+and returns a `CollectiveModePole` whose residual is the smallest singular value of
 `-iΩ G - M(Ω)`.
 """
 function solve_collective_mode_pole(

@@ -19,10 +19,10 @@ using StrictModeTest:
     @test_trim_compatible KC.moyal_star(j1a, j1b; order=Val(1))
 
     j1m_a = WignerJet(
-        2.0 + 0.1im, (0.3, -0.2), (0.4, 0.1); signature=KC.MetricSignature.Minkowski
+        2.0 + 0.1im, (0.3, -0.2), (0.4, 0.1); signature=KC.MetricKind.MinkowskiMostlyMinus
     )
     j1m_b = WignerJet(
-        1.5 - 0.2im, (-0.1, 0.5), (0.2, -0.3); signature=KC.MetricSignature.Minkowski
+        1.5 - 0.2im, (-0.1, 0.5), (0.2, -0.3); signature=KC.MetricKind.MinkowskiMostlyMinus
     )
     @test_strict KC.moyal_star(j1m_a, j1m_b; order=Val(1))
 
@@ -79,12 +79,12 @@ end
     S_phi4 = keldysh_action(-(λ / 24) * ϕ^4)
     Σ1 = self_energy(S_phi4, 1)
     gf1 = (comp, _fam, p) -> ComplexF64(inv(p[1]^2 + 1.0))
-    plan1 = compile(Σ1; G=gf1, component=Retarded)
+    plan1 = KC.compile_callbacks(Σ1; G=gf1, component=Retarded)
     u1, p1 = [0.1], [0.2, 1.0]
     @test (@inferred plan1(u1, p1)) isa ComplexF64
 
     gf2 = (comp, _fam, p) -> inv(p[1]^2 + p[2]^2 + 1.0 + 0.1im)
-    plan2 = compile(Σ1; G=gf2, component=Retarded, spatial_dim=2)
+    plan2 = KC.compile_callbacks(Σ1; G=gf2, component=Retarded, spatial_dim=2)
     u2, p2 = [0.1, -0.3], (q=(0.2, -0.1), λ=0.5)
     @test (@inferred plan2(u2, p2)) isa ComplexF64
 
@@ -92,7 +92,9 @@ end
     S_b = keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2)
     C_el = KC.kinetic_kernel(S_b, 2)
     kgrid = KC.MomentumGrid(collect(range(-1.5, 1.5; length=5)))
-    rhs! = compile(C_el; grid=kgrid, dispersion=k -> 0.5 * k^2, params=(g=0.5,), width=0.25)
+    rhs! = KC.compile_kernel(
+        C_el; grid=kgrid, dispersion=k -> 0.5 * k^2, params=(g=0.5,), width=0.25
+    )
     u_occ = [1.0 / (exp(k[1]^2 + 0.5) - 1.0) for k in kgrid.points]
     du_occ = similar(u_occ)
     @test (@inferred rhs!(du_occ, u_occ, (g=0.5,), 0.0)) === du_occ

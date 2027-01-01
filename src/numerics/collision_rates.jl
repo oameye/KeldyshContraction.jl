@@ -224,7 +224,7 @@ function check_line_weights(K, values)::Nothing
 end
 
 function compile_kernel(K::CollisionKernel, grid, dispersion, params, η, _, _)
-    return compile(K; grid, dispersion, params, width=η)
+    return compile_kernel(K; grid, dispersion, params, width=η)
 end
 function compile_kernel(
     K::NonlocalCollisionKernel, grid, dispersion, params, η, interactions, entries
@@ -239,7 +239,7 @@ function compile_kernel(
         return entries[index].second
     end
     V = NamedTuple{Tuple(interactions)}(Tuple(functions))
-    return compile(K; grid, dispersion=only(dispersion), V, params, width=η)
+    return compile_kernel(K; grid, dispersion=only(dispersion), V, params, width=η)
 end
 
 #########################

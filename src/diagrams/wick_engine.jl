@@ -1695,7 +1695,7 @@ Supports:
 - Multi-coupling actions `S = S_g + S_γ` preserving every coupling sector (`g^2`, `gγ`, `γ^2`)
 - Two-site bilocal kernel vertices `V^{R,A,K}(x - y)`
 - [`QuenchedDisorder`](@ref) static impurity lines (`ω_q = 0`, spatial `q ≠ 0`)
-- Composable [`PropagatorRule`](@ref) (anomalous BEC/BCS, non-diagonal matrix propagators, mixing)
+- Composable `PropagatorRule` (anomalous BEC/BCS, non-diagonal matrix propagators, mixing)
 - Any external [`AbstractContour`](@ref) (e.g. [`KonstantinovPerelContour`](@ref) or custom contours).
 """
 function correlator(
@@ -3251,14 +3251,6 @@ function _retag_bubble_legs(
     )
 end
 
-"""
-    bubble(op1, op2; channel=ChannelKind.ParticleHole, rule=PropagatorRule(),
-           contour=KeldyshContour(), basis=SymmetricRAK()) -> DiagramExpr{MomentumRep, SelfEnergyRole}
-
-Construct the 1-loop polarization (`channel=ChannelKind.ParticleHole`) or Cooper-pair
-(`channel=ChannelKind.ParticleParticle`) bubble from either two composite `QExpr` operators
-(e.g. currents `j_μ, j_ν`) or two `FieldFamily`s.
-"""
 function _is_unbranched_qexpr(e::QExpr)::Bool
     has_fields = false
     for (mono, _) in e.terms
@@ -3270,6 +3262,14 @@ function _is_unbranched_qexpr(e::QExpr)::Bool
     return has_fields
 end
 
+"""
+    bubble(op1, op2; channel=ChannelKind.ParticleHole, rule=PropagatorRule(),
+           contour=KeldyshContour(), basis=SymmetricRAK()) -> DiagramExpr{MomentumRep, SelfEnergyRole}
+
+Construct the 1-loop polarization (`channel=ChannelKind.ParticleHole`) or Cooper-pair
+(`channel=ChannelKind.ParticleParticle`) bubble from either two composite `QExpr` operators
+(e.g. currents `j_μ, j_ν`) or two `FieldFamily`s.
+"""
 function bubble(
     op1,
     op2;
