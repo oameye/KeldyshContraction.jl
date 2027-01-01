@@ -594,10 +594,17 @@ end
         @test evaluate(mfw, custom_spec) == evaluate(mfw, lor_const)
         @test linearize(mfw, custom_spec, 0.5) == linearize(mfw, lor_const, 0.5)
         grid_fw = MomentumGrid([0.5, 1.0]; weights=[0.5, 0.5])
-        cfw = compile(fw; grid=grid_fw, model=custom_spec, params=(g=0.5,))
-        cmfw = compile(mfw; grid=grid_fw, model=custom_spec, params=(g=0.5, γ_fw=0.1))
-        @test all(isfinite, cfw([0.2, 0.4]))
-        @test all(isfinite, cmfw([0.2, 0.4]))
+        @test_throws ArgumentError compile(
+            fw; grid=grid_fw, model=custom_spec, params=(g=0.5,)
+        )
+        S_loss = keldysh_action(-(g // 2) * bar(b)^2 * b^2; jump_ops=[b => γ_fw])
+        cmfw = compile(
+            collision_kernel(S_loss, 1; spectral=Lorentzian);
+            grid=grid_fw,
+            model=custom_spec,
+            params=(g=0.5, γ_fw=0.1),
+        )
+        @test cmfw([0.2, 0.4]) ≈ -0.1 .* [0.2, 0.4]
 
         # 11. BackgroundStyle preserves Complex/Rational without forced Int/Float64 coercion
         C_loss = collision_kernel(lindblad_action(b^2 => γ_fw), 1)

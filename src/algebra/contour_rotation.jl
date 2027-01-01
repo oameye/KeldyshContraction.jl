@@ -942,7 +942,8 @@ function msr_action(
                 ),
             )
         end
-        jac = diff(drift_expr, phi_target)
+        # Local derivative: a drift term in ∂φ contributes δ'(0) = 0 to the Jacobian.
+        jac = atom_derivative(drift_expr, phi_target)
         S = S + ComplexRationals(0, 1 // 2) * jac
     end
     cm = contour_meta(KeldyshContour(), AsymmetricRAK(); is_fermion=false, is_real=true)

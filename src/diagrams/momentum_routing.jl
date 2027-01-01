@@ -366,17 +366,13 @@ function _strip_and_route_derivatives(
         li = findfirst(sl -> sl.leg_id == l.leg_id, stripped_g.legs)
         li === nothing &&
             error("internal error aligning derivative leg during fourier_transform")
+        # External momenta always flow into the site, whatever the orientation of the leg.
         p = flow.ext_momenta[li]
-        is_out = l.field.orientation === Orientation.Unbarred
         for axis in l.field.deriv
-            poly *= _derivative_factor(p, axis, is_out)
+            poly *= _derivative_factor(p, axis, false)
         end
         for μ in l.field.indexed_derivs
-            mom_vec_phase *= if is_out
-                ComplexRationals(0 // 1, 1 // 1)
-            else
-                ComplexRationals(0 // 1, -1 // 1)
-            end
+            mom_vec_phase *= ComplexRationals(0 // 1, -1 // 1)
             push!(mom_vecs, to_tensor_atom(MomVec(p, μ)))
         end
     end

@@ -1327,24 +1327,75 @@ function Base.diff(expr::QExpr, target::CFieldAtom)::QExpr
     return unindexed_target ? contract_tensors(res) : res
 end
 
-function Base.diff(expr::QExpr, target::FieldAtom)::QExpr
-    raw = Pair{FieldMonomial,WeightExpr}[]
+# Every way to remove one atom matched by `matches` from a monomial, with the Grassmann sign.
+function remove_matching_atoms(
+    matches::F, expr::QExpr, is_fermion::Bool
+)::Vector{Tuple{FieldAtom,FieldMonomial,WeightExpr}} where {F}
+    removed = Tuple{FieldAtom,FieldMonomial,WeightExpr}[]
     for (mono, w) in expr.terms
         ferm_before = 0
         for (i, f) in enumerate(mono.fields)
-            if isequal(f, target)
-                sign = (is_fermionic(target) && isodd(ferm_before)) ? -1 : 1
+            if matches(f)
+                sign = (is_fermion && isodd(ferm_before)) ? -1 : 1
                 rem = FieldAtom[mono.fields[j] for j in eachindex(mono.fields) if j != i]
                 s, nmono = _make_field_monomial(rem)
-                iszero(s) && continue
-                net = sign * Int(s)
-                push!(raw, nmono => (net == 1 ? w : -w))
+                iszero(s) || push!(removed, (f, nmono, sign * Int(s) == 1 ? w : -w))
             end
             is_fermionic(f) && (ferm_before += 1)
         end
     end
-    return QExpr(raw, expr.contour)
+    return removed
 end
+
+# Partial derivative with respect to exactly `target`: derivatives of the field and
+# time-shifted copies count as independent variables.
+function atom_derivative(expr::QExpr, target::FieldAtom)::QExpr
+    removed = remove_matching_atoms(f -> isequal(f, target), expr, is_fermionic(target))
+    return QExpr(
+        Pair{FieldMonomial,WeightExpr}[mono => w for (_, mono, w) in removed], expr.contour
+    )
+end
+
+# A common point-splitting shift of all fields has no meaning by itself.
+function drop_common_shift(mono::FieldMonomial)::FieldMonomial
+    isempty(mono.fields) && return mono
+    reg = first(mono.fields).reg
+    (reg === Regularization.Zero || any(f -> f.reg !== reg, mono.fields)) && return mono
+    unshifted = FieldAtom[reconstruct_atom(f; reg=Regularization.Zero) for f in mono.fields]
+    return last(_make_field_monomial(unshifted))
+end
+
+function Base.diff(expr::QExpr, target::FieldAtom)::QExpr
+    is_bare =
+        isempty(target.deriv) &&
+        isempty(target.indexed_derivs) &&
+        target.reg === Regularization.Zero
+    is_bare || return atom_derivative(expr, target)
+    matches =
+        f -> isequal(
+            reconstruct_atom(
+                f; reg=target.reg, deriv=target.deriv, indexed_derivs=SymIndex[]
+            ),
+            target,
+        )
+    result = QExpr(expr.contour)
+    for (atom, mono, w) in remove_matching_atoms(matches, expr, is_fermionic(target))
+        # Integration by parts: δ/δφ (∂^k φ F) = (-1)^k ∂^k F.
+        term = QExpr(
+            Pair{FieldMonomial,WeightExpr}[drop_common_shift(mono) => w], expr.contour
+        )
+        for axis in derivative_axes(atom.deriv)
+            term = -partial(term, axis)
+        end
+        for μ in atom.indexed_derivs
+            term = -partial(term, μ)
+        end
+        result = _add_qexpr(result, term)
+    end
+    return result
+end
+
+atom_derivative(expr::QExpr, target::Field) = atom_derivative(expr, field_atom(target))
 
 Base.diff(expr::QExpr, target::Field) = diff(expr, field_atom(target))
 
@@ -1376,8 +1427,9 @@ end
     δ(expr, target; kwargs...)
 
 Functional derivative across the Keldysh CAS:
-- On a [`QExpr`](@ref) or [`Action`](@ref): symbolic derivative with respect to a field or
-  classical background field `target`.
+- On a [`QExpr`](@ref) or [`Action`](@ref): functional derivative with respect to a field or
+  classical background field `target`. Derivatives of `target` are integrated by parts and
+  its time-shifted copies count as `target`.
 - On a 2PI effective action `DiagramExpr{Rep, EffectiveActionRole}`: cuts a propagator
   matching `target` (`Propagator(f)`, `Anomalous(f)`, `Fbar(f)`, or a field family) to
   produce a `DiagramExpr{Rep, SelfEnergyRole}` (`δΓ₂/δG`).
