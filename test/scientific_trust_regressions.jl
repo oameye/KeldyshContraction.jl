@@ -98,7 +98,7 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
         S_sqrt = lindblad_action(sqrt(γ) * a^2 => 1)
         S_pair = lindblad_action(a^2 => γ)
         @test S_sqrt == S_pair
-        @test collision_kernel(S_sqrt, 1) == collision_kernel(S_pair, 1)
+        @test KC.kinetic_kernel(S_sqrt, 1) == KC.kinetic_kernel(S_pair, 1)
 
         # 2b. substitute accepts Dict, Vector{<:Pair}, Pair... across QExpr, Action, DiagramExpr, CollisionKernel
         S = keldysh_action(-(g / 2) * bar(a)^2 * a^2)
@@ -109,7 +109,7 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
         @test substitute(Σ, [g => 2]) == substitute(Σ, g => 2)
         @test simplify(Σ) == Σ
 
-        C = collision_kernel(S_pair, 1)
+        C = KC.kinetic_kernel(S_pair, 1)
         C_sub = substitute(C, γ => 3)
         @test substitute(C, Dict(γ => 3)) == C_sub
         @test substitute(C, [γ => 3]) == C_sub
@@ -240,7 +240,7 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
         Sg = keldysh_action(-(g / 2) * bar(b)^2 * b^2)
 
         # 6a. 3rd-order pinch=RegularPinch() has zero collinear δ(Δε)*PV(1/Δε) supports
-        C3_reg = collision_kernel(Sg, 3; pinch=RegularPinch())
+        C3_reg = KC.kinetic_kernel(Sg, 3; pinch=RegularPinch())
         for sec in keys(C3_reg.terms)
             supp = KC.frequency_support(sec)
             @test !KC.has_singular_support_pinch(supp)
@@ -248,13 +248,13 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
 
         # 6b. Cubic Beliaev-Landau has zero imaginary PV sectors
         S3 = keldysh_action(-g3 * (bar(b)^2 * b + bar(b) * b^2))
-        C3 = collision_kernel(S3, 2)
+        C3 = KC.kinetic_kernel(S3, 2)
         @test !isempty(C3)
         @test all(poly -> all(p -> iszero(imag(p.second)), poly), values(C3.terms))
 
         # 6c. Majorana 4-fermion reduces to 1 real sector with zero imaginary PV terms
         @qfields η1::Majorana η2::Majorana η3::Majorana η4::Majorana
-        C_maj = collision_kernel(keldysh_action(-g_m * η1 * η2 * η3 * η4), 2; target=η1)
+        C_maj = KC.kinetic_kernel(keldysh_action(-g_m * η1 * η2 * η3 * η4), 2; target=η1)
         @test length(C_maj.terms) == 1
         @test all(poly -> all(p -> iszero(imag(p.second)), poly), values(C_maj.terms))
 
@@ -262,24 +262,24 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
         Δ_anom = self_energy(
             twopi_action(Sg, 1; rule=PropagatorRule(; anomalous=true)), Anomalous(b)
         )
-        @test_throws ArgumentError collision_kernel(Δ_anom)
+        @test_throws ArgumentError KC.kinetic_kernel(Δ_anom)
         Σ_anom2 = self_energy(
             twopi_action(Sg, 2; rule=PropagatorRule(; anomalous=true)), Propagator(b)
         )
-        @test_throws ArgumentError collision_kernel(Σ_anom2)
+        @test_throws ArgumentError KC.kinetic_kernel(Σ_anom2)
         @qfields φ_msr::KC.MSRJField
         S_msr = keldysh_action(-(g / 2) * φ_msr^4)
-        @test_throws ArgumentError collision_kernel(S_msr, 2)
+        @test_throws ArgumentError KC.kinetic_kernel(S_msr, 2)
 
         # 6e. project(linearize(...), modes) rejects δ/PV-supported and unparameterized multi-sector kernels
-        C_el = collision_kernel(Sg, 2)
+        C_el = KC.kinetic_kernel(Sg, 2)
         @test_throws ArgumentError project(linearize(C_el, 0.5), (:n => Returns(1.0),))
         @test iszero(project(C_el, KC.NumberMoment()))
         @test iszero(project(C_el, KC.EnergyMoment()))
 
         @params γ1::Real γ2::Real
         S_loss_mix = lindblad_action(b => γ1) + lindblad_action(b^2 => γ2)
-        C_loss_mix = collision_kernel(S_loss_mix, 1)
+        C_loss_mix = KC.kinetic_kernel(S_loss_mix, 1)
         @test_throws ArgumentError project(
             linearize(C_loss_mix, 0.5), (:n => Returns(1.0),)
         )
@@ -412,7 +412,7 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
         @params g_rad::Real
         S_rad = keldysh_action(-(g_rad / 4) * bar(b_rad)^2 * b_rad^2)
         Σ_rad = self_energy(S_rad, 2; target=b_rad)
-        C_rad = collision_kernel(Σ_rad)
+        C_rad = KC.kinetic_kernel(Σ_rad)
         g_rad_1 = KC.radial_momentum_grid(collect(range(0.5, 2.5; length=6)); dim=3)
         g_rad_unit = MomentumGrid(g_rad_1.points, g_rad_1.weights)
         f_rad_w = compile(C_rad; grid=g_rad_1, dispersion=p -> p^2, params=(g_rad=0.5,))
@@ -420,12 +420,12 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
         n_test = [0.2 + 0.1 * i for i in 1:6]
         @test !isapprox(f_rad_w(n_test), f_rad_u(n_test); rtol=1e-6)
 
-        # 9e. spectral=Quasiparticle works on disorder & nonlocal; compile(::NonlocalCollisionKernel) accepts D= and errors without evaluator
+        # 9e. spectral=KC.StrictQuasiparticle works on disorder & nonlocal; compile(::NonlocalCollisionKernel) accepts D= and errors without evaluator
         @qfields ψ_dis::Fermion V_dis::KC.QuenchedDisorder
         @params u_dis::Real
         S_dis = keldysh_action(-u_dis * V_dis * bar(ψ_dis) * ψ_dis)
         Σ_dis = self_energy(S_dis, 2; target=ψ_dis)
-        C_dis = collision_kernel(Σ_dis; spectral=KC.Quasiparticle)
+        C_dis = KC.kinetic_kernel(Σ_dis; spectral=KC.StrictQuasiparticle)
         @test C_dis isa KC.CollisionKernel
         @coords x_nl y_nl
         @kernels V_nl
@@ -437,7 +437,7 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
             b_rad(y_nl),
         )
         Σ_nl = self_energy(S_nl, 2; target=b_rad)
-        C_nl = collision_kernel(Σ_nl; spectral=KC.Quasiparticle, pinch=RegularPinch)
+        C_nl = KC.kinetic_kernel(Σ_nl; spectral=KC.StrictQuasiparticle, pinch=RegularPinch)
         @test C_nl isa KC.NonlocalCollisionKernel
         @test_throws ArgumentError compile(
             C_nl; grid=MomentumGrid([0.5, 1.0]; weights=[0.5, 0.5]), dispersion=p -> p^2
@@ -451,7 +451,7 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
         @test all(isfinite, f_nl([0.3, 0.6]))
 
         # 9f. collision_kernel rejects parameterized AbstractSpectralModel instances
-        @test_throws ArgumentError collision_kernel(Σ_rad; spectral=Lorentzian(1.0, 0.2))
+        @test_throws ArgumentError KC.kinetic_kernel(Σ_rad; spectral=Lorentzian(1.0, 0.2))
 
         # 9g. substitute(Σ, Retarded => fn, ...) works with component Type keys
         Σ_r_sub = substitute(
@@ -528,7 +528,7 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
         @qfields pf_f::KC.PopovFedotov
         S_pf = keldysh_action(-g_rad * bar(pf_f)^2 * pf_f^2)
         Σ_pf = self_energy(S_pf, 2; target=pf_f)
-        @test_throws ArgumentError collision_kernel(Σ_pf)
+        @test_throws ArgumentError KC.kinetic_kernel(Σ_pf)
     end
 
     @testset "10. PR 7 Composability, Kwargs & Equality Regressions" begin
@@ -561,8 +561,12 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
             -V_p7(x_p7 - y_p7) * bar(b_p7(x_p7)) * b_p7(x_p7) * bar(b_p7(y_p7)) * b_p7(y_p7)
         )
         Σ_nl_p7 = self_energy(S_nl_p7, 2; target=b_p7)
-        C_nl_1 = collision_kernel(Σ_nl_p7; spectral=KC.Quasiparticle, pinch=RegularPinch)
-        C_nl_2 = collision_kernel(Σ_nl_p7; spectral=KC.Quasiparticle, pinch=RegularPinch)
+        C_nl_1 = KC.kinetic_kernel(
+            Σ_nl_p7; spectral=KC.StrictQuasiparticle, pinch=RegularPinch
+        )
+        C_nl_2 = KC.kinetic_kernel(
+            Σ_nl_p7; spectral=KC.StrictQuasiparticle, pinch=RegularPinch
+        )
         @test C_nl_1 isa KC.NonlocalCollisionKernel
         @test C_nl_1 == C_nl_2 && hash(C_nl_1) == hash(C_nl_2)
         @test !isempty(C_nl_1.terms)
@@ -573,8 +577,8 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
         S_mix_p7 = keldysh_action(
             -(g_p7 / 2) * bar(b_p7)^2 * b_p7^2; jump_ops=[b_p7^2 => γ_p7]
         )
-        mfw_1 = collision_kernel(S_mix_p7, 1; spectral=Lorentzian)
-        mfw_2 = collision_kernel(S_mix_p7, 1; spectral=Lorentzian)
+        mfw_1 = KC.kinetic_kernel(S_mix_p7, 1; spectral=Lorentzian)
+        mfw_2 = KC.kinetic_kernel(S_mix_p7, 1; spectral=Lorentzian)
         @test mfw_1 isa KC.MultiSectorFiniteWidthCollision
         @test mfw_1 == mfw_2 && hash(mfw_1) == hash(mfw_2)
 
@@ -619,9 +623,9 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
         @test bs_res isa KC.BetheSalpeterResummation
         W_n = dyson_resum(b_p7, Σ_n)
         @test W_n isa KC.NambuResummedPropagator
-        fw_p7 = collision_kernel(lindblad_action(b_p7^2 => γ_p7), 1; spectral=Lorentzian)
+        fw_p7 = KC.kinetic_kernel(lindblad_action(b_p7^2 => γ_p7), 1; spectral=Lorentzian)
         @test fw_p7 isa KC.FiniteWidthFrequencyCollision
-        rfc_p7 = collision_kernel(self_energy(S_p7, 2); pinch=AllPinch())
+        rfc_p7 = KC.kinetic_kernel(self_energy(S_p7, 2); pinch=AllPinch())
         @test rfc_p7 isa KC.ReducedFrequencyCollision
 
         for obj in (eom_2pi, bs_res, W_n, C_nl_1, fw_p7, mfw_1, rfc_p7, rep1, rep1[1])
@@ -650,7 +654,7 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
         @test du_nl_buf == du_nl_ref
 
         f_fw_p7 = compile(
-            collision_kernel(lindblad_action(b_p7 => γ_p7), 1; spectral=Lorentzian);
+            KC.kinetic_kernel(lindblad_action(b_p7 => γ_p7), 1; spectral=Lorentzian);
             grid=grid_p7,
             model=Lorentzian(1.0, 0.25),
             params=(γ_p7=0.4,),
@@ -717,7 +721,7 @@ KC.conjugation_structure(::Type{_P0GrassmannDisorderKind}) = KC.RealConjugation(
         W_scalar = dyson_resum(b_p7, self_energy(S_p7, 1))
         @test dyson_expand(W_scalar) == dyson_expand(W_scalar; max_order=1)
 
-        C_pos = collision_kernel(S_p7, 2)
+        C_pos = KC.kinetic_kernel(S_p7, 2)
         f_pos = compile(C_pos, grid_p7; dispersion=p -> p^2, params=(g_p7=0.5,))
         f_kw = compile(C_pos; grid=grid_p7, dispersion=p -> p^2, params=(g_p7=0.5,))
         @test f_pos(u_p7) == f_kw(u_p7)
@@ -792,7 +796,9 @@ end
     @test_throws ArgumentError substitute(Σ_mixed, ansatz)
 
     # A finite-width kernel with unevaluated terms does not compile silently.
-    fw = collision_kernel(keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2), 2; spectral=Lorentzian)
+    fw = KC.kinetic_kernel(
+        keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2), 2; spectral=Lorentzian
+    )
     @test_throws ArgumentError compile(
         fw;
         grid=MomentumGrid([0.5, 1.0]; weights=[0.5, 0.5]),
@@ -821,8 +827,8 @@ end
     # One-body terms of S₀ give no vertex, and one-body loss enters a kernel once.
     quadratic = keldysh_action(kinetic - ε * bar(a) * a; jump_ops=[a => κ])
     @test isempty(self_energy(quadratic, 1; target=a))
-    @test collision_kernel(quadratic, 1; target=a).terms ==
-        collision_kernel(lindblad_action(a => κ), 1).terms
+    @test KC.kinetic_kernel(quadratic, 1; target=a).terms ==
+        KC.kinetic_kernel(lindblad_action(a => κ), 1).terms
 
     # Normal ordering removes the vacuum part of the Hartree shift: U(2n + 1) → 2Un.
     H = -(U / 2) * bar(a)^2 * a^2

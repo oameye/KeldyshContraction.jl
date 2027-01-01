@@ -1049,6 +1049,20 @@ function sector_stabilizer_transforms(
     for sv in per_slot_shifts
         n_shifts *= length(sv)
     end
+    function push_stabilizer!(transform::LoopMomentumTransform)
+        t_supp, s_factor = _transform_frequency_support(supp, transform)
+        t_supp == supp || return nothing
+        t_kin = transform_loop_momenta(kin, transform)
+        if t_kin == kin
+            push!(out, (transform, convert(ComplexRationals, s_factor)))
+        elseif has_unit_kin && length(t_kin) == 1
+            t_mono, t_c = only(t_kin)
+            if t_mono == ref_kin_mono && t_c == -one(ComplexRationals)
+                push!(out, (transform, -convert(ComplexRationals, s_factor)))
+            end
+        end
+        return nothing
+    end
     for perm in Combinatorics.permutations(1:nloops),
         mask in 0:(2 ^ nloops - 1),
         smask in 0:(n_shifts - 1)
@@ -1060,18 +1074,13 @@ function sector_stabilizer_transforms(
             shifts[i] = sv[(rem_s % length(sv)) + 1]
             rem_s ÷= length(sv)
         end
-        transform = loop_permutation_transform(basis, external, perm, signs, shifts)
-        t_supp, s_factor = _transform_frequency_support(supp, transform)
-        t_supp == supp || continue
-        t_kin = transform_loop_momenta(kin, transform)
-        if t_kin == kin
-            push!(out, (transform, convert(ComplexRationals, s_factor)))
-        elseif has_unit_kin && length(t_kin) == 1
-            t_mono, t_c = only(t_kin)
-            if t_mono == ref_kin_mono && t_c == -one(ComplexRationals)
-                push!(out, (transform, -convert(ComplexRationals, s_factor)))
-            end
-        end
+        push_stabilizer!(loop_permutation_transform(basis, external, perm, signs, shifts))
+    end
+    # Lines of equal role can also be exchanged with the one of momentum k - q₁ - q₂.
+    if nloops == 2 && !(isempty(supp.shells) && isempty(supp.principal_values))
+        foreach(
+            push_stabilizer!, build_unimodular_support_transforms(basis, external, supp)
+        )
     end
     return out
 end
@@ -1456,7 +1465,7 @@ function quotient_momenta(
 end
 
 """Construct a canonical [`CollisionKernel`](@ref) from a loop-quotiented occupation expression."""
-function collision_kernel(
+function kinetic_kernel(
     expression::LoopQuotientedExpression{C,S,G,Ctx}
 ) where {C<:Number,S<:Statistics,G,Ctx<:AbstractWignerContext}
     expression.collision_normalized || throw(
@@ -1474,21 +1483,21 @@ function collision_kernel(
 end
 
 """Quotient dummy loop coordinates and construct the regular strict-QP collision kernel."""
-function collision_kernel(expression::OccupationReducedExpression)
-    return collision_kernel(quotient_momenta(expression))
+function kinetic_kernel(expression::OccupationReducedExpression)
+    return kinetic_kernel(quotient_momenta(expression))
 end
 
 """
-    collision_kernel(result::ReducedFrequencyCollision)
+    kinetic_kernel(result::ReducedFrequencyCollision)
 
 Lower a completely regular reduced collision to the final `CollisionKernel`.
 
 This method is deliberately strict. Genuine causal-frequency blockers and unresolved
 finite-Trotter states do not have a finite value in the strict quasiparticle reduction and
 are therefore never discarded implicitly. To opt in to the finite regular branch explicitly,
-pass `pinch=RegularPinch()` to `collision_kernel(S, order; pinch=RegularPinch())`.
+pass `pinch=RegularPinch()` to `kinetic_kernel(S, order; pinch=RegularPinch())`.
 """
-function collision_kernel(result::ReducedFrequencyCollision)
+function kinetic_kernel(result::ReducedFrequencyCollision)
     blocked = reduced_blocked_terms(result)
     unresolved = reduced_trotter_terms(result)
     if !isempty(blocked) || !isempty(unresolved)
@@ -1497,9 +1506,9 @@ function collision_kernel(result::ReducedFrequencyCollision)
                 "cannot construct a complete CollisionKernel: the reduced collision contains " *
                 "$(length(blocked)) causal-frequency blocker(s) and $(length(unresolved)) " *
                 "unresolved finite-Trotter state(s). Opt in to the finite regular branch " *
-                "explicitly with `collision_kernel(S, order; pinch=RegularPinch())`.",
+                "explicitly with `kinetic_kernel(S, order; pinch=RegularPinch())`.",
             ),
         )
     end
-    return collision_kernel(reduce_occupations(result))
+    return kinetic_kernel(reduce_occupations(result))
 end

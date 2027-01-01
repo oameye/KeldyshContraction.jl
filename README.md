@@ -15,7 +15,7 @@ Write standard second-quantized Hamiltonians, Lindblad dissipators, nonlocal inf
 - Connected N-point correlators, dressed propagators, 1PI self-energies, and 1PI effective vertices (`correlator`, `propagator`, `self_energy`, `effective_vertex`)
 - 2PI Luttinger-Ward effective actions, exact commuting functional derivatives, Nambu BEC/BCS equations, and Bethe-Salpeter kernels (`twopi_action`, `δ`, `bethe_salpeter`, `dyson_resum`)
 - Exact symbolic internal-index contractions (`O(N)`, `SU(N)`, Lorentz, spinor/Pauli) and Ward identities (`contract_tensors`, `ward_reduce`)
-- Momentum routing, Wigner/Moyal gradient expansions (`WignerJet`, `moyal_star`), strict-quasiparticle and finite-width Boltzmann collision kernels (`collision_kernel`, `linearize`, `project`)
+- Momentum routing, Wigner/Moyal gradient expansions (`WignerJet`, `moyal_star`), Boltzmann collision integrals (`collision_kernel`, `linearize`, `project`)
 - AD-safe numerical compilation for momentum quadrature, SciML ODE kinetic time-stepping, and two-time Kadanoff-Baym contour self-energies (`compile`, `ContourGrid`, `langreth_convolution`)
 - Publication-ready Plain, LaTeX, Typst, SVG, TikZ, and Graphviz rendering (`render`)
 

@@ -387,7 +387,7 @@ KC.block_components(::_OTOC2Contour) = (:G_1p1p, :G_1p2p, :G_2p1p, :G_2m1m)
         # every sector vanishes identically at particle-hole symmetric equilibrium n = 1/2,
         # and the compiled 4-species kernel vanishes to machine precision at n = 1/2 while
         # producing non-zero relaxation out of equilibrium!
-        C_maj = collision_kernel(S_maj_rak, 2; target=η1)
+        C_maj = KC.kinetic_kernel(S_maj_rak, 2; target=η1)
         @test !isempty(C_maj)
         @test all(p -> iszero(KC.evaluate(last(p), 0.5)), C_maj.terms)
         kgrid_m = KC.MomentumGrid(collect(range(-1.5, 1.5; length=5)))

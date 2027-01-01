@@ -35,7 +35,7 @@ const _JET_COLLISION, _JET_COLLISION_U, _JET_COLLISION_P = let
     @qfields ψ::Boson
     @params g::Real
     S = keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2)
-    C = collision_kernel(S, 2)
+    C = KC.kinetic_kernel(S, 2)
     grid = KC.MomentumGrid(collect(range(-2.0, 2.0; length=7)))
     cc = compile(C; grid=grid, dispersion=k -> k^2, params=(g=0.5,), width=0.2)
     u = [1.0 / (exp(k[1]^2 + 0.5) - 1.0) for k in grid.points]
@@ -159,7 +159,7 @@ const _JET_HUB_COLLISION, _JET_HUB_U_DUAL, _JET_HUB_U_FLOAT, _JET_HUB_P = let
     @qfields cu::Fermion cd::Fermion
     @params U::Real
     S = keldysh_action(-U * bar(cu) * bar(cd) * cd * cu)
-    C = collision_kernel(S, 2; target=cu)
+    C = KC.kinetic_kernel(S, 2; target=cu)
     grid = KC.MomentumGrid(collect(range(-1.5, 1.5; length=5)))
     cc = compile(
         C;

@@ -4,19 +4,11 @@
 # two-body loss is the standard starting point for open quantum kinetic theory
 # [Sieberer2016, Thompson2023, Gerbino2025](@cite). In this example we derive its Boltzmann
 # collision kernels directly from the microscopic Hamiltonian and Lindblad jump operator,
-# inspect the momentum-space self-energy, and extend the strict-quasiparticle result to
-# linear-response matrices and finite-width Lorentzian spectral functions.
+# inspect the momentum-space self-energy, and compute relaxation rates from the linear
+# response of the collision integral, symbolically and on a momentum grid.
 
 using KeldyshContraction
-using KeldyshContraction:
-    Lorentzian,
-    OccupationComponent,
-    SpectralComponent,
-    TotalComponent,
-    component,
-    evaluate,
-    linearize,
-    project
+using KeldyshContraction: EnergyMoment, MomentumGrid, NumberMoment, linearize, project
 
 # ## Microscopic Keldysh action
 #
@@ -72,44 +64,47 @@ Cg2
 # 2\left[(1 + n_k)(1 + n_p)n_q n_r - n_k n_p(1 + n_q)(1 + n_r)\right]\delta(\Delta E).
 # ```
 #
-# ## Linear response and finite-width broadening
+# ## Linear response
 #
-# Transport coefficients and collective-mode damping rates come from projecting and
-# linearizing the collision integral around a background distribution ``n_0``. Under the
-# open `BackgroundStyle` trait, plain numbers work directly without wrapper structs.
-# Projecting `Cg2` onto `NumberMoment()` verifies exact symbolic particle-number
-# conservation:
+# Relaxation rates come from projecting the linear response of the collision integral onto
+# moments. The number moment of `Cg2` vanishes identically, since elastic
+# ``2 \leftrightarrow 2`` scattering conserves the particle number at every dispersion:
 
-iszero(project(Cg2, KeldyshContraction.NumberMoment()))
+iszero(project(Cg2, NumberMoment()))
 
-# The projected number moment vanishes identically: elastic ``2 \leftrightarrow 2``
-# scattering conserves particle number at every momentum and dispersion. By contrast,
-# linearizing the two-body loss kernel `Cγ` around `n_0 = 1.0` and projecting onto `:n`
-# yields the nonzero density relaxation rate ``-8\gamma``:
+# Two-body loss does not. Around a uniform occupation ``n_0 = 1`` the density relaxes at the
+# rate ``-8\gamma``:
 
-matrix(project(linearize(Cγ, 1.0), (:n => Returns(1.0),)))
+matrix(project(linearize(Cγ, 1), (NumberMoment(),)))
 
-# Finally, strong interactions or dissipation broaden quasiparticle spectral functions from
-# sharp Dirac deltas into finite-width Lorentzians of width ``\Gamma``. Pass
-# `spectral=Lorentzian` to `collision_kernel`, evaluate analytically with
-# `Lorentzian(1.0, 0.25)` (integrating the external frequency by default via `ω=nothing`),
-# and linearize self-consistently with a spectral-response callback
-# `(atom, line) -> (δE, δΓ, δZ)`:
-
-fw = collision_kernel(Sg, 2; spectral=Lorentzian)
-lor = Lorentzian(1.0, 0.25)
-ev_ext = evaluate(fw, lor)
-lin_fw = linearize(fw, lor, 1.0; response=(_atom, _line) -> (0.0, 0.1, 0.0))
-(
-    occupation_sectors=length(component(lin_fw, OccupationComponent)),
-    spectral_sectors=length(component(lin_fw, SpectralComponent)),
-)
-
-# Both the explicit occupation response and the induced spectral-width response remain
-# accessible separately via `component(lin_fw, OccupationComponent)` and
-# `component(lin_fw, SpectralComponent)` (or combined via `TotalComponent`), ready for downstream
-# transport projections once any repeated-line offset sectors are resolved.
+# ## Numbers on a momentum grid
 #
+# `compile` evaluates the collision integral on a grid. Scattering conserves energy, so its
+# domain needs the half width `OnShell(η)` of the energy conservation. Loss needs no such rule.
+# For loss alone ``dN/dt = -4\gamma N^2``:
+
+grid = MomentumGrid(range(-5, 5; length=41))
+D = Domain(grid, OnShell(0.2))
+n = [0.8exp(-k[1]^2) for k in grid.points]
+loss = compile(Cγ, D; params=(γ=0.1,))(n)
+integrate(loss, D) / (-4 * 0.1 * integrate(n, D)^2)
+
+# A line is a `Quasiparticle(ε)`. With both processes, the response around the thermal
+# occupation acts on the number and the energy. The elastic part conserves both, up to the
+# width of the shell:
+
+C = Cg2 + Cγ
+lines = (ϕ => Quasiparticle(k -> k^2 / 2),)
+modes = (NumberMoment(), EnergyMoment())
+matrix(project(linearize(C, n), modes), D; lines, params=(g=0.5, γ=0.1))
+
+# Interactions and loss broaden the lines themselves. Give them a half width instead, and the
+# widths of the four lines of a process add up to the width of its energy conservation:
+
+broad = (ϕ => Quasiparticle(k -> k^2 / 2; width=0.05),)
+rate = compile(Cg2, Domain(grid); lines=broad, params=(g=0.5,))(n)
+rate ≈ compile(Cg2, D; lines, params=(g=0.5,))(n)
+
 # ## References
 #
 # ```@bibliography

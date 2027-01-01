@@ -15,7 +15,7 @@
 # optical theorem, and ``t^{3/8}`` hydrodynamic scaling.
 
 using KeldyshContraction
-using KeldyshContraction: AsymmetricRAK, RegularPinch
+using KeldyshContraction: AsymmetricRAK, regular_branch
 
 # ## Hubbard–Stratonovich Keldysh action (SM Sec. I.1)
 #
@@ -98,10 +98,10 @@ Cg2
 
 # Now examine second order in pure two-body loss (``\gamma^2``, with ``g = 0``). Expanding
 # a Markovian Lindblad vertex to second order produces equal-time causal pinch blockers
-# alongside the regular energy-conserving shell branch. Passing `pinch=RegularPinch()` extracts
-# the finite regular shell branch explicitly:
+# alongside the regular energy-conserving shell branch. The kernel says so, and
+# `regular_branch` accepts the finite shell branch explicitly:
 
-Cγ2_reg = collision_kernel(Sγ, 2; pinch=RegularPinch())
+Cγ2_reg = regular_branch(collision_kernel(Sγ, 2))
 Cγ2_reg
 
 # Comparing the dilute (``n \ll 1``) quadratic terms of `Cg2` and `Cγ2_reg` reveals the two

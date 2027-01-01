@@ -44,6 +44,6 @@ import KeldyshContraction as KC
     @test transformed_monomial == KC.MomentumMonomial([qx])
     @test transformed_coefficient == -1
 
-    kernel = @inferred collision_kernel(expression)
+    kernel = @inferred KC.kinetic_kernel(expression)
     @test isempty(collision_kernel_terms(kernel))
 end

@@ -2,38 +2,53 @@
 CurrentModule = KeldyshContraction
 ```
 
-# [Kinetic reduction and linear response](@id kinetics-manual)
+# [Kinetics](@id kinetics-manual)
 
-The kinetic compiler turns a perturbative action or self-energy into a canonical
-Boltzmann-type collision kernel, linearizes it around any occupation background, projects the
-linearized operator onto moments or collective-mode matrices, and compiles kernels into fast
-numerical evaluators. For the underlying Kadanoff–Baym derivation, see
-[Quantum kinetic theory](@ref kinetics-theory).
+[`collision_kernel`](@ref) reduces an action to the collision integral of one field, a
+[`Collision`](@ref). It is an exact symbolic object. [`compile`](@ref) turns it into a rate on a
+momentum grid, and [`linearize`](@ref) into a relaxation matrix. The derivation from the
+Kadanoff-Baym equations is in [Quantum kinetic theory](@ref kinetics-theory).
 
-## Direct collision compilation and asymptotic limits
-
-Call [`collision_kernel`](@ref) directly on an [`Action`](@ref) or
-[`DiagramExpr`](@ref) self-energy to compile a canonical [`CollisionKernel`](@ref) in one
-step. Pass `pinch=RegularPinch()` when a dissipative sector contains
-causal-frequency pinches and you want the finite regular collision branch. Extract low-density
-or classical wave-kinetic limits with [`dilute_limit`](@ref) and [`classical_limit`](@ref).
+## The collision integral
 
 ```@example kinetics
 using KeldyshContraction
-using KeldyshContraction: dilute_limit, classical_limit
 
 @qfields ϕ::Boson
-@params g γ
-Sg = keldysh_action(-(g // 2) * bar(ϕ)^2 * ϕ^2)
-Sγ = lindblad_action(ϕ^2 => γ)
+@params g γ γp γl
+L = im * bar(ϕ) * partial(ϕ, :t) - (1//2) * bar(partial(ϕ, :x)) * partial(ϕ, :x) -
+    (g//2) * bar(ϕ)^2 * ϕ^2
+S = keldysh_action(L; jump_ops=[bar(ϕ) => γp, ϕ => γl])
+C = collision_kernel(S, 2)
+```
 
-Cg2 = collision_kernel(Sg, 2)
-Cγ1 = collision_kernel(Sγ, 1)
-(length(Cg2), length(Cγ1), length(dilute_limit(Cg2)), length(classical_limit(Cg2)))
+One-body pump and loss sit in S₀. They enter the kernel once, next to the scattering. `n_ϕ(k)` is
+the occupation, and `δ` stands for ``2\pi\delta``. `C[g^2]` selects a coupling, and
+[`dilute_limit`](@ref) and [`classical_limit`](@ref) keep the lowest and highest powers of the
+occupation.
+
+A real field is read as ``\varphi = b + \bar b`` with a positive energy, so its line has a branch at
+``\varepsilon`` and one at ``-\varepsilon``. This gives emission and absorption:
+
+```@example kinetics
+@qfields c::Fermion φ::RealBoson
+@params λ
+Ce = collision_kernel(keldysh_action(-λ * φ * bar(c) * c), 2; target=c)
+```
+
+At second order in a loss rate, some diagrams have pinched frequency integrals. The kernel then
+says that it left out a sector, and `compile` refuses it until you accept the finite part with
+[`regular_branch`](@ref):
+
+```@example kinetics
+using KeldyshContraction: regular_branch
+
+C2 = collision_kernel(lindblad_action(ϕ^2 => γ), 2)
 ```
 
 ```@docs
-collision_kernel
+collision_kernel(::Action, ::Union{Int,AbstractUnitRange{Int}})
+Collision
 CollisionKernel
 ReducedFrequencyCollision
 AffineCollision
@@ -48,28 +63,68 @@ dilute_limit
 classical_limit
 ```
 
-## Open background protocol, evaluation, linearization, and projection
+## Rates on a momentum grid
 
-Background occupation distributions dispatch through the open [`BackgroundStyle`](@ref) trait
-([`PointwiseBackground`](@ref) vs [`MomentumBackground`](@ref), via [`background_style`](@ref)
-and [`background_value`](@ref)). Plain numbers (`1.0`), `Dict` maps, plain momentum functions
-(`p -> n(p)`), and user-defined distribution structs work directly in [`evaluate`](@ref) and
-[`linearize`](@ref).
-
-Project collision kernels onto built-in moments ([`NumberMoment`](@ref), [`EnergyMoment`](@ref))
-or finite-dimensional Galerkin matrices using [`project`](@ref) (including the concise pair
-shorthand `project(lin, (:n => Returns(1.0),))`).
+A process that conserves energy needs the half width `OnShell(η)` of its energy conservation in the
+[`Domain`](@ref). Lines that you do not give come from S₀, undamped:
 
 ```@example kinetics
-using KeldyshContraction: NumberMoment, linearize, project
+using KeldyshContraction: MomentumGrid
 
-lin = linearize(Cγ1, 1.0)
-num_proj = project(Cγ1, NumberMoment())
-K_mat = project(lin, (:n => Returns(1.0),))
-matrix(K_mat)
+D = Domain(MomentumGrid(range(-5, 5; length=41)), OnShell(0.2))
+params = (g=1.0, γp=0.2, γl=0.5)
+rhs = compile(C, D; params)
+maximum(abs, rhs(fill(0.2 / 0.3, 41)))   # the steady state n = γp / (γl - γp)
+```
+
+Without S₀, or to replace it, give a [`Quasiparticle`](@ref) per field. Key the occupations by
+field when there are several. `rhs(dn, n, p, t)` has the form of an ODE function.
+
+```@example kinetics
+lines = (c => Quasiparticle(k -> k^2 / 2), φ => Quasiparticle(k -> 0.5))
+rate = compile(Ce, D; lines, params=(λ=1.0,))
+n = (c=[1 / (exp(2(k[1]^2 / 2 - 1)) + 1) for k in D.grid.points], φ=fill(0.6, 41))
+integrate(rate(n), D)                    # scattering conserves the number
+```
+
+A line may carry a weight and a half width, `Quasiparticle(ε; weight, width)`. The half widths of all
+lines of a process, the outer one included, add to the one of the rule. Your own line model needs
+one method, [`spectral_branches`](@ref).
+
+```@docs
+Quasiparticle
+OnShell
+spectral_branches
+retarded_from_spectral
+CollisionRHS
+compile(::Collision, ::Domain)
+```
+
+## Linear response
+
+[`linearize`](@ref) varies the occupation of the target around a background. `project` restricts the
+response to modes. For processes without energy conservation or momentum factors, and for those that
+conserve the number, the number mode is symbolic:
+
+```@example kinetics
+using KeldyshContraction: EnergyMoment, NumberMoment, linearize, project
+
+matrix(project(linearize(C, 2//3), (NumberMoment(),)))
+```
+
+On a grid `matrix` gives the full Jacobian, or the projected one, with every shell, coupling and
+measure included. It is exact, since the rate is a polynomial in the occupation:
+
+```@example kinetics
+n0 = [0.3exp(-k[1]^2) for k in D.grid.points]
+J = matrix(linearize(C, n0), D; params)
+modes = (NumberMoment(), EnergyMoment())
+size(J), matrix(project(linearize(C, n0), modes), D; params)
 ```
 
 ```@docs
+LinearizedCollision
+ProjectedCollision
 BackgroundStyle
 PointwiseBackground
 MomentumBackground
@@ -87,24 +142,10 @@ NumberMoment
 EnergyMoment
 ```
 
-## Collective-mode poles and numeric compilation
+## Other compiled objects
 
-Solve the secular problem for complex collective-mode poles ``\Omega = \omega - i\gamma``
-via [`collective_mode_poles`](@ref). Compile momentum-space self-energies, Boltzmann
-collision kernels on a [`MomentumGrid`](@ref), or real-time contour self-energies into fast
-numeric evaluators with [`compile`](@ref), or export standalone Julia source via
-[`emit_code`](@ref).
-
-```@example kinetics
-using KeldyshContraction: MomentumGrid, emit_code
-
-kgrid = MomentumGrid(collect(range(-2.0, 2.0; length=9)))
-rhs! = compile(Cg2; grid=kgrid, dispersion=k -> 0.5 * k^2, params=(g=0.5,), width=0.25)
-u0 = [exp(-0.5 * p[1]^2) for p in kgrid.points]
-du0 = rhs!(u0)
-Σ1 = self_energy(Sg, 1)
-(length(du0), occursin("eval_self_energy", emit_code(Σ1)))
-```
+[`compile`](@ref) also evaluates momentum-space self-energies and real-time contour
+self-energies, and [`emit_code`](@ref) writes standalone Julia source.
 
 ```@docs
 collective_mode_poles

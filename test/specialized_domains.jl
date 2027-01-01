@@ -376,7 +376,7 @@ const KC = KeldyshContraction
         @test occursin("G_0^", String(Σ_R_tex))
 
         # Curried sector(g^2)
-        C = collision_kernel(S, 2)
+        C = KC.kinetic_kernel(S, 2)
         @test (C |> sector(g^2)) == C[g ^ 2]
 
         # Curried shift_momentum (single and chained rules)

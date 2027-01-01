@@ -31,9 +31,9 @@ using PrecompileTools: @compile_workload
                 @params g::Real γ::Real
                 S_b = keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2)
                 change_basis(S_b, AsymmetricRAK())
-                C_b = collision_kernel(S_b, 2)
+                C_b = kinetic_kernel(S_b, 2)
                 S_loss = lindblad_action(ψ^2 => γ)
-                C_loss = collision_kernel(S_loss, 1)
+                C_loss = kinetic_kernel(S_loss, 1)
                 linearize(C_loss, 0.5)
                 kgrid = MomentumGrid(collect(range(-1.0, 1.0; length=5)))
                 c_terms, _, _, _, c_bounds, c_lookup = _build_collision_ir(C_b, kgrid)

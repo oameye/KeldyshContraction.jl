@@ -90,7 +90,7 @@ end
 
     # CompiledCollision in-place
     S_b = keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2)
-    C_el = collision_kernel(S_b, 2)
+    C_el = KC.kinetic_kernel(S_b, 2)
     kgrid = KC.MomentumGrid(collect(range(-1.5, 1.5; length=5)))
     rhs! = compile(C_el; grid=kgrid, dispersion=k -> 0.5 * k^2, params=(g=0.5,), width=0.25)
     u_occ = [1.0 / (exp(k[1]^2 + 0.5) - 1.0) for k in kgrid.points]

@@ -19,7 +19,7 @@ let
     δ(Γ, G(ϕ))
 
     S_loss = lindblad_action(ψ^2 => γ)
-    collision_kernel(S_loss, 1)
+    KeldyshContraction.kinetic_kernel(S_loss, 1)
 
     j1 = WignerJet(2.0 + 0.1im, (0.3, -0.2), (0.4, 0.1))
     j2 = WignerJet(1.5 - 0.2im, (-0.1, 0.5), (0.2, -0.3))

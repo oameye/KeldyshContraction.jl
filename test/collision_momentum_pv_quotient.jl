@@ -24,7 +24,7 @@ import KeldyshContraction as KC
     expression = KC.OccupationReducedExpression{C,Boson,0,KC.HomogeneousWignerContext}(
         Dict(sector => nq), 1, quotient_pv_ϕ, parameter, KC.HomogeneousWignerContext()
     )
-    kernel = @inferred collision_kernel(expression)
+    kernel = @inferred KC.kinetic_kernel(expression)
 
     swap = loop_permutation_transform(basis, external, [2, 1])
     swapped_support, support_factor = KC._transform_frequency_support(support, swap)
@@ -43,7 +43,7 @@ import KeldyshContraction as KC
         KC.HomogeneousWignerContext(),
     )
 
-    swapped_kernel = @inferred collision_kernel(swapped_expression)
+    swapped_kernel = @inferred KC.kinetic_kernel(swapped_expression)
     @test collision_kernel_terms(swapped_kernel) == collision_kernel_terms(kernel)
     @test all(
         key ->
@@ -83,14 +83,14 @@ end
         KC.OccupationReducedExpression{C,Boson,0,KC.HomogeneousWignerContext}(
             terms, 1, quotient_pv_ϕ, parameter, KC.HomogeneousWignerContext()
         )
-    kernel = collision_kernel_terms(collision_kernel(expression(Dict(sector => nq))))
+    kernel = collision_kernel_terms(KC.kinetic_kernel(expression(Dict(sector => nq))))
     flipped_kernel = collision_kernel_terms(
-        collision_kernel(expression(Dict(flipped_sector => flipped_polynomial)))
+        KC.kinetic_kernel(expression(Dict(flipped_sector => flipped_polynomial)))
     )
     @test flipped_kernel == kernel
 
     both = collision_kernel_terms(
-        collision_kernel(
+        KC.kinetic_kernel(
             expression(Dict(sector => nq, flipped_sector => flipped_polynomial))
         ),
     )

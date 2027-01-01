@@ -64,8 +64,8 @@ using KeldyshContraction:
         S_sym = keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2)
         S_asym = change_basis(S_sym, AsymmetricRAK())
 
-        C_sym = collision_kernel(S_sym, 2)
-        C_asym = collision_kernel(S_asym, 2)
+        C_sym = KC.kinetic_kernel(S_sym, 2)
+        C_asym = KC.kinetic_kernel(S_asym, 2)
         @test C_sym == C_asym
         @test length(C_sym) == 1
         sec = only(keys(C_sym.terms))
@@ -119,7 +119,7 @@ using KeldyshContraction:
         S_loss = lindblad_action(ψ^2 => γ)
         S_comb = keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2; jump_ops=[ψ^2 => γ])
 
-        C_loss = collision_kernel(S_loss, 1)
+        C_loss = KC.kinetic_kernel(S_loss, 1)
         @test length(C_loss.terms) == 1
         @test only(only(values(C_loss.terms)).terms).second == Complex{Rational{Int}}(-4, 0)
 
@@ -134,7 +134,7 @@ using KeldyshContraction:
 
         # Finite-width Lorentzian self-consistent occupation + spectral response
         S_coh = keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2)
-        fw = collision_kernel(S_coh, 2; spectral=Lorentzian)
+        fw = KC.kinetic_kernel(S_coh, 2; spectral=Lorentzian)
         lin_fw = linearize(
             fw, Lorentzian(1.0, 0.25), 0.4; response=(_atom, _line) -> (0.0, 0.1, 0.0)
         )
@@ -182,7 +182,7 @@ using KeldyshContraction:
         @coords x
         P = ψ(x) * partial(ψ(x), x)
         S_pw_loss = lindblad_action(P => γp)
-        C_pw_loss = collision_kernel(S_pw_loss, 1)
+        C_pw_loss = KC.kinetic_kernel(S_pw_loss, 1)
         # First-order p-wave loss: -(k_x - q_x)^2 * n_k n_q, three momentum monomials
         @test length(C_pw_loss.terms) == 3
 

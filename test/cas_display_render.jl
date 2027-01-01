@@ -191,7 +191,7 @@ using KeldyshContraction:
         Sg_d = keldysh_action(-(g_d // 2) * bar(b_d)^2 * b_d^2)
         Σ_d = self_energy(Sg_d, 1)
         plan_d = compile(Σ_d; G=(c, f, p) -> inv(p[1]^2 + 1.0 + 0.1im), component=Retarded)
-        C_d = collision_kernel(lindblad_action(b_d^2 => γ_d), 1)
+        C_d = KC.kinetic_kernel(lindblad_action(b_d^2 => γ_d), 1)
         cc_d = compile(
             C_d;
             grid=KC.MomentumGrid(collect(range(-1.0, 1.0; length=5))),
@@ -205,7 +205,7 @@ using KeldyshContraction:
         end
 
         # 6. Compact Base.show byte sizes for FiniteWidthFrequencyCollision and Line
-        fw_d = collision_kernel(Sg_d, 2; spectral=Lorentzian)
+        fw_d = KC.kinetic_kernel(Sg_d, 2; spectral=Lorentzian)
         @test ncodeunits(repr(fw_d)) < 300
         @test !occursin("Dict{", repr(fw_d))
         @test ncodeunits(repr(G(b_d))) < 40
@@ -214,7 +214,7 @@ using KeldyshContraction:
         # 7. Real phi^4 plain CollisionKernel display
         @qfields ϕ_p::RealBoson
         @params λ_p::Real
-        C_phi4 = collision_kernel(keldysh_action(-(λ_p / 24) * ϕ_p^4), 2)
+        C_phi4 = KC.kinetic_kernel(keldysh_action(-(λ_p / 24) * ϕ_p^4), 2)
         c_plain = repr(MIME"text/plain"(), C_phi4)
         @test occursin("λ_p", c_plain) || occursin("λ", c_plain)
         @test !occursin("Dict{", c_plain)

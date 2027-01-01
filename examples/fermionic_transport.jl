@@ -15,7 +15,7 @@
 # extract the regular on-shell branch at second order in two-body loss.
 
 using KeldyshContraction
-using KeldyshContraction: RegularPinch, evaluate
+using KeldyshContraction: evaluate, regular_branch
 
 # ## Microscopic p-wave Keldysh action
 #
@@ -80,10 +80,9 @@ Cgp2
 #
 # Expanding the dissipative vertex `Sγ` to second order introduces diagrams with repeated
 # equal-time Lindblad insertions whose frequency integrals contain causal pinch
-# singularities. Passing `pinch=RegularPinch()` extracts the finite regular on-shell branch
-# explicitly:
+# singularities. `regular_branch` accepts the finite regular on-shell branch explicitly:
 
-C_loss2_reg = collision_kernel(Sγ, 2; pinch=RegularPinch())
+C_loss2_reg = regular_branch(collision_kernel(Sγ, 2))
 C_loss2_reg
 
 # Just as in the bosonic lossy fluid, this regular ``\gamma_p^2`` branch carries the

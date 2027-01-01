@@ -2324,25 +2324,38 @@ end
 
 @inline function eval_disp_point(
     disp::_SingleSpeciesDispersion, p, ::Type{ST}
-)::ST where {ST<:Real}
-    return convert(ST, disp.f(p))
+) where {ST<:Real}
+    return convert_energy(ST, disp.f(p))
 end
 @inline function eval_disp_point(
     disp::_MultiSpeciesDispersion, p, ::Type{ST}
 ) where {ST<:Real}
-    return map(f -> convert(ST, f(p)), disp.funcs)
+    return map(f -> convert_energy(ST, f(p)), disp.funcs)
 end
 
-@inline zero_disp_point(::_SingleSpeciesDispersion, ::Type{ST}) where {ST<:Real} = zero(ST)
+# The type of a total energy, and its value without lines.
+@inline zero_energy(::Any, ::Type{ST}) where {ST<:Real} = zero(ST)
+@inline function zero_energy(
+    ::_MultiSpeciesDispersion{<:Tuple{ModelDispersion,Vararg{ModelDispersion}}}, ::Type{ST}
+) where {ST<:Real}
+    return zero(LineEnergy{ST})
+end
+@inline function zero_energy(
+    ::_SingleSpeciesDispersion{<:ModelDispersion}, ::Type{ST}
+) where {ST<:Real}
+    return zero(LineEnergy{ST})
+end
+@inline zero_disp_point(d::_SingleSpeciesDispersion, ::Type{ST}) where {ST<:Real} =
+    zero_energy(d, ST)
 @inline function zero_disp_point(
-    ::_MultiSpeciesDispersion{FT}, ::Type{ST}
+    d::_MultiSpeciesDispersion{FT}, ::Type{ST}
 ) where {FT<:Tuple,ST<:Real}
-    return ntuple(_ -> zero(ST), Val(fieldcount(FT)))
+    return ntuple(_ -> zero_energy(d, ST), Val(fieldcount(FT)))
 end
 
 @inline function lookup_basis_disp(
     basis_disps::Tuple{ST,Vararg{ST}}, _fam_idx::Int, slot::Int
-)::ST where {ST<:Real}
+)::ST where {ST<:Union{Real,LineEnergy}}
     return @inbounds basis_disps[slot]
 end
 @inline function lookup_basis_disp(
@@ -2377,24 +2390,22 @@ end
     support::_CompiledSupport, dispersion, basis_moms, η, ::Type{ST}
 )::ST where {ST<:Real}
     η_s = convert(ST, η)
-    η2 = η_s * η_s
-    two_η = 2 * η_s
     acc = one(ST)
     @inbounds for sh in support.shells
-        ΔE = zero(ST)
+        ΔE = zero_energy(dispersion, ST)
         for atom in sh
             p = evaluate_linear_momentum(atom.momentum, basis_moms)
-            ΔE = ΔE + atom.coeff * convert(ST, dispersion(atom.fam_idx, p))
+            ΔE = ΔE + atom.coeff * convert_energy(ST, dispersion(atom.fam_idx, p))
         end
-        acc = acc * (two_η / (ΔE * ΔE + η2))
+        acc = acc * shell_factor(ΔE, η_s)
     end
     @inbounds for pv in support.pvs
-        ΔE = zero(ST)
+        ΔE = zero_energy(dispersion, ST)
         for atom in pv
             p = evaluate_linear_momentum(atom.momentum, basis_moms)
-            ΔE = ΔE + atom.coeff * convert(ST, dispersion(atom.fam_idx, p))
+            ΔE = ΔE + atom.coeff * convert_energy(ST, dispersion(atom.fam_idx, p))
         end
-        acc = acc * (ΔE / (ΔE * ΔE + η2))
+        acc = acc * principal_value_factor(ΔE, η_s)
     end
     return acc
 end
@@ -2403,34 +2414,32 @@ end
     support::_CompiledSupport, dispersion, basis_disps, p_ex1, η, ::Type{ST}
 )::ST where {ST<:Real}
     η_s = convert(ST, η)
-    η2 = η_s * η_s
-    two_η = 2 * η_s
     acc = one(ST)
     @inbounds for sh in support.shells
-        ΔE = zero(ST)
+        ΔE = zero_energy(dispersion, ST)
         for atom in sh
             bslot = atom.basis_slot
             e = if bslot > 0
                 lookup_basis_disp(basis_disps, atom.fam_idx, bslot)
             else
-                convert(ST, dispersion(atom.fam_idx, p_ex1))
+                convert_energy(ST, dispersion(atom.fam_idx, p_ex1))
             end
             ΔE = ΔE + atom.coeff * e
         end
-        acc = acc * (two_η / (ΔE * ΔE + η2))
+        acc = acc * shell_factor(ΔE, η_s)
     end
     @inbounds for pv in support.pvs
-        ΔE = zero(ST)
+        ΔE = zero_energy(dispersion, ST)
         for atom in pv
             bslot = atom.basis_slot
             e = if bslot > 0
                 lookup_basis_disp(basis_disps, atom.fam_idx, bslot)
             else
-                convert(ST, dispersion(atom.fam_idx, p_ex1))
+                convert_energy(ST, dispersion(atom.fam_idx, p_ex1))
             end
             ΔE = ΔE + atom.coeff * e
         end
-        acc = acc * (ΔE / (ΔE * ΔE + η2))
+        acc = acc * principal_value_factor(ΔE, η_s)
     end
     return acc
 end
@@ -2447,11 +2456,9 @@ end
     ::Type{ST},
 )::ST where {T<:Real,ST<:Real}
     η_s = convert(ST, η)
-    η2 = η_s * η_s
-    two_η = 2 * η_s
     acc = one(ST)
     @inbounds for sh in support.shells
-        ΔE = zero(ST)
+        ΔE = zero_energy(dispersion, ST)
         for atom in sh
             bslot = atom.basis_slot
             e = if bslot > 0
@@ -2461,14 +2468,14 @@ end
                 p = eval_extra_momentum(
                     extra_momenta[ei], extra_coeffs_f64[ei], basis_moms, T
                 )
-                convert(ST, dispersion(atom.fam_idx, p))
+                convert_energy(ST, dispersion(atom.fam_idx, p))
             end
             ΔE = ΔE + atom.coeff * e
         end
-        acc = acc * (two_η / (ΔE * ΔE + η2))
+        acc = acc * shell_factor(ΔE, η_s)
     end
     @inbounds for pv in support.pvs
-        ΔE = zero(ST)
+        ΔE = zero_energy(dispersion, ST)
         for atom in pv
             bslot = atom.basis_slot
             e = if bslot > 0
@@ -2478,11 +2485,11 @@ end
                 p = eval_extra_momentum(
                     extra_momenta[ei], extra_coeffs_f64[ei], basis_moms, T
                 )
-                convert(ST, dispersion(atom.fam_idx, p))
+                convert_energy(ST, dispersion(atom.fam_idx, p))
             end
             ΔE = ΔE + atom.coeff * e
         end
-        acc = acc * (ΔE / (ΔE * ΔE + η2))
+        acc = acc * principal_value_factor(ΔE, η_s)
     end
     return acc
 end
@@ -2532,10 +2539,16 @@ end
     return @inbounds pts[i]
 end
 
+# A grid point has spatial components only; kinematic factors read (t, x, y, z).
+spatial_four_momentum(p::T) where {T<:Real} = (zero(T), p, zero(T), zero(T))
+function spatial_four_momentum(p::Tuple{T,Vararg{T}}) where {T<:Real}
+    return ntuple(i -> 2 <= i <= length(p) + 1 ? p[i - 1] : zero(T), Val(4))
+end
+
 @noinline function _eval_collision_kinematic(
     kinematic::MomentumPolynomial{ComplexRationals}, basis_moms, ::Type{ET}
 )::ET where {ET}
-    kval = evaluate_kinematic_factor(kinematic, basis_moms)
+    kval = evaluate_kinematic_factor(kinematic, map(spatial_four_momentum, basis_moms))
     if ET <: Real && !iszero(imag(kval))
         throw(
             ArgumentError(
@@ -3362,15 +3375,18 @@ function _resolve_collision_state(
     end
 end
 
+energy_scalar_type(::Type{T}) where {T<:Number} = float(real(T))
+energy_scalar_type(::Type{LineEnergy{T}}) where {T} = T
+
 @inline function _dispersion_scalar_type(
     disp::_SingleSpeciesDispersion, p0, ::Val{NF}
 ) where {NF}
-    return float(real(typeof(disp(1, p0))))
+    return energy_scalar_type(typeof(disp(1, p0)))
 end
 @inline function _dispersion_scalar_type(
     disp::_MultiSpeciesDispersion, p0, ::Val{NF}
 ) where {NF}
-    ts = ntuple(i -> float(real(typeof(disp(i, p0)))), Val(NF))
+    ts = ntuple(i -> energy_scalar_type(typeof(disp(i, p0))), Val(NF))
     return promote_type(ts...)
 end
 
@@ -4642,28 +4658,28 @@ function (c::CompiledNonlocalCollision{C,D,T,WT,S})(
                 # Evaluate frequency support: EnergyShell carries 2π δ(Δε) ≈ 2w / (Δε² + w²)
                 supp_w = one(WT)
                 for sh in supp.shells
-                    de = zero(WT)
+                    de = zero_energy(c.dispersion, WT)
                     for (da, coeff_e) in sh.energy
                         p_a = _wrap_periodic_point(
                             c.grid, c.lookup, _eval_lin_mom_point(da.momentum, basis_pts)
                         )
                         p_arg = D == 1 ? p_a[1] : p_a
                         ep = eval_disp_point(c.dispersion, p_arg, WT)
-                        de += convert(WT, float(coeff_e)) * ep
+                        de += Int(coeff_e) * ep
                     end
-                    supp_w *= (2 * w_val) / (de * de + w_val * w_val)
+                    supp_w *= shell_factor(de, w_val)
                 end
                 for pv in supp.principal_values
-                    de = zero(WT)
+                    de = zero_energy(c.dispersion, WT)
                     for (da, coeff_e) in pv.energy
                         p_a = _wrap_periodic_point(
                             c.grid, c.lookup, _eval_lin_mom_point(da.momentum, basis_pts)
                         )
                         p_arg = D == 1 ? p_a[1] : p_a
                         ep = eval_disp_point(c.dispersion, p_arg, WT)
-                        de += convert(WT, float(coeff_e)) * ep
+                        de += Int(coeff_e) * ep
                     end
-                    supp_w *= de / (de * de + w_val * w_val)
+                    supp_w *= principal_value_factor(de, w_val)
                 end
                 iszero(supp_w) && return nothing
                 kin_val = if has_kin

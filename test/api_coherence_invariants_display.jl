@@ -100,7 +100,7 @@ using KeldyshContraction:
         @test Σ_nambu2[KeldyshContraction.AnomalousBlock] ==
             2 * Σ_nambu[KeldyshContraction.AnomalousBlock]
 
-        C_loss = collision_kernel(lindblad_action(ψ^2 => γ), 1)
+        C_loss = KeldyshContraction.kinetic_kernel(lindblad_action(ψ^2 => γ), 1)
         @test map_coefficients(v -> 2 * v, C_loss) == 2 * C_loss
 
         # Collection protocols on QExpr and DiagramExpr
@@ -194,7 +194,7 @@ using KeldyshContraction:
         @test Bool(check_invariants(nambu_self_energy(Γ_bec, ψ)))
 
         # CollisionKernel conservation & detailed balance (elastic passes, loss fails)
-        C_el = collision_kernel(S_el, 2)
+        C_el = KeldyshContraction.kinetic_kernel(S_el, 2)
         rep_el = check_invariants(C_el)
         @test rep_el.passed
         @test rep_el[KeldyshContraction.InvariantKind.Conservation].passed
@@ -203,13 +203,13 @@ using KeldyshContraction:
 
         # Cubic Beliaev-Landau (energy conserved, number NOT conserved, μ=0 detailed balance passes!)
         S_bl = keldysh_action(-g3 * (bar(ψ)^2 * ψ + bar(ψ) * ψ^2))
-        C_bl = collision_kernel(S_bl, 2)
+        C_bl = KeldyshContraction.kinetic_kernel(S_bl, 2)
         @test check_conservation(C_bl; moments=(KeldyshContraction.EnergyMoment(),)).passed
         @test !check_conservation(C_bl; moments=(KeldyshContraction.NumberMoment(),)).passed
         @test check_detailed_balance(C_bl).passed
 
         # Dissipative 2-body loss fails both conservation and detailed balance
-        C_loss = collision_kernel(lindblad_action(ψ^2 => γ), 1)
+        C_loss = KeldyshContraction.kinetic_kernel(lindblad_action(ψ^2 => γ), 1)
         rep_loss = check_invariants(C_loss)
         @test !rep_loss.passed
         @test !rep_loss[KeldyshContraction.InvariantKind.Conservation].passed
@@ -256,7 +256,7 @@ using KeldyshContraction:
         S = keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2)
         A = (keldysh_action(bar(ψ) * ψ) + S)
         Σ = self_energy(S, 1)
-        C = collision_kernel(S, 2)
+        C = KeldyshContraction.kinetic_kernel(S, 2)
         j = WignerJet(1.0, (0.2,), (-0.1,))
         G_k = thermal_propagator(
             ContourGrid(KeldyshContour(); nt=4, dt=0.1), Boson; energy=1.0, β=1.0
@@ -281,7 +281,9 @@ using KeldyshContraction:
         # Factorized textbook Boltzmann gain/loss display on 2->2 and Beliaev-Landau 1->2
         c_el_str = repr(MIME"text/plain"(), C)
         @test occursin("(1+", c_el_str)
-        C_bl = collision_kernel(keldysh_action(-g3 * (bar(ψ)^2 * ψ + bar(ψ) * ψ^2)), 2)
+        C_bl = KeldyshContraction.kinetic_kernel(
+            keldysh_action(-g3 * (bar(ψ)^2 * ψ + bar(ψ) * ψ^2)), 2
+        )
         c_bl_str = repr(MIME"text/plain"(), C_bl)
         @test occursin("(1+", c_bl_str)
     end

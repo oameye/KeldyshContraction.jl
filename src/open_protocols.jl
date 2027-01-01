@@ -522,10 +522,10 @@ function evaluate(
     model::AbstractSpectralModel;
     ω::Union{Nothing,Real}=nothing,
 )
-    if model isa Quasiparticle
+    if model isa StrictQuasiparticle
         throw(
             ArgumentError(
-                "Quasiparticle() is a zero-width spectral model; use `collision_kernel(S, order)` for strict quasiparticle kinetics or pass a finite-width model such as `Lorentzian(E, Γ)`",
+                "StrictQuasiparticle() is a zero-width spectral model; use `collision_kernel(S, order)` for strict quasiparticle kinetics or pass a finite-width model such as `Lorentzian(E, Γ)`",
             ),
         )
     end

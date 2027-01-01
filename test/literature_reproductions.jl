@@ -201,7 +201,7 @@ using KeldyshContraction:
         @qfields ψ::Boson
         @params g::Real
         S_b = keldysh_action(-(g / 2) * bar(ψ)^2 * ψ^2)
-        C_b = collision_kernel(S_b, 2)
+        C_b = KC.kinetic_kernel(S_b, 2)
         @test length(C_b) == 1
 
         # Exact algebraic detailed balance on the energy shell ε1 + ε2 == ε3 + ε4:
@@ -272,7 +272,7 @@ using KeldyshContraction:
         @qfields cu::Fermion cd::Fermion
         @params U::Real
         S_hub = keldysh_action(-U * bar(cu) * bar(cd) * cd * cu)
-        C_hub = collision_kernel(S_hub, 2; target=cu)
+        C_hub = KC.kinetic_kernel(S_hub, 2; target=cu)
         @test length(C_hub) == 1
 
         # Multi-species compilation with distinct spin-up and spin-down dispersions & states
@@ -346,7 +346,7 @@ using KeldyshContraction:
 
         # Verify bosonic 2-body loss rate I[n] = -4 γ2 ∫ n_q n_k
         S_loss2 = lindblad_action(ψ^2 => γ2)
-        C_loss2 = collision_kernel(S_loss2, 1)
+        C_loss2 = KC.kinetic_kernel(S_loss2, 1)
         @test length(C_loss2) == 1
         @test only(only(values(C_loss2.terms)).terms).second ==
             Complex{Rational{Int}}(-4, 0)
@@ -354,7 +354,7 @@ using KeldyshContraction:
         # 4b. Markovian number-conserving dephasing (jump L = bar(ψ) * ψ):
         #     Exact particle number conservation sum_k I[n](k) == 0 with non-trivial dynamics
         S_deph = lindblad_action(bar(ψ) * ψ => γ_deph)
-        C_deph = collision_kernel(S_deph, 1)
+        C_deph = KC.kinetic_kernel(S_deph, 1)
         @test !isempty(C_deph)
         kgrid = MomentumGrid(collect(range(-1.5, 1.5; length=9)); weights=fill(3.0 / 8, 9))
         cc_deph = compile(
